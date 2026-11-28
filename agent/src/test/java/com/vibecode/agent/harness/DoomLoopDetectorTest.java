@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
@@ -45,6 +47,25 @@ class DoomLoopDetectorTest {
         // Still the same run of calls, but only one question is asked.
         assertEquals(DoomLoopDetector.Decision.NONE,
             detector.observe(tool("bash", args, "call-4", "running")));
+    }
+
+    @Test
+    void diagnosticsIdentifyTheRepeatedCallWithoutItsArguments() {
+        DoomLoopDetector detector = new DoomLoopDetector(2, 3);
+        String args = "{\"command\":\"cat secret.txt\"}";
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("sandbox_bash", args, "call-1", "running")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("sandbox_bash", args, "call-2", "running")));
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals("sandbox_bash", diagnostics.get("tool"));
+        assertEquals("call-2", diagnostics.get("callId"));
+        assertEquals(2, diagnostics.get("repeats"));
+        assertEquals(12, ((String) diagnostics.get("signature")).length());
+        assertFalse(diagnostics.toString().contains("secret.txt"),
+            "tool arguments must not be exposed");
     }
 
     @Test

@@ -1349,8 +1349,18 @@ class HarnessTicketProcessorTest {
         verify(apiService).createHarnessQuestion(
             eq("run-1"), anyString(), eq("doom_loop"), contains("repeated"),
             isNull(), any());
-        verify(apiService, atLeastOnce()).emitHarnessEvent(argThat(
-            (Map<String, Object> emitted) -> "doom_loop.escalated".equals(emitted.get("type"))));
+        ArgumentCaptor<Map<String, Object>> emitted =
+            ArgumentCaptor.forClass(Map.class);
+        verify(apiService, atLeastOnce()).emitHarnessEvent(emitted.capture());
+        Map<String, Object> escalated = emitted.getAllValues().stream()
+            .filter(event -> "doom_loop.escalated".equals(event.get("type")))
+            .findFirst()
+            .orElseThrow();
+        Map<?, ?> payload = (Map<?, ?>) escalated.get("payload");
+        assertEquals("bash", payload.get("tool"));
+        assertEquals(3, payload.get("repeats"));
+        assertFalse(escalated.toString().contains("npm test"),
+            "tool arguments must not be emitted");
         verify(workspace).commitAndPushStaged(anyString(), anyString());
     }
 
