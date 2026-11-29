@@ -346,6 +346,41 @@ class FixWorkerTest {
     }
 
     @Test
+    void dropsAPermanentlyRejectedCompletion() throws Exception {
+        due(entry());
+        when(api.completeFix(42L, "req-1", "commit1"))
+            .thenThrow(new ApiService.NonRetryableApiException("CONFLICT", "already completed"));
+        FixWorker worker = worker();
+
+        assertEquals(1, worker.pollOnce());
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, worker.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(1)).completeFix(42L, "req-1", "commit1");
+    }
+
+    @Test
+    void keepsPendingCompletionsWhenTheWorkerIsRebuilt() throws Exception {
+        due(entry());
+        when(api.completeFix(42L, "req-1", "commit1"))
+            .thenThrow(new IOException("backend down"))
+            .thenReturn(Map.of("completed", true));
+        FixWorker first = worker();
+        assertEquals(1, first.pollOnce());
+
+        // A provider refresh rebuilds the worker; unacknowledged completions
+        // must survive the swap.
+        FixWorker rebuilt = worker();
+        rebuilt.inheritPendingCompletions(first);
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, rebuilt.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(2)).completeFix(42L, "req-1", "commit1");
+        verify(workspace, org.mockito.Mockito.times(1))
+            .publishFastForward(anyString(), anyString(), anyString());
+    }
+
+    @Test
     void retriesACompletionThatFailsAfterPublishing() throws Exception {
         due(entry());
         when(api.completeFix(42L, "req-1", "commit1"))

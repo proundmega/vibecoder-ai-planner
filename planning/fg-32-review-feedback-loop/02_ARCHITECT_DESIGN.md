@@ -448,7 +448,9 @@ One transaction, owned by `FixCompletionService`:
 2. an active request must be owned by the calling runtime, otherwise 403;
 3. a request already `completed` returns `alreadyCompleted` and writes
    nothing — the agent's request id is the idempotency key, so a lost response
-   is safe to retry;
+   is safe to retry. The response reports the stored `tickets.reviewed_sha`,
+   and a retry that asks for a different head is a `409` instead of a
+   misleading success;
 4. `ticket_fix_requests.state='completed'`, lease cleared;
 5. `tickets.review_state='awaiting_review'`, `reviewed_sha=<headSha>`;
 6. phase `in_progress -> review` through `PhaseService.applyTransition`,
@@ -456,11 +458,16 @@ One transaction, owned by `FixCompletionService`:
    transaction (it refuses to enter `in_progress`, which keeps the readiness
    gate in `PhaseService.transition`).
 
-The agent retries a failed completion each poll cycle; on a restart the
-in-memory list is lost and the request is re-claimed after its lease, so
-durable completion recovery from the recorded publish evidence is deferred
-(D14). The in-process "completed" guard is removed because a successful
-completion takes the ticket out of the queue (D10).
+When the harness run recorded a publish head (`harness_runs.head_sha`), the
+completion must match it; a different SHA is a `409`. Without recorded
+evidence the agent's SHA is accepted.
+
+The agent retries a 5xx/network failure each poll cycle and drops a `4xx`
+permanently (a `409` cannot start succeeding by itself). Pending completions
+survive a worker rebuild (provider refresh) in memory; a process restart is
+still lost, so durable recovery from the recorded publish evidence is
+deferred (D14). The in-process "completed" guard is removed because a
+successful completion takes the ticket out of the queue (D10).
 
 ## Reviewer changes
 

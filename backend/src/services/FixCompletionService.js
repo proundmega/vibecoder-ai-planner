@@ -93,13 +93,20 @@ class FixCompletionService {
     const request = await this.lockRequest(client, ticketId, requestId);
 
     if (request.state === 'completed') {
-      // A retry after a lost response: the ticket already moved.
+      // A retry after a lost response: the ticket already moved. Report the
+      // stored head, and refuse a different one instead of pretending the
+      // completion it asks for happened.
+      const stored = await this.storedHeadSha(client, ticketId);
+      if (stored && stored !== sha) {
+        throw new ConflictError(
+          `Fix request was already completed at ${stored}`);
+      }
       return {
         completed: true,
         alreadyCompleted: true,
         request,
         ticketId,
-        headSha: sha,
+        headSha: stored || sha,
       };
     }
     if (request.claimed_by == null || Number(request.claimed_by) !== runtimeId) {
@@ -122,6 +129,27 @@ class FixCompletionService {
     if (ticket.phase !== 'in_progress') {
       throw new ConflictError(
         `Ticket phase is ${ticket.phase || 'unset'}, expected in_progress`);
+    }
+
+    // The harness run records the head it published (fg-33 evidence). When it
+    // exists it is authoritative: an agent that reports a different SHA has a
+    // bug or is not the run that published.
+    const evidence = await client.query(
+      `SELECT head_sha FROM harness_runs
+        WHERE fix_request_id = $1
+          AND purpose = 'fix'
+          AND head_sha IS NOT NULL
+          AND BTRIM(head_sha) <> ''
+        ORDER BY started_at DESC
+        LIMIT 1`,
+      [request.id]
+    );
+    const recorded = evidence.rows.length > 0
+      ? String(evidence.rows[0].head_sha).trim().toLowerCase()
+      : null;
+    if (recorded && recorded !== sha) {
+      throw new ConflictError(
+        `headSha ${sha} does not match the published fix run head ${recorded}`);
     }
 
     const updated = await client.query(
@@ -183,10 +211,13 @@ class FixCompletionService {
       }
       return result.rows[0];
     }
+    // Only an active request can be completed without an id. Idempotent
+    // retries always send the id, so a completed row must never be picked
+    // here while an active one exists.
     const result = await client.query(
       `SELECT * FROM ticket_fix_requests
         WHERE ticket_id = $1
-          AND state IN ('claimed', 'fixing', 'completed')
+          AND state IN ('claimed', 'fixing')
         ORDER BY created_at DESC
         LIMIT 1
         FOR UPDATE`,
@@ -196,6 +227,21 @@ class FixCompletionService {
       throw new NotFoundError('No fix request to complete for this ticket');
     }
     return result.rows[0];
+  }
+
+  async storedHeadSha(client, ticketId) {
+    const result = await client.query(
+      `SELECT reviewed_sha FROM tickets
+        WHERE id = $1 AND deleted_at IS NULL`,
+      [ticketId]
+    );
+    if (result.rows.length === 0) {
+      throw new NotFoundError('Ticket not found');
+    }
+    const value = result.rows[0].reviewed_sha;
+    return typeof value === 'string' && value.trim() !== ''
+      ? value.trim().toLowerCase()
+      : null;
   }
 }
 

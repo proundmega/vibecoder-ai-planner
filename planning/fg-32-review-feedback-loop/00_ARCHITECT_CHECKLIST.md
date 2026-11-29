@@ -60,7 +60,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D11 | Feed the previous review attempt's verification output and diff summary into the fix prompt (no agent endpoint exposes them yet; `FixClaim.previousVerification`/`previousDiffSummary` are empty) | fg-32c2c3b3b | Agent / Review | new | open |
 | D12 | Use the repo profile's install/verification commands, environment and timeouts for fix runs, matching the build path instead of `VerificationRunner` autodetection | fg-32c2c3b3b | Reliability | new | open |
 | D13 | Replace the agent-wide `agent@vibecode.ai` ownership heuristic for build publishing with a per-runtime/attempt trailer, so a stale or different agent cannot replace another agent's branch (the fix claim lease remains the real two-fixer guard) | fg-32c2c3c review | Reliability | new | open |
-| D14 | Recover a lost fix completion after a restart from the durable publish evidence (`harness_runs.head_sha`) instead of re-claiming the request and failing the fast-forward publish | fg-32d2a | Reliability | new | open |
+| D14 | Recover a lost fix completion after a **process restart** from durable publish evidence (`harness_runs.head_sha`) instead of re-claiming the request and failing the fast-forward publish. A worker rebuild from a provider refresh already carries unacknowledged completions across in memory; only a restart needs persistence. The completion endpoint now refuses a head that contradicts the recorded run evidence. | fg-32d2a | Reliability | new | open |
 
 ## Relationship to fg-54 (planned)
 

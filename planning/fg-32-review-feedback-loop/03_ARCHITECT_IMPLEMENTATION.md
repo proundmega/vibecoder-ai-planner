@@ -30,7 +30,7 @@
 - [ ] Add a fast-forward-only publish path; do not reuse `pushCommit()` for shared PR branches
 - [ ] Abort on `remote_head_moved` and never overwrite a human push
 - [ ] Add findings + previous verification to the fixer prompt
-- [ ] Route successful fixes back to `review` on the same branch/PR with the new SHA
+- [x] Route successful fixes back to `review` on the same branch/PR with the new SHA (fg-32d2a: `POST /tickets/:id/fix/complete`, idempotent by request id; unit + route + real-Postgres integration coverage)
 - [ ] Add human escalation when rounds are exhausted, progress stalls, or the branch moved
 - [ ] Define the source-of-truth/update order between attempts, fix requests and ticket cache fields
 - [ ] Define Phase 1 budgets (wall clock + diff caps) and record token/cost as dependent on fg-30 Phase 3

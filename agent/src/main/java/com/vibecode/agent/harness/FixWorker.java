@@ -315,6 +315,14 @@ public final class FixWorker {
             pendingCompletions.remove(requestId);
             log.info("Fix request {} for ticket {} completed; ticket is back in review",
                 requestId, ticketId);
+        } catch (ApiService.NonRetryableApiException error) {
+            // 4xx: the backend will reject this request id the same way until
+            // something else changes. Keeping it in the retry map would only
+            // produce a warning every cycle, so drop it for an operator.
+            pendingCompletions.remove(requestId);
+            log.error("Fix for ticket {} published {} but the backend rejected "
+                    + "completion ({}); not retrying",
+                ticketId, headSha, safe(error));
         } catch (IOException | RuntimeException error) {
             pendingCompletions.put(requestId, new PendingCompletion(ticketId, requestId, headSha));
             log.warn("Fix for ticket {} published {} but completion failed; "
@@ -331,6 +339,10 @@ public final class FixWorker {
                 api.completeFix(pending.ticketId(), pending.requestId(), pending.headSha());
                 pendingCompletions.remove(pending.requestId());
                 log.info("Deferred completion for ticket {} succeeded", pending.ticketId());
+            } catch (ApiService.NonRetryableApiException error) {
+                pendingCompletions.remove(pending.requestId());
+                log.error("Deferred completion for ticket {} was rejected ({}); "
+                    + "not retrying", pending.ticketId(), safe(error));
             } catch (IOException | RuntimeException error) {
                 log.warn("Deferred completion for ticket {} still failing: {}",
                     pending.ticketId(), safe(error));
@@ -339,6 +351,18 @@ public final class FixWorker {
     }
 
     private record PendingCompletion(long ticketId, String requestId, String headSha) {
+    }
+
+    /**
+     * Keep completions that were not acknowledged when the runtime rebuilds
+     * its worker (for example on a provider config change). A restart still
+     * loses them; D14 covers durable recovery.
+     */
+    public void inheritPendingCompletions(FixWorker previous) {
+        if (previous == null || previous == this) {
+            return;
+        }
+        pendingCompletions.putAll(previous.pendingCompletions);
     }
 
     private FixTicketProcessor.Workspace workspace(WorkspaceManager manager, Instant deadline) {

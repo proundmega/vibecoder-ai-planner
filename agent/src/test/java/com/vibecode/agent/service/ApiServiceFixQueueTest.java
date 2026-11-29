@@ -6,6 +6,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -307,5 +308,31 @@ class ApiServiceFixQueueTest {
             () -> api.completeFix(42L, " ", "a".repeat(40)));
         assertThrows(IllegalArgumentException.class,
             () -> api.completeFix(42L, "req-1", " "));
+    }
+
+    @Test
+    void completeFixDistinguishesPermanentRejections() throws Exception {
+        stub("/api/v1/tickets/42/fix/complete", 409,
+            "{\"success\":false,\"error\":{\"code\":\"CONFLICT\","
+                + "\"message\":\"already completed at b\"}}");
+
+        ApiService.NonRetryableApiException conflict = assertThrows(
+            ApiService.NonRetryableApiException.class,
+            () -> api.completeFix(42L, "req-1", "a".repeat(40)));
+        assertEquals("CONFLICT", conflict.getCode());
+
+        stub("/api/v1/tickets/42/fix/complete", 500,
+            "{\"success\":false,\"error\":{\"code\":\"INTERNAL\",\"message\":\"boom\"}}");
+        IOException serverError = assertThrows(IOException.class,
+            () -> api.completeFix(42L, "req-1", "a".repeat(40)));
+        assertFalse(serverError instanceof ApiService.NonRetryableApiException,
+            "5xx stays retryable");
+
+        stub("/api/v1/tickets/42/fix/complete", 429,
+            "{\"success\":false,\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"slow down\"}}");
+        IOException rateLimited = assertThrows(IOException.class,
+            () -> api.completeFix(42L, "req-1", "a".repeat(40)));
+        assertFalse(rateLimited instanceof ApiService.NonRetryableApiException,
+            "429 stays retryable");
     }
 }

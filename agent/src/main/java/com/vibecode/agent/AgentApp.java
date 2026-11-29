@@ -805,6 +805,9 @@ public class AgentApp {
         FixWorker worker = new FixWorker(
             config, apiService, settings, githubTokenProvider, githubAccessToken,
             config.getHarnessConfig(), repoName(config));
+        // A provider refresh rebuilds the worker; keep unacknowledged
+        // completions instead of losing them with the old instance.
+        worker.inheritPendingCompletions(this.fixWorker);
         log.info("Fix worker enabled: polling the fix queue for project {}",
             config.getProjectId());
         return worker;

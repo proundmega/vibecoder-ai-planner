@@ -29,16 +29,30 @@ function requestRow(overrides = {}) {
 }
 
 function ticketRow(overrides = {}) {
-  return { id: TICKET_ID, phase: 'in_progress', status: 'in_progress', ...overrides };
+  return {
+    id: TICKET_ID,
+    phase: 'in_progress',
+    status: 'in_progress',
+    reviewed_sha: null,
+    ...overrides,
+  };
 }
 
-function fakeClient({ request = requestRow(), ticket = ticketRow(), updated } = {}) {
+function fakeClient({
+  request = requestRow(),
+  ticket = ticketRow(),
+  updated,
+  runHead = null,
+} = {}) {
   const calls = [];
   const client = {
     query: jest.fn(async (sql, params) => {
       calls.push({ sql, params });
       if (sql.includes('FROM ticket_fix_requests')) {
         return { rows: request ? [request] : [] };
+      }
+      if (sql.includes('FROM harness_runs')) {
+        return { rows: runHead ? [{ head_sha: runHead }] : [] };
       }
       if (sql.includes('FROM tickets')) {
         return { rows: ticket ? [ticket] : [] };
@@ -105,6 +119,7 @@ describe('FixCompletionService (fg-32d2a)', () => {
   it('is idempotent when the request is already completed', async () => {
     const { client, calls } = fakeClient({
       request: requestRow({ state: 'completed', claimed_by: RUNTIME_ID }),
+      ticket: ticketRow({ phase: 'review', reviewed_sha: SHA }),
     });
     useClient(client);
     const service = new FixCompletionService();
@@ -116,8 +131,58 @@ describe('FixCompletionService (fg-32d2a)', () => {
     });
 
     expect(result.alreadyCompleted).toBe(true);
+    expect(result.headSha).toBe(SHA);
     expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
     expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+  });
+
+  it('refuses a retry with a different head SHA', async () => {
+    const { client } = fakeClient({
+      request: requestRow({ state: 'completed', claimed_by: RUNTIME_ID }),
+      ticket: ticketRow({ phase: 'review', reviewed_sha: 'b'.repeat(40) }),
+    });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    })).rejects.toThrow(ConflictError);
+  });
+
+  it('refuses a head SHA that contradicts the published run evidence', async () => {
+    const { client } = fakeClient({ runHead: 'b'.repeat(40) });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    })).rejects.toThrow(ConflictError);
+  });
+
+  it('accepts a matching run head and no evidence at all', async () => {
+    const matching = fakeClient({ runHead: SHA.toUpperCase() });
+    useClient(matching.client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    });
+    expect(result.completed).toBe(true);
+
+    const missing = fakeClient();
+    useClient(missing.client);
+    const second = await new FixCompletionService().complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    });
+    expect(second.completed).toBe(true);
   });
 
   it('rejects a completion from another runtime without writing', async () => {
@@ -169,7 +234,8 @@ describe('FixCompletionService (fg-32d2a)', () => {
     await service.complete(TICKET_ID, { runtimeId: RUNTIME_ID, headSha: SHA });
 
     const lookup = calls.find(call => call.sql.includes('FROM ticket_fix_requests'));
-    expect(lookup.sql).toContain("state IN ('claimed', 'fixing', 'completed')");
+    expect(lookup.sql).toContain("state IN ('claimed', 'fixing')");
+    expect(lookup.sql).not.toContain("'completed'");
     expect(lookup.params).toEqual([TICKET_ID]);
   });
 

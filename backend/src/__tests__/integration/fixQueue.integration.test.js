@@ -325,6 +325,22 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
         runtimeId: other, headSha, requestId: claimed.request.id,
       })).rejects.toThrow('not owned by this runtime');
 
+      // Recorded publish evidence is authoritative: a contradicting head is
+      // refused, and the matching one is accepted.
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose, fix_request_id)
+         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'fix', $5)`,
+        [fixture.ticketId, owner, SHA, 'b'.repeat(40), claimed.request.id]
+      );
+      await expect(FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: owner, headSha, requestId: claimed.request.id,
+      })).rejects.toThrow('does not match the published fix run head');
+      await global.db.query(
+        `UPDATE harness_runs SET head_sha = $2 WHERE fix_request_id = $1`,
+        [claimed.request.id, headSha]
+      );
+
       const result = await FixCompletionService.complete(fixture.ticketId, {
         runtimeId: owner, headSha, requestId: claimed.request.id, summary: 'done',
       });
