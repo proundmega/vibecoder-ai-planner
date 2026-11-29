@@ -129,7 +129,9 @@ Ticket fields:
    - `phase=human_approval`: no-op (idempotent);
    - any other phase: fail closed, post an error and leave the ticket for a human; do not attempt an invalid transition;
    - set `review_state=escalated`, fix request `escalated`, and write each transition to the phase history.
-6. **Failure routing (FR12):** `fix/fail` increments attempts, clears the lease, and resets the request to `queued` with `next_attempt_at` exponential backoff (for example `min(2^attempts × 60s, 1h)`) while `attempts < FIX_MAX_ATTEMPTS` (default **3**), setting `review_state=changes_requested` so the UI does not show `fixing` while queued. At the limit it sets `failed` and `review_state=fix_failed`, then escalates via step 5, which sets `review_state=escalated`. A ticket is never left in `in_progress` with no claimable queue entry or lease.
+6. **Failure routing (FR12):** `fix/fail` increments attempts, clears the lease, and resets the request to `queued` with `next_attempt_at` exponential backoff `min(2^(attempts-1) × 60s, 1h)` while `attempts < FIX_MAX_ATTEMPTS` (default **3**, env range 1..10), setting `review_state=changes_requested` so the UI does not show `fixing` while queued. At the limit it sets `failed` and `review_state=fix_failed`, then escalates via step 5, which sets `review_state=escalated`. A ticket is never left in `in_progress` with no claimable queue entry or lease. The caller must own the **live** claim (`lease_expires_at > NOW()`); an expired claim is reclaimable and must not consume an attempt. A retry after a lost response is a 4xx, not a second attempt. If the ticket left `in_progress` while the fix ran, the request is terminated (`failed`, `reason=ticket_not_in_progress`) without a phase write, because a queued request on a non-executing ticket would never be listed.
+
+The queue lists both due `queued` rows and lease-expired `claimed`/`fixing` rows, so a crash or a lost `fix/fail` call cannot leave a request invisible: the next poll reclaims it (with the `fix.lease_reclaimed` audit). The worker also keeps failed `fix/fail` calls (5xx/network) in memory and retries them before polling; a 4xx is terminal.
 
 The build agent polls `status=backlog` only, so fix work needs its own queue and must not be picked up by the normal backlog loop.
 
@@ -482,8 +484,9 @@ The agent retries a 5xx/network failure each poll cycle and drops a `4xx`
 permanently (a `409` cannot start succeeding by itself). Pending completions
 survive a worker rebuild (provider refresh) in memory; a process restart is
 still lost, so durable recovery from the latest run is deferred (D14).
-fg-32d2b must supersede a pending completion for the same request when a new
-attempt starts, so an older attempt's head cannot complete first. The in-process "completed" guard is removed because a
+A new attempt supersedes a pending completion for the same request
+(`FixWorker` drops it before the run), so an older attempt's head cannot
+complete first. The in-process "completed" guard is removed because a
 successful completion takes the ticket out of the queue (D10).
 
 ## Reviewer changes

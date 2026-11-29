@@ -109,4 +109,26 @@ router.post(
   }
 );
 
+// fg-32d2b: a failed fix attempt is requeued with backoff or escalated.
+router.post(
+  '/tickets/:ticketId/fix/fail',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker'),
+  requireRuntimeIdentity,
+  async (req, res, next) => {
+    try {
+      const result = await FixQueueService.fail(req.params.ticketId, {
+        runtimeId: req.runtime.id,
+        requestId: req.body?.request_id ?? req.body?.requestId,
+        error: req.body?.error,
+      });
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 module.exports = router;

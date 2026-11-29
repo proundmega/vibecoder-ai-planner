@@ -21,9 +21,9 @@
 - [ ] Add the human JWT path (`TICKET_STATUS_CHANGE`) and normalize `metadata.reason` / `metadata.feedback`
 - [ ] Set max rounds (2 fix rounds after round 0), `FIX_MAX_ATTEMPTS` (default 3) and the no-progress rule
 - [x] Propagate `FIX_WORKER_ENABLED` and `FIX_*` through `AgentConfig`, `agent/.env.example`, `agent/README.md` and `agent/docker-compose.yml` (PoolManager was removed in fg-54, so there is no API-side allowlist to update)
-- [ ] Implement phase-aware escalation (`review -> human_approval`, `in_progress -> review -> human_approval`, no-op in `human_approval`) and phase-history audit
+- [x] Implement phase-aware escalation (`review -> human_approval`, `in_progress -> review -> human_approval`, no-op in `human_approval`) and phase-history audit (fg-32d2b covers the attempt-limit path; the reviewer/human `fix/escalate` route remains for fg-32d1)
 - [ ] Resolve `reviewed_sha` for manual requests (latest completed attempt, else PR head) and include `feedback` in the fix prompt
-- [ ] Make `fix/fail` reset to `queued` with `next_attempt_at` backoff; select only due queued rows; escalate at `FIX_MAX_ATTEMPTS`
+- [x] Make `fix/fail` reset to `queued` with `next_attempt_at` backoff; select only due queued rows; escalate at `FIX_MAX_ATTEMPTS` (fg-32d2b: `FixQueueService.fail`, unit + real-Postgres coverage)
 - [ ] Keep the `review_state` cache consistent: `changes_requested` on requeue, `fixing` on claim, `fix_failed`/`escalated` on termination
 - [ ] Add `FIX_WORKER_ENABLED` wiring for `FixTicketProcessor` on the worker runtime (option 1: shared identity; a dedicated fixer identity is deferred)
 - [ ] Add `WorkspaceManager` support for checking out an existing PR branch pinned to `reviewed_sha`

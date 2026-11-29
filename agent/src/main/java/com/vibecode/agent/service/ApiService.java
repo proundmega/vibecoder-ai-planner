@@ -836,6 +836,40 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
+     * Record a failed fix attempt (fg-32d2b). The backend requeues with
+     * backoff or escalates at the attempt limit; a retry after a lost response
+     * is a conflict, so a rejection is terminal for the caller.
+     */
+    public Map<String, Object> failFix(
+        long ticketId,
+        String requestId,
+        String error
+    ) throws IOException {
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("requestId is required to fail a fix");
+        }
+        Map<String, Object> body = new HashMap<>();
+        body.put("requestId", requestId);
+        if (error != null && !error.isBlank()) {
+            body.put("error", error);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            baseUrl + "/tickets/" + ticketId + "/fix/fail",
+            body,
+            new TypeReference<ApiResponse<Map<String, Object>>>() {}
+        );
+        if (response.hasError()) {
+            String code = response.getError() == null ? null : response.getError().getCode();
+            String message = "Failed to record the fix failure: " + response.getError();
+            if (isPermanentErrorCode(code)) {
+                throw new NonRetryableApiException(code, message);
+            }
+            throw new IOException(message);
+        }
+        return response.getData();
+    }
+
+    /**
      * Workspace paths protected by a running run or an unexpired lease.
      * Workspace cleanup must fail closed when this call fails.
      */

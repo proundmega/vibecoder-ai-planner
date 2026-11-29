@@ -18,6 +18,7 @@ jest.mock('../services/FixQueueService', () => ({
   listQueue: jest.fn(),
   claim: jest.fn(),
   renew: jest.fn(),
+  fail: jest.fn(),
 }));
 
 jest.mock('../services/FixCompletionService', () => ({
@@ -218,6 +219,45 @@ describe('fix queue/claim/renew routes (fg-32b1)', () => {
       .send({ headSha: 'a'.repeat(40) });
 
     expect(response.statusCode).toBe(409);
+    expect(response.body.success).toBe(false);
+  });
+
+  it('records a failed fix for the authenticated runtime', async () => {
+    mockRuntime();
+    FixQueueService.fail.mockResolvedValue({
+      attempts: 1,
+      requeued: true,
+      escalated: false,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/fail')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ requestId: 'req-1', error: 'verification failed' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.requeued).toBe(true);
+    expect(FixQueueService.fail).toHaveBeenCalledWith('42', {
+      runtimeId: 3,
+      requestId: 'req-1',
+      error: 'verification failed',
+    });
+  });
+
+  it('maps a fail ownership conflict to 403', async () => {
+    mockRuntime();
+    const { ForbiddenError } = require('../errors/HttpError');
+    FixQueueService.fail.mockRejectedValue(
+      new ForbiddenError('Fix request is not owned by this runtime'));
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/fail')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ requestId: 'req-1', error: 'boom' });
+
+    expect(response.statusCode).toBe(403);
     expect(response.body.success).toBe(false);
   });
 });

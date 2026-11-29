@@ -807,7 +807,7 @@ public class AgentApp {
             config.getHarnessConfig(), repoName(config));
         // A provider refresh rebuilds the worker; keep unacknowledged
         // completions instead of losing them with the old instance.
-        worker.inheritPendingCompletions(this.fixWorker);
+        worker.inheritPendingState(this.fixWorker);
         log.info("Fix worker enabled: polling the fix queue for project {}",
             config.getProjectId());
         return worker;

@@ -210,3 +210,212 @@ describe('FixQueueService (fg-32b1)', () => {
     expect(transaction).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('FixQueueService.fail (fg-32d2b)', () => {
+  const originalMax = process.env.FIX_MAX_ATTEMPTS;
+
+  afterEach(() => {
+    if (originalMax === undefined) delete process.env.FIX_MAX_ATTEMPTS;
+    else process.env.FIX_MAX_ATTEMPTS = originalMax;
+  });
+
+  function failClient({ request = requestRow({
+    state: 'fixing',
+    claimed_by: RUNTIME_ID,
+    attempts: 0,
+    lease_live: true,
+  }), ticket = { id: TICKET_ID, phase: 'in_progress', status: 'in_progress' } } = {}) {
+    const calls = [];
+    const client = {
+      query: jest.fn(async (sql, params) => {
+        calls.push({ sql, params });
+        if (sql.includes('FROM ticket_fix_requests')) {
+          return { rows: request ? [request] : [] };
+        }
+        if (sql.includes('FROM tickets')) {
+          return { rows: ticket ? [ticket] : [] };
+        }
+        if (sql.includes('UPDATE ticket_fix_requests')) {
+          return { rows: [{ ...request, ...(params && params.length ? {} : {}) }] };
+        }
+        if (sql.includes('UPDATE tickets') || sql.includes('INSERT INTO ticket_phases')) {
+          return { rows: [] };
+        }
+        throw new Error(`unexpected SQL: ${sql}`);
+      }),
+    };
+    return { client, calls };
+  }
+
+  function useClient(client) {
+    transaction.mockImplementation(async (fn) => fn(client));
+  }
+
+  it('requeues with backoff below the attempt limit', async () => {
+    const { client, calls } = failClient();
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'verification failed',
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: true,
+      escalated: false,
+      backoffSeconds: 60,
+    });
+    const update = calls.find(call =>
+      call.sql.includes('UPDATE ticket_fix_requests') && call.sql.includes("state = 'queued'"));
+    expect(update.params.slice(0, 4)).toEqual([REQUEST_ID, 1, 60, 'verification failed']);
+    const ticketUpdate = calls.find(call =>
+      call.sql.includes('UPDATE tickets') && call.sql.includes("changes_requested"));
+    expect(ticketUpdate.params).toEqual([TICKET_ID]);
+    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+  });
+
+  it('doubles the backoff and caps it at an hour', async () => {
+    const service = new FixQueueService();
+
+    const second = failClient({ request: requestRow({
+      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 1, lease_live: true,
+    }) });
+    useClient(second.client);
+    const secondResult = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
+    expect(secondResult.backoffSeconds).toBe(120);
+
+    const nearCap = failClient({ request: requestRow({
+      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 8, lease_live: true,
+    }) });
+    useClient(nearCap.client);
+    process.env.FIX_MAX_ATTEMPTS = '10';
+    const capped = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
+    expect(capped.backoffSeconds).toBe(3600);
+  });
+
+  it('escalates in_progress -> review -> human_approval at the limit', async () => {
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2, lease_live: true,
+      }),
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'third failure',
+    });
+
+    expect(result).toMatchObject({ attempts: 3, requeued: false, escalated: true });
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE ticket_fix_requests') && call.sql.includes("state = 'failed'")))
+      .toBe(true);
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE ticket_fix_requests') && call.sql.includes("state = 'escalated'")))
+      .toBe(true);
+    const history = calls.filter(call => call.sql.includes('INSERT INTO ticket_phases'));
+    expect(history.map(call => [call.params[1], call.params[2]])).toEqual([
+      ['in_progress', 'review'],
+      ['review', 'human_approval'],
+    ]);
+    expect(JSON.parse(history[0].params[5])).toMatchObject({
+      reason: 'fix_attempts_exhausted',
+      attempts: 3,
+    });
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'")))
+      .toBe(true);
+  });
+
+  it('terminates without a phase change when the ticket is already human_approval', async () => {
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2, lease_live: true,
+      }),
+      ticket: { id: TICKET_ID, phase: 'human_approval', status: 'review' },
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
+
+    expect(result).toMatchObject({
+      failed: true, requeued: false, escalated: false,
+      reason: 'ticket_not_in_progress',
+    });
+    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
+  });
+
+  it('refuses another runtime and an expired claim', async () => {
+    const other = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: 99, attempts: 0, lease_live: true,
+      }),
+    });
+    useClient(other.client);
+    const service = new FixQueueService();
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
+      .rejects.toThrow('not owned by this runtime');
+
+    const expired = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 0, lease_live: false,
+      }),
+    });
+    useClient(expired.client);
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
+      .rejects.toThrow('Fix lease has expired');
+    expect(expired.calls.some(call => call.sql.includes('UPDATE ticket_fix_requests')))
+      .toBe(false);
+  });
+
+  it('terminates the request when the ticket left execution', async () => {
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 1, lease_live: true,
+      }),
+      ticket: { id: TICKET_ID, phase: 'review', status: 'review' },
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      requeued: false,
+      escalated: false,
+      failed: true,
+      reason: 'ticket_not_in_progress',
+    });
+    const update = calls.find(call => call.sql.includes('UPDATE ticket_fix_requests'));
+    expect(update.sql).toContain("state = 'failed'");
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE tickets') || call.sql.includes('INSERT INTO ticket_phases')))
+      .toBe(false);
+  });
+
+  it('reports a missing request and validates the env/body', async () => {
+    const missing = failClient({ request: null });
+    useClient(missing.client);
+    const service = new FixQueueService();
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
+      .rejects.toThrow('No fix request to fail');
+
+    process.env.FIX_MAX_ATTEMPTS = '0';
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
+      .rejects.toThrow('FIX_MAX_ATTEMPTS');
+
+    delete process.env.FIX_MAX_ATTEMPTS;
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID, requestId: 'req-1' }))
+      .rejects.toThrow('requestId must be a UUID');
+    await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID, error: 'x'.repeat(8193) }))
+      .rejects.toThrow('error exceeds');
+  });
+});
