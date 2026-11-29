@@ -1,14 +1,14 @@
 ---
 id: "fg-62"
 title: "Permission-Aware Git Settings"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
 created: "2026-11-29"
 updated: "2026-11-29"
-pr: null
-branch: null
+pr: 294
+branch: "feat/fg-62-git-permission-ui"
 depends_on: ["fg-57"]
 ---
 
@@ -60,7 +60,7 @@ project ownership before fetching and shows an explicit read-only notice.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this suite | ☑ |
-| Implementation completed | `099908e` | ☑ |
+| Implementation completed | `099908e` (PR #294, in review) | ☑ |
 | Verification results | `03` Results (frontend 71/624, backend 175/2206, contract 39) | ☑ |
 
 ## Deferred register (canonical)
