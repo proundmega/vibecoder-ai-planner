@@ -52,6 +52,11 @@ public final class FixWorker {
 
     interface EnvironmentFactory {
         Environment create(Path repoDir) throws IOException;
+
+        default Environment create(Path repoDir, Path cacheRoot, RepoProfileSnapshot profile)
+            throws IOException {
+            return create(repoDir);
+        }
     }
 
     interface HarnessFactory {
@@ -77,6 +82,7 @@ public final class FixWorker {
     private final String githubToken;
     private final GitHubTokenSource tokenSource;
     private final PlanningDocFetcher planningDocs;
+    private final RepoProfileSource repoProfileSource;
     private final VerificationRunner verification;
     private final PublishingGuard publishingGuard;
     private final SecretLeakGuard secretLeakGuard;
@@ -111,6 +117,7 @@ public final class FixWorker {
             defaultWorkspaces(config, tokenSource, githubToken, repoName),
             defaultEnvironments(config, harnessConfig),
             (tempDir, bridge) -> new OpenCodeClient(harnessConfig, provider, tempDir, bridge),
+            new RepoProfileFetcher(api, config),
             Clock.systemUTC()
         );
     }
@@ -132,6 +139,29 @@ public final class FixWorker {
         HarnessFactory harnesses,
         Clock clock
     ) {
+        this(config, api, provider, harnessConfig, repoName, githubToken, tokenSource,
+            planningDocs, verification, publishingGuard, secretLeakGuard, workspaces,
+            environments, harnesses, () -> null, clock);
+    }
+
+    FixWorker(
+        AgentConfig config,
+        ApiService api,
+        ProviderSettings provider,
+        HarnessConfig harnessConfig,
+        String repoName,
+        String githubToken,
+        GitHubTokenSource tokenSource,
+        PlanningDocFetcher planningDocs,
+        VerificationRunner verification,
+        PublishingGuard publishingGuard,
+        SecretLeakGuard secretLeakGuard,
+        WorkspaceFactory workspaces,
+        EnvironmentFactory environments,
+        HarnessFactory harnesses,
+        RepoProfileSource repoProfileSource,
+        Clock clock
+    ) {
         if (config == null || api == null || harnessConfig == null) {
             throw new IllegalArgumentException("config, api and harness config are required");
         }
@@ -144,6 +174,7 @@ public final class FixWorker {
         this.githubToken = githubToken;
         this.tokenSource = tokenSource;
         this.planningDocs = planningDocs == null ? new PlanningDocFetcher(api, config) : planningDocs;
+        this.repoProfileSource = repoProfileSource == null ? () -> null : repoProfileSource;
         this.verification = verification == null ? new VerificationRunner(harnessConfig) : verification;
         this.publishingGuard = publishingGuard == null
             ? new PublishingGuard(harnessConfig.protectedPaths())
@@ -200,6 +231,20 @@ public final class FixWorker {
                 log.warn("Fix queue row has no ticket id: {}", entry);
                 return 0;
             }
+            // Fetch before claiming so an invalid profile cannot strand a
+            // claimed request. A transient failure keeps autodetection.
+            RepoProfileSnapshot profile;
+            try {
+                profile = repoProfileSource.fetch();
+            } catch (IOException error) {
+                log.warn("Could not fetch the repo profile for the fix; "
+                    + "using autodetection: {}", error.getMessage());
+                profile = null;
+            } catch (IllegalArgumentException error) {
+                log.warn("Active repo profile is invalid; skipping this fix cycle: {}",
+                    error.getMessage());
+                return 0;
+            }
             Map<String, Object> claimData = api.claimFix(ticketId, config.getFixLeaseSeconds());
             if (claimData == null) {
                 log.info("Fix request for ticket {} is already leased by another runtime", ticketId);
@@ -228,15 +273,20 @@ public final class FixWorker {
                     + "waiting for completion", requestId, ticketId);
                 return 0;
             }
-            return attempt(entry, request) ? 1 : 0;
+            return attempt(entry, request, profile) ? 1 : 0;
         } catch (IOException | RuntimeException error) {
             log.warn("Fix queue cycle failed: {}", safe(error));
             return 0;
         }
     }
 
-    private boolean attempt(Map<String, Object> entry, Map<String, Object> request) {
+    private boolean attempt(
+        Map<String, Object> entry,
+        Map<String, Object> request,
+        RepoProfileSnapshot profileSnapshot
+    ) {
         long ticketId = longValue(request.get("ticket_id"));
+        RepoProfile profile = profileSnapshot == null ? null : profileSnapshot.profile();
         String requestId = string(request.get("id"));
         String branch = string(request.get("branch"));
         String reviewedSha = string(request.get("reviewed_sha"));
@@ -259,8 +309,8 @@ public final class FixWorker {
             FixTicketProcessor processor = new FixTicketProcessor(
                 workspace(workspace, deadline),
                 new PromptBuilder(),
-                harness(workspace, environment, deadline),
-                verify(workspace, environment),
+                harness(workspace, environment, deadline, profileSnapshot, profile),
+                verify(workspace, environment, profile),
                 publish(workspace),
                 journal(workspace, ticketId, requestId, attempt),
                 clock,
@@ -327,14 +377,18 @@ public final class FixWorker {
     private FixTicketProcessor.Harness harness(
         WorkspaceManager manager,
         Environment[] reference,
-        Instant deadline
+        Instant deadline,
+        RepoProfileSnapshot profileSnapshot,
+        RepoProfile profile
     ) {
         return (root, title, prompt) -> {
-            Environment environment = environments.create(manager.getRepoDir());
+            Environment environment = environments.create(
+                manager.getRepoDir(), manager.getCacheDir(), profileSnapshot);
             reference[0] = environment;
-            List<String> install = verification.resolveInstallCommands(manager.getRepoDir());
+            List<String> install = installCommands(profile, manager.getRepoDir());
             if (!install.isEmpty()) {
-                List<VerificationResult> results = environment.run(install, installTimeout(deadline));
+                List<VerificationResult> results =
+                    environment.run(install, installTimeout(deadline, profile));
                 VerificationResult failure = firstFailure(results);
                 if (failure != null) {
                     throw new IOException("dependency install failed: " + failure.command()
@@ -357,7 +411,11 @@ public final class FixWorker {
         };
     }
 
-    private FixTicketProcessor.Verification verify(WorkspaceManager manager, Environment[] reference) {
+    private FixTicketProcessor.Verification verify(
+        WorkspaceManager manager,
+        Environment[] reference,
+        RepoProfile profile
+    ) {
         return (root, timeout) -> {
             Environment environment = reference[0];
             if (environment == null) {
@@ -365,16 +423,16 @@ public final class FixWorker {
             }
             // The model may have added a dependency while fixing. Install again
             // after the prompt so verification runs against the updated tree.
-            List<String> install = verification.resolveInstallCommands(manager.getRepoDir());
+            List<String> install = installCommands(profile, manager.getRepoDir());
             if (!install.isEmpty()) {
                 log.info("Re-installing dependencies after the fix before verification");
                 Instant installStarted = clock.instant();
                 List<VerificationResult> installResults =
-                    environment.run(install, installTimeout(timeout));
-                VerificationResult installFailure = firstFailure(installResults);
-                if (installFailure != null) {
+                    environment.run(install, installTimeout(timeout, profile));
+                VerificationResult failure = firstFailure(installResults);
+                if (failure != null) {
                     log.warn("Post-fix dependency install failed: {} exited {}",
-                        installFailure.command(), installFailure.exitCode());
+                        failure.command(), failure.exitCode());
                     return false;
                 }
                 timeout = timeout.minus(Duration.between(installStarted, clock.instant()));
@@ -383,7 +441,13 @@ public final class FixWorker {
                     return false;
                 }
             }
-            List<String> commands = verification.resolveCommands(manager.getRepoDir());
+            if (profile != null) {
+                Duration cap = Duration.ofMinutes(profile.timeouts().verifyMinutes());
+                if (timeout.compareTo(cap) > 0) {
+                    timeout = cap;
+                }
+            }
+            List<String> commands = verifyCommands(profile, manager.getRepoDir());
             if (commands.isEmpty()) {
                 log.error("No verification commands were detected for the fix; refusing to publish");
                 return false;
@@ -579,13 +643,29 @@ public final class FixWorker {
         return ticket;
     }
 
-    private Duration installTimeout(Instant deadline) {
-        Duration left = remaining(deadline);
-        return installTimeout(left);
+    private List<String> installCommands(RepoProfile profile, Path repoDir) throws IOException {
+        if (profile != null && !profile.setup().isEmpty()) {
+            return profile.setup();
+        }
+        return verification.resolveInstallCommands(repoDir);
     }
 
-    private static Duration installTimeout(Duration remaining) {
-        return remaining.compareTo(INSTALL_TIMEOUT) < 0 ? remaining : INSTALL_TIMEOUT;
+    private List<String> verifyCommands(RepoProfile profile, Path repoDir) throws IOException {
+        if (profile != null && !profile.verify().isEmpty()) {
+            return profile.verify();
+        }
+        return verification.resolveCommands(repoDir);
+    }
+
+    private Duration installTimeout(Instant deadline, RepoProfile profile) {
+        return installTimeout(remaining(deadline), profile);
+    }
+
+    private static Duration installTimeout(Duration remaining, RepoProfile profile) {
+        Duration cap = profile == null
+            ? INSTALL_TIMEOUT
+            : Duration.ofMinutes(profile.timeouts().setupMinutes());
+        return remaining.compareTo(cap) < 0 ? remaining : cap;
     }
 
     private Duration terminalTimeout(Instant deadline) {
@@ -648,7 +728,27 @@ public final class FixWorker {
             : config.getSandboxConfig();
         SandboxRunner runner = SandboxRunnerFactory.create(sandboxConfig);
         VerificationRunner verification = new VerificationRunner(harnessConfig);
-        return repoDir -> DockerEnvironment.open(runner, sandboxConfig, repoDir, verification);
+        return new EnvironmentFactory() {
+            @Override
+            public Environment create(Path repoDir) throws IOException {
+                return create(repoDir, null, null);
+            }
+
+            @Override
+            public Environment create(
+                Path repoDir,
+                Path cacheRoot,
+                RepoProfileSnapshot profile
+            ) throws IOException {
+                SandboxConfig effective = sandboxConfig;
+                if (profile != null) {
+                    effective = sandboxConfig.withRepoProfile(
+                        profile.profile(), config.getProjectId(), profile.version(),
+                        repoDir, cacheRoot);
+                }
+                return DockerEnvironment.open(runner, effective, repoDir, verification);
+            }
+        };
     }
 
     private static final class DockerEnvironment implements Environment {

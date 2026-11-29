@@ -109,12 +109,17 @@ class FixWorkerTest {
     }
 
     private FixWorker worker() {
+        return worker(() -> null);
+    }
+
+    private FixWorker worker(RepoProfileSource repoProfileSource) {
         return new FixWorker(
             config, api, null, harnessConfig, "repo", null, null,
             planningDocs, verification, publishingGuard, secretLeakGuard,
             () -> workspace,
             repoDir -> environment,
             (tempDir, bridge) -> harness,
+            repoProfileSource,
             clock
         );
     }
@@ -138,6 +143,20 @@ class FixWorkerTest {
                 "message", "Dropped scope",
                 "suggestion", "Restore the filter")))
         );
+    }
+
+    private RepoProfileSnapshot profileSnapshot() {
+        RepoProfile profile = mock(RepoProfile.class);
+        when(profile.setup()).thenReturn(List.of("profile-install"));
+        when(profile.verify()).thenReturn(List.of("profile-test"));
+        RepoProfile.Timeouts timeouts = mock(RepoProfile.Timeouts.class);
+        when(timeouts.setupMinutes()).thenReturn(7);
+        when(timeouts.verifyMinutes()).thenReturn(11);
+        when(profile.timeouts()).thenReturn(timeouts);
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(snapshot.version()).thenReturn(3);
+        return snapshot;
     }
 
     private Map<String, Object> claimData(boolean claimed) {
@@ -243,6 +262,50 @@ class FixWorkerTest {
         assertEquals(List.of("npm ci"), environment.reinstallCommands,
             "dependencies are installed again after the model may have changed them");
         assertEquals(List.of("npm test"), environment.verificationCommands);
+    }
+
+    @Test
+    void usesTheActiveRepoProfileCommandsForTheFix() throws Exception {
+        due(entry());
+
+        assertEquals(1, worker(() -> profileSnapshot()).pollOnce());
+
+        assertEquals(List.of(
+            List.of("profile-install"),
+            List.of("profile-install"),
+            List.of("profile-test")), environment.runs);
+        assertEquals(List.of(
+            Duration.ofMinutes(7),
+            Duration.ofMinutes(7),
+            Duration.ofMinutes(11)), environment.timeouts);
+        verify(api, never()).getRepoProfile(anyString());
+    }
+
+    @Test
+    void fallsBackToAutodetectionWhenTheRepoProfileFetchFails() throws Exception {
+        due(entry());
+        RepoProfileSource failing = () -> {
+            throw new IOException("backend down");
+        };
+
+        assertEquals(1, worker(failing).pollOnce());
+
+        assertEquals(List.of(
+            List.of("npm ci"),
+            List.of("npm ci"),
+            List.of("npm test")), environment.runs);
+    }
+
+    @Test
+    void skipsTheCycleWhenTheRepoProfileIsInvalid() throws Exception {
+        due(entry());
+        RepoProfileSource invalid = () -> {
+            throw new IllegalArgumentException("invalid profile");
+        };
+
+        assertEquals(0, worker(invalid).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
     }
 
     @Test
@@ -386,6 +449,8 @@ class FixWorkerTest {
         private final List<String> installCommands = new ArrayList<>();
         private final List<String> reinstallCommands = new ArrayList<>();
         private final List<String> verificationCommands = new ArrayList<>();
+        private final List<List<String>> runs = new ArrayList<>();
+        private final List<Duration> timeouts = new ArrayList<>();
         private boolean closed;
 
         @Override
@@ -395,6 +460,8 @@ class FixWorkerTest {
 
         @Override
         public List<VerificationResult> run(List<String> commands, Duration timeout) {
+            runs.add(List.copyOf(commands));
+            timeouts.add(timeout);
             if (commands.equals(List.of("npm ci"))) {
                 if (installCommands.isEmpty()) {
                     installCommands.addAll(commands);
