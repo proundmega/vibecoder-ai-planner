@@ -351,17 +351,27 @@ it, and runs `FixTicketProcessor` with the production adapters:
 
 - `Workspace` → `WorkspaceManager.cloneExistingBranch(repoUrl, branch,
   reviewed_sha)`;
-- `Harness` → sandbox + `SandboxBashBridge`, dependency install, then one
+- `Repo profile` → the active fg-39 profile supplies the sandbox image,
+  services, caches, environment, setup/verify commands and timeouts, and the
+  run records its id/version. A missing or transiently unavailable profile
+  falls back to autodetection; an invalid profile, a profile whose `repo_url`
+  does not match the configured repository, an mTLS profile, or a profile whose
+  sandbox cannot be prepared against the planned workspace skips the cycle
+  before the request is claimed (fg-32-d12; mTLS is D15). The per-lockfile cache
+  generation is only prepared after clone, so an environment-open failure at
+  that point remains a runtime failure until fg-32d2 adds release/requeue (D16);
+- `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits
   files through the bridge;
-- `Verification` → `VerificationRunner` through the same sandbox, refusing to
-  publish when no command was detected;
+- `Verification` → profile verify commands through the same sandbox, with
+  profile timeouts, refusing to publish when no command was detected;
 - `Publisher` → `stageFreshDiff`, `PublishingGuard`, `SecretLeakGuard`,
   `commitStaged` (new: commit without pushing) and `publishFastForward`; one
   retry resolves a `possibly_published` failure by re-reading the remote;
-- `Journal` → `renewFix`, `startFixHarnessRun` (`purpose=fix`), then
-  `recordHarnessPublish` plus `finishHarnessRun`, carrying the head SHA.
+- `Journal` → `renewFix`, `startFixHarnessRun` (`purpose=fix` with the
+  profile id/version), then `recordHarnessPublish` plus `finishHarnessRun`,
+  carrying the head SHA.
 
 `FIX_WORKER_ENABLED` is only honoured on a worker runtime with
 `SANDBOX_MODE=docker`; otherwise the cycle logs once and does nothing. The
