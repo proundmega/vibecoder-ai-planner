@@ -46,8 +46,8 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | none blocking; non-blocking: qualify the page-2 reuse as Forgejo-only and add GitLab/review cap coverage | Added the cap tests (`f975c6c`) and qualified the PR/`03` wording (`b570b7e`) | passed; merged as `080eb34` (#287) |
-| 1 | closeout reviewer | Review record was blank while the suite was done | Recorded round 0 and the #287 merge evidence | this PR (#289) |
+| 0 | primary | Blocking: `Plan merged` was checked while the PR was still `in_review`. Non-blocking: qualify the page-2 reuse as Forgejo-only and add GitLab/review cap coverage. | `Plan merged` became true when #287 merged as `080eb34`; no code change. Added the cap tests (`f975c6c`) and qualified the PR/`03` wording (`b570b7e`). | passed; merged as `080eb34` (#287) |
+| 1 | closeout reviewer | Review record was blank while the suite was done. | Recorded round 0, including the Plan-merged finding and its #287 merge resolution. | this PR (#289) |
 
 ## Results
 
