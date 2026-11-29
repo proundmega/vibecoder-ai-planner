@@ -63,4 +63,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-11-29 | `81da3c9` | backend 2293; real PG 41; agent 1288 (10 skipped) | Base-branch resolution (FR1). `BaseBranchResolver` resolves active repo profile > `projects.base_branch` > repository default > `main`, skipping invalid legacy values and reporting the source. Migration 068 adds the project override (exposed by `PUT /projects/:id`), branch/review creation and agent credentials use the resolver, new/generated profiles default from it, and `GET /git/:projectId/base-branch` serves it to the agent. When no profile is active the agent fetches the resolved branch and uses it for the clone and PR base, falling back to `main` on a backend failure. Mergeability (FR2) follows as fg-36a2. |
