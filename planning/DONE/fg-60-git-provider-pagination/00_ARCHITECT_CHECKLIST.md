@@ -76,4 +76,4 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Page cap | 20 / 50 / configurable | 50 (2,500 branches/PRs at the provider page size) | |
+| 1 | Page cap | 20 / 50 / configurable | 50 (2,500 Forgejo / 5,000 GitLab items) | Answered 2026-11-29: 50 pages; a configurable knob stays in D1 |
