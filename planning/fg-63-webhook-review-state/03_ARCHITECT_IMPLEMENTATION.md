@@ -44,7 +44,6 @@ FR6 stays open until phase C; A/B1/B2 ship the `pr_state` path and audit only.
 | `backend/src/utils/envValidation.js` | MODIFY | B2 | Validate the boolean and URL env values |
 | `backend/src/services/NotificationService.js` | MODIFY | C | `git_review` type and `createForGitEvent` |
 | `backend/src/__tests__/gitWebhookMigrations.test.js` | CREATE | A/C | Table/columns, notification check and non-destructive rollback |
-| `agent/docker-compose.sandbox.yml` | — | — | Not touched |
 
 ## Verification matrix (canonical)
 
