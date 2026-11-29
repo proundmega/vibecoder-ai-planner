@@ -187,6 +187,11 @@ describe('sandbox compose wiring', () => {
     }
   });
 
+  rendered('forwards the fix worker settings to the supervisor', (rootConfig, hostConfig) => {
+    expect(hostConfig.services.supervisor.environment.FIX_WORKER_ENABLED).toBe('false');
+    expect(hostConfig.services.supervisor.environment.FIX_MAX_DURATION_MINUTES).toBe('30');
+  });
+
   rendered('keeps standalone host mode off the proxy network', (rootConfig, hostConfig) => {
     const service = hostConfig.services.supervisor;
     expect(service.environment.SANDBOX_MODE).toBe('host');

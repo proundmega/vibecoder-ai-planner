@@ -179,9 +179,7 @@ public final class FixWorker {
                 + "fix requests cannot be listed");
             return 0;
         }
-        SandboxConfig sandboxConfig = config.getSandboxConfig() == null
-            ? SandboxConfig.defaults()
-            : config.getSandboxConfig();
+        SandboxConfig sandboxConfig = sandboxConfig();
         if (!sandboxConfig.isDocker()) {
             warnOnce("sandbox", "FIX_WORKER_ENABLED requires SANDBOX_MODE=docker: the fix "
                 + "session edits files through the sandbox bridge and host mode denies it");
@@ -223,6 +221,9 @@ public final class FixWorker {
                 // is still running or already finished. Re-running it would
                 // burn a model run on a branch that no longer matches
                 // reviewed_sha. Completion bookkeeping is fg-32d2.
+                // D10: completedRequests is in-process only and is lost on a
+                // restart. The backend lease and the fast-forward publish are
+                // the durable guards until fix/complete lands in fg-32d2.
                 log.info("Fix request {} for ticket {} is already held by this runtime; "
                     + "waiting for completion", requestId, ticketId);
                 return 0;
@@ -252,23 +253,34 @@ public final class FixWorker {
 
         WorkspaceManager workspace = workspaces.create();
         Environment[] environment = new Environment[1];
+        SandboxConfig sandboxConfig = sandboxConfig();
         try {
             workspace.setWorkspaceKey(String.valueOf(ticketId));
             FixTicketProcessor processor = new FixTicketProcessor(
                 workspace(workspace, deadline),
+                new PromptBuilder(),
                 harness(workspace, environment, deadline),
                 verify(workspace, environment),
                 publish(workspace),
                 journal(workspace, ticketId, requestId, attempt),
                 clock,
-                remaining(deadline)
+                remaining(deadline),
+                true,
+                sandboxConfig.networkEnabled()
             );
             FixTicketProcessor.Outcome outcome = processor.process(ticket, claim);
             switch (outcome.status()) {
                 case DONE -> {
                     completedRequests.add(requestId);
-                    log.info("Fix attempt for ticket {} published {} ({} ms)",
-                        ticketId, outcome.headSha(), outcome.durationMs());
+                    if (outcome.reason() == null || outcome.reason().isBlank()) {
+                        log.info("Fix attempt for ticket {} published {} ({} ms)",
+                            ticketId, outcome.headSha(), outcome.durationMs());
+                    } else {
+                        // D9: the commit is live, but finishRun/succeeded needs
+                        // the reason retained for reconciliation and operators.
+                        log.warn("Fix attempt for ticket {} published {} ({} ms) with warning: {}",
+                            ticketId, outcome.headSha(), outcome.durationMs(), outcome.reason());
+                    }
                 }
                 case SKIPPED -> log.info("Fix attempt for ticket {} skipped: {}",
                     ticketId, outcome.reason());
@@ -351,6 +363,26 @@ public final class FixWorker {
             if (environment == null) {
                 throw new IOException("fix sandbox is not ready");
             }
+            // The model may have added a dependency while fixing. Install again
+            // after the prompt so verification runs against the updated tree.
+            List<String> install = verification.resolveInstallCommands(manager.getRepoDir());
+            if (!install.isEmpty()) {
+                log.info("Re-installing dependencies after the fix before verification");
+                Instant installStarted = clock.instant();
+                List<VerificationResult> installResults =
+                    environment.run(install, installTimeout(timeout));
+                VerificationResult installFailure = firstFailure(installResults);
+                if (installFailure != null) {
+                    log.warn("Post-fix dependency install failed: {} exited {}",
+                        installFailure.command(), installFailure.exitCode());
+                    return false;
+                }
+                timeout = timeout.minus(Duration.between(installStarted, clock.instant()));
+                if (timeout.isNegative() || timeout.isZero()) {
+                    log.warn("Fix verification budget was exhausted by the post-fix install");
+                    return false;
+                }
+            }
             List<String> commands = verification.resolveCommands(manager.getRepoDir());
             if (commands.isEmpty()) {
                 log.error("No verification commands were detected for the fix; refusing to publish");
@@ -395,6 +427,9 @@ public final class FixWorker {
         String branch,
         String reviewedSha
     ) throws IOException {
+        // A second ambiguous IOException is intentionally not retried again:
+        // the run is marked failed, and fg-33 recovery adopts the recorded
+        // publish evidence instead of re-pushing the same commit.
         try {
             return workspace.publishFastForward(commit, branch, reviewedSha);
         } catch (IOException first) {
@@ -538,14 +573,19 @@ public final class FixWorker {
         ticket.setId(ticketId);
         ticket.setTitle(text(entry.get("title")));
         ticket.setDescription(text(entry.get("description")));
-        ticket.setStatus(text(entry.get("status")));
+        // FixQueueService aliases tickets.status AS ticket_status.
+        ticket.setStatus(text(entry.get("ticket_status")));
         ticket.setPrUrl(text(entry.get("pr_url")));
         return ticket;
     }
 
     private Duration installTimeout(Instant deadline) {
         Duration left = remaining(deadline);
-        return left.compareTo(INSTALL_TIMEOUT) < 0 ? left : INSTALL_TIMEOUT;
+        return installTimeout(left);
+    }
+
+    private static Duration installTimeout(Duration remaining) {
+        return remaining.compareTo(INSTALL_TIMEOUT) < 0 ? remaining : INSTALL_TIMEOUT;
     }
 
     private Duration terminalTimeout(Instant deadline) {
@@ -591,6 +631,12 @@ public final class FixWorker {
             manager.setLocalRepoRoot(config.getLocalRepoRoot());
             return manager;
         };
+    }
+
+    private SandboxConfig sandboxConfig() {
+        return config.getSandboxConfig() == null
+            ? SandboxConfig.defaults()
+            : config.getSandboxConfig();
     }
 
     private static EnvironmentFactory defaultEnvironments(

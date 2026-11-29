@@ -32,6 +32,8 @@ public final class FixTicketProcessor {
     private final Clock clock;
     private final Duration budget;
     private final PromptBuilder prompts;
+    private final boolean sandboxedBash;
+    private final boolean egressAllowlist;
 
     public FixTicketProcessor(
         Workspace workspace,
@@ -42,7 +44,8 @@ public final class FixTicketProcessor {
         Clock clock,
         Duration budget
     ) {
-        this(workspace, new PromptBuilder(), harness, verification, publisher, journal, clock, budget);
+        this(workspace, new PromptBuilder(), harness, verification, publisher, journal, clock,
+            budget, true, false);
     }
 
     FixTicketProcessor(
@@ -54,6 +57,22 @@ public final class FixTicketProcessor {
         Journal journal,
         Clock clock,
         Duration budget
+    ) {
+        this(workspace, prompts, harness, verification, publisher, journal, clock, budget,
+            true, false);
+    }
+
+    FixTicketProcessor(
+        Workspace workspace,
+        PromptBuilder prompts,
+        Harness harness,
+        Verification verification,
+        Publisher publisher,
+        Journal journal,
+        Clock clock,
+        Duration budget,
+        boolean sandboxedBash,
+        boolean egressAllowlist
     ) {
         if (workspace == null || harness == null || verification == null
             || publisher == null || journal == null || clock == null) {
@@ -70,6 +89,8 @@ public final class FixTicketProcessor {
         this.journal = journal;
         this.clock = clock;
         this.budget = budget;
+        this.sandboxedBash = sandboxedBash;
+        this.egressAllowlist = egressAllowlist;
     }
 
     public Outcome process(Ticket ticket, FixClaim claim) {
@@ -115,7 +136,7 @@ public final class FixTicketProcessor {
                 claim.previousVerification(),
                 claim.previousDiffSummary(),
                 claim.verificationCommands()
-            ));
+            ), sandboxedBash, egressAllowlist);
 
             if (expired(deadline)) {
                 return failRun(runId, "fix_timeout before prompting", elapsed(startedAt));

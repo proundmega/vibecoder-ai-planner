@@ -262,6 +262,27 @@ class FixTicketProcessorTest {
         assertTrue(events.contains("publish"));
     }
 
+    @Test
+    void fixPromptDescribesTheSandboxAndEgressWhenEnabled() {
+        FixTicketProcessor.Outcome outcome = new FixTicketProcessor(
+            workspace(() -> { }),
+            new PromptBuilder(),
+            (workspace, title, prompt) -> {
+                assertTrue(prompt.contains("## Sandboxed shell"), prompt);
+                assertTrue(prompt.contains("egress proxy"), prompt);
+            },
+            (workspace, timeout) -> true,
+            (message, claim) -> SHA,
+            journal(true),
+            clock,
+            Duration.ofMinutes(30),
+            true,
+            true
+        ).process(ticket(), claim());
+
+        assertEquals(FixTicketProcessor.Status.DONE, outcome.status());
+    }
+
     private FixTicketProcessor.Workspace workspace(FixCheckout checkout) {
         return new FixTicketProcessor.Workspace() {
             @Override

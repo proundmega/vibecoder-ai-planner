@@ -1,5 +1,8 @@
 package com.vibecode.agent.harness;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.vibecode.agent.config.AgentConfig;
@@ -7,6 +10,7 @@ import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -126,7 +130,7 @@ class FixWorkerTest {
             Map.entry("feedback", "please fix"),
             Map.entry("title", "Add filter"),
             Map.entry("description", "Filter tickets."),
-            Map.entry("status", "in_progress"),
+            Map.entry("ticket_status", "in_progress"),
             Map.entry("findings", List.of(Map.of(
                 "severity", "critical",
                 "file", "src/App.java",
@@ -236,7 +240,33 @@ class FixWorkerTest {
         assertTrue(prompt.contains("npm test"), prompt);
         assertTrue(prompt.contains("src/App.java:4"), prompt);
         assertEquals(List.of("npm ci"), environment.installCommands);
+        assertEquals(List.of("npm ci"), environment.reinstallCommands,
+            "dependencies are installed again after the model may have changed them");
         assertEquals(List.of("npm test"), environment.verificationCommands);
+    }
+
+    @Test
+    void logsTheDoneWarningReason() throws Exception {
+        due(entry());
+        when(api.finishHarnessRun(anyString(), anyString(), any(), any(), any()))
+            .thenThrow(new IOException("backend down"))
+            .thenThrow(new IOException("backend down"));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(FixWorker.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertEquals(1, worker().pollOnce());
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertTrue(appender.list.stream().anyMatch(event ->
+            event.getFormattedMessage().contains("with warning")
+                && event.getFormattedMessage().contains("finishRun(succeeded) failed")
+                && event.getFormattedMessage().contains("backend down")),
+            appender.list.toString());
     }
 
     @Test
@@ -251,6 +281,13 @@ class FixWorkerTest {
         verify(api).startFixHarnessRun(
             eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
             eq(1), eq("req-1"), eq(SHA));
+    }
+
+    @Test
+    void readsTheQueueTicketStatusColumn() {
+        Ticket ticket = FixWorker.ticket(entry(), 42L);
+
+        assertEquals("in_progress", ticket.getStatus());
     }
 
     @Test
@@ -347,6 +384,7 @@ class FixWorkerTest {
 
     private static final class FakeEnv implements FixWorker.Environment {
         private final List<String> installCommands = new ArrayList<>();
+        private final List<String> reinstallCommands = new ArrayList<>();
         private final List<String> verificationCommands = new ArrayList<>();
         private boolean closed;
 
@@ -357,8 +395,12 @@ class FixWorkerTest {
 
         @Override
         public List<VerificationResult> run(List<String> commands, Duration timeout) {
-            if (installCommands.isEmpty() && commands.equals(List.of("npm ci"))) {
-                installCommands.addAll(commands);
+            if (commands.equals(List.of("npm ci"))) {
+                if (installCommands.isEmpty()) {
+                    installCommands.addAll(commands);
+                } else {
+                    reinstallCommands.addAll(commands);
+                }
             } else {
                 verificationCommands.addAll(commands);
             }
