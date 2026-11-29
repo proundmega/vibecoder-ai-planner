@@ -1,21 +1,21 @@
 # 01 — Requirements (fg-63)
 
-> Status, deferred scope and user decisions live in `00_ARCHITECT_CHECKLIST.md`.
-> This document owns the problem, goals, numbered requirements and acceptance.
+> Status, evidence, readiness, deferred scope and decisions live in
+> `00_ARCHITECT_CHECKLIST.md`. This document owns the numbered requirements,
+> acceptance criteria, assumptions and change impact.
 
 ## Problem
 
-`fg-57`'s provider abstraction gives every project one `project_repos` row and
-a provider-neutral review URL in `tickets.pr_url`. Review state is refreshed by
-calling the provider (`GitProjectService.getReviewRequest`, the UI refresh, or
-the harness) rather than by provider events.
+`fg-57`'s provider abstraction gives every project one `project_repos` row per
+provider and a provider-neutral review URL in `tickets.pr_url`. Review state is
+refreshed by calling the provider rather than by provider events.
 
 Consequences:
 
-- A human review that requests changes does not start the `fg-32` fix loop;
-  the ticket remains `awaiting_review` until a poll notices it.
-- A human merge is not reflected on the ticket (`tickets.pr_state` stays
-  `open`), so adoption, dashboards and notifications lag or never fire.
+- A human changes-requested review does not start the `fg-32` fix loop; the
+  ticket remains `awaiting_review` until a poll notices it.
+- A human merge is not reflected in `tickets.pr_state`, so adoption,
+  dashboards and notifications lag or never fire.
 - Every project that wants timely state must poll the provider, which wastes
   rate limit and misses short-lived events.
 - There is no signed public surface for provider events; `008` created
@@ -23,27 +23,26 @@ Consequences:
 
 ## Goals
 
-1. One signed webhook receiver for GitHub, Forgejo/Gitea and GitLab, resolved
-   to a project repository by the URL path plus payload identity.
-2. Per-repository secrets, encrypted at rest and rotatable by an owner or
-   super admin.
+1. One signed webhook receiver for GitHub, Forgejo/Gitea and GitLab, resolved to
+   a specific `(project_id, provider)` row.
+2. Per-repository secrets, encrypted at rest and rotatable by an owner or super
+   admin.
 3. Idempotent delivery processing with a durable audit row and no raw payload
    storage.
 4. Provider-neutral normalization of review-request open/draft/reopen/close/
    merge and review-verdict events.
-5. Keep `tickets.pr_state` accurate while leaving status/phase transitions to
-   the merge lifecycle (`fg-36`).
+5. Keep `tickets.pr_state` accurate for `pr_state` events while leaving ticket
+   status/phase to the merge lifecycle (`fg-36`).
 6. Hand a human `changes_requested` verdict to the existing fix-loop policy
    (`FixDispatchService` + `FixRequestService`) instead of writing
    `tickets.review_state` directly.
-7. Owner notification for merge, close and changes-requested events.
+7. Notify the project audience for merge, close and changes-requested events.
 
 ## Non-goals
 
 - GitHub App-level webhooks (`D1`).
 - Frontend setup/rotate/audit UI (`D2`).
-- Ticket status, phase, adoption, merge queue or post-merge verification
-  changes (`D3`, `fg-36`).
+- Automatic ticket status/phase changes on merge (`D3`, `fg-36`).
 - Bitbucket or other providers (`D4`).
 - Storing or replaying the raw webhook body, reviewer identities or emails.
 - Replacing provider polling entirely; polling remains the fallback when a
@@ -51,87 +50,75 @@ Consequences:
 
 ## Functional requirements
 
-- **FR1 — Secret lifecycle:** `POST /git/:projectId/repo/webhook/secret`
-  (owner/super-admin) generates a 32-byte random secret, encrypts it into
-  `project_repos.webhook_secret_encrypted`, and returns the plaintext once with
-  the receiver URL. `GET /git/:projectId/repo/webhook` returns only
-  `{ configured, webhookUrl }`. Rotation replaces the value atomically.
-- **FR2 — Signed receiver:** `POST /v1/git/webhooks/:projectId` (or the mounted
-  `/api/v1/git/webhooks/:projectId`) verifies the raw body:
-  GitHub `X-Hub-Signature-256: sha256=<hex>`;
-  Forgejo/Gitea `X-Gitea-Signature` or `X-Forgejo-Signature`;
-  GitLab `X-Gitlab-Token` with a constant-time comparison. Missing/unknown
-  provider, missing secret or bad signature → 401; malformed/oversized body →
-  400/413; no ticket or delivery write.
-- **FR3 — Idempotency and retry:** the provider delivery id
-  (`X-GitHub-Delivery`, `X-Gitea-Delivery`/`X-Forgejo-Delivery`,
-  `X-Gitlab-Event-UUID`) is unique per repository. A duplicate returns 200
-  `{ duplicate: true }`; a `failed` row may be reprocessed by the same
-  delivery id. Jobs are not queued; processing is a bounded database-only
-  operation.
-- **FR4 — Repository and ticket binding:** the event's repository identity
-  must match the connected `project_repos` row (`owner/repo` for
-  GitHub/Forgejo/Gitea, `path_with_namespace` for GitLab). The review is
-  matched by normalized `pr_url`, then by head branch among tickets in that
-  project only. No match → `ignored`.
-- **FR5 — PR state sync:** map review events to `tickets.pr_state`:
-  `opened`, `reopened`, `ready_for_review`, `synchronize` → `open`;
-  `converted_to_draft` → `draft`; unmerged `closed` → `closed`;
-  `merge`/`merged` → `merged`. Never change `tickets.status`,
-  `tickets.phase`, `review_state`, adoption or the branch.
-- **FR6 — Changes-requested handoff:** for a formal changes-requested verdict,
-  resolve the ticket and call `FixDispatchService.assertCanCreate(ticketId,
-  'human')` followed by `FixRequestService.createOrEnsure(ticketId,
-  { feedback })`. `off` must return `409` from the policy and make no request;
-  `manual`/`auto` create exactly one active request. Approval, comment and
-  dismissal never create a request.
-- **FR7 — Notifications:** merge, unmerged close and changes-requested events
-  create one `NotificationService` entry for the project audience (owner plus
-  `AGENT_READ` members). The message contains the provider label, review URL and
-  state only; reviewer identity and raw payload are excluded.
-- **FR8 — Audit row:** `git_webhook_deliveries` records `repo_id`,
-  `project_id`, `provider`, `delivery_id`, `event`, `action`, `outcome`,
-  `ticket_id`, `review_number`, `event_at`, `payload_sha256`, `received_at`
-  and `processed_at`. Outcomes are `received`, `applied`, `ignored`,
-  `failed`; duplicate deliveries add no row; raw bodies are never stored.
+| ID | Requirement | Acceptance (testable) |
+|---|---|---|
+| FR1 | A project owner or super admin can generate and rotate one webhook secret for a specific `(project, provider)` repository row; the secret is encrypted at rest and returned in plaintext once. | `POST /git/:projectId/repo/:provider/webhook/secret` stores a new encrypted value and returns `{ secret, webhookUrl }` once; `GET /git/:projectId/repo/:provider/webhook` returns only `{ configured, webhookUrl, createdAt }`; a member and a non-owner project admin are refused; a project with GitHub and Forgejo rows rotates each independently. |
+| FR2 | The receiver accepts GitHub, Forgejo/Gitea and GitLab webhooks only after provider-specific verification over the raw body. | `POST /api/v1/git/webhooks/:projectId/:provider` verifies GitHub/Forgejo/Gitea HMAC-SHA256 or the GitLab token; a missing/wrong signature returns 401 and writes no delivery or ticket row; a valid signature with invalid JSON returns 400 and records a `failed` delivery with no ticket write; a body over 1 MiB returns 413 and writes no row. |
+| FR3 | A provider delivery is processed at most once and a failed delivery can be retried. | A repeated delivery id returns 200 without a second row or ticket write; a processing error returns 500 with the row `failed`; a retry of that delivery id reprocesses it. |
+| FR4 | An event can change only the repository and project that own it. | A payload for another `owner/repo`/`path_with_namespace`, or a ticket whose `pr_url`/branch is outside the connected project, is recorded as `ignored` with no ticket update; two connected providers do not share a secret or match. |
+| FR5 | Review-request open, draft, reopen, close and merge events keep `tickets.pr_state` accurate without changing ticket status, phase or `review_state`. | `opened`/`reopened`/`synchronize` with `draft=false → open`; `converted_to_draft` or a draft open/sync → `draft`; unmerged close → `closed`; merge → `merged`; `tickets.status`, `tickets.phase` and `tickets.review_state` are unchanged by the `pr_state` path. |
+| FR6 | A human `changes_requested` review starts a fix request only through the existing fix-loop policy, and that transition is the only path that may change status/phase/`review_state`. | With `fix_loop_mode=manual/auto` a changes-requested event creates exactly one fix request through `FixDispatchService`/`FixRequestService`; `off` makes no request; approval/comment/dismissal never create one; the handoff passes a precomputed branch/SHA so it makes no provider call. |
+| FR7 | Merge, close and changes-requested events notify the project audience without leaking payload or secret data. | The owner and `AGENT_READ` members receive one `git_review` notification stating the provider and review URL only; no secret, token, raw body or reviewer email is stored or logged. |
+| FR8 | Every accepted delivery is auditable and bounded. | `git_webhook_deliveries` records provider, event, action, outcome, ticket, PR identity, event time and a SHA-256 of the body, but not the body; duplicate deliveries add no row; retention/pruning is D8. |
 
-## Non-functional requirements
+## Security and reliability requirements
 
-- **NFR1 — Verification boundary:** the raw body is captured before JSON
-  parsing and capped at 1 MiB; HMAC/token comparisons are constant-time; JSON
-  parsing happens only after verification.
-- **NFR2 — Replay and ordering:** delivery ids are idempotent; events carry a
-  provider timestamp and an older accepted event cannot regress a newer
-  `pr_state` for the same review, except that a terminal merge/close with a
-  newer timestamp wins. Static-secret replay remains documented residual risk
-  (`D7`).
-- **NFR3 — Bounded and fail-closed:** the handler performs no provider I/O,
-  opens no long transaction across network work, returns 401 for missing or
-  undecryptable secrets, and returns 5xx only when the provider should retry.
-- **NFR4 — Secret hygiene:** plaintext secrets appear only in the one rotate
-  response; logs, metrics, errors, notifications and the delivery table never
-  contain the secret, token, signature or raw payload.
+| ID | Requirement | Acceptance (testable) |
+|---|---|---|
+| NFR1 | Verification happens before JSON parsing and uses constant-time comparison; the body is capped at 1 MiB. | A 1 MiB+ body returns 413 before parsing; invalid signatures never reach JSON parsing or the database; comparisons use `crypto.timingSafeEqual`; malformed JSON after a valid signature is parsed only after verification and records no ticket write. |
+| NFR2 | Replay and out-of-order events cannot regress `pr_state`. | A delivery id is idempotent; an older non-terminal event for the same review is ignored; a newer terminal merge/close wins; static-secret replay is documented as residual risk (D7) and still cannot bypass repository binding. |
+| NFR3 | The receiver performs no provider I/O and fails closed. | No outbound request is made on either the `pr_state` path or the changes-requested handoff (the handoff passes a precomputed `branchResolution`); a missing/undecryptable secret returns 401 and writes nothing; a database failure returns 500 for provider retry. |
+| NFR4 | Secrets are never exposed. | Secrets are absent from logs, metrics, error responses, notifications and the delivery table; the rotate response is the only plaintext copy. |
 
 ## Acceptance criteria
 
-1. An owner can rotate a secret and sees the receiver URL and plaintext once;
-   a member and a non-owner project admin are refused.
+1. An owner rotates a secret for a chosen provider and sees the receiver URL and
+   plaintext once; a member and a non-owner project admin are refused; a project
+   with two providers keeps two independent secrets.
 2. Valid GitHub, Forgejo/Gitea and GitLab fixtures verify; wrong/missing
-   signatures and a 1 MiB+ body are rejected without writes.
+   signatures are rejected without writes; a 1 MiB+ body is rejected; invalid
+   JSON after a valid signature records `failed` and writes no ticket.
 3. Replaying the same delivery id does not duplicate a ticket update; a failed
    delivery is retried once its row is `failed`.
-4. A payload naming another repository or project is `ignored`.
-5. Open/draft/close/merge events update `pr_state` and never change ticket
-   status or phase.
-6. A changes-requested event creates a fix request only when the fix-loop policy
-   allows it, and no event writes `review_state` directly.
-7. Merge/close/changes-requested notify the project audience without secret or raw payload.
+4. A payload naming another repository or project is `ignored`, and two
+   connected providers cannot cross-match.
+5. Open/draft/close/merge events update `pr_state` and leave status/phase/
+   `review_state` unchanged on that path.
+6. A changes-requested event creates a fix request only when the policy allows
+   it, uses the fg-32 transition (which changes status/phase/review_state), and
+   makes no provider call; approval/comment/dismissal never create one.
+7. Merge/close/changes-requested notify the project audience without secret or
+   raw payload.
 8. The delivery table has one row per accepted delivery with the documented
-   fields and no raw body.
+   fields and no raw body; a rollback keeps existing `git_review` notifications.
 9. `node planning/check-planning.js` passes; backend unit and integration
    suites stay green.
+
+## Assumptions
+
+| ID | Assumption | Impact if wrong | Validation / evidence |
+|---|---|---|---|
+| A1 | GitHub, Forgejo/Gitea and GitLab send a stable delivery id and event timestamp for these hooks. | Fall back to `sha256(rawBody)` plus the event name as the delivery id and `received_at` as the event time; identical bodies dedupe, but distinct replays of the same body are not distinguishable. Documented in `02` → verification contract. | Provider fixtures; fallback unit test. |
+| A2 | The connected `repo_url` plus provider identity yields the payload's `owner/repo` (GitHub/Forgejo) or `path_with_namespace` (GitLab), including nested GitLab groups. | The event is `ignored`; it is never applied to another project. | Provider URL/payload tests. |
+| A3 | `fg-32` owns fix-loop policy and `review_state`; `fg-36` owns status/phase and merge lifecycle. | A direct write would race those suites; this ticket calls their services and leaves `pr_state` as its only ticket column. | `FixDispatchService`, `FixRequestService`, `fg-36` requirements. |
+| A4 | A per-repository secret is acceptable for phase 1; GitHub App-level webhooks are not required for the pilot. | GitHub App installations need an app secret; that remains D1. | Decisions table. |
+| A5 | A review event carries enough branch/SHA data, or the ticket cache has it, to build a fix request without a provider call. | If neither is available, the handoff is `ignored` and polling remains the fallback; no provider call is made from the receiver. | Fixture with/without head SHA; cache-precondition test. |
+| A6 | A Forgejo 9.0.3 review-verdict webhook may expose the verdict through the event name (`pull_request_review_rejected`) or `review.state`; if it does not, polling detects the change. | Forgejo changes-requested handoff waits for the phase C smoke or polling; PR state/merge still work. | D9 real-server smoke. |
+
+## Change impact
+
+| Area | Impact | Evidence / owner |
+|---|---|---|
+| API routes/contracts | Add owner/super-admin secret routes under `/:provider` and a signature-verified receiver at `/git/webhooks/:projectId/:provider`. | `02` → secret lifecycle; `03` matrix. |
+| Database/migrations | Add `project_repos` secret columns, `git_webhook_deliveries`, and the `git_review` notification type with a non-destructive rollback. | `02` → data model/rollback; migration test. |
+| Frontend | No phase 1 change; setup/audit UI is D2. | `00` deferred register. |
+| Agent/harness | None. | n/a |
+| Permissions/auth | Secret generation/rotation is owner/super-admin only; the receiver is unauthenticated by design and authorized by signature + repository binding. | `fg-62` read gate; `gitController.requireProjectAccess`. |
+| Background jobs/external calls | No queue and no provider call in the receiver; the fix handoff uses a precomputed branch/SHA. Retention job is D8. | `02` → security/failure modes. |
+| Downstream tickets | `fg-32` review/fix ownership and `fg-36` merge lifecycle are preserved; D10 closes in `fg-57`. | `00` ownership boundaries. |
+| Rollback | Set `GIT_WEBHOOKS_ENABLED=false`; the 068 rollback drops the new table/columns and keeps the extended notification check and existing `git_review` rows (non-destructive). | `02` → rollout/rollback; rollback test. |
 
 ## Out of scope
 
 See `00_ARCHITECT_CHECKLIST.md` → Deferred register. This document does not keep
-a copy.
+a copy of that table.
