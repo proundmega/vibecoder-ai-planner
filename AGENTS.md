@@ -260,30 +260,35 @@ per-host origin CA bundle for `terminate` mode),
 `SANDBOX_CONTAINER_WORKSPACE_ROOT`, `SANDBOX_HOST_WORKSPACE_ROOT`,
 `SANDBOX_REQUIRE_SECURE_FILE_ACCESS`, `SANDBOX_CONTROL_NETWORK`,
 `SANDBOX_OWNER`, `SANDBOX_POOL_AGENT`, `SANDBOX_DAEMON_ID`.
-Docker mode needs a daemon connection and a host-visible workspace. PoolManager
-forwards the operator `SANDBOX_*` settings to pool agents, sets `DOCKER_HOST`
-only when Docker mode is enabled, resolves the repo volume mountpoint as
-`SANDBOX_HOST_WORKSPACE_ROOT`, and attaches Docker-mode agents to an internal
+Docker mode needs a daemon connection and a host-visible workspace. The
+standalone supervisor requires the operator to set `DOCKER_HOST` and
+`SANDBOX_HOST_WORKSPACE_ROOT` directly. A future pool manager would forward the
+operator `SANDBOX_*` settings to pool agents, set `DOCKER_HOST` only when Docker
+mode is enabled, resolve the repo volume mountpoint as
+`SANDBOX_HOST_WORKSPACE_ROOT`, and attach Docker-mode agents to an internal
 control network shared only with the restricted socket proxy. Host-mode agents
 receive neither `DOCKER_HOST` nor that network, so repo code cannot reach the
 proxy. `AGENT_DOCKER_HOST` overrides the proxy address; if only the API's unix
 socket is configured, Docker mode fails closed and requires an explicit proxy.
-Pool agents receive `BACKEND_URL=http://api:3001` by default; the root Compose
-API sets it explicitly. In Compose, `REPO_VOLUME` names the repo volume and
-keeps the API mount and PoolManager bind aligned; use the non-Compose runner
-for a host-path workspace. `SANDBOX_REQUIRE=true` is rejected by the API unless
-`SANDBOX_MODE=docker`, before any DB agent or container is created, and a
-failed create/attach removes the container and DB agent record.
+A pool implementation should give agents `BACKEND_URL=http://api:3001` by
+default; the root Compose API sets it explicitly. In Compose, `REPO_VOLUME`
+names the repo volume and keeps the API mount and any pool-manager bind aligned;
+use the non-Compose runner for a host-path workspace. `SANDBOX_REQUIRE=true` is
+rejected by the API unless `SANDBOX_MODE=docker`, before any DB agent or
+container is created, and a failed create/attach removes the container and DB
+agent record.
 
-Pool Docker reaping reserves `SANDBOX_OWNER=pool-*` for PoolManager. A managed
-agent also receives `SANDBOX_POOL_AGENT=true` and `SANDBOX_DAEMON_ID` (the API
-daemon ID) and labels its own container `vibecode.agent.owner=<owner>`. A pool
-agent sweeps another `pool-` owner's managed resources only when no agent
-container carries that label and both Docker clients report the same daemon;
-a daemon mismatch or unknown ID skips the sweep safely. Custom Docker socket
-proxies must also enable `INFO=1` (the root Compose proxy does). `pool-` owners
-and `SANDBOX_POOL_AGENT=true` are PoolManager-only; a manual agent must use a
-numeric/non-pool owner. A manual agent that opts in without the matching agent
+fg-54 removed the previous PoolManager implementation; the agent-side pool
+validation and reaping hooks remain for a future manager. Pool Docker reaping
+reserves `SANDBOX_OWNER=pool-*` for a pool manager. A managed agent also
+receives `SANDBOX_POOL_AGENT=true` and `SANDBOX_DAEMON_ID` (the API daemon ID)
+and labels its own container `vibecode.agent.owner=<owner>`. A pool agent
+sweeps another `pool-` owner's managed resources only when no agent container
+carries that label and both Docker clients report the same daemon; a daemon
+mismatch or unknown ID skips the sweep safely. Custom Docker socket proxies
+must also enable `INFO=1` (the root Compose proxy does). `pool-` owners and
+`SANDBOX_POOL_AGENT=true` are reserved for a pool manager; a manual agent must
+use a numeric/non-pool owner. A manual agent that opts in without the matching agent
 container label is unsupported and can still be treated as stale. Numeric-owner
 resources from #154–#157 and pre-#154 unlabeled resources need a one-time
 operator cleanup. A stopped agent container counts as live, so its owner's

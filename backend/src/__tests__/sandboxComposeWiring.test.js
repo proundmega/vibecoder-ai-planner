@@ -130,7 +130,7 @@ describe('sandbox compose wiring', () => {
     check(root.config, agentHost.config, agentSandbox.config, rootOverride.config);
   });
 
-  rendered('binds the same repo volume that PoolManager inspects', (rootConfig) => {
+  rendered('binds the same repo volume a pool manager inspects', (rootConfig) => {
     const volumeName = rootConfig.volumes.vibecode_repos.name;
     expect(volumeName).toBe('vibecode_repos');
     expect(rootConfig.services.api.environment.REPO_VOLUME).toBe(volumeName);
@@ -168,7 +168,7 @@ describe('sandbox compose wiring', () => {
     expect(rootConfig.services.api.networks).toHaveProperty('default');
   });
 
-  rendered('puts the proxy and PoolManager on the same internal project network', (rootConfig) => {
+  rendered('puts the proxy and a pool manager on the same internal project network', (rootConfig) => {
     const control = rootConfig.networks['sandbox-control'];
     expect(control.name).toBe(
       rootConfig.services.api.environment.SANDBOX_CONTROL_NETWORK);
