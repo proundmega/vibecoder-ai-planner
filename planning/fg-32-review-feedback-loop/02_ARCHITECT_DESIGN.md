@@ -494,7 +494,11 @@ older sweep is repaired too. A latest run without a head is only an attempt
 marker and is left alone. A new attempt supersedes a pending completion for the
 same request (`FixWorker` drops it before the run), so an older attempt's head
 cannot complete first. A recovery that keeps failing records `last_error` and
-moves behind fresh candidates instead of starving the sweep limit. The
+moves behind fresh candidates instead of starving the sweep limit. Because fix
+runs are excluded from adoption/release, `reconcileRun()` also excludes a fix
+run from `needs_operator` while its request is `queued`/`claimed`/`fixing`;
+only a `dead_letter` run or a terminal request is an operator hold, so the
+normal `fix/fail` requeue (#291) does not page an operator. The
 in-process "completed" guard is removed because a successful completion takes
 the ticket out of the queue (D10).
 
