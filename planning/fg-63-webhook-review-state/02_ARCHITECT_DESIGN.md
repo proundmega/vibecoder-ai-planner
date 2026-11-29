@@ -14,7 +14,7 @@
 | Review reads | UI/agent polls `GitProjectService.getReviewRequest`/`listReviewRequests`; Forgejo/Gitea has no `getReviewRequest` | `backend/src/providers/git/forgejo.js:475`, `gitlab.js:423`, `github.js:75` |
 | Review/fix cache | `tickets.review_state`, `review_round`, `reviewed_sha` are written by `fg-32` services | `064_ticket_fix_requests.sql`, `FixRequestService`, `FixCompletionService` |
 | Fix dispatch | `FixDispatchService.assertCanCreate(ticketId, 'human')` enforces `fix_loop_mode`; `FixRequestService.createOrEnsure` creates one active request | `backend/src/services/FixDispatchService.js`, `FixRequestService.js` |
-| Branch/SHA resolution | `FixRequestService.preResolve` calls `FixBranchResolver.resolve`, which calls `GitProjectService.getReviewRequest` when `pr_url` is set (provider HTTP) | `FixRequestService.js:110,129`, `FixBranchResolver.js:49-72` |
+| Branch/SHA resolution | `FixRequestService.preResolve` calls `FixBranchResolver.resolve`, which calls `GitProjectService.getReviewRequest` when `pr_url` is set (provider HTTP) | `FixRequestService.createOrEnsure`/`preResolve`, `FixBranchResolver.resolve` |
 | Body parsing | Global `express.json()` before the routers | `backend/src/index.js:48` |
 | Owner check | Git **reads** are owner/super admin; **connect** also accepts `PROJECT_MANAGE_MEMBERS` | `backend/src/controllers/gitController.js:34`, `GitProjectService.js:21-30` |
 | Notifications | Fixed type list `question/run_succeeded/run_failed/budget_exceeded`; owner + `AGENT_READ` recipients | `backend/src/services/NotificationService.js`, `060_ticket_questions_notifications.sql` |
