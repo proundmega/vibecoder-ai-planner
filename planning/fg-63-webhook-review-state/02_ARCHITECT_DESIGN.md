@@ -272,18 +272,19 @@ the only status/phase change a webhook may cause.
   `null`/absent for an applied handoff and one of `fix_loop_off`,
   `missing_review_head`, `ticket_not_in_review` or `review_base_moved` for an
   ignored one. No reviewer identity, email, raw body or secret.
-- The notification insert uses the same transaction/client as the `pr_state`
-  update or the fix handoff. A notification failure rolls the state/fix change
-  back, marks the delivery `failed`, and returns 500; the provider retry sees
-  the original ticket state and re-runs the whole event, including the
-  notification. A changes-requested retry therefore cannot get stuck on the
-  `ticket_not_in_review` pre-check after a committed handoff, because a
-  committed handoff and its notification commit together.
+- For an applied `pr_state` update or fix handoff, the notification insert uses
+  the same transaction/client as that change. A notification failure rolls the
+  state/fix change back, marks the delivery `failed`, and returns 500; the
+  provider retry sees the original ticket state and re-runs the whole event,
+  including the notification. A changes-requested retry therefore cannot get
+  stuck on the `ticket_not_in_review` pre-check after a committed handoff,
+  because a committed handoff and its notification commit together.
 - An `ignored` changes-requested handoff (`fix_loop_off`, `missing_review_head`,
-  `ticket_not_in_review`, `review_base_moved`) still inserts one `git_review`
-  notification with `action='ignored'` and that reason. No ticket state or fix
-  request is written; a notification failure marks the delivery `failed` and
-  the retry re-runs the event (the pre-check still matches).
+  `ticket_not_in_review`, `review_base_moved`) has no state/fix write to share,
+  so it uses its own transaction: insert the `git_review` notification with
+  `action='ignored'` and that reason, update the delivery outcome, and commit.
+  A notification failure marks the delivery `failed` and the retry re-runs the
+  event (the ignored pre-check still matches).
 
 ## Failure modes and recovery
 
