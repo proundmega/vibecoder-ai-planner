@@ -920,7 +920,9 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
 
         // A blank profile base means "inherit": ask the backend for the
-        // project/repository value instead of silently using main.
+        // project/repository value instead of silently using main. A non-blank
+        // invalid base is rejected by RepoProfile.validate() before the run
+        // (fail closed), so only blank reaches this fallback.
         String profileBaseBranch = profileSnapshot == null
             ? null : profileSnapshot.profile().baseBranch();
         boolean blankProfileBase = profileBaseBranch == null
