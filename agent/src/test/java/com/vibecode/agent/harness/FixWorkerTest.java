@@ -69,6 +69,7 @@ class FixWorkerTest {
         config = mock(AgentConfig.class);
         when(config.isFixWorkerEnabled()).thenReturn(true);
         when(config.getProjectId()).thenReturn("7");
+        when(config.getRuntimeId()).thenReturn("7");
         sandboxConfig = mock(SandboxConfig.class);
         when(sandboxConfig.isDocker()).thenReturn(true);
         when(config.getSandboxConfig()).thenReturn(sandboxConfig);
@@ -285,6 +286,7 @@ class FixWorkerTest {
             eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
             eq(1), eq("req-1"), eq(SHA), isNull(), isNull());
         verify(workspace).cloneExistingBranch(eq(REPO_URL), eq("feat/filter"), eq(SHA), any());
+        verify(workspace).setPublishOwner("7", 1);
         verify(publishingGuard).assertPublishable(any(DiffSummary.class));
         verify(secretLeakGuard).assertClean(any());
         verify(workspace).commitStaged(

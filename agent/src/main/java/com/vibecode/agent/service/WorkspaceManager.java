@@ -116,7 +116,7 @@ public class WorkspaceManager {
     private Path sshKeyTempFile;
     private String trustedGitConfig;
     private String baseCommit;
-    /** The committer identity the supervisor writes; only these commits are replaceable. */
+    /** Base committer identity; per-runtime publishes suffix the runtime id. */
     static final String AGENT_COMMIT_EMAIL = "agent@vibecode.ai";
     /** Per-runtime ownership trailers (fg-32-d13). Attempt is audit metadata. */
     static final String OWNER_TRAILER = "Vibecode-Agent-Id";
@@ -676,7 +676,7 @@ public class WorkspaceManager {
         hardenGitRepository();
         // commit-tree does not read the index, so a leftover agent-controlled
         // index cannot change what is committed.
-        runGit("config", "user.email", AGENT_COMMIT_EMAIL);
+        runGit("config", "user.email", commitEmail());
         runGit("config", "user.name", "Vibecode Agent");
         return runGitWithIndex(
             "commit-tree", guardedTree, "-p", baseCommitOrHead(),
@@ -707,7 +707,7 @@ public class WorkspaceManager {
 
             // Configure git identity after hardening/staging (both restore the
             // clone-time config, which must not carry an agent identity).
-            runGit("config", "user.email", AGENT_COMMIT_EMAIL);
+            runGit("config", "user.email", commitEmail());
             runGit("config", "user.name", "Vibecode Agent");
 
             String commitSha;
@@ -840,14 +840,26 @@ public class WorkspaceManager {
     }
 
     private boolean hasOwnerTrailers(String body) {
+        String block = finalParagraph(body);
+        if (block == null) {
+            return false;
+        }
         String owner = null;
         Integer attempt = null;
-        for (String line : body.split("\\R")) {
+        for (String line : block.split("\\R")) {
+            if (line.isBlank()) {
+                return false;
+            }
             int colon = line.indexOf(':');
             if (colon <= 0) {
-                continue;
+                // A prose line in the last paragraph means this is not a
+                // trailer block (for example a human note after docs text).
+                return false;
             }
             String key = line.substring(0, colon).trim();
+            if (!key.matches("[A-Za-z0-9-]+")) {
+                return false;
+            }
             String value = line.substring(colon + 1).trim();
             if (key.equalsIgnoreCase(OWNER_TRAILER)) {
                 if (owner != null && !owner.equals(value)) {
@@ -863,6 +875,29 @@ public class WorkspaceManager {
             }
         }
         return publishOwnerRuntimeId.equals(owner) && attempt != null;
+    }
+
+    /**
+     * The last non-blank paragraph. Trailers are authoritative only there;
+     * trailer-looking prose earlier in the body must not count.
+     */
+    private static String finalParagraph(String body) {
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        String[] lines = body.split("\\R", -1);
+        int end = lines.length - 1;
+        while (end >= 0 && lines[end].isBlank()) {
+            end--;
+        }
+        if (end < 0) {
+            return null;
+        }
+        int start = end;
+        while (start > 0 && !lines[start - 1].isBlank()) {
+            start--;
+        }
+        return String.join("\n", java.util.Arrays.copyOfRange(lines, start, end + 1));
     }
 
     private static Integer positiveInt(String value) {
@@ -882,6 +917,19 @@ public class WorkspaceManager {
         return base + "\n\n"
             + OWNER_TRAILER + ": " + publishOwnerRuntimeId + "\n"
             + ATTEMPT_TRAILER + ": " + publishOwnerAttempt;
+    }
+
+    /**
+     * Per-runtime committer identity. A pre-d13 agent only accepts the base
+     * {@code agent@vibecode.ai}, so it fails closed on a new commit instead of
+     * overwriting it during a rolling deploy.
+     */
+    private String commitEmail() {
+        if (publishOwnerRuntimeId == null) {
+            return AGENT_COMMIT_EMAIL;
+        }
+        String local = publishOwnerRuntimeId.replaceAll("[^A-Za-z0-9._-]", "-");
+        return "agent+" + local + "@vibecode.ai";
     }
 
     /**
