@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { pool } = require('../db');
+const BaseBranchResolver = require('./BaseBranchResolver');
 const Project = require('../models/project');
 const GitHubService = require('./GitHubService');
 const { encrypt, decrypt } = require('../utils/crypto');
@@ -155,13 +156,13 @@ function format(row, options = {}) {
   };
 }
 
-function normalizeProfile(profile, repo) {
+function normalizeProfile(profile, repo, defaultBaseBranch = null) {
   const candidate = { ...profile };
   if (!candidate.repo_url && repo?.repoUrl) {
     candidate.repo_url = String(repo.repoUrl).replace(/\.git$/, '');
   }
-  if (!candidate.base_branch && repo?.defaultBranch) {
-    candidate.base_branch = repo.defaultBranch;
+  if (!candidate.base_branch && defaultBaseBranch) {
+    candidate.base_branch = defaultBaseBranch;
   }
   return candidate;
 }
@@ -355,10 +356,11 @@ async function detectStack(projectId) {
       + 'set REPO_PROFILE_STACK_IMAGES or provide a digest-pinned image');
   }
 
+  const resolvedBase = await BaseBranchResolver.resolve(projectId, { repo });
   const profile = {
     schema_version: 1,
     repo_url: repo.repoUrl.replace(/\.git$/, ''),
-    base_branch: repo.defaultBranch || 'main',
+    base_branch: resolvedBase.branch,
     languages: [...new Set(languages)],
     ...(stackImage ? { image: stackImage.image } : {}),
     setup: [...new Set(setup)],
@@ -586,7 +588,8 @@ class RepoProfileService {
   async create(projectId, payload, user) {
     const project = await assertCanWrite(projectId, user);
     const repo = await GitHubService.getProjectRepo(projectId);
-    const normalized = normalizeProfile(payload, repo);
+    const resolved = await BaseBranchResolver.resolve(projectId, { repo });
+    const normalized = normalizeProfile(payload, repo, resolved.branch);
     assertRepoMatches(normalized, repo);
     const result = validateRepoProfile(normalized);
     if (result.error) {

@@ -1,4 +1,7 @@
 jest.mock('../db', () => ({ pool: { query: jest.fn() } }));
+jest.mock('../services/BaseBranchResolver', () => ({
+  resolve: jest.fn().mockResolvedValue({ branch: 'main', source: 'fallback' }),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 jest.mock('../models/user');
@@ -20,6 +23,7 @@ const Ticket = require('../models/ticket');
 const User = require('../models/user');
 const PermissionService = require('../services/PermissionService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
+const BaseBranchResolver = require('../services/BaseBranchResolver');
 const { encrypt, decrypt } = require('../utils/crypto');
 const gitProviders = require('../providers/git');
 const { GitHubProvider } = require('../providers/github');
@@ -481,6 +485,7 @@ describe('GitProjectService', () => {
         repoUrl: 'https://github.com/o/r',
         accessToken: null,
         authMode: 'app',
+        baseBranch: 'main',
       });
     });
 
@@ -497,7 +502,25 @@ describe('GitProjectService', () => {
         repoUrl: 'https://github.com/o/r',
         accessToken: 'pat',
         authMode: 'pat',
+        baseBranch: 'main',
       });
+    });
+
+    it('returns the resolver base branch', async () => {
+      BaseBranchResolver.resolve.mockResolvedValueOnce({
+        branch: 'develop',
+        source: 'project',
+      });
+      pool.query.mockResolvedValue({
+        rows: [{
+          provider: 'github',
+          repo_url: 'https://github.com/o/r',
+          access_token_encrypted: 'enc:pat',
+        }],
+      });
+
+      await expect(GitProjectService.getAgentCredential(1))
+        .resolves.toMatchObject({ baseBranch: 'develop' });
     });
 
     it('returns a self-hosted token and base URL', async () => {

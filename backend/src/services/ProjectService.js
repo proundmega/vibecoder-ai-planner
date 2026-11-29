@@ -23,7 +23,12 @@ class ProjectService {
     if (!project) throw new NotFoundError('Project not found');
     if (project.ownerId !== userId) throw new ForbiddenError('Unauthorized');
 
-    return await Project.update(id, data.name, data.description, userId);
+    // Omitted keeps the current override; ''/null clears it.
+    const requested = data.baseBranch === undefined ? project.baseBranch : data.baseBranch;
+    const baseBranch = typeof requested === 'string' && requested.trim() !== ''
+      ? requested.trim()
+      : null;
+    return await Project.update(id, data.name, data.description, baseBranch);
   }
 
   async delete(id, userId) {

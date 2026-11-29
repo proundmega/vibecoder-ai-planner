@@ -71,4 +71,5 @@ module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
   idPathParam,
+  isValidGitRef,
 };

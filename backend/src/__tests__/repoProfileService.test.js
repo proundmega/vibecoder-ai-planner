@@ -8,6 +8,10 @@ jest.mock('../db', () => ({
   },
 }));
 
+jest.mock('../services/BaseBranchResolver', () => ({
+  resolve: jest.fn().mockResolvedValue({ branch: 'main', source: 'fallback' }),
+}));
+
 jest.mock('../models/project', () => ({
   findById: jest.fn(),
 }));

@@ -37,6 +37,9 @@ jest.mock('../services/GitProjectService', () => ({
   createReviewRequest: jest.fn(),
   getReviewDiff: jest.fn(),
 }));
+jest.mock('../services/BaseBranchResolver', () => ({
+  resolve: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -45,6 +48,7 @@ const app = require('../index');
 const GitProjectService = require('../services/GitProjectService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const AgentNodeService = require('../services/AgentNodeService');
+const BaseBranchResolver = require('../services/BaseBranchResolver');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -391,6 +395,52 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(403);
     expect(GitProjectService.getRepo).not.toHaveBeenCalled();
+  });
+
+  it('resolves the project base branch for the owner', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
+    BaseBranchResolver.resolve.mockResolvedValue({
+      branch: 'develop',
+      source: 'project',
+    });
+
+    const res = await auth(request(app).get('/api/v1/git/1/base-branch'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toEqual({ branch: 'develop', source: 'project' });
+    expect(BaseBranchResolver.resolve).toHaveBeenCalledWith('1');
+  });
+
+  it('lets a granted pool node resolve the base branch', async () => {
+    mockGrantedPoolNode();
+    BaseBranchResolver.resolve.mockResolvedValue({
+      branch: 'release',
+      source: 'repo_profile',
+    });
+
+    const res = await request(app)
+      .get('/api/v1/git/1/base-branch')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.branch).toBe('release');
+  });
+
+  it('rejects a non-owner base-branch read', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app).get('/api/v1/git/1/base-branch'));
+
+    expect(res.statusCode).toBe(403);
+    expect(BaseBranchResolver.resolve).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed base-branch project id', async () => {
+    const res = await auth(request(app).get('/api/v1/git/abc/base-branch'));
+
+    expect(res.statusCode).toBe(400);
+    expect(BaseBranchResolver.resolve).not.toHaveBeenCalled();
   });
 
   it('serves the provider-scoped credential through the agent route', async () => {

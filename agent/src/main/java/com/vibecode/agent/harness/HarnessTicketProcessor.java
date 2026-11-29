@@ -359,6 +359,26 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
     }
 
+    /**
+     * fg-36a: when no repo profile is active, ask the backend for the shared
+     * base-branch resolution (project override > repo default > main). A
+     * backend failure keeps the previous `main` fallback.
+     */
+    private String resolveFallbackBaseBranch() {
+        String projectId = config.getProjectId();
+        if (projectId == null || projectId.isBlank()) {
+            return null;
+        }
+        try {
+            String branch = apiService.getBaseBranch(projectId);
+            return branch == null || branch.isBlank() ? null : branch.trim();
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not resolve the project base branch; falling back to main: {}",
+                error.getMessage());
+            return null;
+        }
+    }
+
     private HarnessConfig activeHarnessConfig() {
         HarnessConfig active = activeHarnessConfig;
         return active == null ? harnessConfig : active;
@@ -899,6 +919,10 @@ public final class HarnessTicketProcessor implements TicketWorker {
             return;
         }
 
+        String fallbackBaseBranch = profileSnapshot == null
+            ? resolveFallbackBaseBranch()
+            : null;
+
         HarnessConfig effectiveHarnessConfig = harnessConfig;
         if (profileSnapshot != null) {
             Duration profileBudget = Duration.ofMinutes(
@@ -983,7 +1007,8 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 : Duration.ofMinutes(profile.timeouts().setupMinutes());
             Duration cloneTimeout = remaining(deadline, cloneCap);
             if (profile == null) {
-                workspace.cloneRepo(repoUrl, branchName, null, cloneTimeout);
+                workspace.cloneRepo(
+                    repoUrl, branchName, fallbackBaseBranch, cloneTimeout);
             } else {
                 workspace.cloneRepo(repoUrl, branchName, profile.baseBranch(), cloneTimeout);
             }
@@ -1308,7 +1333,9 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 if (!assertLeaseHeld(pickedUp.getId())) {
                     return;
                 }
-                String prBase = profile == null ? "main" : profile.baseBranchOr("main");
+                String prBase = profile == null
+                    ? (fallbackBaseBranch == null ? "main" : fallbackBaseBranch)
+                    : profile.baseBranchOr("main");
                 String prBody = privacyPipeline.postflight(
                     HarnessPrivacyGuard.forStorage(buildPrBody(
                         pickedUp, branchName, commitSha, diff, verification)),

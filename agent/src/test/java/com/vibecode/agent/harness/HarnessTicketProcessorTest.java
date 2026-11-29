@@ -1061,6 +1061,26 @@ class HarnessTicketProcessorTest {
     }
 
     @Test
+    void noProfileUsesTheBackendResolvedBaseBranch() throws Exception {
+        String branch = "vibecode/ticket-1-add-filtering";
+        when(apiService.getBaseBranch("1")).thenReturn("develop");
+        when(apiService.startHarnessRun(
+            1L, branch, null, "opencode-go", "beam-free", 1))
+            .thenReturn(Map.of("id", "run-1"));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+
+        processorWithProfile(() -> null).processTicket(ticket());
+
+        verify(workspace).cloneRepo(
+            eq("https://github.com/owner/repo.git"), eq(branch), eq("develop"),
+            any(Duration.class));
+        verify(gitHubService).createPullRequest(
+            anyString(), anyString(), anyString(), eq("develop"));
+        verify(apiService).getBaseBranch("1");
+    }
+
+    @Test
     void readinessFailurePostsIssuesAndStartsNoHarness() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         when(apiService.pickUpTicket(1L)).thenThrow(new ReadinessException(

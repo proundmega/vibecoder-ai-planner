@@ -7,6 +7,7 @@ class Project {
     this.description = data.description;
     this.ownerId = data.ownerId;
     this.ownerName = data.ownerName ?? null;
+    this.baseBranch = data.baseBranch ?? null;
     this.createdAt = data.createdAt;
   }
 
@@ -44,14 +45,15 @@ class Project {
       description: row.description,
       ownerId: row.owner_id,
       ownerName: row.owner_name,
+      baseBranch: row.base_branch,
       createdAt: row.created_at,
     });
   }
 
-  static async update(id, name, description) {
+  static async update(id, name, description, baseBranch = null) {
     const result = await pool.query(
-      'UPDATE projects SET name = $1, description = $2, updated_at = NOW() WHERE id = $3 RETURNING *',
-      [name, description, id]
+      'UPDATE projects SET name = $1, description = $2, base_branch = $3, updated_at = NOW() WHERE id = $4 RETURNING *',
+      [name, description, baseBranch, id]
     );
     return this.fromRow(result.rows[0]);
   }

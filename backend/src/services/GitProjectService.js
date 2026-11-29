@@ -9,6 +9,7 @@ const { encrypt, decrypt } = require('../utils/crypto');
 const { NotFoundError, ForbiddenError, ValidationError } = require('../errors/HttpError');
 const logger = require('../utils/logger');
 const gitProviders = require('../providers/git');
+const BaseBranchResolver = require('./BaseBranchResolver');
 
 /**
  * Provider-neutral repository connection and publish service.
@@ -170,11 +171,19 @@ class GitProjectService {
     const row = await this._getRepoRow(projectId, { provider });
     if (!row) return null;
 
+    const { branch: baseBranch } = await BaseBranchResolver.resolve(projectId, {
+      repo: row,
+    });
     const providerId = row.provider || 'github';
     if (providerId === 'github') {
       const mode = GitHubAppAuthService.getAuthMode();
       if (mode === 'app') {
-        return { repoUrl: row.repo_url, accessToken: null, authMode: 'app' };
+        return {
+          repoUrl: row.repo_url,
+          accessToken: null,
+          authMode: 'app',
+          baseBranch,
+        };
       }
       if (!GitHubAppAuthService.isPatAllowed()) {
         throw new ForbiddenError(
@@ -186,6 +195,7 @@ class GitProjectService {
         repoUrl: row.repo_url,
         accessToken: row.access_token_encrypted ? decrypt(row.access_token_encrypted) : null,
         authMode: 'pat',
+        baseBranch,
       };
     }
 
@@ -202,6 +212,7 @@ class GitProjectService {
         ? decrypt(row.ssh_key_encrypted)
         : null,
       authMode,
+      baseBranch,
     };
   }
 
@@ -235,10 +246,20 @@ class GitProjectService {
   async createBranch(projectId, ticketId, { repo = null, provider = null } = {}) {
     const connected = await this._requireRepo(projectId, repo, { provider });
     const ticket = await this._ticketForProject(ticketId, projectId);
+    const { branch: baseBranch } = await BaseBranchResolver.resolve(projectId, {
+      repo: connected,
+    });
+    // The provider creates the ticket branch from its default branch; point it
+    // at the resolved base so a project/profile override is honoured.
+    const target = {
+      ...connected,
+      defaultBranch: baseBranch,
+      default_branch: baseBranch,
+    };
 
     const branchName = await this._withProvider(
       projectId,
-      (providerInstance) => providerInstance.createBranch(connected, ticket.id, ticket.title),
+      (providerInstance) => providerInstance.createBranch(target, ticket.id, ticket.title),
       { repo: connected, provider }
     );
 
@@ -264,12 +285,15 @@ class GitProjectService {
     if (!branchName) {
       throw new ValidationError('No branch created for this ticket yet');
     }
-    // Compare against the base the provider would actually use: an omitted
-    // baseBranch falls back to the connected repository's default branch.
-    const effectiveBase = baseBranch
-      || connected.defaultBranch
-      || connected.default_branch
-      || 'main';
+    // The agent passes the active profile's base; human callers and the
+    // no-profile path use the shared resolver.
+    let effectiveBase = baseBranch;
+    if (!effectiveBase) {
+      const resolved = await BaseBranchResolver.resolve(projectId, {
+        repo: connected,
+      });
+      effectiveBase = resolved.branch;
+    }
     if (effectiveBase === branchName) {
       throw new ValidationError('The review head and base branch must differ');
     }
@@ -281,11 +305,13 @@ class GitProjectService {
       );
     }
 
-    // Repo profiles choose the base branch per ticket; providers read the
-    // repo's default branch, so override it for this request.
-    const target = baseBranch
-      ? { ...connected, defaultBranch: baseBranch, default_branch: baseBranch }
-      : connected;
+    // Repo profiles and the project override choose the base branch per
+    // ticket; providers read the repo's default branch, so override it here.
+    const target = {
+      ...connected,
+      defaultBranch: effectiveBase,
+      default_branch: effectiveBase,
+    };
 
     const review = await this._withProvider(
       projectId,

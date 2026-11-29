@@ -1219,6 +1219,28 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
+     * Fetch the backend-resolved base branch (fg-36a). Returns null only when
+     * an older backend does not expose the route; the caller falls back to
+     * `main`.
+     */
+    public String getBaseBranch(String projectId) throws IOException {
+        String url = baseUrl + "/git/" + projectId + "/base-branch";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to get base branch: " + response.getError());
+        }
+        if (response.getData() == null) {
+            return null;
+        }
+        Object value = response.getData().get("branch");
+        if (value == null || String.valueOf(value).isBlank()) {
+            return null;
+        }
+        return String.valueOf(value).trim();
+    }
+
+    /**
      * Fetch the project's active repo profile (fg-39). Returns null when the
      * project has no active profile.
      */

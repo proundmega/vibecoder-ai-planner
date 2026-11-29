@@ -3,6 +3,7 @@ const path = require('path');
 const { Pool } = require('pg');
 const RepoProfileService = require('../../services/RepoProfileService');
 const RepoProfileValidationService = require('../../services/RepoProfileValidationService');
+const BaseBranchResolver = require('../../services/BaseBranchResolver');
 const { SQL_FILES } = require('../../migrations/apply');
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -121,6 +122,42 @@ describe('Repo profiles — PostgreSQL integration (fg-39)', () => {
     expect(names.indexOf('067_repo_profile_events.sql')).toBeGreaterThan(
       names.indexOf('066_harness_run_fix_purpose.sql')
     );
+  });
+
+  test('migration 068 resolves the project override and the active profile', async () => {
+    const names = SQL_FILES.map((file) => path.basename(file));
+    expect(names.indexOf('068_project_base_branch.sql')).toBeGreaterThan(
+      names.indexOf('067_repo_profile_events.sql')
+    );
+
+    const project = await pool.query(
+      `INSERT INTO projects (name, owner_id, base_branch)
+       VALUES ($1, $2, 'develop') RETURNING id`,
+      [`Base branch ${suffix}`, ownerId]
+    );
+    const branchProjectId = project.rows[0].id;
+    try {
+      await pool.query(
+        `INSERT INTO project_repos
+           (project_id, provider, repo_url, access_token_encrypted, default_branch, is_active)
+         VALUES ($1, 'github', $2, NULL, 'main', TRUE)`,
+        [branchProjectId, `https://github.com/acme/base-${suffix}.git`]
+      );
+
+      await expect(BaseBranchResolver.resolve(branchProjectId))
+        .resolves.toEqual({ branch: 'develop', source: 'project' });
+
+      await pool.query(
+        `INSERT INTO repo_profiles (project_id, version, profile, status)
+         VALUES ($1, 1, $2::jsonb, 'active')`,
+        [branchProjectId, JSON.stringify({ base_branch: 'release' })]
+      );
+
+      await expect(BaseBranchResolver.resolve(branchProjectId))
+        .resolves.toEqual({ branch: 'release', source: 'repo_profile' });
+    } finally {
+      await pool.query('DELETE FROM projects WHERE id = $1', [branchProjectId]);
+    }
   });
 
   test('migration 050 supports versioned profiles and dry-run evidence', async () => {

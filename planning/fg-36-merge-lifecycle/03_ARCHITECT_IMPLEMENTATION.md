@@ -5,7 +5,7 @@
 
 ## Plan
 
-- [ ] Detect the repository default/base branch instead of hardcoding `main`
+- [x] Detect the repository default/base branch instead of hardcoding `main` (fg-36a: shared `BaseBranchResolver`, `projects.base_branch`, profile defaults and the agent no-profile fallback)
 - [ ] Detect mergeable/conflict state before review and publish
 - [ ] Add an update-branch/rebase path and a re-verification step
 - [ ] Decide who resolves conflicts (human, fixer, dedicated integrator)
@@ -20,7 +20,14 @@ To be filled in when implementation starts.
 
 | File | Action | Change |
 |---|---|---|
-| | | |
+| `backend/src/migrations/068_project_base_branch.sql` + rollback | add | `projects.base_branch` override, registered after 067 |
+| `backend/src/services/BaseBranchResolver.js` | add | profile > project > repository default > `main`; skips invalid/empty legacy values and reports the source |
+| `backend/src/services/GitProjectService.js` | edit | resolve the base for branch creation, review creation and the agent credential |
+| `backend/src/services/RepoProfileService.js` | edit | default new and generated profiles from the resolver |
+| `backend/src/models/project.js`, `backend/src/services/ProjectService.js`, `backend/src/controllers/projectController.js`, `backend/src/validators/projects.js` | edit | expose the project override in `PUT /projects/:id` |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js` | add | agent/human `GET /git/:projectId/base-branch` |
+| `agent/.../service/ApiService.java`, `agent/.../harness/HarnessTicketProcessor.java` | edit | fetch the resolved base when no profile is active; use it for clone and PR base |
+| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback |
 
 ## Dependencies
 
@@ -32,7 +39,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | | | | |
+| FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `gitRoutes.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest` | Profile/project/repository/fallback order, project override API, real-PG resolution, agent no-profile fallback | `npm test -- baseBranchResolver.test.js projectValidator.test.js gitRoutes.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest test` |
 | FR2 | | | | |
 | FR3 | | | | |
 | FR4 | | | | |
