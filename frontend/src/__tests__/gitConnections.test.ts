@@ -13,6 +13,7 @@ vi.mock('@/api/client', () => ({
 
 import GitConnections from '@/views/GitConnections.vue'
 import { get, post, del } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
 
 const mockGet = get as ReturnType<typeof vi.fn>
 const mockPost = post as ReturnType<typeof vi.fn>
@@ -31,6 +32,8 @@ const providers = [
   },
 ]
 
+const projectRow = { id: '1', name: 'Project', ownerId: '1' }
+
 const repoRow = {
   id: 3,
   projectId: 1,
@@ -44,6 +47,7 @@ const repoRow = {
 
 function connectedBackend() {
   mockGet.mockImplementation((url: string) => {
+    if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
     if (url.endsWith('/providers')) return Promise.resolve(providers)
     if (url.endsWith('/repos')) return Promise.resolve([repoRow])
     if (url.includes('/repo')) return Promise.resolve(repoRow)
@@ -62,6 +66,10 @@ function connectedBackend() {
 describe('GitConnections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useAuthStore().setUser({
+      id: '1', name: 'Owner', email: 'owner@example.com', role: 'super_admin',
+    })
+    useAuthStore().setPermissions([])
     mockPost.mockResolvedValue({ branchName: 'vibecode/ticket-9' })
     mockDel.mockResolvedValue(undefined)
   })
@@ -83,6 +91,7 @@ describe('GitConnections', () => {
 
   it('connects a self-hosted provider with base URL and token', async () => {
     mockGet.mockImplementation((url: string) => {
+      if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
       if (url.endsWith('/providers')) return Promise.resolve(providers)
       if (url.endsWith('/repos')) return Promise.resolve([])
       if (url.includes('/repo')) return Promise.resolve(null)
@@ -138,6 +147,7 @@ describe('GitConnections', () => {
 
   it('never renders an unsafe provider review URL as a link', async () => {
     mockGet.mockImplementation((url: string) => {
+      if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
       if (url.endsWith('/providers')) return Promise.resolve(providers)
       if (url.endsWith('/repos')) return Promise.resolve([repoRow])
       if (url.includes('/repo')) return Promise.resolve(repoRow)
@@ -158,6 +168,7 @@ describe('GitConnections', () => {
 
   it('keeps branch/review controls when capabilities fail but the repo is not local', async () => {
     mockGet.mockImplementation((url: string) => {
+      if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
       if (url.endsWith('/providers')) return Promise.reject(new Error('providers down'))
       if (url.endsWith('/repos')) return Promise.resolve([repoRow])
       if (url.includes('/repo')) return Promise.resolve(repoRow)
@@ -189,6 +200,7 @@ describe('GitConnections', () => {
       providerBaseUrl: null,
     }
     mockGet.mockImplementation((url: string) => {
+      if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
       if (url.endsWith('/providers')) return Promise.resolve(providers)
       if (url.endsWith('/repos')) return Promise.resolve([localRepo])
       if (url.includes('/repo')) return Promise.resolve(localRepo)
@@ -214,5 +226,53 @@ describe('GitConnections', () => {
     await flushPromises()
 
     expect(mockDel).toHaveBeenCalledWith('/api/v1/git/1/repo?provider=forgejo')
+  })
+
+  it('FR1: the project owner sees Git controls without role permissions', async () => {
+    useAuthStore().setUser({
+      id: '1', name: 'Owner', email: 'owner@example.com', role: 'user',
+    })
+    useAuthStore().setPermissions([])
+    connectedBackend()
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Branches')
+    expect(wrapper.text()).toContain('Create branch')
+    expect(wrapper.text()).toContain('Reviews')
+    expect(wrapper.text()).toContain('Disconnect')
+  })
+
+  it('FR2: a non-owner member gets the notice and no Git requests', async () => {
+    useAuthStore().setUser({
+      id: '2', name: 'Member', email: 'member@example.com', role: 'member',
+    })
+    mockGet.mockImplementation((url: string) => (
+      url === '/api/v1/projects/1' ? Promise.resolve(projectRow) : Promise.resolve(null)
+    ))
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Only the project owner or a super admin')
+    expect(wrapper.text()).not.toContain('Create branch')
+    expect(wrapper.text()).not.toContain('Disconnect')
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/projects/1')
+    expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/git/'))).toBe(false)
+  })
+
+  it('NFR1: PROJECT_MANAGE_MEMBERS alone does not expose Git reads', async () => {
+    useAuthStore().setUser({
+      id: '2', name: 'Admin', email: 'admin@example.com', role: 'project_admin',
+    })
+    useAuthStore().setPermissions(['PROJECT_MANAGE_MEMBERS'])
+    mockGet.mockImplementation((url: string) => (
+      url === '/api/v1/projects/1' ? Promise.resolve(projectRow) : Promise.resolve(null)
+    ))
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Only the project owner or a super admin')
+    expect(wrapper.text()).not.toContain('Connect repository')
+    expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/git/'))).toBe(false)
   })
 })
