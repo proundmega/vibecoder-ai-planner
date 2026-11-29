@@ -1,0 +1,54 @@
+# 03 — Implementation (fg-61)
+
+> Lightweight suite: use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Contents API** — implement `getFileContent` with ref default, base64
+   decoding and safe path encoding — verify: `gitProviders.test.js`.
+2. **Negative cases** — 404, directory and traversal paths — verify:
+   `gitProviders.test.js`.
+3. **Evidence** — record the result and close fg-57 D14 on merge — verify:
+   `planning/check-planning.js`.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/providers/git/forgejo.js` | MODIFY | Add safe file-path encoding and a contents read. |
+| `backend/src/__tests__/gitProviders.test.js` | MODIFY | Cover decode/ref, 404, directory and traversal. |
+| `planning/fg-61-forgejo-file-content/00_ARCHITECT_CHECKLIST.md` | CREATE | Requirements and status. |
+| `planning/fg-61-forgejo-file-content/03_ARCHITECT_IMPLEMENTATION.md` | CREATE | Plan, matrix and result. |
+| `planning/DONE/fg-57-git-provider-abstraction/00_ARCHITECT_CHECKLIST.md` | MODIFY | Point D14 at this follow-up. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | base64 file is decoded with the ref | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
+| FR2 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | 404/directory return null; traversal is rejected | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
+| NFR1 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | path segments are encoded | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
+
+Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
+
+## Verification commands
+
+```bash
+node planning/check-planning.js
+cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand
+cd backend && npm test
+cd frontend && npm test -- --run
+cd frontend && npx vitest run src/__tests__/api-contract.test.ts
+```
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | primary | pending | pending | pending |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-11-29 | `602b625` | Backend 175 suites / 2206 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: base64 decode with ref, 404/directory null, traversal rejection, segment encoding |
