@@ -52,13 +52,13 @@ Consequences:
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | A project owner or super admin can generate and rotate one webhook secret for a specific `(project, provider)` repository row; the secret is encrypted at rest and returned in plaintext once. | `POST /git/:projectId/repo/:provider/webhook/secret` stores a new encrypted value and returns `{ secret, webhookUrl }` once; `GET /git/:projectId/repo/:provider/webhook` returns only `{ configured, webhookUrl, createdAt }`; a member and a non-owner project admin are refused; a project with GitHub and Forgejo rows rotates each independently. |
+| FR1 | A project owner or super admin can generate and rotate one webhook secret for a specific `(project, provider)` repository row; the secret is encrypted at rest and returned in plaintext once. | `POST /git/:projectId/repo/:provider/webhook/secret` stores a new encrypted value and returns `{ secret, webhookUrl, provider }` once; `GET /git/:projectId/repo/:provider/webhook` returns only `{ configured, webhookUrl, provider, createdAt }`; a member and a non-owner project admin are refused; a project with GitHub and Forgejo rows rotates each independently. |
 | FR2 | The receiver accepts GitHub, Forgejo/Gitea and GitLab webhooks only after provider-specific verification over the raw body. | `POST /api/v1/git/webhooks/:projectId/:provider` verifies GitHub/Forgejo/Gitea HMAC-SHA256 or the GitLab token; a missing/wrong signature returns 401 and writes no delivery or ticket row; a valid signature with invalid JSON returns 400 and records a `failed` delivery with no ticket write; a body over 1 MiB returns 413 and writes no row. |
 | FR3 | A provider delivery is processed at most once and a failed delivery can be retried. | A repeated delivery id returns 200 without a second row or ticket write; a processing error returns 500 with the row `failed`; a retry of that delivery id reprocesses it. |
 | FR4 | An event can change only the repository and project that own it. | A payload for another `owner/repo`/`path_with_namespace`, or a ticket whose `pr_url`/branch is outside the connected project, is recorded as `ignored` with no ticket update; two connected providers do not share a secret or match. |
 | FR5 | Review-request open, draft, reopen, close and merge events keep `tickets.pr_state` accurate without changing ticket status, phase or `review_state`. | `opened`/`reopened`/`synchronize` with `draft=false → open`; `converted_to_draft` or a draft open/sync → `draft`; unmerged close → `closed`; merge → `merged`; `tickets.status`, `tickets.phase` and `tickets.review_state` are unchanged by the `pr_state` path. |
-| FR6 | A human `changes_requested` review starts a fix request only through the existing fix-loop policy, and that transition is the only path that may change status/phase/`review_state`. | With `fix_loop_mode=manual/auto` a changes-requested event creates exactly one fix request through `FixDispatchService`/`FixRequestService`; `off` makes no request; approval/comment/dismissal never create one; the handoff passes a precomputed branch/SHA so it makes no provider call. |
-| FR7 | Merge, close and changes-requested events notify the project audience without leaking payload or secret data. | The owner and `AGENT_READ` members receive one `git_review` notification stating the provider and review URL only; no secret, token, raw body or reviewer email is stored or logged. |
+| FR6 | A human `changes_requested` review starts a fix request only through the existing fix-loop policy, and that transition is the only path that may change status/phase/`review_state`. | With `fix_loop_mode=manual/auto` a changes-requested event creates exactly one fix request through `FixDispatchService`/`FixRequestService`; `off` makes no request; approval/comment/dismissal never create one; the handoff passes a precomputed branch/SHA and uses the review commit (`review.commit_id`), not the PR head, as the reviewed SHA; it makes no provider call. |
+| FR7 | Merge, close and changes-requested events notify the project audience without leaking payload or secret data. | The owner and `AGENT_READ` members receive one `git_review` notification stating the provider, review URL and derived state/action only; no secret, token, raw body or reviewer email is stored or logged. |
 | FR8 | Every accepted delivery is auditable and bounded. | `git_webhook_deliveries` records provider, event, action, outcome, ticket, PR identity, event time and a SHA-256 of the body, but not the body; duplicate deliveries add no row; retention/pruning is D8. |
 
 ## Security and reliability requirements
@@ -85,10 +85,11 @@ Consequences:
 5. Open/draft/close/merge events update `pr_state` and leave status/phase/
    `review_state` unchanged on that path.
 6. A changes-requested event creates a fix request only when the policy allows
-   it, uses the fg-32 transition (which changes status/phase/review_state), and
+   it, uses the fg-32 transition (which changes status/phase/review_state), uses
+   the review commit as the reviewed SHA even when the PR head advanced, and
    makes no provider call; approval/comment/dismissal never create one.
-7. Merge/close/changes-requested notify the project audience without secret or
-   raw payload.
+7. Merge/close/changes-requested notify the project audience with provider,
+   review URL and derived state/action, without secret or raw payload.
 8. The delivery table has one row per accepted delivery with the documented
    fields and no raw body; a rollback keeps existing `git_review` notifications.
 9. `node planning/check-planning.js` passes; backend unit and integration
@@ -100,10 +101,10 @@ Consequences:
 |---|---|---|---|
 | A1 | GitHub, Forgejo/Gitea and GitLab send a stable delivery id and event timestamp for these hooks. | Fall back to `sha256(rawBody)` plus the event name as the delivery id and `received_at` as the event time; identical bodies dedupe, but distinct replays of the same body are not distinguishable. Documented in `02` → verification contract. | Provider fixtures; fallback unit test. |
 | A2 | The connected `repo_url` plus provider identity yields the payload's `owner/repo` (GitHub/Forgejo) or `path_with_namespace` (GitLab), including nested GitLab groups. | The event is `ignored`; it is never applied to another project. | Provider URL/payload tests. |
-| A3 | `fg-32` owns fix-loop policy and `review_state`; `fg-36` owns status/phase and merge lifecycle. | A direct write would race those suites; this ticket calls their services and leaves `pr_state` as its only ticket column. | `FixDispatchService`, `FixRequestService`, `fg-36` requirements. |
+| A3 | `fg-32` owns fix-loop policy, `review_state` and the fix transition; `fg-36` owns merge-driven status/phase changes. | A direct write would race those suites. The webhook’s direct ticket write is only `pr_state`; the fg-32 handoff owns its fix transition, and fg-36 still owns merge-driven status/phase. | `FixDispatchService`, `FixRequestService`, `fg-36` requirements. |
 | A4 | A per-repository secret is acceptable for phase 1; GitHub App-level webhooks are not required for the pilot. | GitHub App installations need an app secret; that remains D1. | Decisions table. |
 | A5 | A review event carries enough branch/SHA data, or the ticket cache has it, to build a fix request without a provider call. | If neither is available, the handoff is `ignored` and polling remains the fallback; no provider call is made from the receiver. | Fixture with/without head SHA; cache-precondition test. |
-| A6 | A Forgejo 9.0.3 review-verdict webhook may expose the verdict through the event name (`pull_request_review_rejected`) or `review.state`; if it does not, polling detects the change. | Forgejo changes-requested handoff waits for the phase C smoke or polling; PR state/merge still work. | D9 real-server smoke. |
+| A6 | Forgejo/Gitea event names and fields (`pull_request_sync`, `pull_request edited`, `pull_request_review_rejected`, `review.type`) may differ from GitHub; if a verdict or draft transition is not carried, polling detects it. | Forgejo changes-requested/draft handoff waits for the B1b/phase C smoke or polling; PR merge still works. | D9 real-server fixtures. |
 
 ## Change impact
 

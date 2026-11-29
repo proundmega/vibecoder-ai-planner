@@ -138,6 +138,7 @@ verifyWebhook(headers, rawBody, secret) -> boolean
 normalizeWebhookEvent(headers, payload) -> {
   deliveryId, event, action, eventAt,
   repository, number, url, headBranch, headSha, baseBranch,
+  reviewedSha,           // review.commit_id for review events; headSha for PR events
   state,                 // open|draft|closed|merged|review
   reviewDecision         // approved|changes_requested|commented|null
 } | null
@@ -152,6 +153,8 @@ normalizeWebhookEvent(headers, payload) -> {
 If a provider does not implement the methods, the receiver returns 401
 (`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. `local` rejects
 webhooks entirely.
+
+`reviewedSha` is the commit the review applies to, not the current PR head: GitHub/Forgejo use `review.commit_id`; GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. If a review event lacks it, fall back to `tickets.reviewed_sha` and never to `headSha`; a missing value makes the handoff `ignored` (`missing_review_head`).
 
 **Delivery-id fallback (A1):** if the provider header is absent, use
 `sha256(rawBody)` as the delivery id and `received_at` as `event_at`. Identical
@@ -170,10 +173,11 @@ residual replay risk.
 | GitHub `pull_request` `closed` without merge | `closed` | `pr_state='closed'` + notification |
 | GitHub `pull_request_review` `submitted` with `changes_requested` | `review` | fix handoff + notification |
 | GitHub `pull_request_review` `submitted` with `approved`/`commented` | `review` | audit only; `pr_state` unchanged |
-| Forgejo/Gitea `pull_request` `opened`/`reopened`/`synchronized`, `draft=false` | `open` | `pr_state='open'` |
-| Same actions with `pull_request.draft=true` | `draft` | `pr_state='draft'` |
+| Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync`, `draft=false` | `open` | `pr_state='open'` |
+| Same events/edits with `pull_request.draft`/`work_in_progress=true` (including an `edited` draft toggle) | `draft` | `pr_state='draft'` |
 | Forgejo/Gitea `pull_request` `closed` (`merged` flag) | `merged`/`closed` | `pr_state` + notification |
-| Forgejo/Gitea `pull_request_review_rejected` / `review.state=REQUEST_CHANGES` | `review` | fix handoff + notification (phase C smoke, D9) |
+| Forgejo/Gitea `pull_request_review_rejected` or `review.type='rejected'` | `review` | fix handoff + notification (phase C smoke, D9) |
+| Forgejo/Gitea `pull_request_review_approved` / `pull_request_review_comment` or `review.type='approved'`/`'comment'` | `review` | audit only; `pr_state` unchanged |
 | GitLab `Merge Request Hook` `open`/`update`/`reopen`, `draft`/`work_in_progress` false | `open` | `pr_state='open'` |
 | Same actions with `object_attributes.draft`/`work_in_progress` true | `draft` | `pr_state='draft'` |
 | GitLab `Merge Request Hook` `merge` | `merged` | `pr_state='merged'` + notification |
@@ -230,8 +234,12 @@ the only status/phase change a webhook may cause.
    an error.
 3. Build a side-effect-free branch/SHA before the transaction:
    - `branch = event.headBranch || ticket.branch_name || ticket.fix_branch`
-   - `reviewedSha = event.headSha || ticket.reviewed_sha`
-   - `round = ticket.review_round || 0`
+   - `reviewedSha = event.reviewedSha || ticket.reviewed_sha` — a review event
+     must use `review.commit_id`, never the newer PR head (`headSha`); PR
+     events may use `headSha`.
+   - `round` = the latest completed `ticket_review_attempts.round` for the
+     ticket, falling back to `ticket.review_round` (the same source
+     `FixRequestService.resolveManual` uses).
    - Validate the SHA (`40` or `64` hex) and the 255-char branch. If either is
      missing, record `ignored` (`missing_review_head`) and leave polling as the
      fallback; never call the provider.
@@ -240,7 +248,9 @@ the only status/phase change a webhook may cause.
    same transaction. The caller-owned path uses the supplied
    `branchResolution` and does not run `preResolve`/`preResolve`'s provider
    lookup. `feedback` is a short redacted string
-   (`<provider> review requested changes`).
+   (`<provider> review requested changes`). A `branchResolution.reviewedSha`
+   that disagrees with the latest attempt/ticket cache is `ignored`
+   (`review_base_moved`), not retried with the PR head.
 5. Classify `ConflictError`:
    - active request returned by `createOrEnsureWithClient` → idempotent
      `ignored`/`applied`, no error;
@@ -256,9 +266,13 @@ the only status/phase change a webhook may cause.
   project-audience recipient (`recipientsForProject`: owner + `AGENT_READ`).
 - Payload: `{ provider, reviewUrl, state, action }`; no reviewer identity,
   email, raw body or secret.
-- The notification is best-effort after the ticket update; a notification
-  failure marks the delivery `failed` so the provider retry can re-attempt, but
-  a duplicate delivery id will be reprocessed only while `outcome='failed'`.
+- The notification insert uses the same transaction/client as the `pr_state`
+  update or the fix handoff. A notification failure rolls the state/fix change
+  back, marks the delivery `failed`, and returns 500; the provider retry sees
+  the original ticket state and re-runs the whole event, including the
+  notification. A changes-requested retry therefore cannot get stuck on the
+  `ticket_not_in_review` pre-check after a committed handoff, because a
+  committed handoff and its notification commit together.
 
 ## Failure modes and recovery
 
@@ -275,7 +289,7 @@ the only status/phase change a webhook may cause.
 | Retry after transient failure | Row `failed`, provider retries | 5xx then 2xx | Retry test | Investigate `error_code` |
 | Fix loop off / wrong state | `FixDispatchService` conflict or pre-check | 200 `ignored` | Handoff tests | Enable the mode or move the ticket |
 | Database failure | Query/transaction error | 500, no partial write | Service test | Check DB; provider retries |
-| Notification failure | Insert error | Row `failed`, 500 | Service test | Check notifications table |
+| Notification failure | Insert error | Transaction rolls back, row `failed`, 500 | Service test with a failed notification then a successful retry | Check notifications table |
 
 ## Security considerations
 
