@@ -44,6 +44,16 @@ function intValue(value) {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
+function withPhase(item, phase) {
+  if (item == null || typeof item !== 'object' || Array.isArray(item)) {
+    return item;
+  }
+  if (textValue(item.phase)) {
+    return item;
+  }
+  return { ...item, phase };
+}
+
 function verificationResults(raw) {
   if (Array.isArray(raw)) {
     return raw;
@@ -51,12 +61,24 @@ function verificationResults(raw) {
   if (raw == null || typeof raw !== 'object') {
     return [];
   }
-  for (const key of ['commands', 'results', 'verification']) {
-    if (Array.isArray(raw[key])) {
-      return raw[key];
-    }
+  const results = [];
+  // ReviewTicketProcessor keeps installs and commands separate; a writer that
+  // stores that shape must not drop an install failure.
+  if (Array.isArray(raw.installs)) {
+    results.push(...raw.installs.map((item) => withPhase(item, 'install')));
   }
-  return [];
+  if (Array.isArray(raw.commands)) {
+    results.push(...raw.commands);
+  }
+  if (Array.isArray(raw.results)) {
+    results.push(...raw.results);
+  }
+  if (Array.isArray(raw.verification)) {
+    results.push(...raw.verification);
+  } else if (raw.verification != null && typeof raw.verification === 'object') {
+    results.push(...verificationResults(raw.verification));
+  }
+  return results;
 }
 
 /**
