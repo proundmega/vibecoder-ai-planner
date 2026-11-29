@@ -154,7 +154,7 @@ If a provider does not implement the methods, the receiver returns 401
 (`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. `local` rejects
 webhooks entirely.
 
-`reviewedSha` is the commit the review applies to, not the current PR head: GitHub/Forgejo use `review.commit_id`; GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. If a review event lacks it, fall back to `tickets.reviewed_sha` and never to `headSha`; a missing value makes the handoff `ignored` (`missing_review_head`).
+`reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. If a review event lacks it, fall back to `tickets.reviewed_sha` and never to `headSha`; a missing value makes the handoff `ignored` (`missing_review_head`).
 
 **Delivery-id fallback (A1):** if the provider header is absent, use
 `sha256(rawBody)` as the delivery id and `received_at` as `event_at`. Identical
@@ -259,6 +259,10 @@ the only status/phase change a webhook may cause.
      retry the provider;
    - any other failure → row `failed`, 500 for retry.
 6. Approval/comment/dismissal never call the fix services.
+7. If a matched changes-requested event is `ignored` by the handoff
+   (`fix_loop_off`, `missing_review_head`, `ticket_not_in_review`,
+   `review_base_moved`), still notify once with the reason; the ticket state and
+   fix requests are unchanged.
 
 ### Notifications (FR7)
 
@@ -273,6 +277,11 @@ the only status/phase change a webhook may cause.
   notification. A changes-requested retry therefore cannot get stuck on the
   `ticket_not_in_review` pre-check after a committed handoff, because a
   committed handoff and its notification commit together.
+- An `ignored` changes-requested handoff (`fix_loop_off`, `missing_review_head`,
+  `ticket_not_in_review`, `review_base_moved`) still inserts one `git_review`
+  notification with `action='ignored'` and that reason. No ticket state or fix
+  request is written; a notification failure marks the delivery `failed` and
+  the retry re-runs the event (the pre-check still matches).
 
 ## Failure modes and recovery
 

@@ -59,15 +59,15 @@ Every deliberate omission and follow-up lives here exactly once.
 | D6 | Dedicated rate limiting and abuse controls beyond the 1 MiB body cap | self | Security | follow-up | open |
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | follow-up | open |
-| D9 | Real Forgejo/Gitea 9.0.3 fixtures for event names (`pull_request_sync`, `pull_request edited`, `pull_request_review_rejected`/`review.type`) and draft transitions; polling remains the fallback | self | Integration | B1b + phase C smoke | open |
+| D9 | Real Forgejo/Gitea 9.0.3 fixtures for event names (`pull_request_sync`, `pull_request edited`, `pull_request_review_rejected`/`review.type`) and the top-level `commit_id`; polling remains the fallback | self | Integration | B1b + phase C smoke | open |
 
 ## Decisions needed from the user
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Auto-dispatch a fix on a human changes-requested review | yes through `fix_loop_mode` / never / auto only | Yes through `FixDispatchService`; `off` stays off and `manual`/`auto` may dispatch | Proposed 2026-11-29: mode-gated handoff |
-| 2 | Merge behaviour | record `pr_state` + notify / auto-complete ticket | Record and notify; `fg-36` owns status/phase changes | Proposed 2026-11-29: record only |
-| 3 | Secret provisioning | generate on connect / dedicated rotate endpoint / env secret | Dedicated owner/super-admin rotate endpoint, returned once | Proposed 2026-11-29: dedicated endpoint |
-| 4 | Provider scope | Forgejo/Gitea first / all three review providers | All three review-capable providers behind one receiver | Proposed 2026-11-29: all three |
-| 5 | GitHub App webhooks | include now / defer | Defer to D1; per-repo secrets cover the pilot | Proposed 2026-11-29: defer |
-| 6 | Lane budget for this planning PR | operator exception / trim docs | Treat the 8-file/400-line cap as implementation-only; the five implementation lanes are each within it | Proposed 2026-11-29: planning docs exempt; operator to confirm |
+| 1 | Auto-dispatch a fix on a human changes-requested review | yes through `fix_loop_mode` / never / auto only | Yes through `FixDispatchService`; `off` stays off and `manual`/`auto` may dispatch | Confirmed 2026-11-29 (operator review): mode-gated handoff |
+| 2 | Merge behaviour | record `pr_state` + notify / auto-complete ticket | Record and notify; `fg-36` owns status/phase changes | Confirmed 2026-11-29 (operator review): record only |
+| 3 | Secret provisioning | generate on connect / dedicated rotate endpoint / env secret | Dedicated owner/super-admin rotate endpoint, returned once | Confirmed 2026-11-29 (operator review): dedicated endpoint |
+| 4 | Provider scope | Forgejo/Gitea first / all three review providers | All three review-capable providers behind one receiver | Confirmed 2026-11-29 (operator review): all three |
+| 5 | GitHub App webhooks | include now / defer | Defer to D1; per-repo secrets cover the pilot | Confirmed 2026-11-29 (operator review): defer |
+| 6 | Lane budget for this planning PR | operator exception / trim docs | Treat the 8-file/400-line cap as implementation-only; the five implementation lanes are each within it | Confirmed 2026-11-29 (operator review): planning docs exempt; code lanes stay capped |
