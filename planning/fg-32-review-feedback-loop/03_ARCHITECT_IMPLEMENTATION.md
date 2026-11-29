@@ -87,4 +87,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-11-28 | `1ce2fa6` | agent 1260 (10 skipped) | Fix runs fetch the active repo profile before claiming and use its sandbox image/services/environment, setup/verify commands and timeouts. A transient fetch failure falls back to autodetection; an invalid profile skips the cycle without claiming. |

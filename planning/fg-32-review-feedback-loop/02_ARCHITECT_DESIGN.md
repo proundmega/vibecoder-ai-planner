@@ -351,12 +351,16 @@ it, and runs `FixTicketProcessor` with the production adapters:
 
 - `Workspace` → `WorkspaceManager.cloneExistingBranch(repoUrl, branch,
   reviewed_sha)`;
-- `Harness` → sandbox + `SandboxBashBridge`, dependency install, then one
+- `Repo profile` → the active fg-39 profile supplies the sandbox image,
+  services, caches, environment, setup/verify commands and timeouts. A missing
+  or transiently unavailable profile falls back to autodetection; an invalid
+  profile skips the cycle before the request is claimed (fg-32-d12);
+- `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits
   files through the bridge;
-- `Verification` → `VerificationRunner` through the same sandbox, refusing to
-  publish when no command was detected;
+- `Verification` → profile verify commands through the same sandbox, with
+  profile timeouts, refusing to publish when no command was detected;
 - `Publisher` → `stageFreshDiff`, `PublishingGuard`, `SecretLeakGuard`,
   `commitStaged` (new: commit without pushing) and `publishFastForward`; one
   retry resolves a `possibly_published` failure by re-reading the remote;
