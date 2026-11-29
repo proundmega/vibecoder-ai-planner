@@ -77,6 +77,12 @@
 - **Date**: 2026-11-22
 - **Description**: Opt-in `question` tool, ticket questions, human answer/resume, doom-loop escalation, notification bell/inbox and run outcome notifications.
 
+## fg-62: Permission-Aware Git Settings
+- **PR**: #294
+- **Merge**: `a167895`
+- **Date**: 2026-11-29
+- **Description**: Project Git settings now gate reads and controls on owner/super-admin access, with an explicit notice for members and non-owner project admins. Backend permission alignment remains D1.
+
 ## fg-61: Forgejo/Gitea File Content
 - **PR**: #290
 - **Merge**: `5ba4515`

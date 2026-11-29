@@ -94,7 +94,7 @@ deferred scope are owned by this document; `01`–`05` link here.
 | D17 | Agent provider-neutral repo credential for clone/push and the `/git/:projectId/token` route | self | Functionality | fg-57f2 | done (#249) |
 | D18 | Project settings provider picker and connection status UI; regenerate the tracked `openapi-generated.json` (`npm run generate:spec`) before frontend codegen | self | UX | fg-57f3 | done (#261) |
 | D19 | Agent backend-proxied Forgejo/Gitea review client (agent-side PR creation) | self | Functionality | fg-57f2b | done (#256) |
-| D20 | Permission-aware Git settings controls (hide connect/disconnect/branch/review actions the user cannot use) | review | UX | fg-62 (#294, in review) | open |
+| D20 | Permission-aware Git settings controls (hide connect/disconnect/branch/review actions the user cannot use) | review | UX | fg-62 | done (#294) |
 | D21 | Agent SSH clone/push with a configured known-hosts file (transient `GIT_SSH` wrapper; `IdentitiesOnly=yes`, `StrictHostKeyChecking=yes`; refuse when no known-hosts file is configured) | review | Security | fg-57d2b | done (#275) |
 | D22 | Real disposable GitLab smoke, a real-provider contents/file-read smoke and a full worker end-to-end run against a disposable self-hosted provider (the real Forgejo provider smoke is done; GitLab is fake-only and live SSH is not exercised) | self | Integration | operator follow-up | open |
 

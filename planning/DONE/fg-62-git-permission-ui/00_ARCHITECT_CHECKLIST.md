@@ -1,7 +1,7 @@
 ---
 id: "fg-62"
 title: "Permission-Aware Git Settings"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -59,8 +59,8 @@ project ownership before fetching and shows an explicit read-only notice.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending — #294 | ☐ |
-| Implementation completed | `099908e` (PR #294, in review) | ☑ |
+| Plan merged | #294, merged `a167895` | ☑ |
+| Implementation completed | `099908e` (PR #294, merged `a167895`) | ☑ |
 | Verification results | `03` Results (frontend 71/626, backend 175/2206, contract 39) | ☑ |
 
 ## Deferred register (canonical)
