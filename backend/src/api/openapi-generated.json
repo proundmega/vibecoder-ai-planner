@@ -3229,6 +3229,10 @@
                   },
                   "description": {
                     "type": "string"
+                  },
+                  "baseBranch": {
+                    "type": "string",
+                    "description": "Optional project base-branch override; '' clears it"
                   }
                 }
               }
@@ -5241,6 +5245,41 @@
         "responses": {
           "200": {
             "description": "Provider, clone URL, auth mode and credential (or SSH key)"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/base-branch": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Resolve the base branch for a project",
+        "description": "Active repo profile `base_branch` > `projects.base_branch` > the connected repository default > `main`. Returns the branch and the source that won.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved base branch and source"
+          },
+          "404": {
+            "description": "Project not found"
           }
         }
       }

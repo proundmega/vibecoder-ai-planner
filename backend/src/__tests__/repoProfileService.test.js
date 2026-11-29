@@ -8,6 +8,10 @@ jest.mock('../db', () => ({
   },
 }));
 
+jest.mock('../services/BaseBranchResolver', () => ({
+  resolve: jest.fn().mockResolvedValue({ branch: 'main', source: 'fallback' }),
+}));
+
 jest.mock('../models/project', () => ({
   findById: jest.fn(),
 }));
@@ -557,6 +561,30 @@ describe('RepoProfileService', () => {
       );
       expect(event[1][4]).toBe('updated');
       expect(JSON.parse(event[1][7]).changed_fields).toContain('verify');
+    });
+
+    it('omits a blank base branch so it inherits on update', async () => {
+      const current = {
+        id: 'p1', project_id: 1, version: 1,
+        status: 'draft', profile: validProfile(),
+      };
+      pool.query
+        .mockResolvedValueOnce({ rows: [current] })
+        .mockResolvedValueOnce({
+          rows: [{
+            ...current,
+            profile: validProfile({ base_branch: '' }),
+          }],
+        });
+
+      await RepoProfileService.update(
+        1, 'p1', validProfile({ base_branch: '' }), owner()
+      );
+
+      const update = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes('UPDATE repo_profiles')
+      );
+      expect(JSON.parse(update[1][0]).base_branch).toBeUndefined();
     });
 
     it('updates only a draft profile', async () => {

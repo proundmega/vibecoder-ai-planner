@@ -76,6 +76,10 @@ export class ProjectsService {
         requestBody?: {
             name?: string;
             description?: string;
+            /**
+             * Optional project base-branch override; '' clears it
+             */
+            baseBranch?: string;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {

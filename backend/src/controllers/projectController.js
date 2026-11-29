@@ -42,8 +42,9 @@ async function getProject(req, res, next) {
 
 async function updateProject(req, res, next) {
   try {
-    const { name, description } = req.body;
-    const project = await ProjectService.update(req.params.id, { name, description }, req.user.userId);
+    const { name, description, baseBranch } = req.body;
+    const project = await ProjectService.update(
+      req.params.id, { name, description, baseBranch }, req.user.userId);
     res.json({ success: true, data: project });
   } catch (error) {
     next(error);

@@ -90,6 +90,40 @@ router.get(
 
 /**
  * @openapi
+ * /git/{projectId}/base-branch:
+ *   get:
+ *     tags: [Git]
+ *     summary: Resolve the base branch for a project
+ *     description: >
+ *       Active repo profile `base_branch` > `projects.base_branch` > the
+ *       connected repository default > `main`. Returns the branch and the
+ *       source that won.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Resolved base branch and source
+ *       404:
+ *         description: Project not found
+ */
+router.get(
+  '/:projectId/base-branch',
+  verifyTokenOrAgent,
+  validatePathParams({ projectId: idPathParam }),
+  requireRuntime('running'),
+  forProjectParam(),
+  requireProjectGrant('worker'),
+  gitController.getBaseBranch
+);
+
+/**
+ * @openapi
  * /git/{projectId}/token:
  *   post:
  *     tags: [Git]

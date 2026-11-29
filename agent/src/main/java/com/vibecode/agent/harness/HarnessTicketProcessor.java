@@ -359,6 +359,26 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
     }
 
+    /**
+     * fg-36a: when no repo profile is active, ask the backend for the shared
+     * base-branch resolution (project override > repo default > main). A
+     * backend failure keeps the previous `main` fallback.
+     */
+    private String resolveFallbackBaseBranch() {
+        String projectId = config.getProjectId();
+        if (projectId == null || projectId.isBlank()) {
+            return null;
+        }
+        try {
+            String branch = apiService.getBaseBranch(projectId);
+            return branch == null || branch.isBlank() ? null : branch.trim();
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not resolve the project base branch; falling back to main: {}",
+                error.getMessage());
+            return null;
+        }
+    }
+
     private HarnessConfig activeHarnessConfig() {
         HarnessConfig active = activeHarnessConfig;
         return active == null ? harnessConfig : active;
@@ -899,6 +919,18 @@ public final class HarnessTicketProcessor implements TicketWorker {
             return;
         }
 
+        // A blank profile base means "inherit": ask the backend for the
+        // project/repository value instead of silently using main. A non-blank
+        // invalid base is rejected by RepoProfile.validate() before the run
+        // (fail closed), so only blank reaches this fallback.
+        String profileBaseBranch = profileSnapshot == null
+            ? null : profileSnapshot.profile().baseBranch();
+        boolean blankProfileBase = profileBaseBranch == null
+            || profileBaseBranch.isBlank();
+        String fallbackBaseBranch = profileSnapshot == null || blankProfileBase
+            ? resolveFallbackBaseBranch()
+            : null;
+
         HarnessConfig effectiveHarnessConfig = harnessConfig;
         if (profileSnapshot != null) {
             Duration profileBudget = Duration.ofMinutes(
@@ -982,11 +1014,12 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 ? CLONE_TIMEOUT
                 : Duration.ofMinutes(profile.timeouts().setupMinutes());
             Duration cloneTimeout = remaining(deadline, cloneCap);
-            if (profile == null) {
-                workspace.cloneRepo(repoUrl, branchName, null, cloneTimeout);
-            } else {
-                workspace.cloneRepo(repoUrl, branchName, profile.baseBranch(), cloneTimeout);
-            }
+            String cloneBase = profile != null
+                && profile.baseBranch() != null
+                && !profile.baseBranch().isBlank()
+                ? profile.baseBranch()
+                : fallbackBaseBranch;
+            workspace.cloneRepo(repoUrl, branchName, cloneBase, cloneTimeout);
             assertStorageBudget(workspace, pickedUp);
             java.util.Map<String, Object> cloned = new java.util.HashMap<>();
             cloned.put("workspacePath", String.valueOf(workspace.getRepoDir()));
@@ -1308,7 +1341,12 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 if (!assertLeaseHeld(pickedUp.getId())) {
                     return;
                 }
-                String prBase = profile == null ? "main" : profile.baseBranchOr("main");
+                String prBase = profile != null
+                    && profile.baseBranch() != null
+                    && !profile.baseBranch().isBlank()
+                    ? profile.baseBranch()
+                    : (fallbackBaseBranch == null || fallbackBaseBranch.isBlank()
+                        ? "main" : fallbackBaseBranch);
                 String prBody = privacyPipeline.postflight(
                     HarnessPrivacyGuard.forStorage(buildPrBody(
                         pickedUp, branchName, commitSha, diff, verification)),

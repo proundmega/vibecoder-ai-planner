@@ -195,6 +195,10 @@ class HarnessTicketProcessorTest {
     }
 
     private RepoProfileSnapshot profileSnapshot() throws Exception {
+        return profileSnapshot("develop");
+    }
+
+    private RepoProfileSnapshot profileSnapshot(String baseBranch) throws Exception {
         RepoProfileSnapshot snapshot = new ObjectMapper().readValue("""
             {
               "id": "11111111-1111-4111-8111-111111111111",
@@ -203,14 +207,14 @@ class HarnessTicketProcessorTest {
               "profile": {
                 "schema_version": 1,
                 "repo_url": "https://github.com/owner/repo",
-                "base_branch": "develop",
+                "base_branch": "%s",
                 "image": "node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "setup": ["profile-setup"],
                 "verify": ["profile-verify"],
                 "env": {"PROFILE_FLAG": "on"}
               }
             }
-            """, RepoProfileSnapshot.class);
+            """.formatted(baseBranch), RepoProfileSnapshot.class);
         snapshot.validate();
         return snapshot;
     }
@@ -1041,6 +1045,61 @@ class HarnessTicketProcessorTest {
     }
 
     @Test
+    void blankProfileBaseUsesTheBackendResolvedBranch() throws Exception {
+        String branch = "vibecode/ticket-1-add-filtering";
+        RepoProfileSnapshot snapshot = profileSnapshot("");
+        when(apiService.getBaseBranch("1")).thenReturn("release");
+        when(apiService.startHarnessRun(
+            1L, branch, null, "opencode-go", "beam-free", 1, snapshot.id(), 7))
+            .thenReturn(Map.of("id", "run-1"));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(verificationRunner.run(any(Path.class), anyList(), any(Duration.class), anyMap()))
+            .thenAnswer(invocation -> {
+                List<String> commands = invocation.getArgument(1);
+                return commands.stream()
+                    .map(command -> new VerificationResult(command, 0, "ok", false))
+                    .toList();
+            });
+
+        processorWithProfile(() -> snapshot).processTicket(ticket());
+
+        verify(workspace).cloneRepo(
+            eq("https://github.com/owner/repo.git"), eq(branch), eq("release"),
+            any(Duration.class));
+        verify(gitHubService).createPullRequest(
+            anyString(), anyString(), anyString(), eq("release"));
+        verify(apiService).getBaseBranch("1");
+    }
+
+    @Test
+    void blankProfileBaseFallsBackToMainWhenTheBackendFails() throws Exception {
+        String branch = "vibecode/ticket-1-add-filtering";
+        RepoProfileSnapshot snapshot = profileSnapshot("");
+        when(apiService.getBaseBranch("1")).thenThrow(new IOException("backend down"));
+        when(apiService.startHarnessRun(
+            1L, branch, null, "opencode-go", "beam-free", 1, snapshot.id(), 7))
+            .thenReturn(Map.of("id", "run-1"));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(verificationRunner.run(any(Path.class), anyList(), any(Duration.class), anyMap()))
+            .thenAnswer(invocation -> {
+                List<String> commands = invocation.getArgument(1);
+                return commands.stream()
+                    .map(command -> new VerificationResult(command, 0, "ok", false))
+                    .toList();
+            });
+
+        processorWithProfile(() -> snapshot).processTicket(ticket());
+
+        verify(workspace).cloneRepo(
+            eq("https://github.com/owner/repo.git"), eq(branch), isNull(),
+            any(Duration.class));
+        verify(gitHubService).createPullRequest(
+            anyString(), anyString(), anyString(), eq("main"));
+    }
+
+    @Test
     void profileFetchFailureFallsBackToAutodetection() throws Exception {
         String branch = "vibecode/ticket-1-add-filtering";
         when(apiService.startHarnessRun(
@@ -1058,6 +1117,26 @@ class HarnessTicketProcessorTest {
         verify(verificationRunner).resolveCommands(any());
         verify(gitHubService).createPullRequest(
             anyString(), anyString(), anyString(), eq("main"));
+    }
+
+    @Test
+    void noProfileUsesTheBackendResolvedBaseBranch() throws Exception {
+        String branch = "vibecode/ticket-1-add-filtering";
+        when(apiService.getBaseBranch("1")).thenReturn("develop");
+        when(apiService.startHarnessRun(
+            1L, branch, null, "opencode-go", "beam-free", 1))
+            .thenReturn(Map.of("id", "run-1"));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+
+        processorWithProfile(() -> null).processTicket(ticket());
+
+        verify(workspace).cloneRepo(
+            eq("https://github.com/owner/repo.git"), eq(branch), eq("develop"),
+            any(Duration.class));
+        verify(gitHubService).createPullRequest(
+            anyString(), anyString(), anyString(), eq("develop"));
+        verify(apiService).getBaseBranch("1");
     }
 
     @Test

@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { isValidGitRef } = require('./git');
 
 const createProjectSchema = Joi.object({
   name: Joi.string().min(1).max(200).required().messages({
@@ -18,6 +19,12 @@ const updateProjectSchema = Joi.object({
     'any.required': 'Project name is required',
   }),
   description: Joi.string().max(2000).allow('').optional().default(''),
+  // fg-36a: '' or null clears the override; omit to keep the current value.
+  baseBranch: Joi.string().trim().max(200).allow('', null).optional()
+    .custom((value, helpers) => (
+      !value || isValidGitRef(value) ? value : helpers.error('any.invalid')
+    ))
+    .messages({ 'any.invalid': 'baseBranch must be a valid git branch name' }),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };

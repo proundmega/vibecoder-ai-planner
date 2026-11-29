@@ -74,16 +74,16 @@ describe('ProjectService', () => {
       // Pass fields in reverse order - Object.values() would get them wrong
       await ProjectService.update(1, { description: 'Desc', name: 'Test' }, 100);
 
-      expect(Project.update).toHaveBeenCalledWith(1, 'Test', 'Desc', 100);
+      expect(Project.update).toHaveBeenCalledWith(1, 'Test', 'Desc', null);
     });
 
-    test('should pass name first, description second, userId third', async () => {
+    test('should pass the resolved base branch as the fourth argument', async () => {
       Project.findById.mockResolvedValue({ id: 1, ownerId: 100 });
       Project.update.mockResolvedValue({ id: 1 });
 
       await ProjectService.update(1, { name: 'Alpha', description: 'Beta' }, 100);
 
-      expect(Project.update).toHaveBeenCalledWith(1, 'Alpha', 'Beta', 100);
+      expect(Project.update).toHaveBeenCalledWith(1, 'Alpha', 'Beta', null);
     });
 
     test('should not be affected by object enumeration order changes', async () => {
@@ -99,7 +99,31 @@ describe('ProjectService', () => {
         description: 'Correct Description',
       }, 100);
 
-      expect(Project.update).toHaveBeenCalledWith(1, 'Correct Name', 'Correct Description', 100);
+      expect(Project.update).toHaveBeenCalledWith(1, 'Correct Name', 'Correct Description', null);
+    });
+  });
+
+  describe('base branch override', () => {
+    test('keeps the current override when the field is omitted', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1, ownerId: 100, baseBranch: 'develop',
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, { name: 'Name', description: 'Desc' }, 100);
+
+      expect(Project.update).toHaveBeenCalledWith(1, 'Name', 'Desc', 'develop');
+    });
+
+    test('passes an explicit override and clears it with an empty value', async () => {
+      Project.findById.mockResolvedValue({ id: 1, ownerId: 100 });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, { name: 'Name', baseBranch: ' release ' }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(1, 'Name', undefined, 'release');
+
+      await ProjectService.update(1, { name: 'Name', baseBranch: '' }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(1, 'Name', undefined, null);
     });
   });
 

@@ -97,6 +97,28 @@ export class GitService {
         });
     }
     /**
+     * Resolve the base branch for a project
+     * Active repo profile `base_branch` > `projects.base_branch` > the connected repository default > `main`. Returns the branch and the source that won.
+     *
+     * @param projectId
+     * @returns any Resolved base branch and source
+     * @throws ApiError
+     */
+    public static getGitBaseBranch(
+        projectId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/base-branch',
+            path: {
+                'projectId': projectId,
+            },
+            errors: {
+                404: `Project not found`,
+            },
+        });
+    }
+    /**
      * Mint or return the provider-scoped Git credential for the agent
      * @param projectId
      * @param provider Select one connected provider; defaults to the newest active repo

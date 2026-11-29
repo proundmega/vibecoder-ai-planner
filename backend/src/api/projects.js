@@ -101,6 +101,9 @@ router.get('/:id', verifyToken, projectController.getProject);
  *             properties:
  *               name: { type: string }
  *               description: { type: string }
+ *               baseBranch:
+ *                 type: string
+ *                 description: Optional project base-branch override; '' clears it
  *     responses:
  *       200:
  *         description: Project updated

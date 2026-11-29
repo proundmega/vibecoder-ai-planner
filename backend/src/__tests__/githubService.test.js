@@ -242,6 +242,7 @@ describe('GitHubService', () => {
         repoUrl: 'https://github.com/owner/repo',
         accessToken: null,
         authMode: 'app',
+        baseBranch: 'main',
       });
     });
   });
@@ -267,6 +268,7 @@ describe('GitHubService', () => {
         repoUrl: 'https://github.com/owner/repo',
         accessToken: null,
         authMode: 'app',
+        baseBranch: 'main',
       });
     });
 

@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -100,6 +101,35 @@ class ApiServiceHarnessTest {
     private static String error(String code) {
         return "{\"success\":false,\"error\":{\"code\":\"" + code
             + "\",\"message\":\"" + code + "\"}}";
+    }
+
+    @Test
+    void baseBranchParsesTheResolvedBranch() throws Exception {
+        respond("/api/v1/git/7/base-branch", 200,
+            ok("{\"branch\":\"develop\",\"source\":\"project\"}"));
+
+        assertEquals("develop", api.getBaseBranch("7"));
+        RecordedRequest request = lastRequest();
+        assertEquals("GET", request.method());
+        assertEquals("/api/v1/git/7/base-branch", request.path());
+    }
+
+    @Test
+    void baseBranchReturnsNullForAnEmptyResponse() throws Exception {
+        respond("/api/v1/git/7/base-branch", 200, ok("null"));
+        assertNull(api.getBaseBranch("7"));
+
+        respond("/api/v1/git/7/base-branch", 200, ok("{\"branch\":\"  \"}"));
+        assertNull(api.getBaseBranch("7"));
+    }
+
+    @Test
+    void baseBranchSurfacesABackendError() {
+        respond("/api/v1/git/7/base-branch", 500, error("BACKEND_DOWN"));
+
+        IOException error = assertThrows(IOException.class,
+            () -> api.getBaseBranch("7"));
+        assertTrue(error.getMessage().contains("base branch"));
     }
 
     @Test

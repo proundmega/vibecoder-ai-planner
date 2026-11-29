@@ -1,6 +1,7 @@
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
 const GitProjectService = require('../services/GitProjectService');
+const BaseBranchResolver = require('../services/BaseBranchResolver');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -269,6 +270,22 @@ async function createReview(req, res, next) {
   }
 }
 
+async function getBaseBranch(req, res, next) {
+  try {
+    const projectId = req.params.projectId;
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read the base branch',
+      { nodeGrant: true }
+    );
+    const resolved = await BaseBranchResolver.resolve(projectId);
+    send(res, resolved);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getReviewDiff(req, res, next) {
   try {
     const projectId = await projectForTicket(req.params.ticketId);
@@ -289,6 +306,7 @@ module.exports = {
   getRepoStatus,
   listRepos,
   getRepoForAgent,
+  getBaseBranch,
   requestToken,
   listBranches,
   createBranch,

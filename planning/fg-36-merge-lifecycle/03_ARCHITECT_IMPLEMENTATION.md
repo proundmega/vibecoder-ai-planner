@@ -5,7 +5,7 @@
 
 ## Plan
 
-- [ ] Detect the repository default/base branch instead of hardcoding `main`
+- [x] Detect the repository default/base branch instead of hardcoding `main` (fg-36a: shared `BaseBranchResolver`, `projects.base_branch`, profile defaults and the agent no-profile fallback)
 - [ ] Detect mergeable/conflict state before review and publish
 - [ ] Add an update-branch/rebase path and a re-verification step
 - [ ] Decide who resolves conflicts (human, fixer, dedicated integrator)
@@ -20,7 +20,14 @@ To be filled in when implementation starts.
 
 | File | Action | Change |
 |---|---|---|
-| | | |
+| `backend/src/migrations/068_project_base_branch.sql` + rollback | add | `projects.base_branch` override, registered after 067 |
+| `backend/src/services/BaseBranchResolver.js` | add | profile > project > repository default > `main`; skips invalid/empty legacy values and reports the source |
+| `backend/src/services/GitProjectService.js` | edit | resolve the base for branch creation, review creation and the agent credential |
+| `backend/src/services/RepoProfileService.js` | edit | default new and generated profiles from the resolver |
+| `backend/src/models/project.js`, `backend/src/services/ProjectService.js`, `backend/src/controllers/projectController.js`, `backend/src/validators/projects.js` | edit | expose the project override in `PUT /projects/:id` |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js` | add | agent/human `GET /git/:projectId/base-branch` |
+| `agent/.../service/ApiService.java`, `agent/.../harness/HarnessTicketProcessor.java` | edit | fetch the resolved base when no profile is active; use it for clone and PR base |
+| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback |
 
 ## Dependencies
 
@@ -32,7 +39,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | | | | |
+| FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `projectModel.test.js`, `projectService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `githubService.test.js`, `repoProfileService.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest`, `ApiServiceHarnessTest`, `RepoProfileTest` | Profile/project/repository/fallback order (blank-profile inherit, explicit-repo fallback), project override validation/keep/clear and mapping, branch/review/credential resolver use, route auth, real-PG migration/resolution, agent blank-profile/backend-failure fallbacks, invalid profile base fail-closed, base-branch client parsing/errors | `npm test -- baseBranchResolver.test.js projectValidator.test.js projectModel.test.js projectService.test.js gitRoutes.test.js gitProjectService.test.js githubService.test.js repoProfileService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest,ApiServiceHarnessTest,RepoProfileTest test` |
 | FR2 | | | | |
 | FR3 | | | | |
 | FR4 | | | | |
@@ -56,4 +63,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-11-29 | `ce8c5da` | backend 2300; real PG 41; agent 1300 (10 skipped) | Base-branch resolution (FR1). `BaseBranchResolver` resolves active repo profile > `projects.base_branch` > repository default > `main`, skipping invalid legacy values and reporting the source. Migration 068 adds the project override (exposed by `PUT /projects/:id`), branch/review creation and agent credentials use the resolver, new profiles default from it, and `GET /git/:projectId/base-branch` serves it to the agent. When the profile base is blank (or there is no profile) the agent fetches the resolved branch and uses it for the clone and PR base; blank means inherit, with `main` only as the backend-failure fallback. Updated drafts keep a blank base as inherit; a non-blank invalid base is rejected by `RepoProfile.validate()` (fail closed). `ApiService.getBaseBranch` has direct HTTP parsing/null/error tests. Mergeability (FR2) follows as fg-36a2. |
