@@ -80,6 +80,7 @@ class FixWorkerTest {
 
         workspace = mock(WorkspaceManager.class);
         when(workspace.getRepoDir()).thenReturn(tempDir);
+        when(workspace.plannedRepoDir()).thenReturn(tempDir);
         when(workspace.stageFreshDiff()).thenReturn(new DiffSummary(
             List.of(new DiffSummary.ChangedFile("src/App.java", "modified")), 12, 3));
         when(workspace.guardedChangedBlobs()).thenReturn(List.of());
@@ -236,6 +237,20 @@ class FixWorkerTest {
         assertTrue(prompt.contains("src/App.java:4"), prompt);
         assertEquals(List.of("npm ci"), environment.installCommands);
         assertEquals(List.of("npm test"), environment.verificationCommands);
+    }
+
+    @Test
+    void sendsThePlannedWorkspacePathBeforeCheckout() throws Exception {
+        due(entry());
+        // getRepoDir() is null until cloneExistingBranch prepares the workspace;
+        // the run start happens first and must not send the string "null".
+        when(workspace.getRepoDir()).thenReturn(null);
+
+        assertEquals(1, worker().pollOnce());
+
+        verify(api).startFixHarnessRun(
+            eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
+            eq(1), eq("req-1"), eq(SHA));
     }
 
     @Test

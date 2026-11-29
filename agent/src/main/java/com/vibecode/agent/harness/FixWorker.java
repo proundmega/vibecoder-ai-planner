@@ -291,7 +291,9 @@ public final class FixWorker {
         return new FixTicketProcessor.Workspace() {
             @Override
             public Path root() {
-                return manager.getRepoDir();
+                // Available before checkout (the run start needs it); after
+                // checkout it is the same path.
+                return manager.plannedRepoDir();
             }
 
             @Override
@@ -327,7 +329,8 @@ public final class FixWorker {
                         + " exited " + failure.exitCode());
                 }
             }
-            Path tempDir = Files.createTempDirectory("fix-harness-");
+            Path tempDir = Files.createTempDirectory(
+                WorkspaceManager.FIX_HARNESS_TEMP_PREFIX);
             try {
                 HarnessClient client = harnesses.create(tempDir, environment.bridge());
                 try {
@@ -418,10 +421,11 @@ public final class FixWorker {
 
             @Override
             public String startRun(FixTicketProcessor.FixClaim claim) throws IOException {
+                Path repoDir = workspace.plannedRepoDir();
                 Map<String, Object> run = api.startFixHarnessRun(
                     ticketId,
                     claim.branch(),
-                    String.valueOf(workspace.getRepoDir()),
+                    repoDir == null ? null : repoDir.toString(),
                     provider == null ? null : provider.type(),
                     provider == null ? null : provider.model(),
                     attempt,

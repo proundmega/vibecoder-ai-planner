@@ -81,8 +81,16 @@ public class WorkspaceManager {
     private static final int MAX_GUARDED_BLOB_BYTES = 8 * 1024 * 1024;
     private static final Pattern WORKSPACE_DIR_PATTERN =
         Pattern.compile("^[0-9a-f]{8}-.+");
+    /**
+     * OpenCode temp dirs created by the fix worker. They hold the provider
+     * config (including the API key), so a crash-left directory must be pruned
+     * by the scheduled cleanup like the build path's {@code opencode-harness-}.
+     */
+    public static final String FIX_HARNESS_TEMP_PREFIX = "fix-harness-";
+
     private static final List<String> TEMP_DIR_PREFIXES = List.of(
-        "opencode-harness-", "vibecode-askpass-", "vibecode-ssh-");
+        "opencode-harness-", "vibecode-askpass-", "vibecode-ssh-",
+        FIX_HARNESS_TEMP_PREFIX);
 
     private Path repoDir;
     private String workspaceKey;
@@ -355,6 +363,27 @@ public class WorkspaceManager {
             }
         });
         return total[0];
+    }
+
+    /**
+     * The repo directory this workspace uses, available before checkout.
+     *
+     * <p>{@link #getRepoDir()} is null until the first clone prepares the
+     * workspace. The fix run start needs the path earlier so the backend can
+     * record and protect it (fg-32 review). With a workspace key the path is
+     * deterministic.</p>
+     *
+     * @return the path, or null when no workspace key is set (the generated
+     *     suffix would be random)
+     */
+    public Path plannedRepoDir() {
+        if (repoDir != null) {
+            return repoDir;
+        }
+        if (workspaceKey == null || workspaceKey.isBlank()) {
+            return null;
+        }
+        return generateRepoDir();
     }
 
     public Path getRepoDir() {

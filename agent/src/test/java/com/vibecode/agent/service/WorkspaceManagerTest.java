@@ -1260,6 +1260,48 @@ class WorkspaceManagerTest {
     }
 
     @Test
+    void plannedRepoDirIsAvailableBeforeCheckoutAndMatchesTheClone() throws Exception {
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "planned", false, null);
+        assertNull(wm.plannedRepoDir(), "no key means a random directory");
+
+        wm.setWorkspaceKey("42");
+        Path planned = wm.plannedRepoDir();
+        assertNotNull(planned);
+        assertEquals(wm.getWorkspaceRoot().resolve("repo"), planned);
+        assertNull(wm.getRepoDir());
+
+        Path source = initRepo("planned-source");
+        Path bare = initBare("planned.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        wm.cloneRepo(bare.toString(), "vibecode/ticket-1");
+
+        assertEquals(planned, wm.getRepoDir());
+        assertEquals(planned, wm.plannedRepoDir());
+    }
+
+    @Test
+    void prunesCrashLeftFixHarnessTempDirectories() throws Exception {
+        Path root = Files.createDirectory(tempDir.resolve("tmp-root"));
+        Path stale = Files.createDirectory(root.resolve("fix-harness-stale"));
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(Duration.ofHours(48))));
+        Path fresh = Files.createDirectory(root.resolve("fix-harness-fresh"));
+        Path unrelated = Files.createDirectory(root.resolve("keep-me"));
+        Files.setLastModifiedTime(unrelated,
+            FileTime.from(Instant.now().minus(Duration.ofHours(48))));
+
+        WorkspaceManager wm = new WorkspaceManager(tempDir.toString(), "prune", false, null);
+
+        assertEquals(1, wm.pruneStaleTempDirectories(root, Duration.ofHours(24)));
+        assertFalse(Files.exists(stale), "a stale fix-harness dir holds a provider key");
+        assertTrue(Files.exists(fresh));
+        assertTrue(Files.exists(unrelated));
+    }
+
+    @Test
     void commitAndPushCanUpdateAPreExistingRemoteBranch() throws Exception {
         Path repoDir = initRepo("existing-branch");
         Path bare = initBare("existing-branch.git");
