@@ -58,7 +58,8 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D9 | Retry `completeFix` when a fix attempt returns `DONE` with a warning (the publish succeeded but `finishRun(succeeded)` failed twice), so a live commit is not left half-recorded | fg-32c2c3b3a review | Reliability | fg-32d2 | open |
 | D10 | Remove the fix worker's in-process completed-request guard once `fix/complete` exists (fg-32d2); today a restarted worker can re-claim the request after the lease and only the fast-forward publish stops a duplicate | fg-32c2c3b3b | Reliability | fg-32d2 | open |
 | D11 | Feed the previous review attempt's verification output and diff summary into the fix prompt (no agent endpoint exposes them yet; `FixClaim.previousVerification`/`previousDiffSummary` are empty) | fg-32c2c3b3b | Agent / Review | new | open |
-| D12 | Use the repo profile's install/verification commands, environment and timeouts for fix runs, matching the build path instead of `VerificationRunner` autodetection | fg-32c2c3b3b | Reliability | new | done (fg-32-d12) |
+| D12 | Use the repo profile's install/verification commands, environment and timeouts for fix runs, record the profile id/version on the run, validate the repository binding and pre-validate the effective sandbox before claim | fg-32c2c3b3b | Reliability | new | done (fg-32-d12) |
+| D15 | Apply repo-profile mTLS egress material to fix runs; fix runs currently reject mTLS profiles before claiming (non-blocking follow-up) | fg-32-d12 review | Reliability | new | open |
 | D13 | Replace the agent-wide `agent@vibecode.ai` ownership heuristic for build publishing with a per-runtime/attempt trailer, so a stale or different agent cannot replace another agent's branch (the fix claim lease remains the real two-fixer guard) | fg-32c2c3c review | Reliability | new | open |
 
 ## Relationship to fg-54 (planned)

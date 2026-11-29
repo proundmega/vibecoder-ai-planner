@@ -87,4 +87,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-28 | `1ce2fa6` | agent 1260 (10 skipped) | Fix runs fetch the active repo profile before claiming and use its sandbox image/services/environment, setup/verify commands and timeouts. A transient fetch failure falls back to autodetection; an invalid profile skips the cycle without claiming. |
+| 2026-11-28 | `70f88a8` | agent 1266 (10 skipped) | Fix runs fetch the active repo profile before claiming, use its sandbox image/services/environment/setup/verify commands/timeouts, record its id/version on the harness run, verify the repository binding, pre-validate the effective sandbox before claim and cap the budget at `max_round_minutes`. A transient fetch failure falls back to autodetection; an invalid, mismatched, mTLS or inapplicable profile skips the cycle without claiming (mTLS is D15). |

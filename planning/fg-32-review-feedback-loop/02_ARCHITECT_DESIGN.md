@@ -352,9 +352,12 @@ it, and runs `FixTicketProcessor` with the production adapters:
 - `Workspace` → `WorkspaceManager.cloneExistingBranch(repoUrl, branch,
   reviewed_sha)`;
 - `Repo profile` → the active fg-39 profile supplies the sandbox image,
-  services, caches, environment, setup/verify commands and timeouts. A missing
-  or transiently unavailable profile falls back to autodetection; an invalid
-  profile skips the cycle before the request is claimed (fg-32-d12);
+  services, caches, environment, setup/verify commands and timeouts, and the
+  run records its id/version. A missing or transiently unavailable profile
+  falls back to autodetection; an invalid profile, a profile whose `repo_url`
+  does not match the configured repository, an mTLS profile, or a profile whose
+  effective sandbox cannot be prepared skips the cycle before the request is
+  claimed (fg-32-d12; mTLS is D15);
 - `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits
@@ -364,8 +367,9 @@ it, and runs `FixTicketProcessor` with the production adapters:
 - `Publisher` → `stageFreshDiff`, `PublishingGuard`, `SecretLeakGuard`,
   `commitStaged` (new: commit without pushing) and `publishFastForward`; one
   retry resolves a `possibly_published` failure by re-reading the remote;
-- `Journal` → `renewFix`, `startFixHarnessRun` (`purpose=fix`), then
-  `recordHarnessPublish` plus `finishHarnessRun`, carrying the head SHA.
+- `Journal` → `renewFix`, `startFixHarnessRun` (`purpose=fix` with the
+  profile id/version), then `recordHarnessPublish` plus `finishHarnessRun`,
+  carrying the head SHA.
 
 `FIX_WORKER_ENABLED` is only honoured on a worker runtime with
 `SANDBOX_MODE=docker`; otherwise the cycle logs once and does nothing. The
