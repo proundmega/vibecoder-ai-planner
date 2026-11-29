@@ -1302,6 +1302,17 @@ class WorkspaceManagerTest {
     }
 
     @Test
+    void publishOwnerRejectsAnInvalidRuntimeOrAttempt() {
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "owner-validation", false, null);
+
+        assertThrows(IllegalArgumentException.class, () -> wm.setPublishOwner("7 8", 1));
+        assertThrows(IllegalArgumentException.class, () -> wm.setPublishOwner("7\n8", 1));
+        assertThrows(IllegalArgumentException.class, () -> wm.setPublishOwner("7", 0));
+        assertThrows(IllegalArgumentException.class, () -> wm.setPublishOwner("7", -1));
+    }
+
+    @Test
     void buildPublishReplacesAPreviousAgentAttempt() throws Exception {
         Path source = initRepo("retry-agent-source");
         Path bare = initBare("retry-agent.git");
@@ -1311,14 +1322,16 @@ class WorkspaceManagerTest {
 
         WorkspaceManager first = new WorkspaceManager(
             tempDir.toString(), "retry-agent-1", false, null);
+        first.setPublishOwner("7", 1);
         first.cloneRepo(bare.toString(), "vibecode/ticket-1");
         Files.writeString(first.getRepoDir().resolve("attempt.txt"), "first\n");
         String firstSha = first.commitAndPush("first attempt", "vibecode/retry");
 
         // A retry clones the base again: its commit is a sibling of the first
-        // attempt, not a descendant, so only the ownership check allows it.
+        // attempt, not a descendant, so only the ownership trailer allows it.
         WorkspaceManager second = new WorkspaceManager(
             tempDir.toString(), "retry-agent-2", false, null);
+        second.setPublishOwner("7", 2);
         second.cloneRepo(bare.toString(), "vibecode/ticket-1");
         Files.writeString(second.getRepoDir().resolve("attempt.txt"), "second\n");
         String secondSha = second.commitAndPush("second attempt", "vibecode/retry");
@@ -1326,6 +1339,195 @@ class WorkspaceManagerTest {
         assertNotEquals(firstSha, secondSha);
         assertEquals(secondSha,
             gitOutput(bare, "rev-parse", "refs/heads/vibecode/retry"));
+        String body = gitOutput(bare, "log", "-1", "--format=%B", "vibecode/retry");
+        assertTrue(body.contains(WorkspaceManager.OWNER_TRAILER + ": 7"), body);
+        assertTrue(body.contains(WorkspaceManager.ATTEMPT_TRAILER + ": 2"), body);
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(bare, "log", "-1", "--format=%ae", "vibecode/retry"));
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(bare, "log", "-1", "--format=%ce", "vibecode/retry"));
+    }
+
+    @Test
+    void buildPublishRefusesToReplaceAnotherRuntimesAttempt() throws Exception {
+        Path source = initRepo("retry-other-runtime-source");
+        Path bare = initBare("retry-other-runtime.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        WorkspaceManager first = new WorkspaceManager(
+            tempDir.toString(), "retry-other-1", false, null);
+        first.setPublishOwner("7", 1);
+        first.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(first.getRepoDir().resolve("attempt.txt"), "first\n");
+        String firstSha = first.commitAndPush("first attempt", "vibecode/retry");
+
+        WorkspaceManager second = new WorkspaceManager(
+            tempDir.toString(), "retry-other-2", false, null);
+        second.setPublishOwner("8", 1);
+        second.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(second.getRepoDir().resolve("attempt.txt"), "second\n");
+
+        IOException error = assertThrows(IOException.class,
+            () -> second.commitAndPush("second attempt", "vibecode/retry"));
+
+        assertTrue(error.getMessage().contains("remote_head_moved"), error.getMessage());
+        assertEquals(firstSha, gitOutput(bare, "rev-parse", "refs/heads/vibecode/retry"));
+    }
+
+    @Test
+    void buildPublishRefusesATrailerLookingHumanParagraph() throws Exception {
+        Path source = initRepo("retry-human-prose-source");
+        Path bare = initBare("retry-human-prose.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+        runGit(source, "checkout", "-b", "vibecode/human-prose");
+        runGit(source, "config", "user.email", "human@example.com");
+        runGit(source, "config", "user.name", "Human");
+        Files.writeString(source.resolve("docs.md"), "ownership docs\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m",
+            "docs: explain ownership trailers\n\n"
+                + WorkspaceManager.OWNER_TRAILER + ": 7\n"
+                + WorkspaceManager.ATTEMPT_TRAILER + ": 1\n\n"
+                + "Final human note.");
+        String humanSha = gitOutput(source, "rev-parse", "HEAD");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/human-prose");
+        runGit(source, "checkout", "main");
+
+        WorkspaceManager retry = new WorkspaceManager(
+            tempDir.toString(), "retry-human-prose", false, null);
+        retry.setPublishOwner("7", 2);
+        retry.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(retry.getRepoDir().resolve("attempt.txt"), "retry\n");
+
+        IOException error = assertThrows(IOException.class,
+            () -> retry.commitAndPush("retry", "vibecode/human-prose"));
+
+        assertTrue(error.getMessage().contains("remote_head_moved"), error.getMessage());
+        assertEquals(humanSha,
+            gitOutput(bare, "rev-parse", "refs/heads/vibecode/human-prose"));
+    }
+
+    @Test
+    void buildPublishSameRuntimeRetryIgnoresAFakeTrailerInTheBody() throws Exception {
+        Path source = initRepo("retry-fake-body-source");
+        Path bare = initBare("retry-fake-body.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        WorkspaceManager first = new WorkspaceManager(
+            tempDir.toString(), "retry-fake-body-1", false, null);
+        first.setPublishOwner("7", 1);
+        first.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(first.getRepoDir().resolve("attempt.txt"), "first\n");
+        first.commitAndPush(
+            "feat: payload\n\n"
+                + WorkspaceManager.OWNER_TRAILER + ": 8\n"
+                + WorkspaceManager.ATTEMPT_TRAILER + ": 9",
+            "vibecode/retry");
+
+        WorkspaceManager second = new WorkspaceManager(
+            tempDir.toString(), "retry-fake-body-2", false, null);
+        second.setPublishOwner("7", 2);
+        second.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(second.getRepoDir().resolve("attempt.txt"), "second\n");
+        String secondSha = second.commitAndPush("second attempt", "vibecode/retry");
+
+        assertEquals(secondSha,
+            gitOutput(bare, "rev-parse", "refs/heads/vibecode/retry"));
+    }
+
+    @Test
+    void buildPublishWithoutAnOwnerRefusesAnOwnedBranch() throws Exception {
+        Path source = initRepo("retry-no-owner-source");
+        Path bare = initBare("retry-no-owner.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        WorkspaceManager first = new WorkspaceManager(
+            tempDir.toString(), "retry-no-owner-1", false, null);
+        first.setPublishOwner("7", 1);
+        first.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(first.getRepoDir().resolve("attempt.txt"), "first\n");
+        String firstSha = first.commitAndPush("first attempt", "vibecode/retry");
+
+        WorkspaceManager second = new WorkspaceManager(
+            tempDir.toString(), "retry-no-owner-2", false, null);
+        second.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(second.getRepoDir().resolve("attempt.txt"), "second\n");
+
+        IOException error = assertThrows(IOException.class,
+            () -> second.commitAndPush("second attempt", "vibecode/retry"));
+
+        assertTrue(error.getMessage().contains("remote_head_moved"), error.getMessage());
+        assertEquals(firstSha, gitOutput(bare, "rev-parse", "refs/heads/vibecode/retry"));
+    }
+
+    @Test
+    void buildPublishRefusesAMalformedOrMissingAttemptTrailer() throws Exception {
+        int index = 0;
+        for (String block : List.of(
+            WorkspaceManager.OWNER_TRAILER + ": 7",
+            WorkspaceManager.OWNER_TRAILER + ": 7\n"
+                + WorkspaceManager.ATTEMPT_TRAILER + ": abc")) {
+            index++;
+            Path source = initRepo("retry-bad-attempt-source-" + index);
+            Path bare = initBare("retry-bad-attempt-" + index + ".git");
+            runGit(source, "remote", "add", "origin", bare.toString());
+            runGit(source, "push", "origin", "HEAD:refs/heads/main");
+            runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+            runGit(source, "checkout", "-b", "vibecode/bad-attempt");
+            runGit(source, "config", "user.email", "agent+7@vibecode.ai");
+            runGit(source, "config", "user.name", "Vibecode Agent");
+            Files.writeString(source.resolve("owned.txt"), "owned\n");
+            runGit(source, "add", ".");
+            runGit(source, "commit", "-m", "feat: owned\n\n" + block);
+            runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/bad-attempt");
+            runGit(source, "checkout", "main");
+
+            WorkspaceManager retry = new WorkspaceManager(
+                tempDir.toString(), "retry-bad-attempt-" + index, false, null);
+            retry.setPublishOwner("7", 2);
+            retry.cloneRepo(bare.toString(), "vibecode/ticket-1");
+            Files.writeString(retry.getRepoDir().resolve("retry.txt"), "retry\n");
+
+            IOException error = assertThrows(IOException.class,
+                () -> retry.commitAndPush("retry", "vibecode/bad-attempt"));
+            assertTrue(error.getMessage().contains("remote_head_moved"), error.getMessage());
+        }
+    }
+
+    @Test
+    void buildPublishFailsClosedForALegacyUntraileredAgentCommit() throws Exception {
+        Path source = initRepo("retry-legacy-source");
+        Path bare = initBare("retry-legacy.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        // Pre-d13 commit: the agent email but no ownership trailer.
+        WorkspaceManager legacy = new WorkspaceManager(
+            tempDir.toString(), "retry-legacy-1", false, null);
+        legacy.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(legacy.getRepoDir().resolve("attempt.txt"), "first\n");
+        String legacySha = legacy.commitAndPush("legacy attempt", "vibecode/retry");
+
+        WorkspaceManager retry = new WorkspaceManager(
+            tempDir.toString(), "retry-legacy-2", false, null);
+        retry.setPublishOwner("7", 2);
+        retry.cloneRepo(bare.toString(), "vibecode/ticket-1");
+        Files.writeString(retry.getRepoDir().resolve("attempt.txt"), "second\n");
+
+        IOException error = assertThrows(IOException.class,
+            () -> retry.commitAndPush("second attempt", "vibecode/retry"));
+
+        assertTrue(error.getMessage().contains("remote_head_moved"), error.getMessage());
+        assertEquals(legacySha, gitOutput(bare, "rev-parse", "refs/heads/vibecode/retry"));
     }
 
     @Test
@@ -1338,6 +1540,7 @@ class WorkspaceManagerTest {
 
         WorkspaceManager first = new WorkspaceManager(
             tempDir.toString(), "retry-human-1", false, null);
+        first.setPublishOwner("7", 1);
         first.cloneRepo(bare.toString(), "vibecode/ticket-1");
         Files.writeString(first.getRepoDir().resolve("attempt.txt"), "first\n");
         first.commitAndPush("first attempt", "vibecode/retry");
@@ -1355,6 +1558,7 @@ class WorkspaceManagerTest {
 
         WorkspaceManager second = new WorkspaceManager(
             tempDir.toString(), "retry-human-2", false, null);
+        second.setPublishOwner("7", 2);
         second.cloneRepo(bare.toString(), "vibecode/ticket-1");
         Files.writeString(second.getRepoDir().resolve("attempt.txt"), "second\n");
 
@@ -1387,13 +1591,16 @@ class WorkspaceManagerTest {
         runGit(source, "config", "user.name", "Vibecode Agent");
         Files.writeString(source.resolve("agent.txt"), "agent\n");
         runGit(source, "add", ".");
-        runGit(source, "commit", "-m", "agent change");
+        runGit(source, "commit", "-m", "agent change",
+            "-m", WorkspaceManager.OWNER_TRAILER + ": 7\n"
+                + WorkspaceManager.ATTEMPT_TRAILER + ": 1");
         String agentSha = gitOutput(source, "rev-parse", "HEAD");
         runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/mixed");
         runGit(source, "checkout", "main");
 
         WorkspaceManager wm = new WorkspaceManager(
             tempDir.toString(), "retry-mixed", false, null);
+        wm.setPublishOwner("7", 2);
         wm.cloneRepo(bare.toString(), "vibecode/ticket-1");
         Files.writeString(wm.getRepoDir().resolve("attempt.txt"), "retry\n");
 
@@ -2360,6 +2567,7 @@ class WorkspaceManagerTest {
         WorkspaceManager wm = new WorkspaceManager(
             tempDir.toString(), "commit-staged", false, null);
         wm.cloneExistingBranch(repo.bare().toString(), "vibecode/fix", repo.reviewedSha());
+        wm.setPublishOwner("7", 2);
         Path repoDir = wm.getRepoDir();
         Files.writeString(repoDir.resolve("fix.txt"), "fixed\n");
 
@@ -2367,6 +2575,14 @@ class WorkspaceManagerTest {
         assertFalse(diff.isEmpty(), "the guarded tree must contain the fix");
 
         String commit = wm.commitStaged("fix: address review findings");
+
+        String body = gitOutput(repoDir, "log", "-1", "--format=%B", commit);
+        assertTrue(body.contains(WorkspaceManager.OWNER_TRAILER + ": 7"), body);
+        assertTrue(body.contains(WorkspaceManager.ATTEMPT_TRAILER + ": 2"), body);
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(repoDir, "log", "-1", "--format=%ae", commit));
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(repoDir, "log", "-1", "--format=%ce", commit));
 
         // Fix mode commits locally; the fast-forward publish owns the push.
         assertEquals(repo.reviewedSha(),

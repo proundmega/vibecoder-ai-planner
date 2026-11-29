@@ -383,6 +383,7 @@ public final class FixWorker {
         SandboxConfig sandboxConfig = sandboxConfig();
         try {
             workspace.setWorkspaceKey(String.valueOf(ticketId));
+            workspace.setPublishOwner(config.getRuntimeId(), attempt);
             FixTicketProcessor processor = new FixTicketProcessor(
                 workspace(workspace, deadline),
                 new PromptBuilder(),
