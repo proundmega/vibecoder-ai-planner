@@ -303,10 +303,10 @@ so fresh named volumes are writable; a host bind for `/repos` must be chowned
 
 ## Configuration
 
-The `HARNESS_QUESTION_*` and `HARNESS_DOOM_LOOP_*` values below are forwarded
-by `agent/docker-compose.yml` for a standalone supervisor. Pool-managed agents
-receive their environment from PoolManager instead; that component must
-forward the same question-loop settings for pool runs.
+The `HARNESS_QUESTION_*`, `HARNESS_DOOM_LOOP_*` and `FIX_*` values below are
+forwarded by `agent/docker-compose.yml` for a standalone supervisor. PoolManager
+was removed in fg-54; any future pool implementation must forward the same
+settings.
 
 | Variable | Description | Default |
 |---|---|---|
