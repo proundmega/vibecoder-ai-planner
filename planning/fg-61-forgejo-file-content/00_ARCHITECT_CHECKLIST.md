@@ -1,14 +1,14 @@
 ---
 id: "fg-61"
 title: "Forgejo/Gitea File Content"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-11-29"
-pr: null
-branch: null
+pr: 290
+branch: "feat/fg-61-forgejo-file-content"
 depends_on: ["fg-57"]
 ---
 
@@ -59,7 +59,7 @@ API and decodes its base64 response.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this suite | ☑ |
-| Implementation completed | `602b625` | ☑ |
+| Implementation completed | `602b625` (PR #290, in review) | ☑ |
 | Verification results | `03` Results (backend 175/2206, frontend 71/621, contract 39) | ☑ |
 
 ## Deferred register (canonical)
