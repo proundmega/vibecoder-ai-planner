@@ -77,6 +77,12 @@
 - **Date**: 2026-11-22
 - **Description**: Opt-in `question` tool, ticket questions, human answer/resume, doom-loop escalation, notification bell/inbox and run outcome notifications.
 
+## fg-61: Forgejo/Gitea File Content
+- **PR**: #290
+- **Merge**: `5ba4515`
+- **Date**: 2026-11-29
+- **Description**: Forgejo/Gitea contents reads for repo-profile detection, with base64 decoding, default refs, safe path encoding and null for missing files/directories. Binary/large-file handling remains D1.
+
 ## fg-60: Git Provider Pagination
 - **PR**: #287
 - **Merge**: `080eb34`

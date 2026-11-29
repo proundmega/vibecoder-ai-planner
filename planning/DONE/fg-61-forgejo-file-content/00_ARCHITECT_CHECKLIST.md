@@ -1,7 +1,7 @@
 ---
 id: "fg-61"
 title: "Forgejo/Gitea File Content"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -58,8 +58,8 @@ API and decodes its base64 response.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending — #290 | ☐ |
-| Implementation completed | `602b625` (PR #290, in review) | ☑ |
+| Plan merged | #290, merged `5ba4515` | ☑ |
+| Implementation completed | `602b625` (PR #290, merged `5ba4515`) | ☑ |
 | Verification results | `03` Results (backend 175/2206, frontend 71/621, contract 39) | ☑ |
 
 ## Deferred register (canonical)

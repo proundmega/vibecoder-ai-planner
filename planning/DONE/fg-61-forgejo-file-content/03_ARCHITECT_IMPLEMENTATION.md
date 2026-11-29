@@ -45,10 +45,10 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | Blocking: absolute/Windows/UNC paths were accepted; Plan merged was checked while the PR was in review. | Rejected leading `/`, backslash, drive and UNC paths with tests; set Plan merged to pending. | this PR (#290) |
+| 0 | primary | Blocking: absolute/Windows/UNC paths were accepted; Plan merged was checked while the PR was in review. | Rejected leading `/`, backslash, drive and UNC paths with tests; set Plan merged to pending. | passed; merged as `5ba4515` (#290) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `602b625` | Backend 175 suites / 2206 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: base64 decode with ref, 404/directory null, traversal rejection, segment encoding |
+| 2026-11-29 | `602b625` (PR #290) | Backend 175 suites / 2206 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: base64 decode with ref, 404/directory null, traversal rejection, segment encoding |
