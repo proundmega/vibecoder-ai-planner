@@ -356,6 +356,8 @@ describe('FixCompletionService (fg-32d2a)', () => {
     expect(sql).toContain('JOIN LATERAL');
     expect(sql).toContain("purpose = 'fix'");
     expect(sql).toContain('finished_at IS NOT NULL');
+    expect(sql).toContain("t.phase = 'in_progress'");
+    expect(sql).not.toContain("t.status = 'in_progress'");
     expect(params).toEqual([20, 120]);
   });
 
@@ -379,6 +381,14 @@ describe('FixCompletionService (fg-32d2a)', () => {
     expect(summary.skipped).toEqual([
       { requestId: REQUEST_ID, reason: 'already_completed' },
       expect.objectContaining({ requestId: '33333333-3333-4333-8333-333333333333' }),
+    ]);
+    const touch = pool.query.mock.calls.find(
+      ([sql]) => sql.includes('last_error = $2')
+    );
+    expect(touch).toBeDefined();
+    expect(touch[1]).toEqual([
+      '33333333-3333-4333-8333-333333333333',
+      'ticket moved',
     ]);
   });
 

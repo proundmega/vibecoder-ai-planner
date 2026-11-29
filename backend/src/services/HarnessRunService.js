@@ -929,6 +929,9 @@ class HarnessRunService {
    *   is filled, an existing different PR is kept, and in_progress/backlog
    *   tickets move to review. A branch-only run leaves `pr_url` NULL. Done
    *   tickets are never changed.
+   * - `purpose='fix'` runs are never adopted or released here: their ticket is
+   *   owned by the fix completion/recovery flow (D14), which moves it to
+   *   review with the fix head. They are still marked reconciled and finalized.
    * - A failed run with no PR or head evidence releases the ticket only when it
    *   is in_progress with no PR and no newer run exists.
    * - A dead_letter run is a manual-recovery state: it is never auto-released,
@@ -944,6 +947,7 @@ class HarnessRunService {
                 r.runtime_id,
                 r.started_at,
                 r.status,
+                r.purpose,
                 NULLIF(BTRIM(r.pr_url), '') AS pr_url,
                 NULLIF(BTRIM(r.head_sha), '') AS head_sha,
                 t.status AS ticket_status,
@@ -1027,6 +1031,7 @@ class HarnessRunService {
          FROM run, marked
          WHERE marked.id = run.id
            AND run.is_latest
+           AND run.purpose <> 'fix'
            AND (run.pr_url IS NOT NULL OR run.head_sha IS NOT NULL)
            AND t.id = run.ticket_id
            AND t.status <> 'done'
@@ -1045,6 +1050,7 @@ class HarnessRunService {
          FROM run, marked
          WHERE marked.id = run.id
            AND run.is_latest
+           AND run.purpose <> 'fix'
            AND run.status IN ('failed', 'budget_exceeded')
            AND run.pr_url IS NULL
            AND run.head_sha IS NULL

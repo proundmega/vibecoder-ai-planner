@@ -25,6 +25,16 @@ const needsOperator = createCounter(
   'Terminal harness runs left for operator handling',
   []
 );
+const fixRecovered = createCounter(
+  'harness_fix_recoveries_total',
+  'Active fix requests completed by reaper restart recovery',
+  []
+);
+const fixRecoverySkipped = createCounter(
+  'harness_fix_recovery_skips_total',
+  'Active fix requests skipped by reaper restart recovery',
+  []
+);
 const sweepFailures = createCounter(
   'harness_reaper_sweep_failures_total',
   'Harness reaper sweeps that could not complete cleanly',
@@ -109,6 +119,10 @@ function recordSweep(summary, { complete = true } = {}) {
   if (summary.released > 0) released.inc(summary.released);
   if (summary.adopted > 0) adopted.inc(summary.adopted);
   if (summary.needsOperator > 0) needsOperator.inc(summary.needsOperator);
+  if (summary.fixRecovered > 0) fixRecovered.inc(summary.fixRecovered);
+  if (summary.fixRecoverySkipped > 0) {
+    fixRecoverySkipped.inc(summary.fixRecoverySkipped);
+  }
   if (complete) {
     lastSuccess.set(Math.floor(Date.now() / 1000));
   } else {
@@ -173,6 +187,8 @@ module.exports = {
     released,
     adopted,
     needsOperator,
+    fixRecovered,
+    fixRecoverySkipped,
     sweepFailures,
     eventsIngested,
     eventsRejected,

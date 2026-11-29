@@ -41,6 +41,19 @@ class HarnessReaper {
     };
 
     let complete = true;
+
+    // Recover before reconciliation. A terminal fix run with a head is adopted
+    // into `review` by reconcileRun(), which moves the ticket out of the state
+    // the recovery query selects, so recovery has to run first (D14).
+    try {
+      const fixRecovery = await FixCompletionService.recoverPublished();
+      summary.fixRecovered = fixRecovery.recovered;
+      summary.fixRecoverySkipped = fixRecovery.skipped.length;
+    } catch (error) {
+      complete = false;
+      logger.error(`Harness reaper could not recover fix completions: ${error.message}`);
+    }
+
     const seen = new Set();
     const reconcile = async (runId, ticketId) => {
       if (!runId || seen.has(runId)) {
@@ -83,18 +96,12 @@ class HarnessReaper {
       await reconcile(runId, null);
     }
 
-    try {
-      const fixRecovery = await FixCompletionService.recoverPublished();
-      summary.fixRecovered = fixRecovery.recovered;
-      summary.fixRecoverySkipped = fixRecovery.skipped.length;
-    } catch (error) {
-      complete = false;
-      logger.error(`Harness reaper could not recover fix completions: ${error.message}`);
-    }
-
     HarnessMetrics.recordSweep(summary, { complete });
 
-    if (summary.reaped > 0 || summary.reconciled > 0) {
+    if (summary.reaped > 0
+        || summary.reconciled > 0
+        || summary.fixRecovered > 0
+        || summary.fixRecoverySkipped > 0) {
       logger.info(
         `Harness reaper: reaped=${summary.reaped} reconciled=${summary.reconciled}`
           + ` released=${summary.released} adopted=${summary.adopted}`

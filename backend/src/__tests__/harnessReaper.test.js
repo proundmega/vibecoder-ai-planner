@@ -93,6 +93,36 @@ describe('HarnessReaper', () => {
     expect(summary.fixRecoverySkipped).toBe(1);
   });
 
+  it('recovers fix completions before reconciling terminal runs', async () => {
+    HarnessRunService.reapExpiredLeases.mockResolvedValue([
+      { ticket_id: 1, run_id: RUN_A, agent_id: 7, run_failed: false },
+    ]);
+    HarnessRunService.listTerminalRunsForReconcile.mockResolvedValue([RUN_B]);
+
+    await HarnessReaper.runOnce();
+
+    const recoveryOrder =
+      FixCompletionService.recoverPublished.mock.invocationCallOrder[0];
+    const reconcileOrders =
+      HarnessRunService.reconcileRun.mock.invocationCallOrder;
+    expect(reconcileOrders.length).toBeGreaterThan(0);
+    expect(recoveryOrder).toBeLessThan(Math.min(...reconcileOrders));
+  });
+
+  it('still marks a fix run reconciled when recovery is the only work', async () => {
+    HarnessRunService.listTerminalRunsForReconcile.mockResolvedValue([RUN_A]);
+    HarnessRunService.reconcileRun.mockResolvedValue({
+      run_id: RUN_A, ticket_id: 1, adopted: false, released: false, marked: true,
+    });
+
+    const summary = await HarnessReaper.runOnce();
+
+    expect(summary.adopted).toBe(0);
+    expect(summary.released).toBe(0);
+    expect(summary.reconciled).toBe(1);
+    expect(HarnessRunService.reconcileRun).toHaveBeenCalledWith(RUN_A);
+  });
+
   it('adopts a published run instead of releasing its ticket', async () => {
     HarnessRunService.reapExpiredLeases.mockResolvedValue([
       { ticket_id: 1, run_id: RUN_A, agent_id: 7, run_failed: false },

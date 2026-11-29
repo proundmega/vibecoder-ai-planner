@@ -28,6 +28,11 @@ const DEFAULT_RECOVERY_LIMIT = 20;
 const MAX_RECOVERY_LIMIT = 100;
 // A run that published and is still finishing has a fresh heartbeat. Wait
 // until it is terminal or the heartbeat is stale before completing for it.
+// The agent renews its run heartbeat every HARNESS_HEARTBEAT_SECONDS (30s
+// default, half the run lease), so 120s is four missed heartbeats — short
+// enough for a prompt restart recovery and long enough not to race a live
+// worker. This is independent of the 900s orphan-reap window because recovery
+// only needs the publish evidence, not the run's terminal state.
 const RECOVERY_STALE_SECONDS = 120;
 
 function recoveryLimit(value) {
@@ -119,7 +124,9 @@ class FixCompletionService {
    * (or its heartbeat is stale), the request can be completed with that head
    * even though the original worker no longer has the in-memory pending entry.
    * A run whose latest attempt has no head is only an attempt marker and is
-   * left alone.
+   * left alone. The ticket is selected by its phase, not its status: an earlier
+   * sweep may already have adopted the run into `review` while leaving the
+   * ticket in the `in_progress` phase, and that ticket still needs repair.
    */
   async recoverPublished(options = {}) {
     const limit = recoveryLimit(options.limit);
@@ -132,7 +139,6 @@ class FixCompletionService {
          FROM ticket_fix_requests fr
          JOIN tickets t ON t.id = fr.ticket_id
           AND t.deleted_at IS NULL
-          AND t.status = 'in_progress'
           AND t.phase = 'in_progress'
          JOIN LATERAL (
            SELECT id, head_sha, finished_at, heartbeat_at
@@ -174,11 +180,28 @@ class FixCompletionService {
           summary.recovered += 1;
         }
       } catch (error) {
+        const reason = error.code || error.name || 'recovery_failed';
         summary.skipped.push({
           requestId: row.request_id,
-          reason: error.code || error.name || 'recovery_failed',
+          reason,
           message: error.message,
         });
+        // A persistent conflict would otherwise stay at the front of the
+        // `updated_at` ordering and starve the limit. Record why and move the
+        // row behind fresh candidates; a transient conflict is retried later.
+        try {
+          await pool.query(
+            `UPDATE ticket_fix_requests
+                SET last_error = $2,
+                    updated_at = NOW()
+              WHERE id = $1
+                AND state IN ('claimed', 'fixing')`,
+            [row.request_id, String(error.message || reason).slice(0, 1000)]
+          );
+        } catch {
+          // The skip is already reported; a failed touch only means the row may
+          // be retried first on the next sweep.
+        }
       }
     }
     return summary;
