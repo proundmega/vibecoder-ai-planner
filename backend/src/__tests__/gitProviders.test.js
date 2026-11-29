@@ -967,6 +967,10 @@ describe('GitLab provider', () => {
         sha: 'a'.repeat(40),
         web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
         state: 'opened',
+        target_branch: 'main',
+        diff_refs: { base_sha: 'b'.repeat(40) },
+        has_conflicts: false,
+        detailed_merge_status: 'mergeable',
       }));
     const original = global.fetch;
     global.fetch = fetchMock;
@@ -1003,6 +1007,10 @@ describe('GitLab provider', () => {
         headSha: 'a'.repeat(40),
         url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
         state: 'open',
+        baseBranch: 'main',
+        baseSha: 'b'.repeat(40),
+        mergeable: true,
+        mergeableState: 'mergeable',
       });
     } finally {
       global.fetch = original;

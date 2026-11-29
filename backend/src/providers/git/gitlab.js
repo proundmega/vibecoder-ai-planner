@@ -437,6 +437,10 @@ class GitLabGitProvider {
       headSha: data.sha,
       url: data.web_url,
       state: reviewState(data.state),
+      baseBranch: data.target_branch || null,
+      baseSha: data.diff_refs?.base_sha || null,
+      mergeable: data.has_conflicts == null ? null : !data.has_conflicts,
+      mergeableState: data.detailed_merge_status || data.merge_status || null,
     };
   }
 

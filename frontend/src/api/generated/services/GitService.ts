@@ -265,6 +265,34 @@ export class GitService {
         });
     }
     /**
+     * Read the review mergeability state
+     * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. GitHub may return `unknown` while it computes mergeability; retry with backoff.
+     *
+     * @param ticketId
+     * @param provider
+     * @returns any Normalized mergeability state
+     * @throws ApiError
+     */
+    public static getGitReviewMergeability(
+        ticketId: NumericId,
+        provider?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{ticketId}/review/mergeability',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'provider': provider,
+            },
+            errors: {
+                400: `No review request is linked to the ticket`,
+                404: `Project or ticket not found`,
+            },
+        });
+    }
+    /**
      * Read the ticket review diff
      * @returns any Review files
      * @throws ApiError

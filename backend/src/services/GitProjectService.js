@@ -418,6 +418,7 @@ class GitProjectService {
     if (!review || !review.branch || !review.headSha) return null;
     return {
       ...review,
+      provider: connected.provider || provider || null,
       url: gitProviders.safeReviewUrl(review.url, connected.providerBaseUrl || null),
       ticketId,
     };

@@ -318,6 +318,46 @@ router.post(
 
 /**
  * @openapi
+ * /git/{ticketId}/review/mergeability:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the review mergeability state
+ *     description: >
+ *       Normalizes the provider's mergeable state for the ticket's PR:
+ *       `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`,
+ *       `unknown` or `unsupported`. GitHub may return `unknown` while it
+ *       computes mergeability; retry with backoff.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: provider
+ *         schema: { type: string }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Normalized mergeability state
+ *       400:
+ *         description: No review request is linked to the ticket
+ *       404:
+ *         description: Project or ticket not found
+ */
+router.get(
+  '/:ticketId/review/mergeability',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  gitController.getReviewMergeability
+);
+
+/**
+ * @openapi
  * /git/{ticketId}/review/diff:
  *   get:
  *     tags: [Git]

@@ -6,7 +6,7 @@
 ## Plan
 
 - [x] Detect the repository default/base branch instead of hardcoding `main` (fg-36a: shared `BaseBranchResolver`, `projects.base_branch`, profile defaults and the agent no-profile fallback)
-- [ ] Detect mergeable/conflict state before review and publish
+- [x] Detect mergeable/conflict state before review and publish (fg-36a2: provider state + normalized `GET /git/:ticketId/review/mergeability`; the reviewer/fixer/merge gates consume it in fg-36b/c)
 - [ ] Add an update-branch/rebase path and a re-verification step
 - [ ] Decide who resolves conflicts (human, fixer, dedicated integrator)
 - [ ] Define CI check requirements and merge queue ordering
@@ -27,7 +27,11 @@ To be filled in when implementation starts.
 | `backend/src/models/project.js`, `backend/src/services/ProjectService.js`, `backend/src/controllers/projectController.js`, `backend/src/validators/projects.js` | edit | expose the project override in `PUT /projects/:id` |
 | `backend/src/api/git.js`, `backend/src/controllers/gitController.js` | add | agent/human `GET /git/:projectId/base-branch` |
 | `agent/.../service/ApiService.java`, `agent/.../harness/HarnessTicketProcessor.java` | edit | fetch the resolved base when no profile is active; use it for clone and PR base |
-| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback |
+| `backend/src/providers/github/index.js`, `backend/src/providers/git/gitlab.js` | edit | expose `mergeable`, `mergeable_state`/`detailed_merge_status`, base/head SHA |
+| `backend/src/services/MergeabilityService.js` | add | normalize to `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown`, `unsupported` |
+| `backend/src/services/GitProjectService.js` | edit | include the provider and base/head fields in the review |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js` | add | ticket-scoped `GET /git/:ticketId/review/mergeability` |
+| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route |
 
 ## Dependencies
 
@@ -40,7 +44,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `projectModel.test.js`, `projectService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `githubService.test.js`, `repoProfileService.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest`, `ApiServiceHarnessTest`, `RepoProfileTest` | Profile/project/repository/fallback order (blank-profile inherit, explicit-repo fallback), project override validation/keep/clear and mapping, branch/review/credential resolver use, route auth, real-PG migration/resolution, agent blank-profile/backend-failure fallbacks, invalid profile base fail-closed, base-branch client parsing/errors | `npm test -- baseBranchResolver.test.js projectValidator.test.js projectModel.test.js projectService.test.js gitRoutes.test.js gitProjectService.test.js githubService.test.js repoProfileService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest,ApiServiceHarnessTest,RepoProfileTest test` |
-| FR2 | | | | |
+| FR2 | Backend | `mergeabilityService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `gitProviders.test.js` | GitHub/GitLab state mapping, boolean fallback, unsupported providers, ticket-scoped route/auth | `npm test -- mergeabilityService.test.js gitRoutes.test.js gitProjectService.test.js gitProviders.test.js` |
 | FR3 | | | | |
 | FR4 | | | | |
 | FR5 | | | | |

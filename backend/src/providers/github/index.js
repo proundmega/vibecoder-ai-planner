@@ -64,6 +64,9 @@ class GitHubProvider {
       branch: data.head.ref,
       headSha: data.head.sha,
       baseBranch: data.base?.ref || null,
+      baseSha: data.base?.sha || null,
+      mergeable: typeof data.mergeable === 'boolean' ? data.mergeable : null,
+      mergeableState: data.mergeable_state || null,
     };
   }
 
