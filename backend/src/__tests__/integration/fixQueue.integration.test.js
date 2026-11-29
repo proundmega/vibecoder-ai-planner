@@ -279,7 +279,7 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await FixRequestService.createOrEnsure(
         fixture.ticketId, { attemptId: fixture.attemptId });
       const [owner, other] = fixture.runtimeIds;
-      await FixQueueService.claim(fixture.ticketId, {
+      const first = await FixQueueService.claim(fixture.ticketId, {
         runtimeId: owner, leaseSeconds: 120,
       });
       await global.db.query(
@@ -288,6 +288,16 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
           WHERE ticket_id = $1`,
         [fixture.ticketId]
       );
+
+      // The queue lists lease-expired active rows, so a lost failure cannot
+      // leave the request invisible forever.
+      const listed = await FixQueueService.listQueue(fixture.projectId);
+      expect(listed.map(row => row.id)).toContain(first.request.id);
+
+      // An expired claim cannot consume an attempt.
+      await expect(FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner, requestId: first.request.id, error: 'late failure',
+      })).rejects.toThrow('lease has expired');
 
       const reclaimed = await FixQueueService.claim(fixture.ticketId, {
         runtimeId: other, leaseSeconds: 120,
@@ -409,6 +419,49 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+
+  test('terminates a fix request when the ticket left in_progress', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await global.db.query(
+        `UPDATE tickets SET phase = 'review', status = 'review' WHERE id = $1`,
+        [fixture.ticketId]
+      );
+
+      const result = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner, requestId: claimed.request.id, error: 'lost the ticket',
+      });
+      expect(result).toMatchObject({
+        failed: true,
+        requeued: false,
+        escalated: false,
+        reason: 'ticket_not_in_progress',
+      });
+
+      const request = await global.db.query(
+        'SELECT state FROM ticket_fix_requests WHERE ticket_id = $1',
+        [fixture.ticketId]
+      );
+      expect(request.rows[0].state).toBe('failed');
+      const ticket = await global.db.query(
+        'SELECT phase, status FROM tickets WHERE id = $1', [fixture.ticketId]);
+      expect(ticket.rows[0]).toEqual({ phase: 'review', status: 'review' });
+      const history = await global.db.query(
+        `SELECT COUNT(*)::int AS count FROM ticket_phases
+          WHERE ticket_id = $1 AND to_phase = 'human_approval'`,
+        [fixture.ticketId]
+      );
+      expect(history.rows[0].count).toBe(0);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
 
   test('fails with backoff and escalates at the attempt limit', async () => {
     const originalMax = process.env.FIX_MAX_ATTEMPTS;

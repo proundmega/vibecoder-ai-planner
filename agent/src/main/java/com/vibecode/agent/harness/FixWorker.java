@@ -95,6 +95,12 @@ public final class FixWorker {
      * what keeps a DONE run with a bookkeeping warning (D9) from being lost.
      */
     private final Map<String, PendingCompletion> pendingCompletions = new ConcurrentHashMap<>();
+    /**
+     * Failed attempts whose `fix/fail` call did not reach the backend. The
+     * lease is not enough: the queue only lists due queued (or lease-expired)
+     * rows, so a lost failure would otherwise sit claimed forever.
+     */
+    private final Map<String, PendingFailure> pendingFailures = new ConcurrentHashMap<>();
     private volatile String warnedAbout;
 
     public FixWorker(
@@ -224,6 +230,7 @@ public final class FixWorker {
             warnOnce("repo", "FIX_WORKER_ENABLED is set but no repository URL is configured");
             return 0;
         }
+        retryPendingFailures();
         retryPendingCompletions();
         try {
             List<Map<String, Object>> queue = api.listFixQueue(projectId, 1);
@@ -420,14 +427,40 @@ public final class FixWorker {
     private void fail(long ticketId, String requestId, String reason) {
         try {
             api.failFix(ticketId, requestId, reason);
+            pendingFailures.remove(requestId);
             log.info("Fix request {} for ticket {} recorded as failed; "
                 + "the backend will requeue or escalate", requestId, ticketId);
         } catch (ApiService.NonRetryableApiException error) {
-            log.warn("Fix failure for ticket {} was rejected ({}); "
-                + "the claim lease will expire", ticketId, safe(error));
+            // 4xx: the failure may already be recorded (a lost response makes
+            // the retry a conflict) or the claim moved. Either way, retrying
+            // this call cannot help.
+            pendingFailures.remove(requestId);
+            log.warn("Fix failure for ticket {} was not recorded ({}); "
+                + "it may already have been applied", ticketId, safe(error));
         } catch (IOException | RuntimeException error) {
+            pendingFailures.put(requestId, new PendingFailure(ticketId, requestId, reason));
             log.warn("Could not record the fix failure for ticket {}; "
-                + "the claim lease will expire: {}", ticketId, safe(error));
+                + "will retry next cycle: {}", ticketId, safe(error));
+        }
+    }
+
+    private void retryPendingFailures() {
+        if (pendingFailures.isEmpty()) {
+            return;
+        }
+        for (PendingFailure pending : List.copyOf(pendingFailures.values())) {
+            try {
+                api.failFix(pending.ticketId(), pending.requestId(), pending.reason());
+                pendingFailures.remove(pending.requestId());
+                log.info("Deferred fix failure for ticket {} recorded", pending.ticketId());
+            } catch (ApiService.NonRetryableApiException error) {
+                pendingFailures.remove(pending.requestId());
+                log.warn("Deferred fix failure for ticket {} was not recorded ({}); "
+                    + "it may already have been applied", pending.ticketId(), safe(error));
+            } catch (IOException | RuntimeException error) {
+                log.warn("Deferred fix failure for ticket {} still failing: {}",
+                    pending.ticketId(), safe(error));
+            }
         }
     }
 
@@ -454,16 +487,20 @@ public final class FixWorker {
     private record PendingCompletion(long ticketId, String requestId, String headSha) {
     }
 
+    private record PendingFailure(long ticketId, String requestId, String reason) {
+    }
+
     /**
-     * Keep completions that were not acknowledged when the runtime rebuilds
-     * its worker (for example on a provider config change). A restart still
-     * loses them; D14 covers durable recovery.
+     * Keep completions and failures that were not acknowledged when the
+     * runtime rebuilds its worker (for example on a provider config change).
+     * A restart still loses them; D14 covers durable recovery.
      */
-    public void inheritPendingCompletions(FixWorker previous) {
+    public void inheritPendingState(FixWorker previous) {
         if (previous == null || previous == this) {
             return;
         }
         pendingCompletions.putAll(previous.pendingCompletions);
+        pendingFailures.putAll(previous.pendingFailures);
     }
 
     private FixTicketProcessor.Workspace workspace(WorkspaceManager manager, Instant deadline) {

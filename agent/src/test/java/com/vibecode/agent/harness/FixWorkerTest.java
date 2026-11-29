@@ -550,7 +550,7 @@ class FixWorkerTest {
         // A provider refresh rebuilds the worker; unacknowledged completions
         // must survive the swap.
         FixWorker rebuilt = worker();
-        rebuilt.inheritPendingCompletions(first);
+        rebuilt.inheritPendingState(first);
         when(api.listFixQueue(7L, 1)).thenReturn(List.of());
         assertEquals(0, rebuilt.pollOnce());
 
@@ -570,6 +570,61 @@ class FixWorkerTest {
         verify(api).failFix(eq(42L), eq("req-1"),
             org.mockito.ArgumentMatchers.contains("remote_head_moved"));
         verify(api, never()).completeFix(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void retriesAFailureRecordThatCouldNotBeSent() throws Exception {
+        due(entry());
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenThrow(new IOException("remote_head_moved: moved"));
+        when(api.failFix(eq(42L), eq("req-1"), anyString()))
+            .thenThrow(new IOException("backend down"))
+            .thenReturn(Map.of("requeued", true));
+        FixWorker worker = worker();
+
+        assertEquals(1, worker.pollOnce());
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, worker.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(2))
+            .failFix(eq(42L), eq("req-1"), anyString());
+    }
+
+    @Test
+    void dropsAPermanentlyRejectedFailureRecord() throws Exception {
+        due(entry());
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenThrow(new IOException("remote_head_moved: moved"));
+        when(api.failFix(eq(42L), eq("req-1"), any()))
+            .thenThrow(new ApiService.NonRetryableApiException("CONFLICT", "already recorded"));
+        FixWorker worker = worker();
+
+        assertEquals(1, worker.pollOnce());
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, worker.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(1))
+            .failFix(eq(42L), eq("req-1"), any());
+    }
+
+    @Test
+    void keepsPendingFailuresWhenTheWorkerIsRebuilt() throws Exception {
+        due(entry());
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenThrow(new IOException("remote_head_moved: moved"));
+        when(api.failFix(eq(42L), eq("req-1"), any()))
+            .thenThrow(new IOException("backend down"))
+            .thenReturn(Map.of("requeued", true));
+        FixWorker first = worker();
+        assertEquals(1, first.pollOnce());
+
+        FixWorker rebuilt = worker();
+        rebuilt.inheritPendingState(first);
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, rebuilt.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(2))
+            .failFix(eq(42L), eq("req-1"), any());
     }
 
     @Test

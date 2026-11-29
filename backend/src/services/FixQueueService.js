@@ -132,8 +132,13 @@ class FixQueueService {
         WHERE t.project_id = $1
           AND t.deleted_at IS NULL
           AND t.status = 'in_progress'
-          AND fr.state = 'queued'
-          AND (fr.next_attempt_at IS NULL OR fr.next_attempt_at <= NOW())
+          AND (
+            (fr.state = 'queued'
+              AND (fr.next_attempt_at IS NULL OR fr.next_attempt_at <= NOW()))
+            OR (fr.state IN ('claimed', 'fixing')
+              AND fr.lease_expires_at IS NOT NULL
+              AND fr.lease_expires_at <= NOW())
+          )
         ORDER BY fr.created_at
         LIMIT $2`,
       [project, limit]
@@ -281,15 +286,17 @@ class FixQueueService {
   async failWithClient(client, ticketId, runtimeId, { requestId, message, maxAttempts }) {
     const selected = await client.query(
       requestId
-        ? `SELECT * FROM ticket_fix_requests
-            WHERE id = $1 AND ticket_id = $2
-            FOR UPDATE`
-        : `SELECT * FROM ticket_fix_requests
-            WHERE ticket_id = $1
-              AND state IN ('claimed', 'fixing')
-            ORDER BY created_at DESC
+        ? `SELECT fr.*, (fr.lease_expires_at > NOW()) AS lease_live
+             FROM ticket_fix_requests fr
+            WHERE fr.id = $1 AND fr.ticket_id = $2
+            FOR UPDATE OF fr`
+        : `SELECT fr.*, (fr.lease_expires_at > NOW()) AS lease_live
+             FROM ticket_fix_requests fr
+            WHERE fr.ticket_id = $1
+              AND fr.state IN ('claimed', 'fixing')
+            ORDER BY fr.created_at DESC
             LIMIT 1
-            FOR UPDATE`,
+            FOR UPDATE OF fr`,
       requestId ? [requestId, ticketId] : [ticketId]
     );
     const request = selected.rows[0];
@@ -301,6 +308,11 @@ class FixQueueService {
     }
     if (!['claimed', 'fixing'].includes(request.state)) {
       throw new ConflictError(`Fix request is ${request.state}, not failable`);
+    }
+    if (request.lease_live !== true) {
+      // The database clock decides: an expired claim is reclaimable, so it
+      // must not consume an attempt.
+      throw new ConflictError('Fix lease has expired; reclaim the request');
     }
 
     const ticketResult = await client.query(
@@ -315,6 +327,32 @@ class FixQueueService {
     }
 
     const attempts = Number(request.attempts || 0) + 1;
+    if (ticket.phase !== 'in_progress' || ticket.status !== 'in_progress') {
+      // The ticket left execution while the fix was running. A queued request
+      // would never be listed (the queue requires in_progress), so terminate
+      // it and leave the ticket to whoever moved it; no phase is touched.
+      const failed = await client.query(
+        `UPDATE ticket_fix_requests
+            SET state = 'failed',
+                attempts = $2,
+                claimed_by = NULL,
+                lease_expires_at = NULL,
+                next_attempt_at = NULL,
+                last_error = $3,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [request.id, attempts, message]
+      );
+      return {
+        request: failed.rows[0],
+        attempts,
+        requeued: false,
+        escalated: false,
+        failed: true,
+        reason: 'ticket_not_in_progress',
+      };
+    }
     if (attempts < maxAttempts) {
       const backoff = backoffSeconds(attempts);
       const updated = await client.query(

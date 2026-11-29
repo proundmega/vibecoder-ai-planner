@@ -223,7 +223,8 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     state: 'fixing',
     claimed_by: RUNTIME_ID,
     attempts: 0,
-  }), ticket = { id: TICKET_ID, phase: 'in_progress' } } = {}) {
+    lease_live: true,
+  }), ticket = { id: TICKET_ID, phase: 'in_progress', status: 'in_progress' } } = {}) {
     const calls = [];
     const client = {
       query: jest.fn(async (sql, params) => {
@@ -280,14 +281,14 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     const service = new FixQueueService();
 
     const second = failClient({ request: requestRow({
-      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 1,
+      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 1, lease_live: true,
     }) });
     useClient(second.client);
     const secondResult = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
     expect(secondResult.backoffSeconds).toBe(120);
 
     const nearCap = failClient({ request: requestRow({
-      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 8,
+      state: 'fixing', claimed_by: RUNTIME_ID, attempts: 8, lease_live: true,
     }) });
     useClient(nearCap.client);
     process.env.FIX_MAX_ATTEMPTS = '10';
@@ -297,7 +298,9 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
 
   it('escalates in_progress -> review -> human_approval at the limit', async () => {
     const { client, calls } = failClient({
-      request: requestRow({ state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2 }),
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2, lease_live: true,
+      }),
     });
     useClient(client);
     const service = new FixQueueService();
@@ -329,36 +332,73 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
       .toBe(true);
   });
 
-  it('is a no-op on the phase when the ticket is already in human_approval', async () => {
+  it('terminates without a phase change when the ticket is already human_approval', async () => {
     const { client, calls } = failClient({
-      request: requestRow({ state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2 }),
-      ticket: { id: TICKET_ID, phase: 'human_approval' },
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2, lease_live: true,
+      }),
+      ticket: { id: TICKET_ID, phase: 'human_approval', status: 'review' },
     });
     useClient(client);
     const service = new FixQueueService();
 
     const result = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
 
-    expect(result.escalated).toBe(true);
+    expect(result).toMatchObject({
+      failed: true, requeued: false, escalated: false,
+      reason: 'ticket_not_in_progress',
+    });
     expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
   });
 
-  it('refuses another runtime and an unexpected phase', async () => {
+  it('refuses another runtime and an expired claim', async () => {
     const other = failClient({
-      request: requestRow({ state: 'fixing', claimed_by: 99, attempts: 0 }),
+      request: requestRow({
+        state: 'fixing', claimed_by: 99, attempts: 0, lease_live: true,
+      }),
     });
     useClient(other.client);
     const service = new FixQueueService();
     await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
       .rejects.toThrow('not owned by this runtime');
 
-    const blocked = failClient({
-      request: requestRow({ state: 'fixing', claimed_by: RUNTIME_ID, attempts: 2 }),
-      ticket: { id: TICKET_ID, phase: 'blocked' },
+    const expired = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 0, lease_live: false,
+      }),
     });
-    useClient(blocked.client);
+    useClient(expired.client);
     await expect(service.fail(TICKET_ID, { runtimeId: RUNTIME_ID }))
-      .rejects.toThrow('Cannot escalate a fix from phase blocked');
+      .rejects.toThrow('Fix lease has expired');
+    expect(expired.calls.some(call => call.sql.includes('UPDATE ticket_fix_requests')))
+      .toBe(false);
+  });
+
+  it('terminates the request when the ticket left execution', async () => {
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 1, lease_live: true,
+      }),
+      ticket: { id: TICKET_ID, phase: 'review', status: 'review' },
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, { runtimeId: RUNTIME_ID });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      requeued: false,
+      escalated: false,
+      failed: true,
+      reason: 'ticket_not_in_progress',
+    });
+    const update = calls.find(call => call.sql.includes('UPDATE ticket_fix_requests'));
+    expect(update.sql).toContain("state = 'failed'");
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE tickets') || call.sql.includes('INSERT INTO ticket_phases')))
+      .toBe(false);
   });
 
   it('reports a missing request and validates the env/body', async () => {

@@ -63,6 +63,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D16 | Release/requeue a fix request when the sandbox cannot be opened after claim (per-lockfile cache generation or Docker/daemon failure); today the request stays claimed until the lease expires | fg-32-d12 review | Reliability | fg-32d2 | open |
 | D13 | Replace the agent-wide `agent@vibecode.ai` ownership heuristic for build publishing with a per-runtime/attempt trailer, so a stale or different agent cannot replace another agent's branch (the fix claim lease remains the real two-fixer guard) | fg-32c2c3c review | Reliability | new | open |
 | D14 | Recover a lost fix completion after a **process restart** from the latest fix run (its `head_sha` when recorded, otherwise the run is only an attempt marker) instead of re-claiming the request and failing the fast-forward publish. A worker rebuild from a provider refresh already carries unacknowledged completions across in memory; only a restart needs persistence. Completion already validates against the latest run, so a restart must reuse the same "latest run" rule. | fg-32d2a | Reliability | new | open |
+| D15 | Make `fix/fail` idempotent across a same-runtime re-claim by sending the attempt or run id, so a lost response cannot consume a second attempt after the lease is reclaimed | fg-32d2b review | Reliability | new | open |
 
 ## Relationship to fg-54 (planned)
 
