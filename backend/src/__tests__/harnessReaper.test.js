@@ -14,10 +14,15 @@ jest.mock('../services/HarnessUsageService', () => ({
   flushRunToUsageLogs: jest.fn(),
 }));
 
+jest.mock('../services/FixCompletionService', () => ({
+  recoverPublished: jest.fn(),
+}));
+
 const HarnessReaper = require('../services/HarnessReaper');
 const HarnessRunService = require('../services/HarnessRunService');
 const HarnessEventService = require('../services/HarnessEventService');
 const HarnessUsageService = require('../services/HarnessUsageService');
+const FixCompletionService = require('../services/FixCompletionService');
 
 const RUN_A = '11111111-1111-4111-8111-111111111111';
 const RUN_B = '22222222-2222-4222-8222-222222222222';
@@ -36,6 +41,9 @@ describe('HarnessReaper', () => {
     HarnessEventService.ensureTerminalEvent.mockResolvedValue(null);
     HarnessUsageService.flushRunToUsageLogs.mockResolvedValue({ inserted: 0 });
     HarnessRunService.markArtifactsFinalized.mockResolvedValue({ id: RUN_A });
+    FixCompletionService.recoverPublished.mockResolvedValue({
+      scanned: 0, recovered: 0, skipped: [],
+    });
   });
 
   it('reconciles reaped runs and pending terminal runs', async () => {
@@ -65,8 +73,54 @@ describe('HarnessReaper', () => {
       adopted: 1,
       reconciled: 2,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     });
+  });
+
+  it('recovers published fix completions during a sweep', async () => {
+    FixCompletionService.recoverPublished.mockResolvedValue({
+      scanned: 2,
+      recovered: 1,
+      skipped: [{ requestId: 'req-2', reason: 'already_completed' }],
+    });
+
+    const summary = await HarnessReaper.runOnce();
+
+    expect(FixCompletionService.recoverPublished).toHaveBeenCalledTimes(1);
+    expect(summary.fixRecovered).toBe(1);
+    expect(summary.fixRecoverySkipped).toBe(1);
+  });
+
+  it('recovers fix completions before reconciling terminal runs', async () => {
+    HarnessRunService.reapExpiredLeases.mockResolvedValue([
+      { ticket_id: 1, run_id: RUN_A, agent_id: 7, run_failed: false },
+    ]);
+    HarnessRunService.listTerminalRunsForReconcile.mockResolvedValue([RUN_B]);
+
+    await HarnessReaper.runOnce();
+
+    const recoveryOrder =
+      FixCompletionService.recoverPublished.mock.invocationCallOrder[0];
+    const reconcileOrders =
+      HarnessRunService.reconcileRun.mock.invocationCallOrder;
+    expect(reconcileOrders.length).toBeGreaterThan(0);
+    expect(recoveryOrder).toBeLessThan(Math.min(...reconcileOrders));
+  });
+
+  it('still marks a fix run reconciled when recovery is the only work', async () => {
+    HarnessRunService.listTerminalRunsForReconcile.mockResolvedValue([RUN_A]);
+    HarnessRunService.reconcileRun.mockResolvedValue({
+      run_id: RUN_A, ticket_id: 1, adopted: false, released: false, marked: true,
+    });
+
+    const summary = await HarnessReaper.runOnce();
+
+    expect(summary.adopted).toBe(0);
+    expect(summary.released).toBe(0);
+    expect(summary.reconciled).toBe(1);
+    expect(HarnessRunService.reconcileRun).toHaveBeenCalledWith(RUN_A);
   });
 
   it('adopts a published run instead of releasing its ticket', async () => {
@@ -172,6 +226,8 @@ describe('HarnessReaper', () => {
       adopted: 0,
       reconciled: 0,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     });
   });

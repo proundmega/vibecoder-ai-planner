@@ -482,12 +482,25 @@ null/blank head is "no evidence" and accepts the agent's SHA.
 
 The agent retries a 5xx/network failure each poll cycle and drops a `4xx`
 permanently (a `409` cannot start succeeding by itself). Pending completions
-survive a worker rebuild (provider refresh) in memory; a process restart is
-still lost, so durable recovery from the latest run is deferred (D14).
-A new attempt supersedes a pending completion for the same request
-(`FixWorker` drops it before the run), so an older attempt's head cannot
-complete first. The in-process "completed" guard is removed because a
-successful completion takes the ticket out of the queue (D10).
+survive a worker rebuild (provider refresh) in memory. After a process restart,
+the harness reaper recovers from the latest fix run: an active request
+(`claimed`/`fixing`) whose latest run recorded a head and is terminal or has a
+stale heartbeat is completed with that head. Recovery runs **before** the
+sweep's terminal-run reconciliation, and `reconcileRun()` never adopts or
+releases a `purpose='fix'` run, so build-style adoption cannot move the ticket
+out of `in_progress` first. The recovery selects the ticket by
+`phase='in_progress'` rather than `status`, so a ticket already adopted by an
+older sweep is repaired too. A latest run without a head is only an attempt
+marker and is left alone. A new attempt supersedes a pending completion for the
+same request (`FixWorker` drops it before the run), so an older attempt's head
+cannot complete first. A recovery that keeps failing records `last_error` and
+moves behind fresh candidates instead of starving the sweep limit. Because fix
+runs are excluded from adoption/release, `reconcileRun()` also excludes a fix
+run from `needs_operator` while its request is `queued`/`claimed`/`fixing`;
+only a `dead_letter` run or a terminal request is an operator hold, so the
+normal `fix/fail` requeue (#291) does not page an operator. The
+in-process "completed" guard is removed because a successful completion takes
+the ticket out of the queue (D10).
 
 ## Reviewer changes
 

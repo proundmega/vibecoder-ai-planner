@@ -1,4 +1,4 @@
-const { transaction } = require('../db');
+const { pool, transaction } = require('../db');
 const PhaseService = require('./PhaseService');
 const {
   NotFoundError,
@@ -24,6 +24,25 @@ const {
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SUMMARY = 8192;
+const DEFAULT_RECOVERY_LIMIT = 20;
+const MAX_RECOVERY_LIMIT = 100;
+// A run that published and is still finishing has a fresh heartbeat. Wait
+// until it is terminal or the heartbeat is stale before completing for it.
+// The agent renews its run heartbeat every HARNESS_HEARTBEAT_SECONDS (30s
+// default, half the run lease), so 120s is four missed heartbeats — short
+// enough for a prompt restart recovery and long enough not to race a live
+// worker. This is independent of the 900s orphan-reap window because recovery
+// only needs the publish evidence, not the run's terminal state.
+const RECOVERY_STALE_SECONDS = 120;
+
+function recoveryLimit(value) {
+  const parsed = value == null ? DEFAULT_RECOVERY_LIMIT : Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_RECOVERY_LIMIT) {
+    throw new ValidationError(
+      `limit must be between 1 and ${MAX_RECOVERY_LIMIT}`);
+  }
+  return parsed;
+}
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -52,6 +71,14 @@ function optionalRequestId(value) {
   return value;
 }
 
+function optionalRunId(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw new ValidationError('expectedRunId must be a UUID');
+  }
+  return value;
+}
+
 function optionalSummary(value) {
   if (value == null || value === '') return null;
   if (typeof value !== 'string') {
@@ -73,6 +100,8 @@ class FixCompletionService {
    * @param {number|string} input.runtimeId the runtime completing the request
    * @param {string} input.headSha the published commit
    * @param {string} [input.requestId] the claimed request id (idempotency key)
+   * @param {string} [input.expectedRunId] recovery guard: the run id whose head
+   *   was used; fail if a newer run has become the latest
    * @param {string} [input.summary] optional note for the phase history
    */
   async complete(ticketId, input = {}) {
@@ -80,16 +109,117 @@ class FixCompletionService {
     const runtimeId = positiveId(input.runtimeId, 'runtimeId');
     const sha = headSha(input.headSha);
     const requestId = optionalRequestId(input.requestId);
+    const expectedRunId = optionalRunId(input.expectedRunId);
     const summary = optionalSummary(input.summary);
     return transaction((client) =>
-      this.completeWithClient(client, id, runtimeId, sha, { requestId, summary }));
+      this.completeWithClient(client, id, runtimeId, sha, {
+        requestId, summary, expectedRunId,
+      }));
+  }
+
+  /**
+   * Recover completions lost when a worker restarted after publishing.
+   *
+   * The latest fix run is the evidence: when it recorded a head and is terminal
+   * (or its heartbeat is stale), the request can be completed with that head
+   * even though the original worker no longer has the in-memory pending entry.
+   * A run whose latest attempt has no head is only an attempt marker and is
+   * left alone. The ticket is selected by its phase, not its status: an earlier
+   * sweep may already have adopted the run into `review` while leaving the
+   * ticket in the `in_progress` phase, and that ticket still needs repair. A
+   * legacy `done` row with that phase inconsistency is never reopened.
+   */
+  async recoverPublished(options = {}) {
+    const limit = recoveryLimit(options.limit);
+    const { rows } = await pool.query(
+      `SELECT fr.id AS request_id,
+              fr.ticket_id,
+              fr.claimed_by,
+              latest.id AS run_id,
+              latest.head_sha
+         FROM ticket_fix_requests fr
+         JOIN tickets t ON t.id = fr.ticket_id
+          AND t.deleted_at IS NULL
+          AND t.phase = 'in_progress'
+          AND t.status <> 'done'
+         JOIN LATERAL (
+           SELECT id, head_sha, finished_at, heartbeat_at
+             FROM harness_runs
+            WHERE fix_request_id = fr.id
+              AND purpose = 'fix'
+            ORDER BY started_at DESC, attempt DESC
+            LIMIT 1
+         ) latest ON TRUE
+        WHERE fr.state IN ('claimed', 'fixing')
+          AND fr.claimed_by IS NOT NULL
+          AND NULLIF(BTRIM(latest.head_sha), '') IS NOT NULL
+          AND (
+            latest.finished_at IS NOT NULL
+            OR latest.heartbeat_at IS NULL
+            OR latest.heartbeat_at < NOW() - make_interval(secs => $2)
+          )
+        ORDER BY fr.updated_at
+        LIMIT $1`,
+      [limit, RECOVERY_STALE_SECONDS]
+    );
+
+    const summary = { scanned: rows.length, recovered: 0, skipped: [] };
+    for (const row of rows) {
+      try {
+        const result = await this.complete(row.ticket_id, {
+          runtimeId: row.claimed_by,
+          headSha: String(row.head_sha).trim(),
+          requestId: row.request_id,
+          expectedRunId: row.run_id,
+          summary: 'recovered after restart',
+        });
+        if (result.alreadyCompleted) {
+          summary.skipped.push({
+            requestId: row.request_id,
+            reason: 'already_completed',
+          });
+        } else {
+          summary.recovered += 1;
+        }
+      } catch (error) {
+        const reason = error.code || error.name || 'recovery_failed';
+        summary.skipped.push({
+          requestId: row.request_id,
+          reason,
+          message: error.message,
+        });
+        // A persistent conflict would otherwise stay at the front of the
+        // `updated_at` ordering and starve the limit. Record why and move the
+        // row behind fresh candidates; a transient conflict is retried later.
+        try {
+          await pool.query(
+            `UPDATE ticket_fix_requests
+                SET last_error = $2,
+                    updated_at = NOW()
+              WHERE id = $1
+                AND state IN ('claimed', 'fixing')`,
+            [row.request_id, String(error.message || reason).slice(0, 1000)]
+          );
+        } catch {
+          // The skip is already reported; a failed touch only means the row may
+          // be retried first on the next sweep.
+        }
+      }
+    }
+    return summary;
   }
 
   /**
    * Caller-owned transaction path (the route uses `complete`, tests use this
    * to assert the SQL without a pool). The caller locks the rows.
    */
-  async completeWithClient(client, ticketId, runtimeId, sha, { requestId, summary } = {}) {
+  async completeWithClient(
+    client,
+    ticketId,
+    runtimeId,
+    sha,
+    { requestId, summary, expectedRunId } = {}
+  ) {
     const request = await this.lockRequest(client, ticketId, requestId);
 
     if (request.state === 'completed') {
@@ -137,17 +267,27 @@ class FixCompletionService {
     // head must not leak into this completion. A blank head means "no
     // evidence", not "evidence from the previous run".
     const evidence = await client.query(
-      `SELECT head_sha FROM harness_runs
+      `SELECT id, head_sha FROM harness_runs
         WHERE fix_request_id = $1
           AND purpose = 'fix'
         ORDER BY started_at DESC, attempt DESC
         LIMIT 1`,
       [request.id]
     );
-    const latestHead = evidence.rows.length > 0 ? evidence.rows[0].head_sha : null;
+    const latestRun = evidence.rows.length > 0 ? evidence.rows[0] : null;
+    const latestHead = latestRun == null ? null : latestRun.head_sha;
     const recorded = latestHead == null || String(latestHead).trim() === ''
       ? null
       : String(latestHead).trim().toLowerCase();
+    if (expectedRunId
+        && (latestRun == null || String(latestRun.id) !== String(expectedRunId))) {
+      throw new ConflictError(
+        'The latest fix run changed while the completion was being recovered');
+    }
+    if (expectedRunId && recorded == null) {
+      throw new ConflictError(
+        'The fix run no longer has a published head to recover');
+    }
     if (recorded && recorded !== sha) {
       throw new ConflictError(
         `headSha ${sha} does not match the published fix run head ${recorded}`);

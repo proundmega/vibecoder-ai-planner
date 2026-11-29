@@ -14,7 +14,9 @@ without an operator decision.
 | `harness_runs_reconciled_total` | Terminal runs whose ticket was reconciled |
 | `harness_runs_released_total` | Tickets returned to backlog after failure |
 | `harness_runs_adopted_total` | Published runs adopted into review |
-| `harness_runs_needs_operator_total` | Runs left for operator handling |
+| `harness_runs_needs_operator_total` | Runs left for operator handling (fix runs only when `dead_letter` or their request is terminal) |
+| `harness_fix_recoveries_total` | Active fix requests completed by restart recovery |
+| `harness_fix_recovery_skips_total` | Active fix requests a recovery sweep skipped |
 | `harness_reaper_sweep_failures_total` | Incomplete sweeps (listing/reconcile errors) |
 | `harness_reaper_last_success_timestamp_seconds` | Last **complete** sweep |
 
@@ -25,6 +27,12 @@ Suggested alerts:
 - `increase(harness_reaper_sweep_failures_total[15m]) > 0` — a sweep could not
   list or reconcile a run; check backend logs.
 - `increase(harness_runs_needs_operator_total[15m]) > 0` — a run needs a human.
+  A fix attempt that `fix/fail` requeued with backoff does not count; a
+  `dead_letter` fix run, or a terminal fix request with no active retry, does.
+- `increase(harness_fix_recoveries_total[15m])` — published fixes recovered
+  after a worker restart; a steady rate points at premature worker restarts.
+- `increase(harness_fix_recovery_skips_total[15m])` — recovery candidates that
+  were skipped; investigate repeated conflicts.
 - `increase(harness_runs_released_total[15m])` — repeated failures on tickets.
 
 ## Inspect

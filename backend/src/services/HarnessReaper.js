@@ -2,6 +2,7 @@ const HarnessRunService = require('./HarnessRunService');
 const HarnessMetrics = require('./HarnessMetrics');
 const HarnessEventService = require('./HarnessEventService');
 const HarnessUsageService = require('./HarnessUsageService');
+const FixCompletionService = require('./FixCompletionService');
 const logger = require('../utils/logger');
 
 const DEFAULT_RECONCILE_LIMIT = 50;
@@ -9,11 +10,12 @@ const DEFAULT_RECONCILE_LIMIT = 50;
 /**
  * Scheduled reaper for durable harness runs (fg-33 slice 2).
  *
- * Reaping a lease and reconciling the ticket are separate statements. If the
- * process dies in between, the run is terminal with no lease, so the next sweep
- * would never see it. Every sweep therefore does both:
+ * Process death between reaping and reconciliation is handled by repeating both
+ * steps every sweep, and by recovering any published fix completion that was
+ * lost to a worker restart before reconciliation can adopt its run:
  *   1. expire stale leases / orphaned runs;
- *   2. reconcile the affected runs and any other terminal run whose
+ *   2. complete active fix requests whose latest fix run published a head;
+ *   3. reconcile the affected runs and any other terminal run whose
  *      `reconciled_at` marker is still unset.
  *
  * Reconciliation itself is guarded: a run with a stored PR URL is adopted into
@@ -34,10 +36,25 @@ class HarnessReaper {
       adopted: 0,
       reconciled: 0,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     };
 
     let complete = true;
+
+    // Recover before reconciliation. A terminal fix run with a head is adopted
+    // into `review` by reconcileRun(), which moves the ticket out of the state
+    // the recovery query selects, so recovery has to run first (D14).
+    try {
+      const fixRecovery = await FixCompletionService.recoverPublished();
+      summary.fixRecovered = fixRecovery.recovered;
+      summary.fixRecoverySkipped = fixRecovery.skipped.length;
+    } catch (error) {
+      complete = false;
+      logger.error(`Harness reaper could not recover fix completions: ${error.message}`);
+    }
+
     const seen = new Set();
     const reconcile = async (runId, ticketId) => {
       if (!runId || seen.has(runId)) {
@@ -82,11 +99,15 @@ class HarnessReaper {
 
     HarnessMetrics.recordSweep(summary, { complete });
 
-    if (summary.reaped > 0 || summary.reconciled > 0) {
+    if (summary.reaped > 0
+        || summary.reconciled > 0
+        || summary.fixRecovered > 0
+        || summary.fixRecoverySkipped > 0) {
       logger.info(
         `Harness reaper: reaped=${summary.reaped} reconciled=${summary.reconciled}`
           + ` released=${summary.released} adopted=${summary.adopted}`
           + ` needsOperator=${summary.needsOperator}`
+          + ` fixRecovered=${summary.fixRecovered}`
           + ` skipped=${summary.skipped.length}`
       );
     }

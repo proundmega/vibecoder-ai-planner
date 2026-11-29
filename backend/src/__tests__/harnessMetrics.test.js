@@ -6,6 +6,8 @@ const summary = {
   released: 1,
   adopted: 1,
   needsOperator: 1,
+  fixRecovered: 3,
+  fixRecoverySkipped: 2,
 };
 
 describe('HarnessMetrics', () => {
@@ -23,6 +25,12 @@ describe('HarnessMetrics', () => {
     expect((await HarnessMetrics.counters.released.get()).values[0].value).toBe(1);
     expect((await HarnessMetrics.counters.adopted.get()).values[0].value).toBe(1);
     expect((await HarnessMetrics.counters.needsOperator.get()).values[0].value).toBe(1);
+    expect((await HarnessMetrics.counters.fixRecovered.get()).values[0].value).toBe(3);
+    expect((await HarnessMetrics.counters.fixRecoverySkipped.get()).values[0].value).toBe(2);
+    expect(HarnessMetrics.counters.fixRecovered.name)
+      .toBe('harness_fix_recoveries_total');
+    expect(HarnessMetrics.counters.fixRecoverySkipped.name)
+      .toBe('harness_fix_recovery_skips_total');
     expect((await HarnessMetrics.counters.sweepFailures.get()).values[0].value).toBe(0);
   });
 

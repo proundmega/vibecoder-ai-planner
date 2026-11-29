@@ -918,6 +918,9 @@ describe('HarnessRunService', () => {
       expect(sql).toContain('is_latest');
       expect(sql).toContain('run.pr_url IS NULL');
       expect(sql).toContain('run.head_sha IS NULL');
+      expect(sql).toContain("run.purpose <> 'fix'");
+      expect(sql).toContain("run.status = 'dead_letter'");
+      expect(sql).toContain("fr.state IN ('queued', 'claimed', 'fixing')");
       expect(sql).toContain('t.assigned_runtime_id = run.runtime_id');
       expect(sql).not.toContain('agent_id');
       expect(params).toEqual([RUN_ID]);
