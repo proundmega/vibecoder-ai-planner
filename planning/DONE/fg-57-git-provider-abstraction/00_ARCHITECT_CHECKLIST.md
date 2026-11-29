@@ -84,7 +84,7 @@ deferred scope are owned by this document; `01`–`05` link here.
 | D7 | Per-provider rate limiting, retries and circuit breakers | self | Reliability | fg-57 | open |
 | D8 | Provider picker, connection status and MR/PR links in the UI | self | UX | fg-57f3 | done (#261) |
 | D9 | Enforce local/self-hosted model providers for private code (Git residency is not model residency) | fg-42 | Privacy | fg-42 / follow-up | open |
-| D10 | Webhook-driven review state and merge events | self | Integration | follow-up | open |
+| D10 | Webhook-driven review state and merge events | self | Integration | fg-63 | open |
 | D11 | Consolidate the private-host checks in `providers/generic`, `ProviderRegistryService` and `providers/git` | review | Security | follow-up | open |
 | D12 | Pin or revalidate the resolved base URL address at connect time (DNS rebinding) | review | Security | fg-57b / follow-up | open |
 | D13 | Local filesystem repo paths with a configured repository root; local repo/default-branch existence validation and the 04 integration test | review | Security | fg-57d2b1 | done (#271) |
