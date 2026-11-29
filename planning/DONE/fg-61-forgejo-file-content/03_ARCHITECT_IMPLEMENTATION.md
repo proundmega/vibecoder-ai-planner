@@ -46,9 +46,11 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | Blocking: absolute/Windows/UNC paths were accepted; Plan merged was checked while the PR was in review. | Rejected leading `/`, backslash, drive and UNC paths with tests; set Plan merged to pending. | passed; merged as `5ba4515` (#290) |
+| 1 | reviewer | None blocking; non-blocking: stale PR test count, missing trailing newline, redundant D22 wording. | Corrected the PR count to 175/2215, restored the final newline and reworded D22. | this PR (#297) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-11-29 | `602b625` (PR #290) | Backend 175 suites / 2206 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: base64 decode with ref, 404/directory null, traversal rejection, segment encoding |
+| 2026-11-29 | `20723c7` | Forgejo 9.0.3 real-server integration 1/1 | Real contents smoke: `getFileContent` read the ticket-branch file, decoded base64 and returned its text. GitLab, the full worker run and live SSH remain `fg-57` D22. |

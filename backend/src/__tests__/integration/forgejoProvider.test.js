@@ -9,7 +9,7 @@ const api = path => `${BASE_URL.replace(/\/+$/, '')}/api/v1${path}`;
 const headers = (extra = {}) => ({ Authorization: `token ${TOKEN}`, ...extra });
 
 describeIfConfigured('Forgejo/Gitea provider (real server)', () => {
-  test('connects, branches, creates one PR and cleans up', async () => {
+  test('connects, reads contents, branches, creates one PR and cleans up', async () => {
     const provider = createProvider(
       { baseUrl: BASE_URL, credential: TOKEN, authMode: 'pat' },
       process.env.FORGEJO_PROVIDER || 'forgejo');
@@ -20,6 +20,7 @@ describeIfConfigured('Forgejo/Gitea provider (real server)', () => {
     const ticketId = Date.now();
     const branch = await provider.createBranch(
       { repoUrl: repoPath, defaultBranch }, ticketId, 'it');
+    const repo = { repoUrl: repoPath, defaultBranch };
 
     try {
       const content = await fetch(api(`/repos/${repoPath}/contents/it-${ticketId}.md`), {
@@ -32,8 +33,9 @@ describeIfConfigured('Forgejo/Gitea provider (real server)', () => {
         }),
       });
       expect(content.ok).toBe(true);
+      await expect(provider.getFileContent(repo, `it-${ticketId}.md`, branch))
+        .resolves.toBe('it');
 
-      const repo = { repoUrl: repoPath, defaultBranch };
       const first = await provider.createReviewRequest(repo, ticketId, 'IT', branch, 'body');
       const second = await provider.createReviewRequest(repo, ticketId, 'IT', branch, 'body');
       expect(first.url).toContain('/pulls/');
