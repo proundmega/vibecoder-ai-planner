@@ -70,6 +70,18 @@ describe('FixNoProgressService (fg-32d1b)', () => {
       })).toBeNull();
     });
 
+    it('does not misclassify a verification failure as a publish outcome', () => {
+      const reason = 'fix run failed: verification failed: command cmd=abc '
+        + 'exited 1 digest=1111111111111111';
+      expect(service.failureNoProgress({
+        error: `${reason}; output mentioned remote_head_moved and nothing to publish`,
+      })).toBeNull();
+      expect(service.failureNoProgress({
+        error: reason,
+        previousError: reason,
+      })).toBe('verification_unchanged');
+    });
+
     it('does not treat an identical non-verification failure as no progress', () => {
       expect(service.failureNoProgress({
         error: 'fix run failed: backend down',

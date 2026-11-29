@@ -34,6 +34,54 @@ function requireAgentRuntime(req, res, next) {
   return next();
 }
 
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/request-changes:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Request a fix for a completed request_changes review
+ *     description: >
+ *       Idempotent per `attempt_id`. Returns the request, or an escalation
+ *       when the round cap or the FR10 no-progress rule stops the loop.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               attempt_id: { type: string, format: uuid }
+ *               feedback: { type: string }
+ *     responses:
+ *       200:
+ *         description: Existing request or an escalation
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id: { type: string }
+ *                     state: { type: string }
+ *                     escalated: { type: boolean }
+ *                     reason: { type: string }
+ *                     round: { type: integer }
+ *                     detail: { type: string }
+ *                     idempotent: { type: boolean }
+ *       201:
+ *         description: Fix request created
+ *       400:
+ *         description: Validation error
+ *       409:
+ *         description: The ticket or review cannot be dispatched
+ */
 // fg-32a: the reviewer calls this after writing a completed request_changes
 // attempt. The endpoint is idempotent per attempt id.
 router.post(

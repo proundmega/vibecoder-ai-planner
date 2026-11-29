@@ -22,7 +22,7 @@ function ticket(overrides = {}) {
     status: 'review',
     phase: 'review',
     branch_name: BRANCH,
-    reviewed_sha: null,
+    reviewed_sha: SHA,
     review_round: 0,
     ...overrides,
   };
@@ -690,6 +690,7 @@ describe('FixRequestService round cap (fg-32d1)', () => {
 describe('FixRequestService no progress (fg-32d1b)', () => {
   it('escalates when the critical finding set repeats', async () => {
     const { client, state } = fakeClient({
+      ticket: ticket({ reviewed_sha: NEXT_SHA }),
       attempt: attempt({ round: 1, reviewed_sha: NEXT_SHA }),
       previousRequest: {
         id: PREVIOUS_REQUEST_ID,

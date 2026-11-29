@@ -38,12 +38,15 @@ class FixNoProgressService {
   failureNoProgress({ error, previousError } = {}) {
     const reason = normalize(error);
     if (!reason) return null;
+    // Verification is classified first: its fingerprinted command/output can
+    // contain "remote_head_moved" or "nothing to publish" as test data and
+    // must not be mistaken for a publish outcome.
+    if (VERIFICATION.test(reason)) {
+      const previous = normalize(previousError);
+      return previous && previous === reason ? 'verification_unchanged' : null;
+    }
     if (REMOTE_HEAD_MOVED.test(reason)) return 'remote_head_moved';
     if (NO_CHANGES.test(reason)) return 'no_new_commit';
-    const previous = normalize(previousError);
-    if (previous && previous === reason && VERIFICATION.test(reason)) {
-      return 'verification_unchanged';
-    }
     return null;
   }
 

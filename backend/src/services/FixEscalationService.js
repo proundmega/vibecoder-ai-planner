@@ -29,6 +29,9 @@ class FixEscalationService {
    * @param {string} [options.reason] why a human is needed
    * @param {string} [options.requestId] the fix request to mark escalated
    * @param {object} [options.details] extra values for the phase history
+   * @param {object} [options.expect] require the locked ticket to still be in
+   *   `{phase}` before writing (used by the reviewer paths, which resolve the
+   *   attempt before the ticket lock)
    * @param {'system'|'agent'|'human'} [options.actorType]
    * @param {string|number} [options.actorId]
    */
@@ -41,6 +44,7 @@ class FixEscalationService {
       reason = 'fix_escalated',
       requestId = null,
       details = null,
+      expect = null,
       actorType = 'system',
       actorId = null,
     } = options;
@@ -106,6 +110,17 @@ class FixEscalationService {
 
     if (request && Number(request.ticket_id) !== Number(ticket.id)) {
       throw new NotFoundError('Fix request not found for this ticket');
+    }
+
+    // The reviewer paths resolve the attempt/no-progress evidence before the
+    // ticket lock; re-check the locked ticket so a concurrent new fix (which
+    // moves it to in_progress) cannot be escalated from a stale attempt.
+    if (expect && expect.phase) {
+      const currentPhase = ticket.phase || 'draft';
+      if (currentPhase !== expect.phase) {
+        throw new ConflictError(
+          `Ticket phase is ${currentPhase}, expected ${expect.phase}`);
+      }
     }
 
     const metadata = {

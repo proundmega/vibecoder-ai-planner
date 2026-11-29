@@ -449,6 +449,7 @@ class FixRequestService {
       reason,
       actorType: 'agent',
       actorId: actorId == null ? null : String(actorId),
+      expect: { phase: 'review' },
       details: { ...(details || {}), round, attemptId },
     });
     return {

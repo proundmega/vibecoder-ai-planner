@@ -637,8 +637,11 @@ class FixWorkerTest {
 
         verify(api).finishHarnessRun(
             eq("run-1"), eq("failed"),
-            org.mockito.ArgumentMatchers.contains(
-                "verification failed: command npm test exited 1"),
+            org.mockito.ArgumentMatchers.argThat(reason ->
+                reason.contains("verification failed: command cmd=")
+                    && reason.contains("exited 1")
+                    && reason.contains("digest=")
+                    && !reason.contains("npm test")),
             isNull(), isNull());
         verify(api).failFix(
             eq(42L), eq("req-1"),

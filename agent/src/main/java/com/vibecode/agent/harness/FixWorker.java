@@ -666,21 +666,25 @@ public final class FixWorker {
 
     /**
      * A stable fingerprint lets the backend apply FR10 ("verification fails
-     * identically twice") without receiving the raw output: the same failing
-     * command/exit and the same output digest match, a different failure does
-     * not.
+     * identically twice") without receiving the raw command or output: the
+     * same command/exit and the same output digest match, a different failure
+     * does not. The command is hashed rather than embedded because the reason
+     * is persisted in `fix_requests.last_error` and the phase history (NFR5).
      */
     private static String verificationFailureReason(
         String kind,
         VerificationResult failure
     ) {
-        String digest = HarnessDigest.sha256(
-            failure.output() == null ? "" : failure.output());
-        String shortDigest = digest == null ? "none" : digest.substring(0, 16);
-        return "verification failed: " + kind + " " + failure.command()
+        return "verification failed: " + kind
+            + " cmd=" + shortDigest(failure.command())
             + " exited " + failure.exitCode()
             + (failure.timedOut() ? " timed out" : "")
-            + " digest=" + shortDigest;
+            + " digest=" + shortDigest(failure.output());
+    }
+
+    private static String shortDigest(String value) {
+        String digest = HarnessDigest.sha256(value == null ? "" : value);
+        return digest == null ? "none" : digest.substring(0, 16);
     }
 
     /**
