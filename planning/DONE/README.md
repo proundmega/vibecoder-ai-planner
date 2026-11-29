@@ -77,6 +77,12 @@
 - **Date**: 2026-11-22
 - **Description**: Opt-in `question` tool, ticket questions, human answer/resume, doom-loop escalation, notification bell/inbox and run outcome notifications.
 
+## fg-60: Git Provider Pagination
+- **PR**: #287
+- **Merge**: `080eb34`
+- **Date**: 2026-11-29
+- **Description**: Bounded Forgejo/Gitea and GitLab branch/review pagination, including Forgejo page-2 duplicate-review reuse; the 50-page cap truncation remains tracked in the suite D1.
+
 ## fg-57: Git Provider Abstraction and Self-Hosted Git Support
 - **PR**: #224, #229, #233, #234, #239, #247, #249, #256, #261, #263, #271, #275, #279
 - **Merge**: `db676de` (#279)

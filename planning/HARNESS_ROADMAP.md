@@ -41,6 +41,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-55 | `DONE/fg-55-human-question-loop` | Merged (#195) | Question tool → ticket question → notification → human answer → resume; doom-loop escalation/cap; in-app bell and question inbox; run outcome notifications | fg-30 Phase 1, fg-33, fg-41, fg-42, fg-54 |
 | fg-56 | `DONE/fg-56-supervisor-health-gate` | Merged (#203) | Backend `/api/health` startup gate before enrollment/declaration/child spawn with bounded timeout/offline opt-out, plus post-start monitoring with bounded backoff that pauses declaration/reconcile while unhealthy | fg-43, fg-54 |
 | fg-57 | `DONE/fg-57-git-provider-abstraction` | Merged (#279) | Provider-neutral Git publishing for GitHub, Forgejo/Gitea, GitLab and local/SSH; generic `/git` routes and branch/SHA evidence; real Forgejo smoke passed, real GitLab/live SSH tracked in D22 | fg-35, fg-54 |
+| fg-60 | `DONE/fg-60-git-provider-pagination` | Merged (#287) | Bounded Forgejo/Gitea and GitLab branch/review pagination with capped loops and Forgejo page-2 duplicate reuse | fg-57 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
@@ -59,6 +60,7 @@ specified there.
 4. **fg-44** storage lifecycle (foundation PR #209, supervisor lifecycle `fg-58` PR #212) — merged
 5. **fg-35** GitHub App credentials
 - **fg-57** Git provider abstraction and self-hosted Git (merged #279; real Forgejo smoke passed; D22 tracks real GitLab and live SSH)
+- **fg-60** Git provider pagination (merged #287)
 
 ### Phase A2 - Human loop
 5b. **fg-55** question tool, notifications and doom-loop escalation (merged #195; prerequisite for fg-31)

@@ -247,7 +247,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
 | **fg-57** | `DONE/fg-57-git-provider-abstraction` | P1 | fg-35, fg-54 | **Merged (#279)** — Provider-neutral Git publishing for GitHub, Forgejo/Gitea, GitLab and local/SSH; generic `/git` routes and branch/SHA evidence. A real disposable Forgejo 9.0.3 smoke passed; real GitLab and live SSH smokes remain D22. See `05_RUNBOOK.md` for setup and cleanup. |
-| **fg-60** | `fg-60-git-provider-pagination` | P2 | fg-57 | **In review (#287)** — Bounded pagination for Forgejo/Gitea and GitLab branch/review listings, including page-2 duplicate-review reuse. |
+| **fg-60** | `DONE/fg-60-git-provider-pagination` | P2 | fg-57 | **Merged (#287)** — Bounded pagination for Forgejo/Gitea and GitLab branch/review listings, including Forgejo page-2 duplicate-review reuse. |
 
 ## Other (pa-*)
 

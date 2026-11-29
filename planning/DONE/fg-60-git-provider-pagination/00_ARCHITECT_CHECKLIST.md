@@ -1,7 +1,7 @@
 ---
 id: "fg-60"
 title: "Git Provider Pagination"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -61,7 +61,7 @@ provider listings with a bounded page count.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this suite | ☑ |
-| Implementation completed | `f40feae` (PR #287, in review) | ☑ |
+| Implementation completed | `f40feae` (PR #287, merged `080eb34`) | ☑ |
 | Verification results | `03` Results (backend 174/2187, frontend 71/621, contract 39) | ☑ |
 
 ## Deferred register (canonical)
@@ -76,4 +76,4 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Page cap | 20 / 50 / configurable | 50 (2,500 branches/PRs at the provider page size) | |
+| 1 | Page cap | 20 / 50 / configurable | 50 (2,500 Forgejo / 5,000 GitLab items) | Answered 2026-11-29: 50 pages; a configurable knob stays in D1 |
