@@ -77,6 +77,12 @@
 - **Date**: 2026-11-22
 - **Description**: Opt-in `question` tool, ticket questions, human answer/resume, doom-loop escalation, notification bell/inbox and run outcome notifications.
 
+## fg-57: Git Provider Abstraction and Self-Hosted Git Support
+- **PR**: #224, #229, #233, #234, #239, #247, #249, #256, #261, #263, #271, #275, #279
+- **Merge**: `db676de` (#279)
+- **Date**: 2026-11-29
+- **Description**: Provider-neutral Git publishing for GitHub, Forgejo/Gitea, GitLab and local/SSH; generic `/git` routes, branch/SHA evidence, provider-scoped credentials and strict host-key handling. A disposable Forgejo 9.0.3 server passed connect/branch/PR/diff/cleanup; real GitLab and live SSH smokes remain D22.
+
 ## fg-56: Supervisor Backend Health Gate
 - **PR**: #203
 - **Merge**: `6c9f6fd`
