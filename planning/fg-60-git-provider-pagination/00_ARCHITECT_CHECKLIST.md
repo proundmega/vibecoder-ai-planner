@@ -62,7 +62,7 @@ provider listings with a bounded page count.
 |---|---|---|
 | Plan merged | this suite | ☑ |
 | Implementation completed | `f40feae` (PR #287, in review) | ☑ |
-| Verification results | `03` Results (backend 174/2184, frontend 71/621, contract 39) | ☑ |
+| Verification results | `03` Results (backend 174/2187, frontend 71/621, contract 39) | ☑ |
 
 ## Deferred register (canonical)
 

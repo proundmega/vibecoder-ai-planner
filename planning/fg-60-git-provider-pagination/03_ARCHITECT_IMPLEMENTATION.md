@@ -52,4 +52,4 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `f40feae` | Backend 174 suites / 2184 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: two-page branch/review listings, page-2 duplicate review reuse, 50-page cap |
+| 2026-11-29 | `f40feae` | Backend 174 suites / 2187 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: two-page branch/review listings, Forgejo page-2 duplicate review reuse, and 50-page cap coverage for both providers and both listing paths |
