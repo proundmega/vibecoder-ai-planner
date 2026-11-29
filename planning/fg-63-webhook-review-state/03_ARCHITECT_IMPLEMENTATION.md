@@ -14,10 +14,10 @@ receiver; C adds the fix handoff and notifications.
 
 | Phase | Scope | Files | Exit |
 |---|---|---|---|
-| A | Migration 068, secret storage, `:provider` rotate/read routes, service/controller helpers | 7 | Owner rotates/reads metadata for two providers; no receiver yet |
+| A | Migration 068, secret storage, `:provider` rotate/read routes, service/controller helpers | 8 | Owner rotates/reads metadata for two providers; no receiver yet |
 | B1 | Provider verification/normalization and fixtures | 5 | GitHub/Forgejo/GitLab signatures and draft mapping are unit-tested |
 | B2 | Raw-body mount, receiver route/controller, delivery service, env docs | 8 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
-| C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 5 | Human verdict starts a fix only under policy; merge/close notify |
+| C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | Human verdict starts a fix only under policy; merge/close notify |
 
 FR6 stays open until phase C; A/B1/B2 ship the `pr_state` path and audit only.
 
