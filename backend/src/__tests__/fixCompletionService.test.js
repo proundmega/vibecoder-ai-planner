@@ -14,6 +14,8 @@ const {
 
 const TICKET_ID = 42;
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
+const RUN_ID = '44444444-4444-4444-8444-444444444444';
+const OTHER_RUN = '55555555-5555-4555-8555-555555555555';
 const RUNTIME_ID = 3;
 const SHA = 'a'.repeat(40);
 
@@ -44,6 +46,7 @@ function fakeClient({
   updated,
   runHead = null,
   runHeads = null,
+  runId = RUN_ID,
 } = {}) {
   const calls = [];
   const client = {
@@ -54,7 +57,7 @@ function fakeClient({
       }
       if (sql.includes('FROM harness_runs')) {
         const heads = runHeads || (runHead == null ? [] : [runHead]);
-        return { rows: heads.map(head => ({ head_sha: head })) };
+        return { rows: heads.map(head => ({ id: runId, head_sha: head })) };
       }
       if (sql.includes('FROM tickets')) {
         return { rows: ticket ? [ticket] : [] };
@@ -166,6 +169,49 @@ describe('FixCompletionService (fg-32d2a)', () => {
       runtimeId: RUNTIME_ID,
       headSha: SHA,
       requestId: REQUEST_ID,
+    })).rejects.toThrow(ConflictError);
+  });
+
+  it('accepts a recovery completion pinned to the latest run', async () => {
+    const { client } = fakeClient({ runHead: SHA, runId: RUN_ID });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+      expectedRunId: RUN_ID,
+    });
+
+    expect(result.completed).toBe(true);
+  });
+
+  it('refuses a recovery completion when the latest run changed', async () => {
+    const { client, calls } = fakeClient({ runHead: SHA, runId: OTHER_RUN });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+      expectedRunId: RUN_ID,
+    })).rejects.toThrow(ConflictError);
+
+    expect(calls.some(call => call.sql.includes("state = 'completed'"))).toBe(false);
+  });
+
+  it('refuses a recovery completion when the pinned run has no head', async () => {
+    const { client } = fakeClient({ runHead: null, runId: RUN_ID });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+      expectedRunId: RUN_ID,
     })).rejects.toThrow(ConflictError);
   });
 
@@ -288,6 +334,7 @@ describe('FixCompletionService (fg-32d2a)', () => {
         request_id: REQUEST_ID,
         ticket_id: TICKET_ID,
         claimed_by: RUNTIME_ID,
+        run_id: RUN_ID,
         head_sha: SHA,
       }],
     });
@@ -302,6 +349,7 @@ describe('FixCompletionService (fg-32d2a)', () => {
       runtimeId: RUNTIME_ID,
       headSha: SHA,
       requestId: REQUEST_ID,
+      expectedRunId: RUN_ID,
       summary: 'recovered after restart',
     });
     const [sql, params] = pool.query.mock.calls[0];

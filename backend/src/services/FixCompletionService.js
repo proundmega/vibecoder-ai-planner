@@ -66,6 +66,14 @@ function optionalRequestId(value) {
   return value;
 }
 
+function optionalRunId(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw new ValidationError('expectedRunId must be a UUID');
+  }
+  return value;
+}
+
 function optionalSummary(value) {
   if (value == null || value === '') return null;
   if (typeof value !== 'string') {
@@ -87,6 +95,8 @@ class FixCompletionService {
    * @param {number|string} input.runtimeId the runtime completing the request
    * @param {string} input.headSha the published commit
    * @param {string} [input.requestId] the claimed request id (idempotency key)
+   * @param {string} [input.expectedRunId] recovery guard: the run id whose head
+   *   was used; fail if a newer run has become the latest
    * @param {string} [input.summary] optional note for the phase history
    */
   async complete(ticketId, input = {}) {
@@ -94,9 +104,12 @@ class FixCompletionService {
     const runtimeId = positiveId(input.runtimeId, 'runtimeId');
     const sha = headSha(input.headSha);
     const requestId = optionalRequestId(input.requestId);
+    const expectedRunId = optionalRunId(input.expectedRunId);
     const summary = optionalSummary(input.summary);
     return transaction((client) =>
-      this.completeWithClient(client, id, runtimeId, sha, { requestId, summary }));
+      this.completeWithClient(client, id, runtimeId, sha, {
+        requestId, summary, expectedRunId,
+      }));
   }
 
   /**
@@ -114,6 +127,7 @@ class FixCompletionService {
       `SELECT fr.id AS request_id,
               fr.ticket_id,
               fr.claimed_by,
+              latest.id AS run_id,
               latest.head_sha
          FROM ticket_fix_requests fr
          JOIN tickets t ON t.id = fr.ticket_id
@@ -121,7 +135,7 @@ class FixCompletionService {
           AND t.status = 'in_progress'
           AND t.phase = 'in_progress'
          JOIN LATERAL (
-           SELECT head_sha, finished_at, heartbeat_at
+           SELECT id, head_sha, finished_at, heartbeat_at
              FROM harness_runs
             WHERE fix_request_id = fr.id
               AND purpose = 'fix'
@@ -148,6 +162,7 @@ class FixCompletionService {
           runtimeId: row.claimed_by,
           headSha: String(row.head_sha).trim(),
           requestId: row.request_id,
+          expectedRunId: row.run_id,
           summary: 'recovered after restart',
         });
         if (result.alreadyCompleted) {
@@ -173,7 +188,13 @@ class FixCompletionService {
    * Caller-owned transaction path (the route uses `complete`, tests use this
    * to assert the SQL without a pool). The caller locks the rows.
    */
-  async completeWithClient(client, ticketId, runtimeId, sha, { requestId, summary } = {}) {
+  async completeWithClient(
+    client,
+    ticketId,
+    runtimeId,
+    sha,
+    { requestId, summary, expectedRunId } = {}
+  ) {
     const request = await this.lockRequest(client, ticketId, requestId);
 
     if (request.state === 'completed') {
@@ -221,17 +242,27 @@ class FixCompletionService {
     // head must not leak into this completion. A blank head means "no
     // evidence", not "evidence from the previous run".
     const evidence = await client.query(
-      `SELECT head_sha FROM harness_runs
+      `SELECT id, head_sha FROM harness_runs
         WHERE fix_request_id = $1
           AND purpose = 'fix'
         ORDER BY started_at DESC, attempt DESC
         LIMIT 1`,
       [request.id]
     );
-    const latestHead = evidence.rows.length > 0 ? evidence.rows[0].head_sha : null;
+    const latestRun = evidence.rows.length > 0 ? evidence.rows[0] : null;
+    const latestHead = latestRun == null ? null : latestRun.head_sha;
     const recorded = latestHead == null || String(latestHead).trim() === ''
       ? null
       : String(latestHead).trim().toLowerCase();
+    if (expectedRunId
+        && (latestRun == null || String(latestRun.id) !== String(expectedRunId))) {
+      throw new ConflictError(
+        'The latest fix run changed while the completion was being recovered');
+    }
+    if (expectedRunId && recorded == null) {
+      throw new ConflictError(
+        'The fix run no longer has a published head to recover');
+    }
     if (recorded && recorded !== sha) {
       throw new ConflictError(
         `headSha ${sha} does not match the published fix run head ${recorded}`);
