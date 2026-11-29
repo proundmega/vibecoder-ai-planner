@@ -40,7 +40,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-54 | `DONE/fg-54-agent-fleet` | Merged (#179, #184, #190, #191) | Node/grant/runtime/lease identity, credential+model registry with roles, static host supervisor (one Compose stack), replicated manager service; approved clean cut is the default migration, ledgered; generated client refreshed in #190 | fg-53 |
 | fg-55 | `DONE/fg-55-human-question-loop` | Merged (#195) | Question tool → ticket question → notification → human answer → resume; doom-loop escalation/cap; in-app bell and question inbox; run outcome notifications | fg-30 Phase 1, fg-33, fg-41, fg-42, fg-54 |
 | fg-56 | `DONE/fg-56-supervisor-health-gate` | Merged (#203) | Backend `/api/health` startup gate before enrollment/declaration/child spawn with bounded timeout/offline opt-out, plus post-start monitoring with bounded backoff that pauses declaration/reconcile while unhealthy | fg-43, fg-54 |
-| fg-57 | `fg-57-git-provider-abstraction` | Plan merged (#206); implementation post-pilot | Provider-neutral Git publishing: Forgejo/Gitea first, local bare/SSH fallback, GitLab self-hosted later; generic `/git` routes, branch/SHA publish evidence, GitHub compatibility | fg-35, fg-54 |
+| fg-57 | `DONE/fg-57-git-provider-abstraction` | Merged (#279) | Provider-neutral Git publishing for GitHub, Forgejo/Gitea, GitLab and local/SSH; generic `/git` routes and branch/SHA evidence; real Forgejo smoke passed, real GitLab/live SSH tracked in D22 | fg-35, fg-54 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
@@ -58,7 +58,7 @@ specified there.
 3. **fg-43** Docker agent host sizing and deployment (merged #197; follow-ups fg-43-D1/D6/D7)
 4. **fg-44** storage lifecycle (foundation PR #209, supervisor lifecycle `fg-58` PR #212) — merged
 5. **fg-35** GitHub App credentials
-- **fg-57** Git provider abstraction and self-hosted Git (Forgejo/Gitea first, local bare/SSH fallback, GitLab later)
+- **fg-57** Git provider abstraction and self-hosted Git (merged #279; real Forgejo smoke passed; D22 tracks real GitLab and live SSH)
 
 ### Phase A2 - Human loop
 5b. **fg-55** question tool, notifications and doom-loop escalation (merged #195; prerequisite for fg-31)

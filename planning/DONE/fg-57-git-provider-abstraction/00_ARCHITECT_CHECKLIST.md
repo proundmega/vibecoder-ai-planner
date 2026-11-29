@@ -1,12 +1,12 @@
 ---
 id: "fg-57"
 title: "Git Provider Abstraction and Self-Hosted Git Support"
-status: in_review
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-22"
-updated: "2026-11-28"
+updated: "2026-11-29"
 pr: 279
 branch: "feat/fg-57g-gitlab"
 depends_on: ["fg-35", "fg-54"]
@@ -64,10 +64,9 @@ outside a PR UI.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan recorded | This suite | ☑ |
-| Plan merged | PR #206 | ☑ |
-| Implementation | post-pilot | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Plan merged | PR #206 added this suite to master | ☑ |
+| Implementation merged | PRs #224–#279; final `db676de` (#279) | ☑ |
+| Verification results | `03` → Results (backend 174/2179, agent 1228, frontend 71/621, contract 39; real Forgejo 9.0.3 provider-level smoke 1/1; full worker/live SSH deferred to D22) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -76,7 +75,7 @@ deferred scope are owned by this document; `01`–`05` link here.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | GitLab self-hosted as a first-class provider (MR API, project access tokens) | self | Integration | fg-57g (#279, in review) | open |
+| D1 | GitLab self-hosted as a first-class provider (MR API, project access tokens) | self | Integration | fg-57g (#279) | done (#279) |
 | D2 | GitHub Enterprise Server support through a configurable API base URL | self | Integration | follow-up | open |
 | D3 | Local bare repository/SSH publishing as the no-PR fallback | self | Integration | fg-57d2b1, fg-57d2b | done (#271, #275) |
 | D4 | Forgejo Actions/Gitea Actions CI trigger after push | self | CI | follow-up | open |
@@ -97,6 +96,7 @@ deferred scope are owned by this document; `01`–`05` link here.
 | D19 | Agent backend-proxied Forgejo/Gitea review client (agent-side PR creation) | self | Functionality | fg-57f2b | done (#256) |
 | D20 | Permission-aware Git settings controls (hide connect/disconnect/branch/review actions the user cannot use) | review | UX | follow-up | open |
 | D21 | Agent SSH clone/push with a configured known-hosts file (transient `GIT_SSH` wrapper; `IdentitiesOnly=yes`, `StrictHostKeyChecking=yes`; refuse when no known-hosts file is configured) | review | Security | fg-57d2b | done (#275) |
+| D22 | Real disposable GitLab smoke and a full worker end-to-end run against a disposable self-hosted provider (the real Forgejo provider smoke is done; GitLab is fake-only and live SSH is not exercised) | self | Integration | operator follow-up | open |
 
 ## Decisions needed from the user
 
@@ -110,9 +110,12 @@ deferred scope are owned by this document; `01`–`05` link here.
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met
-- [ ] `03` matrix is green and `03` Results is dated
-- [ ] GitHub remains backward compatible
-- [ ] A real private repository can be connected, run and reviewed without GitHub
-- [ ] The deferred register reflects what was actually left out
-- [ ] No production repository or credential is used
+- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met — the full worker
+  and live SSH acceptance remains deferred to D22
+- [x] `03` matrix is green and `03` Results is dated
+- [x] GitHub remains backward compatible
+- [ ] A real private repository can be connected, run and reviewed without
+  GitHub — the provider-level Forgejo smoke passed; the full worker run is
+  deferred to D22
+- [x] The deferred register reflects what was actually left out
+- [x] No production repository or credential is used

@@ -226,7 +226,7 @@ slice still exceeds the file cap.
 | `fg-57g` | GitLab self-hosted provider + MR test (optional, later) | FR4, FR8 | 6–8 | `fg-57f` |
 
 These are an operational split of `fg-57` Phase 1/2/4; see
-`planning/fg-57-git-provider-abstraction/03_ARCHITECT_IMPLEMENTATION.md`.
+`planning/DONE/fg-57-git-provider-abstraction/03_ARCHITECT_IMPLEMENTATION.md`.
 
 ### Lane C — repo profiles
 
