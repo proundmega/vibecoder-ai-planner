@@ -649,6 +649,28 @@ class FixWorkerTest {
     }
 
     @Test
+    void hashesThePrePromptInstallFailureCommand() throws Exception {
+        due(entry());
+        environment.failInstallWith(
+            new VerificationResult("npm ci", 1, "secret output", false));
+
+        assertEquals(1, worker().pollOnce());
+
+        verify(api).finishHarnessRun(
+            eq("run-1"), eq("failed"),
+            org.mockito.ArgumentMatchers.argThat(reason ->
+                reason.contains("dependency install failed: cmd=")
+                    && reason.contains("exited 1")
+                    && reason.contains("digest=")
+                    && !reason.contains("npm ci")
+                    && !reason.contains("secret output")),
+            isNull(), isNull());
+        verify(api).failFix(
+            eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("dependency install failed"));
+    }
+
+    @Test
     void isolatesQueueFailuresFromTheBuildLoop() throws IOException {
         when(api.listFixQueue(7L, 1)).thenThrow(new IOException("backend down"));
 
@@ -861,10 +883,15 @@ class FixWorkerTest {
         private final List<List<String>> runs = new ArrayList<>();
         private final List<Duration> timeouts = new ArrayList<>();
         private VerificationResult verificationFailure;
+        private VerificationResult installFailure;
         private boolean closed;
 
         void failVerificationWith(VerificationResult failure) {
             this.verificationFailure = failure;
+        }
+
+        void failInstallWith(VerificationResult failure) {
+            this.installFailure = failure;
         }
 
         @Override
@@ -887,7 +914,10 @@ class FixWorkerTest {
             }
             List<VerificationResult> results = new ArrayList<>();
             for (String command : commands) {
-                if (verificationFailure != null
+                if (installFailure != null
+                    && installFailure.command().equals(command)) {
+                    results.add(installFailure);
+                } else if (verificationFailure != null
                     && verificationFailure.command().equals(command)) {
                     results.add(verificationFailure);
                 } else {

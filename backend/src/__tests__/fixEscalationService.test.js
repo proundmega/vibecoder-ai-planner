@@ -11,6 +11,7 @@ const TICKET_ID = 42;
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
 const ACTIVE_ID = '33333333-3333-4333-8333-333333333333';
 const SHA = 'a'.repeat(40);
+const OTHER_SHA = 'b'.repeat(40);
 
 function ticketRow(overrides = {}) {
   return {
@@ -220,6 +221,22 @@ describe('FixEscalationService (fg-32d1)', () => {
       expect: { phase: 'review' },
     })).rejects.toThrow(ConflictError);
     expect(history(movedPhase.calls)).toHaveLength(0);
+  });
+
+  it('refuses a moved reviewed SHA but allows a legacy null cache', async () => {
+    const moved = fakeClient({ ticket: ticketRow({ reviewed_sha: OTHER_SHA }) });
+    useClient(moved.client);
+    await expect(new FixEscalationService().escalate(TICKET_ID, {
+      expect: { phase: 'review', reviewedSha: SHA },
+    })).rejects.toThrow(ConflictError);
+    expect(history(moved.calls)).toHaveLength(0);
+
+    const legacy = fakeClient({ ticket: ticketRow({ reviewed_sha: null }) });
+    useClient(legacy.client);
+    const result = await new FixEscalationService().escalate(TICKET_ID, {
+      expect: { phase: 'review', reviewedSha: SHA },
+    });
+    expect(result.escalated).toBe(true);
   });
 
   it('escalates when the locked ticket still matches the expectation', async () => {

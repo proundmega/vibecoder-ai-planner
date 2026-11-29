@@ -239,6 +239,7 @@ class FixRequestService {
         return this.escalateAttempt(client, id, attemptId, {
           reason: 'no_progress',
           round: resolvedAttempt.round,
+          reviewedSha: resolvedAttempt.reviewedSha,
           details: {
             detail: noProgress.detail,
             previousRequestId: noProgress.previousRequestId,
@@ -254,6 +255,7 @@ class FixRequestService {
         return this.escalateAttempt(client, id, attemptId, {
           reason: 'max_rounds',
           round: resolvedAttempt.round,
+          reviewedSha: resolvedAttempt.reviewedSha,
           details: { maxRounds },
           actorId: options.actorId,
         });
@@ -426,6 +428,7 @@ class FixRequestService {
   async escalateAttempt(client, ticketId, attemptId, {
     reason,
     round,
+    reviewedSha = null,
     details = null,
     actorId = null,
   }) {
@@ -449,7 +452,7 @@ class FixRequestService {
       reason,
       actorType: 'agent',
       actorId: actorId == null ? null : String(actorId),
-      expect: { phase: 'review' },
+      expect: { phase: 'review', reviewedSha },
       details: { ...(details || {}), round, attemptId },
     });
     return {

@@ -590,8 +590,11 @@ public final class FixWorker {
                     environment.run(install, installTimeout(deadline, profile));
                 VerificationResult failure = firstFailure(results);
                 if (failure != null) {
-                    throw new IOException("dependency install failed: " + failure.command()
-                        + " exited " + failure.exitCode());
+                    throw new IOException("dependency install failed: cmd="
+                        + shortDigest(failure.command())
+                        + " exited " + failure.exitCode()
+                        + (failure.timedOut() ? " timed out" : "")
+                        + " digest=" + shortDigest(failure.output()));
                 }
             }
             Path tempDir = Files.createTempDirectory(
