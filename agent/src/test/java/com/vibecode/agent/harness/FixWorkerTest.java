@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -310,6 +311,24 @@ class FixWorkerTest {
         assertEquals(List.of("npm ci"), environment.reinstallCommands,
             "dependencies are installed again after the model may have changed them");
         assertEquals(List.of("npm test"), environment.verificationCommands);
+    }
+
+    @Test
+    void sendsThePreviousVerificationAndDiffToThePrompt() throws Exception {
+        Map<String, Object> withEvidence = new HashMap<>(entry());
+        withEvidence.put("previous_verification",
+            List.of("npm test (exit 1): boom"));
+        withEvidence.put("previous_diff_summary",
+            "2 files changed, +5/-1: src/a.js, src/b.js");
+        due(withEvidence);
+
+        assertEquals(1, worker().pollOnce());
+
+        String prompt = harness.prompt;
+        assertTrue(prompt.contains("Previous verification output"), prompt);
+        assertTrue(prompt.contains("npm test (exit 1): boom"), prompt);
+        assertTrue(prompt.contains("Previous diff summary"), prompt);
+        assertTrue(prompt.contains("2 files changed, +5/-1"), prompt);
     }
 
     @Test

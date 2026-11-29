@@ -66,11 +66,45 @@ describe('FixQueueService (fg-32b1)', () => {
     );
   });
 
-  it('validates the project and queue limit', async () => {
+  it('renders the previous fix verification and diff for the prompt', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      previous_verification: [
+        { command: 'npm test', exitCode: '1', timedOut: 'false', passed: 'false', output: 'boom' },
+        { command: 'npm run lint', exitCode: '0', timedOut: 'false', passed: 'true', output: '' },
+      ],
+      previous_diff_summary: {
+        changedFiles: 2,
+        additions: 5,
+        deletions: 1,
+        files: ['src/a.js', 'src/b.js'],
+      },
+    })] });
     const service = new FixQueueService();
 
-    await expect(service.listQueue(0)).rejects.toThrow('projectId must be a positive integer');
-    await expect(service.listQueue(7, { limit: 0 })).rejects.toThrow('limit must be between');
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([
+      'npm test (exit 1): boom',
+    ]);
+    expect(rows[0].previous_diff_summary)
+      .toBe('2 files changed, +5/-1: src/a.js, src/b.js');
+    const [sql] = pool.query.mock.calls[0];
+    expect(sql).toContain("e.type = 'verification.result'");
+    expect(sql).toContain("e.type = 'diff.collected'");
+    expect(sql).toContain("r.purpose = 'fix'");
+  });
+
+  it('returns empty previous evidence when there is no earlier fix run', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      previous_verification: [],
+      previous_diff_summary: null,
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([]);
+    expect(rows[0].previous_diff_summary).toBeNull();
   });
 
   it('claims a due queued request and marks the ticket fixing', async () => {

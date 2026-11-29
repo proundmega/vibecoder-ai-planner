@@ -138,6 +138,60 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('exposes the previous fix run verification and diff on the queue', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const run = await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '4 minutes')
+         RETURNING id`,
+        [fixture.ticketId, owner, SHA, created.request.id]
+      );
+      await global.db.query(
+        `INSERT INTO harness_events
+           (event_id, trace_id, run_id, ticket_id, project_id, type, payload, event_timestamp)
+         VALUES
+           (gen_random_uuid(), gen_random_uuid(), $1, $2, $3, 'verification.result',
+            $4::jsonb, NOW() - INTERVAL '4 minutes'),
+           (gen_random_uuid(), gen_random_uuid(), $1, $2, $3, 'diff.collected',
+            $5::jsonb, NOW() - INTERVAL '4 minutes')`,
+        [
+          run.rows[0].id,
+          fixture.ticketId,
+          fixture.projectId,
+          JSON.stringify({
+            command: 'npm test',
+            exitCode: 1,
+            timedOut: false,
+            passed: false,
+            output: 'boom',
+          }),
+          JSON.stringify({
+            changedFiles: 2,
+            additions: 5,
+            deletions: 1,
+            files: ['src/a.js', 'src/b.js'],
+          }),
+        ]
+      );
+
+      const rows = await FixQueueService.listQueue(fixture.projectId);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].previous_verification).toEqual(['npm test (exit 1): boom']);
+      expect(rows[0].previous_diff_summary)
+        .toBe('2 files changed, +5/-1: src/a.js, src/b.js');
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
   test('claims atomically, is idempotent for the owner and rejects another runtime', async () => {
     const fixture = await createFixture();
     try {
