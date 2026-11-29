@@ -245,6 +245,30 @@ public final class FixWorker {
                     error.getMessage());
                 return 0;
             }
+            if (profile != null) {
+                RepoProfile body = profile.profile();
+                if (body == null) {
+                    log.warn("Active repo profile has no body; skipping this fix cycle");
+                    return 0;
+                }
+                if (!profileRepoMatchesConfigured(body)) {
+                    log.warn("Active repo profile points at a different repository; "
+                        + "skipping this fix cycle");
+                    return 0;
+                }
+                if (usesMtls(body)) {
+                    log.warn("Active repo profile requires mTLS egress; fix runs do not "
+                        + "support it yet; skipping this fix cycle");
+                    return 0;
+                }
+                try {
+                    validateProfile(profile, ticketId);
+                } catch (IOException | RuntimeException error) {
+                    log.warn("Active repo profile cannot be applied to the fix; "
+                        + "skipping this cycle: {}", safe(error));
+                    return 0;
+                }
+            }
             Map<String, Object> claimData = api.claimFix(ticketId, config.getFixLeaseSeconds());
             if (claimData == null) {
                 log.info("Fix request for ticket {} is already leased by another runtime", ticketId);
@@ -295,7 +319,7 @@ public final class FixWorker {
             return false;
         }
         int attempt = Math.max(0, intValue(request.get("attempts"))) + 1;
-        Duration budget = Duration.ofMinutes(config.getFixMaxDurationMinutes());
+        Duration budget = fixBudget(config.getFixMaxDurationMinutes(), profile);
         Instant deadline = clock.instant().plus(budget);
         Ticket ticket = ticket(entry, ticketId);
         FixTicketProcessor.FixClaim claim = claim(entry, request, ticketId, requestId,
@@ -312,7 +336,7 @@ public final class FixWorker {
                 harness(workspace, environment, deadline, profileSnapshot, profile),
                 verify(workspace, environment, profile),
                 publish(workspace),
-                journal(workspace, ticketId, requestId, attempt),
+                journal(workspace, ticketId, requestId, attempt, profileSnapshot),
                 clock,
                 remaining(deadline),
                 true,
@@ -510,7 +534,8 @@ public final class FixWorker {
         WorkspaceManager workspace,
         long ticketId,
         String requestId,
-        int attempt
+        int attempt,
+        RepoProfileSnapshot profile
     ) {
         return new FixTicketProcessor.Journal() {
             @Override
@@ -529,7 +554,9 @@ public final class FixWorker {
                     provider == null ? null : provider.model(),
                     attempt,
                     requestId,
-                    claim.reviewedSha()
+                    claim.reviewedSha(),
+                    profile == null ? null : profile.id(),
+                    profile == null ? null : profile.version()
                 );
                 Object id = run == null ? null : run.get("id");
                 return id == null ? null : String.valueOf(id);
@@ -717,6 +744,65 @@ public final class FixWorker {
         return config.getSandboxConfig() == null
             ? SandboxConfig.defaults()
             : config.getSandboxConfig();
+    }
+
+    static Duration fixBudget(int maxDurationMinutes, RepoProfile profile) {
+        Duration budget = Duration.ofMinutes(maxDurationMinutes);
+        if (profile != null) {
+            Duration profileBudget = Duration.ofMinutes(profile.maxRoundMinutes());
+            if (profileBudget.compareTo(budget) < 0) {
+                return profileBudget;
+            }
+        }
+        return budget;
+    }
+
+    private boolean profileRepoMatchesConfigured(RepoProfile profile) {
+        if (profile == null || profile.repoUrl() == null || profile.repoUrl().isBlank()) {
+            return true;
+        }
+        String configured = repoUrl;
+        String owner = config.getRepoOwner();
+        String name = config.getRepoName();
+        if (owner != null && !owner.isBlank() && name != null && !name.isBlank()) {
+            configured = "https://github.com/" + owner + "/" + name;
+        }
+        if (configured == null || configured.isBlank()) {
+            return true;
+        }
+        return normalizeRepoUrl(profile.repoUrl()).equals(normalizeRepoUrl(configured));
+    }
+
+    private static String normalizeRepoUrl(String value) {
+        String normalized = String.valueOf(value).trim().toLowerCase(java.util.Locale.ROOT);
+        // git@github.com:owner/repo and ssh://git@github.com/owner/repo are the
+        // same repository as https://github.com/owner/repo.
+        normalized = normalized.replaceFirst("^git@([^:]+):", "https://$1/");
+        normalized = normalized.replaceFirst("^ssh://git@([^/]+)/", "https://$1/");
+        return normalized
+            .replaceAll("\\.git$", "")
+            .replaceAll("/+$", "");
+    }
+
+    private static boolean usesMtls(RepoProfile profile) {
+        return profile != null && profile.egress() != null && profile.egress().mtls() != null;
+    }
+
+    /**
+     * Prepare the profile against the planned workspace before claiming, so an
+     * origin-CA/TLS mismatch or cache preparation failure leaves the request
+     * queued instead of stranding a live lease.
+     */
+    private void validateProfile(RepoProfileSnapshot profile, long ticketId) throws IOException {
+        WorkspaceManager probe = workspaces.create();
+        try {
+            probe.setWorkspaceKey(String.valueOf(ticketId));
+            sandboxConfig().withRepoProfile(
+                profile.profile(), config.getProjectId(), profile.version(),
+                probe.plannedRepoDir(), probe.getCacheDir());
+        } finally {
+            probe.cleanup();
+        }
     }
 
     private static EnvironmentFactory defaultEnvironments(

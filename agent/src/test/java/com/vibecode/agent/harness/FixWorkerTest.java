@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -50,6 +51,7 @@ class FixWorkerTest {
 
     private AgentConfig config;
     private ApiService api;
+    private SandboxConfig sandboxConfig;
     private WorkspaceManager workspace;
     private VerificationRunner verification;
     private PublishingGuard publishingGuard;
@@ -65,9 +67,9 @@ class FixWorkerTest {
         config = mock(AgentConfig.class);
         when(config.isFixWorkerEnabled()).thenReturn(true);
         when(config.getProjectId()).thenReturn("7");
-        SandboxConfig sandbox = mock(SandboxConfig.class);
-        when(sandbox.isDocker()).thenReturn(true);
-        when(config.getSandboxConfig()).thenReturn(sandbox);
+        sandboxConfig = mock(SandboxConfig.class);
+        when(sandboxConfig.isDocker()).thenReturn(true);
+        when(config.getSandboxConfig()).thenReturn(sandboxConfig);
         when(config.getRepoUrl()).thenReturn(REPO_URL);
         when(config.getFixLeaseSeconds()).thenReturn(2400);
         when(config.getFixMaxDurationMinutes()).thenReturn(30);
@@ -76,7 +78,7 @@ class FixWorkerTest {
         when(api.renewFix(anyLong(), any())).thenReturn(true);
         when(api.startFixHarnessRun(
             anyLong(), anyString(), anyString(), any(), any(), anyInt(),
-            anyString(), anyString()
+            anyString(), anyString(), any(), any()
         )).thenReturn(Map.of("id", "run-1"));
         when(api.listAcceptanceCriteria(42L)).thenReturn(List.of("filter works"));
         when(api.finishHarnessRun(anyString(), anyString(), any(), any(), any()))
@@ -149,13 +151,24 @@ class FixWorkerTest {
         RepoProfile profile = mock(RepoProfile.class);
         when(profile.setup()).thenReturn(List.of("profile-install"));
         when(profile.verify()).thenReturn(List.of("profile-test"));
+        when(profile.repoUrl()).thenReturn(REPO_URL);
+        when(profile.maxRoundMinutes()).thenReturn(30);
         RepoProfile.Timeouts timeouts = mock(RepoProfile.Timeouts.class);
         when(timeouts.setupMinutes()).thenReturn(7);
         when(timeouts.verifyMinutes()).thenReturn(11);
         when(profile.timeouts()).thenReturn(timeouts);
+        return profileSnapshot(profile, "profile-id", 3);
+    }
+
+    private RepoProfileSnapshot profileSnapshot(RepoProfile profile) {
+        return profileSnapshot(profile, "profile-id", 3);
+    }
+
+    private RepoProfileSnapshot profileSnapshot(RepoProfile profile, String id, int version) {
         RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.id()).thenReturn(id);
         when(snapshot.profile()).thenReturn(profile);
-        when(snapshot.version()).thenReturn(3);
+        when(snapshot.version()).thenReturn(version);
         return snapshot;
     }
 
@@ -218,7 +231,7 @@ class FixWorkerTest {
 
         assertEquals(0, worker().pollOnce());
         verify(api, never()).startFixHarnessRun(
-            anyLong(), any(), any(), any(), any(), anyInt(), any(), any());
+            anyLong(), any(), any(), any(), any(), anyInt(), any(), any(), any(), any());
     }
 
     @Test
@@ -238,7 +251,7 @@ class FixWorkerTest {
 
         verify(api).startFixHarnessRun(
             eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
-            eq(1), eq("req-1"), eq(SHA));
+            eq(1), eq("req-1"), eq(SHA), isNull(), isNull());
         verify(workspace).cloneExistingBranch(eq(REPO_URL), eq("feat/filter"), eq(SHA), any());
         verify(publishingGuard).assertPublishable(any(DiffSummary.class));
         verify(secretLeakGuard).assertClean(any());
@@ -278,6 +291,9 @@ class FixWorkerTest {
             Duration.ofMinutes(7),
             Duration.ofMinutes(7),
             Duration.ofMinutes(11)), environment.timeouts);
+        verify(api).startFixHarnessRun(
+            eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
+            eq(1), eq("req-1"), eq(SHA), eq("profile-id"), eq(3));
         verify(api, never()).getRepoProfile(anyString());
     }
 
@@ -306,6 +322,96 @@ class FixWorkerTest {
         assertEquals(0, worker(invalid).pollOnce());
 
         verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void skipsWhenTheProfilePointsAtAnotherRepository() throws Exception {
+        due(entry());
+        RepoProfileSnapshot profile = profileSnapshot();
+        when(profile.profile().repoUrl()).thenReturn("https://github.com/other/repo");
+
+        assertEquals(0, worker(() -> profile).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void acceptsAProfileForTheSameRepositoryOverSsh() throws Exception {
+        due(entry());
+        when(config.getRepoUrl()).thenReturn("git@github.com:example/repo.git");
+
+        assertEquals(1, worker(() -> profileSnapshot()).pollOnce());
+    }
+
+    @Test
+    void skipsWhenTheProfileRequiresMtls() throws Exception {
+        due(entry());
+        RepoProfile profile = mock(RepoProfile.class);
+        when(profile.repoUrl()).thenReturn(REPO_URL);
+        when(profile.maxRoundMinutes()).thenReturn(30);
+        RepoProfile.Egress egress = mock(RepoProfile.Egress.class);
+        when(egress.mtls()).thenReturn(mock(RepoProfile.Mtls.class));
+        when(profile.egress()).thenReturn(egress);
+
+        assertEquals(0, worker(() -> profileSnapshot(profile)).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void skipsBeforeClaimWhenTheProfileCannotBeApplied() throws Exception {
+        due(entry());
+        when(sandboxConfig.withRepoProfile(any(), anyString(), anyInt(), any(), any()))
+            .thenThrow(new IllegalStateException("origin CA requires terminate"));
+
+        assertEquals(0, worker(() -> profileSnapshot()).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void capsTheFixBudgetAtTheProfileMaxRoundMinutes() {
+        RepoProfile profile = mock(RepoProfile.class);
+        when(profile.maxRoundMinutes()).thenReturn(5);
+
+        assertEquals(Duration.ofMinutes(5), FixWorker.fixBudget(30, profile));
+        assertEquals(Duration.ofMinutes(30), FixWorker.fixBudget(30, null));
+    }
+
+    @Test
+    void passesTheProfileAndCacheRootToTheEnvironmentFactory() throws Exception {
+        due(entry());
+        RepoProfileSnapshot snapshot = profileSnapshot();
+        RepoProfileSnapshot[] seen = new RepoProfileSnapshot[1];
+        Path[] cache = new Path[1];
+        when(workspace.getCacheDir()).thenReturn(tempDir.resolve("cache"));
+        FixWorker worker = new FixWorker(
+            config, api, null, harnessConfig, "repo", null, null,
+            planningDocs, verification, publishingGuard, secretLeakGuard,
+            () -> workspace,
+            new FixWorker.EnvironmentFactory() {
+                @Override
+                public FixWorker.Environment create(Path repoDir) {
+                    return environment;
+                }
+
+                @Override
+                public FixWorker.Environment create(
+                    Path repoDir, Path cacheRoot, RepoProfileSnapshot profile) {
+                    seen[0] = profile;
+                    cache[0] = cacheRoot;
+                    return environment;
+                }
+            },
+            (tempDir, bridge) -> harness,
+            () -> snapshot,
+            clock
+        );
+
+        assertEquals(1, worker.pollOnce());
+
+        assertSame(snapshot, seen[0]);
+        assertEquals(tempDir.resolve("cache"), cache[0]);
     }
 
     @Test
@@ -343,7 +449,7 @@ class FixWorkerTest {
 
         verify(api).startFixHarnessRun(
             eq(42L), eq("feat/filter"), eq(tempDir.toString()), isNull(), isNull(),
-            eq(1), eq("req-1"), eq(SHA));
+            eq(1), eq("req-1"), eq(SHA), isNull(), isNull());
     }
 
     @Test
