@@ -2,6 +2,7 @@ const { ValidationError } = require('../../errors/HttpError');
 const { getCapabilities } = require('./GitProvider');
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_PAGES = 50;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const HTTPS_ONLY = 'GitLab connections require an HTTPS clone URL; SSH push is not supported';
 
@@ -339,14 +340,19 @@ class GitLabGitProvider {
   }
 
   async listBranches(projectRepo) {
-    const { response, text } = await this.request(
-      'GET',
-      `/projects/${this._projectId(projectRepo)}/repository/branches?per_page=100`
-    );
-    if (!response.ok) {
-      throw new ValidationError(`Failed to list branches: HTTP ${response.status}`);
+    const base = `/projects/${this._projectId(projectRepo)}/repository/branches`;
+    const branches = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { response, text } = await this.request(
+        'GET', `${base}?per_page=100&page=${page}`);
+      if (!response.ok) {
+        throw new ValidationError(`Failed to list branches: HTTP ${response.status}`);
+      }
+      const batch = JSON.parse(text);
+      branches.push(...batch);
+      if (batch.length < 100) break;
     }
-    return JSON.parse(text)
+    return branches
       .map(branch => branch.name)
       .filter(name => name?.startsWith('vibecode/ticket-'));
   }
@@ -395,14 +401,20 @@ class GitLabGitProvider {
   }
 
   async listReviewRequests(projectRepo) {
-    const { response, text } = await this.request(
-      'GET',
-      `/projects/${this._projectId(projectRepo)}/merge_requests?state=opened&per_page=100`
-    );
-    if (!response.ok) {
-      throw new ValidationError(`Failed to list review requests: HTTP ${response.status}`);
+    const base = `/projects/${this._projectId(projectRepo)}/merge_requests`
+      + '?state=opened&per_page=100';
+    const reviews = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { response, text } = await this.request('GET', `${base}&page=${page}`);
+      if (!response.ok) {
+        throw new ValidationError(
+          `Failed to list review requests: HTTP ${response.status}`);
+      }
+      const batch = JSON.parse(text);
+      reviews.push(...batch);
+      if (batch.length < 100) break;
     }
-    return JSON.parse(text)
+    return reviews
       .filter(merge => merge && String(merge.source_branch || '')
         .startsWith('vibecode/ticket-'))
       .map(merge => this._formatReview(merge));

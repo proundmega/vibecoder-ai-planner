@@ -2,6 +2,7 @@ const { ValidationError } = require('../../errors/HttpError');
 const { getCapabilities } = require('./GitProvider');
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_PAGES = 50;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 function lowerHost(value) {
@@ -374,13 +375,19 @@ class ForgejoGitProvider {
 
   async listBranches(projectRepo) {
     const parsed = this.parseRepoUrl(projectRepo.repoUrl);
-    const { response, text } = await this.request(
-      'GET',
-      `/repos/${repoPath(parsed.owner, parsed.repo)}/branches`);
-    if (!response.ok) {
-      throw new ValidationError(`Failed to list branches: HTTP ${response.status}`);
+    const base = `/repos/${repoPath(parsed.owner, parsed.repo)}/branches`;
+    const branches = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { response, text } = await this.request(
+        'GET', `${base}?limit=50&page=${page}`);
+      if (!response.ok) {
+        throw new ValidationError(`Failed to list branches: HTTP ${response.status}`);
+      }
+      const batch = JSON.parse(text);
+      branches.push(...batch);
+      if (batch.length < 50) break;
     }
-    return JSON.parse(text)
+    return branches
       .map(branch => branch.name)
       .filter(name => name?.startsWith('vibecode/ticket-'));
   }
@@ -395,13 +402,18 @@ class ForgejoGitProvider {
   }
 
   async _findReview(parsed, branchName) {
-    const { response, text } = await this.request(
-      'GET',
-      `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls?state=open&limit=50`);
-    if (!response.ok) return null;
-    const existing = JSON.parse(text).find(
-      pull => pull && pull.head && pull.head.ref === branchName);
-    return existing ? this._formatReview(existing) : null;
+    const base = `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls`
+      + '?state=open&limit=50';
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { response, text } = await this.request('GET', `${base}&page=${page}`);
+      if (!response.ok) return null;
+      const batch = JSON.parse(text);
+      const existing = batch.find(
+        pull => pull && pull.head && pull.head.ref === branchName);
+      if (existing) return this._formatReview(existing);
+      if (batch.length < 50) break;
+    }
+    return null;
   }
 
   async createReviewRequest(projectRepo, ticketId, ticketTitle, branchName, description) {
@@ -430,13 +442,20 @@ class ForgejoGitProvider {
 
   async listReviewRequests(projectRepo) {
     const parsed = this.parseRepoUrl(projectRepo.repoUrl);
-    const { response, text } = await this.request(
-      'GET',
-      `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls?state=open&limit=50`);
-    if (!response.ok) {
-      throw new ValidationError(`Failed to list review requests: HTTP ${response.status}`);
+    const base = `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls`
+      + '?state=open&limit=50';
+    const pulls = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { response, text } = await this.request('GET', `${base}&page=${page}`);
+      if (!response.ok) {
+        throw new ValidationError(
+          `Failed to list review requests: HTTP ${response.status}`);
+      }
+      const batch = JSON.parse(text);
+      pulls.push(...batch);
+      if (batch.length < 50) break;
     }
-    return JSON.parse(text)
+    return pulls
       .filter(pull => pull && pull.head && String(pull.head.ref || '')
         .startsWith('vibecode/ticket-'))
       .map(pull => this._formatReview(pull));
