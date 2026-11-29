@@ -99,8 +99,9 @@ services:
       # commands and bridges the OpenCode bash tool into the same sandbox.
       # Docker mode needs a daemon connection (DOCKER_HOST pointing at a
       # restricted socket proxy) and SANDBOX_HOST_WORKSPACE_ROOT set to the
-      # host path the daemon can bind-mount. PoolManager derives both for pool
-      # agents; this standalone compose file requires them explicitly. For
+      # host path the daemon can bind-mount. A pool manager would derive both
+      # for pool agents (PoolManager was removed in fg-54); this standalone
+      # compose file requires them explicitly. For
       # Docker mode, also use agent/docker-compose.sandbox.yml so the agent
       # joins the restricted proxy network. Set SANDBOX_HOST_WORKSPACE_ROOT to
       # the absolute host path mounted at /repos below (REPO_HOST_PATH). Do not
