@@ -965,3 +965,130 @@ describe('GitLab provider', () => {
     }
   });
 });
+
+describe('Git provider pagination', () => {
+  const response = (status, body) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body),
+  });
+  const forgejo = () => git.forgejo.createProvider({
+    baseUrl: 'https://git.example.com', credential: 'token',
+  }, 'forgejo');
+  const gitlab = () => git.gitlab.createProvider({
+    baseUrl: 'https://gitlab.example.com', credential: 'token',
+  });
+
+  it('FR1: reads page 2 of Forgejo/Gitea branches and reviews', async () => {
+    const firstBranches = Array.from({ length: 50 }, (_, i) => ({ name: `feature-${i}` }));
+    firstBranches[49] = { name: 'vibecode/ticket-1-a' };
+    const firstPulls = Array.from({ length: 50 }, (_, i) => ({
+      id: i, number: i, head: { ref: `feature-${i}` }, state: 'open',
+    }));
+    firstPulls[49] = {
+      id: 1, number: 7, html_url: 'page-1', head: { ref: 'vibecode/ticket-1-a' }, state: 'open',
+    };
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(200, firstBranches))
+      .mockResolvedValueOnce(response(200, [{ name: 'vibecode/ticket-2-b' }]))
+      .mockResolvedValueOnce(response(200, firstPulls))
+      .mockResolvedValueOnce(response(200, [{
+        id: 2, number: 8, html_url: 'page-2', head: { ref: 'vibecode/ticket-2-b' }, state: 'open',
+      }]));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const provider = forgejo();
+      const repo = { repoUrl: 'acme/widgets', defaultBranch: 'main' };
+      await expect(provider.listBranches(repo)).resolves.toEqual([
+        'vibecode/ticket-1-a', 'vibecode/ticket-2-b',
+      ]);
+      await expect(provider.listReviewRequests(repo)).resolves.toEqual([
+        { id: 1, number: 7, url: 'page-1', state: 'open' },
+        { id: 2, number: 8, url: 'page-2', state: 'open' },
+      ]);
+      expect(fetchMock.mock.calls[0][0]).toContain('branches?limit=50&page=1');
+      expect(fetchMock.mock.calls[1][0]).toContain('branches?limit=50&page=2');
+      expect(fetchMock.mock.calls[2][0]).toContain('pulls?state=open&limit=50&page=1');
+      expect(fetchMock.mock.calls[3][0]).toContain('pulls?state=open&limit=50&page=2');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR1: reuses an existing Forgejo/Gitea review found on page 2', async () => {
+    const firstPulls = Array.from({ length: 50 }, (_, i) => ({
+      id: i, number: i, head: { ref: `feature-${i}` }, state: 'open',
+    }));
+    const existing = {
+      id: 9, number: 9, html_url: 'https://git.example.com/acme/widgets/pulls/9',
+      head: { ref: 'vibecode/ticket-1-a' }, state: 'open',
+    };
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(409, { message: 'already exists' }))
+      .mockResolvedValueOnce(response(200, firstPulls))
+      .mockResolvedValueOnce(response(200, [existing]));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const review = await forgejo().createReviewRequest(
+        { repoUrl: 'acme/widgets', defaultBranch: 'main' },
+        1, 'Change', 'vibecode/ticket-1-a', 'body');
+      expect(review.number).toBe(9);
+      expect(fetchMock.mock.calls[1][0]).toContain('page=1');
+      expect(fetchMock.mock.calls[2][0]).toContain('page=2');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR2: reads page 2 of GitLab branches and reviews', async () => {
+    const firstBranches = Array.from({ length: 100 }, (_, i) => ({ name: `feature-${i}` }));
+    firstBranches[99] = { name: 'vibecode/ticket-1-a' };
+    const firstReviews = Array.from({ length: 100 }, (_, i) => ({
+      id: i, iid: i, source_branch: `feature-${i}`, state: 'opened',
+    }));
+    firstReviews[99] = {
+      id: 1, iid: 7, web_url: 'page-1', source_branch: 'vibecode/ticket-1-a', state: 'opened',
+    };
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(200, firstBranches))
+      .mockResolvedValueOnce(response(200, [{ name: 'vibecode/ticket-2-b' }]))
+      .mockResolvedValueOnce(response(200, firstReviews))
+      .mockResolvedValueOnce(response(200, [{
+        id: 2, iid: 8, web_url: 'page-2', source_branch: 'vibecode/ticket-2-b', state: 'opened',
+      }]));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const provider = gitlab();
+      const repo = { repoUrl: 'group/sub/repo', defaultBranch: 'main' };
+      await expect(provider.listBranches(repo)).resolves.toEqual([
+        'vibecode/ticket-1-a', 'vibecode/ticket-2-b',
+      ]);
+      await expect(provider.listReviewRequests(repo)).resolves.toEqual([
+        { id: 1, number: 7, url: 'page-1', state: 'open' },
+        { id: 2, number: 8, url: 'page-2', state: 'open' },
+      ]);
+      expect(fetchMock.mock.calls[0][0]).toContain('branches?per_page=100&page=1');
+      expect(fetchMock.mock.calls[1][0]).toContain('branches?per_page=100&page=2');
+      expect(fetchMock.mock.calls[2][0]).toContain('merge_requests?state=opened&per_page=100&page=1');
+      expect(fetchMock.mock.calls[3][0]).toContain('merge_requests?state=opened&per_page=100&page=2');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('NFR1: stops the Forgejo branch loop at the page cap', async () => {
+    const fullPage = Array.from({ length: 50 }, (_, i) => ({ name: `feature-${i}` }));
+    const original = global.fetch;
+    const fetchMock = jest.fn().mockResolvedValue(response(200, fullPage));
+    global.fetch = fetchMock;
+    try {
+      await expect(forgejo().listBranches({ repoUrl: 'acme/widgets' })).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(50);
+    } finally {
+      global.fetch = original;
+    }
+  });
+});
