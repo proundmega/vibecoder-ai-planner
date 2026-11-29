@@ -39,7 +39,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `gitRoutes.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest` | Profile/project/repository/fallback order, project override API, real-PG resolution, agent no-profile fallback | `npm test -- baseBranchResolver.test.js projectValidator.test.js gitRoutes.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest test` |
+| FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `projectModel.test.js`, `projectService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `githubService.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest` | Profile/project/repository/fallback order (including blank-profile inherit and explicit-repo fallback), project override validation/keep/clear, project mapping, branch/review/credential resolver use, route auth, real-PG migration/resolution, agent blank-profile and backend-failure fallbacks | `npm test -- baseBranchResolver.test.js projectValidator.test.js projectModel.test.js projectService.test.js gitRoutes.test.js gitProjectService.test.js githubService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest test` |
 | FR2 | | | | |
 | FR3 | | | | |
 | FR4 | | | | |

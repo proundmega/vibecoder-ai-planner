@@ -650,6 +650,38 @@ describe('GitProjectService', () => {
       expect(result.branchName).toBe('vibecode/ticket-42-title');
     });
 
+    it('creates the branch from the resolver base', async () => {
+      const provider = fakeProvider({
+        createBranch: jest.fn().mockResolvedValue('vibecode/ticket-42-title'),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      Ticket.findById.mockResolvedValue({
+        id: 42, projectId: 1, title: 'Title', branchName: null,
+      });
+      pool.query.mockResolvedValue({ rows: [] });
+      BaseBranchResolver.resolve.mockResolvedValueOnce({
+        branch: 'release',
+        source: 'project',
+      });
+
+      await GitProjectService.createBranch(1, 42, {
+        repo: {
+          provider: 'github',
+          repoUrl: 'owner/repo',
+          accessTokenEncrypted: 'enc:pat',
+        },
+      });
+
+      expect(provider.createBranch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultBranch: 'release',
+          default_branch: 'release',
+        }),
+        42,
+        'Title'
+      );
+    });
+
     it('reloads the encrypted token when the formatted repo omits it', async () => {
       const provider = fakeProvider({
         createBranch: jest.fn().mockResolvedValue('vibecode/ticket-42-title'),
@@ -698,6 +730,66 @@ describe('GitProjectService', () => {
         ['https://example.test/pull/1', 'open', 42]
       );
       expect(result.url).toBe('https://example.test/pull/1');
+    });
+
+    it('creates the review from the resolver base when none is supplied', async () => {
+      const provider = fakeProvider({
+        createReviewRequest: jest.fn().mockResolvedValue({
+          url: 'https://example.test/pull/1',
+          state: 'open',
+        }),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      pool.query.mockResolvedValue({ rows: [] });
+      BaseBranchResolver.resolve.mockResolvedValueOnce({
+        branch: 'release',
+        source: 'project',
+      });
+
+      await GitProjectService.createReviewRequest(1, 42, null, {
+        repo: {
+          provider: 'github',
+          repoUrl: 'owner/repo',
+          accessTokenEncrypted: 'enc:pat',
+        },
+      });
+
+      expect(provider.createReviewRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultBranch: 'release',
+          default_branch: 'release',
+        }),
+        42,
+        'Title',
+        'vibecode/ticket-42-title',
+        'Desc'
+      );
+    });
+
+    it('lets an explicit review base override the resolver', async () => {
+      const provider = fakeProvider({
+        createReviewRequest: jest.fn().mockResolvedValue({ url: null, state: 'open' }),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await GitProjectService.createReviewRequest(1, 42, null, {
+        baseBranch: 'hotfix',
+        repo: {
+          provider: 'github',
+          repoUrl: 'owner/repo',
+          accessTokenEncrypted: 'enc:pat',
+        },
+      });
+
+      expect(BaseBranchResolver.resolve).not.toHaveBeenCalled();
+      expect(provider.createReviewRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ defaultBranch: 'hotfix' }),
+        42,
+        'Title',
+        'vibecode/ticket-42-title',
+        'Desc'
+      );
     });
 
     it('returns branch-only evidence when the provider has no review request', async () => {

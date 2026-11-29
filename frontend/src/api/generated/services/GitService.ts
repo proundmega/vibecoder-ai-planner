@@ -114,7 +114,7 @@ export class GitService {
                 'projectId': projectId,
             },
             errors: {
-                404: `Project or repository not found`,
+                404: `Project not found`,
             },
         });
     }

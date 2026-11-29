@@ -666,6 +666,9 @@ class RepoProfileService {
   async update(projectId, profileId, payload, user) {
     await assertCanWrite(projectId, user);
     const repo = await GitHubService.getProjectRepo(projectId);
+    // A blank base_branch means "inherit": leave it blank so the resolver
+    // falls through to the project/repository value at use time. Do not
+    // freeze the current repo default into an updated draft.
     const normalized = normalizeProfile(payload, repo);
     assertRepoMatches(normalized, repo);
     const result = validateRepoProfile(normalized);

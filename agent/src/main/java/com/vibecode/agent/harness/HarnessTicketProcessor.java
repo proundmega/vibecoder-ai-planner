@@ -919,7 +919,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
             return;
         }
 
-        String fallbackBaseBranch = profileSnapshot == null
+        // A blank profile base means "inherit": ask the backend for the
+        // project/repository value instead of silently using main.
+        String profileBaseBranch = profileSnapshot == null
+            ? null : profileSnapshot.profile().baseBranch();
+        boolean blankProfileBase = profileBaseBranch == null
+            || profileBaseBranch.isBlank();
+        String fallbackBaseBranch = profileSnapshot == null || blankProfileBase
             ? resolveFallbackBaseBranch()
             : null;
 
@@ -1006,12 +1012,12 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 ? CLONE_TIMEOUT
                 : Duration.ofMinutes(profile.timeouts().setupMinutes());
             Duration cloneTimeout = remaining(deadline, cloneCap);
-            if (profile == null) {
-                workspace.cloneRepo(
-                    repoUrl, branchName, fallbackBaseBranch, cloneTimeout);
-            } else {
-                workspace.cloneRepo(repoUrl, branchName, profile.baseBranch(), cloneTimeout);
-            }
+            String cloneBase = profile != null
+                && profile.baseBranch() != null
+                && !profile.baseBranch().isBlank()
+                ? profile.baseBranch()
+                : fallbackBaseBranch;
+            workspace.cloneRepo(repoUrl, branchName, cloneBase, cloneTimeout);
             assertStorageBudget(workspace, pickedUp);
             java.util.Map<String, Object> cloned = new java.util.HashMap<>();
             cloned.put("workspacePath", String.valueOf(workspace.getRepoDir()));
@@ -1333,9 +1339,12 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 if (!assertLeaseHeld(pickedUp.getId())) {
                     return;
                 }
-                String prBase = profile == null
-                    ? (fallbackBaseBranch == null ? "main" : fallbackBaseBranch)
-                    : profile.baseBranchOr("main");
+                String prBase = profile != null
+                    && profile.baseBranch() != null
+                    && !profile.baseBranch().isBlank()
+                    ? profile.baseBranch()
+                    : (fallbackBaseBranch == null || fallbackBaseBranch.isBlank()
+                        ? "main" : fallbackBaseBranch);
                 String prBody = privacyPipeline.postflight(
                     HarnessPrivacyGuard.forStorage(buildPrBody(
                         pickedUp, branchName, commitSha, diff, verification)),

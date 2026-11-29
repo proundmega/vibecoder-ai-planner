@@ -85,6 +85,28 @@ describe('BaseBranchResolver (fg-36a)', () => {
     })).resolves.toEqual({ branch: 'stable', source: 'repository' });
   });
 
+  it('inherits the project when the profile base is blank', async () => {
+    const db = fakeDb({
+      profile: { base_branch: '' },
+      project: { base_branch: 'develop' },
+      repoRow: { default_branch: 'main' },
+    });
+
+    await expect(new BaseBranchResolver().resolve(PROJECT_ID, { db }))
+      .resolves.toEqual({ branch: 'develop', source: 'project' });
+  });
+
+  it('falls back to main for an explicit repo without a default', async () => {
+    const db = fakeDb();
+
+    await expect(new BaseBranchResolver().resolve(PROJECT_ID, {
+      db,
+      repo: { repoUrl: 'https://github.com/o/r' },
+    })).resolves.toEqual({ branch: FALLBACK_BRANCH, source: 'fallback' });
+    expect(db.query.mock.calls.some(([sql]) =>
+      sql.includes('FROM project_repos'))).toBe(false);
+  });
+
   it('skips invalid or empty values', async () => {
     const db = fakeDb({
       profile: { base_branch: 'bad branch' },

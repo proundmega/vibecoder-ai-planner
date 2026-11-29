@@ -110,7 +110,7 @@ router.get(
  *       200:
  *         description: Resolved base branch and source
  *       404:
- *         description: Project or repository not found
+ *         description: Project not found
  */
 router.get(
   '/:projectId/base-branch',

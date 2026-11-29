@@ -195,6 +195,12 @@ describe('Project Model - JOIN Behavior', () => {
       expect(result.ownerName).toBeNull();
     });
 
+    it('maps base_branch to baseBranch and defaults missing values to null', () => {
+      expect(Project.fromRow({ id: 1, name: 'T', base_branch: 'develop' }).baseBranch)
+        .toBe('develop');
+      expect(Project.fromRow({ id: 1, name: 'T' }).baseBranch).toBeNull();
+    });
+
     it('should handle row with valid owner_name', () => {
       const row = {
         id: 1,
