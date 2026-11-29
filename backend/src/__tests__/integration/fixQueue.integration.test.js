@@ -6,6 +6,7 @@ const HarnessReaper = require('../../services/HarnessReaper');
 const { pool: storePool } = require('../../db');
 
 const SHA = 'e'.repeat(40);
+const NEXT_SHA = 'f'.repeat(40);
 
 async function createFixture() {
   const stamp = `${Date.now()}-${Math.random()}`;
@@ -619,6 +620,156 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
         [fixture.ticketId]
       );
       expect(after.rows[0].count).toBe(1);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('escalates a repeated critical finding set without another fix', async () => {
+    const fixture = await createFixture();
+    try {
+      const first = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const claim = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        leaseSeconds: 300,
+      });
+      await FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        requestId: claim.request.id,
+        headSha: NEXT_SHA,
+      });
+
+      const second = await global.db.query(
+        `INSERT INTO ticket_review_attempts
+           (ticket_id, reviewed_sha, status, round, verdict, completed_at)
+         VALUES ($1, $2, 'completed', 2, 'request_changes', NOW())
+         RETURNING *`,
+        [fixture.ticketId, NEXT_SHA]
+      );
+      await global.db.query(
+        `INSERT INTO ticket_review_findings
+           (attempt_id, finding_key, severity, file, line, message)
+         VALUES ($1, 'finding-1', 'critical', 'backend/src/App.js', 4, 'Drop scope')`,
+        [second.rows[0].id]
+      );
+
+      const result = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: second.rows[0].id });
+
+      expect(result).toMatchObject({
+        escalated: true,
+        reason: 'no_progress',
+        detail: 'repeated_critical_findings',
+        request: null,
+      });
+      const ticket = await global.db.query(
+        'SELECT phase, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({
+        phase: 'human_approval',
+        review_state: 'escalated',
+      });
+      const requests = await global.db.query(
+        'SELECT COUNT(*)::int AS count FROM ticket_fix_requests WHERE ticket_id = $1',
+        [fixture.ticketId]
+      );
+      expect(requests.rows[0].count).toBe(1);
+      expect(first.request.id).toBeDefined();
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('escalates a moved remote on the first failed attempt', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const claim = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        leaseSeconds: 300,
+      });
+
+      const result = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        requestId: claim.request.id,
+        error: 'fix run failed: remote_head_moved: feat/fix-queue is at abc',
+      });
+
+      expect(result).toMatchObject({
+        attempts: 1,
+        requeued: false,
+        escalated: true,
+        noProgress: 'remote_head_moved',
+      });
+      const ticket = await global.db.query(
+        'SELECT phase, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({
+        phase: 'human_approval',
+        review_state: 'escalated',
+      });
+      const request = await global.db.query(
+        'SELECT state FROM ticket_fix_requests WHERE id = $1',
+        [created.request.id]
+      );
+      expect(request.rows[0].state).toBe('escalated');
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('escalates the same verification failure twice', async () => {
+    const fixture = await createFixture();
+    try {
+      const reason = 'fix run failed: verification failed: command npm test '
+        + 'exited 1 digest=0123456789abcdef';
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        leaseSeconds: 300,
+      });
+      const first = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        requestId: created.request.id,
+        error: reason,
+      });
+      expect(first).toMatchObject({ attempts: 1, requeued: true, escalated: false });
+
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET next_attempt_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [created.request.id]
+      );
+      await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        leaseSeconds: 300,
+      });
+
+      const second = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: fixture.runtimeIds[0],
+        requestId: created.request.id,
+        error: reason,
+      });
+      expect(second).toMatchObject({
+        attempts: 2,
+        requeued: false,
+        escalated: true,
+        noProgress: 'verification_unchanged',
+      });
+      const ticket = await global.db.query(
+        'SELECT phase, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({
+        phase: 'human_approval',
+        review_state: 'escalated',
+      });
     } finally {
       await cleanup(fixture);
     }

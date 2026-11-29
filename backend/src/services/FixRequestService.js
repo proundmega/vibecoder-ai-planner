@@ -1,5 +1,6 @@
 const { transaction, pool } = require('../db');
 const FixBranchResolver = require('./FixBranchResolver');
+const FixNoProgressService = require('./FixNoProgressService');
 const {
   NotFoundError,
   ValidationError,
@@ -164,10 +165,20 @@ class FixRequestService {
     const resolved = attemptId
       ? await this.resolveFromAttempt(pool, id, attemptId)
       : await this.resolveManual(pool, ticket);
-    if (attemptId && resolved.round >= maxRoundsValue()) {
-      // The transaction path escalates (or recognises an already committed
-      // escalation); no branch/provider lookup is needed.
-      return { maxRounds: resolved.round };
+    if (attemptId) {
+      const noProgress = await FixNoProgressService.reviewerNoProgress(pool, id, {
+        id: attemptId,
+        reviewedSha: resolved.reviewedSha,
+      });
+      if (noProgress) {
+        // The transaction path escalates; no branch/provider lookup is needed.
+        return { noProgress: noProgress.detail };
+      }
+      if (resolved.round >= maxRoundsValue()) {
+        // The transaction path escalates (or recognises an already committed
+        // escalation); no branch/provider lookup is needed.
+        return { maxRounds: resolved.round };
+      }
     }
     if (ticket.phase !== 'review') {
       throw new ConflictError('Ticket phase must be review before a fix request');
@@ -218,42 +229,34 @@ class FixRequestService {
     let resolvedAttempt = null;
     if (attemptId) {
       resolvedAttempt = await this.resolveFromAttempt(client, id, attemptId);
+      // FR10: a re-review at the fixer's base SHA or an unchanged critical
+      // finding set means another round cannot make progress.
+      const noProgress = await FixNoProgressService.reviewerNoProgress(client, id, {
+        id: attemptId,
+        reviewedSha: resolvedAttempt.reviewedSha,
+      });
+      if (noProgress) {
+        return this.escalateAttempt(client, id, attemptId, {
+          reason: 'no_progress',
+          round: resolvedAttempt.round,
+          details: {
+            detail: noProgress.detail,
+            previousRequestId: noProgress.previousRequestId,
+          },
+          actorId: options.actorId,
+        });
+      }
       const maxRounds = maxRoundsValue();
       // Round 0 is the initial review, so the attempt round is the number of
       // fixes already requested. Round 1 is the first fix, round 2 the
       // second; `round >= maxRounds` is the request that would exceed the cap.
       if (resolvedAttempt.round >= maxRounds) {
-        if (await this.hasRoundsEscalation(client, id, attemptId)) {
-          // The escalation committed but the reviewer did not see the
-          // response: retrying the same attempt is the same escalation.
-          return {
-            request: null,
-            created: false,
-            escalated: true,
-            idempotent: true,
-            reason: 'max_rounds',
-            round: resolvedAttempt.round,
-          };
-        }
-        // Escalate instead of creating another request; a manual (human)
-        // request is never capped.
-        //
-        // Required lazily: PhaseService -> FixRequestService -> escalation ->
-        // PhaseService would otherwise capture a partially initialized module.
-        const FixEscalationService = require('./FixEscalationService');
-        await FixEscalationService.escalateWithClient(client, id, {
-          reason: 'max_rounds',
-          actorType: 'agent',
-          actorId: options.actorId == null ? null : String(options.actorId),
-          details: { round: resolvedAttempt.round, maxRounds, attemptId },
-        });
-        return {
-          request: null,
-          created: false,
-          escalated: true,
+        return this.escalateAttempt(client, id, attemptId, {
           reason: 'max_rounds',
           round: resolvedAttempt.round,
-        };
+          details: { maxRounds },
+          actorId: options.actorId,
+        });
       }
     }
 
@@ -397,22 +400,65 @@ class FixRequestService {
   }
 
   /**
-   * A capped `request_changes` writes no request row, so an idempotent retry
-   * is detected from the escalation history instead. `metadata.attemptId` is
-   * written by the round-cap escalation only.
+   * A capped or no-progress `request_changes` writes no request row, so an
+   * idempotent retry is detected from the escalation history instead.
+   * `metadata.attemptId` is written by both escalation paths.
    */
-  async hasRoundsEscalation(client, ticketId, attemptId) {
+  async findAttemptEscalation(client, ticketId, attemptId) {
     const { rows } = await client.query(
-      `SELECT 1
+      `SELECT metadata
          FROM ticket_phases
         WHERE ticket_id = $1
           AND to_phase = 'human_approval'
-          AND metadata->>'reason' = 'max_rounds'
+          AND metadata->>'reason' IN ('max_rounds', 'no_progress')
           AND metadata->>'attemptId' = $2
+        ORDER BY created_at DESC
         LIMIT 1`,
       [ticketId, String(attemptId)]
     );
-    return rows.length > 0;
+    return rows[0] ? rows[0].metadata : null;
+  }
+
+  /**
+   * Escalate one reviewer attempt (round cap or no progress) and return the
+   * same shape on a retry, so a lost response does not turn into a 409.
+   */
+  async escalateAttempt(client, ticketId, attemptId, {
+    reason,
+    round,
+    details = null,
+    actorId = null,
+  }) {
+    const prior = await this.findAttemptEscalation(client, ticketId, attemptId);
+    if (prior) {
+      return {
+        request: null,
+        created: false,
+        escalated: true,
+        idempotent: true,
+        reason: prior.reason || reason,
+        round,
+        ...(prior.detail ? { detail: prior.detail } : {}),
+      };
+    }
+
+    // Required lazily: PhaseService -> FixRequestService -> escalation ->
+    // PhaseService would otherwise capture a partially initialized module.
+    const FixEscalationService = require('./FixEscalationService');
+    await FixEscalationService.escalateWithClient(client, ticketId, {
+      reason,
+      actorType: 'agent',
+      actorId: actorId == null ? null : String(actorId),
+      details: { ...(details || {}), round, attemptId },
+    });
+    return {
+      request: null,
+      created: false,
+      escalated: true,
+      reason,
+      round,
+      ...(details && details.detail ? { detail: details.detail } : {}),
+    };
   }
 
   async resolveFromAttempt(client, ticketId, attemptId) {

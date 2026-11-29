@@ -518,11 +518,15 @@ fg-31's reviewer persists the attempt and findings, then calls `POST /review/req
 - Round 0 is the initial review; each accepted `request_changes` increments the round. `FIX_MAX_ROUNDS=2` therefore means 2 fix rounds after the initial review (3 reviews total).
 - Enforcement lives in `FixRequestService`: round 0 is the initial review (first fix), round 1 the second fix, and so on; a reviewer request whose attempt round is **at or above** the cap (`round >= FIX_MAX_ROUNDS`) escalates (`review -> human_approval`) and returns `{escalated: true, reason: 'max_rounds', round}` instead of inserting a request. `FIX_MAX_ROUNDS=0` therefore allows no fix. The branch lookup is skipped when the cap is already known. Manual (human) requests are never capped. A retry of the same attempt after a committed cap escalation (the request row does not exist) is detected from the `ticket_phases` metadata (`reason=max_rounds`, `attemptId`) and returns the same `{escalated: true, idempotent: true}` result instead of a phase conflict.
 - `POST /tickets/:id/fix/escalate` (reviewer agent or human, body `{reason?, requestId?}`) uses the same `FixEscalationService`: phase-aware, no-op in `human_approval`, marks `review_state=escalated`. When `requestId` is omitted it resolves the ticket's active request (`queued|claimed|fixing`) itself and marks it `escalated`; a stale completed/failed id is ignored for marking but the ticket's active request is still resolved and stopped, so it cannot keep running. It locks the request before the ticket, matching claim/complete/fail; the round-cap path performs the same lookup/escalation before locking the ticket, so it cannot invert against a concurrent claim.
-- No-progress conditions:
-  - fixer produces no new commit;
-  - new head SHA equals the reviewed SHA;
+- No-progress conditions (FR10, fg-32d1b):
+  - fixer produces no new commit / the new head SHA equals the reviewed SHA;
   - the same critical `finding_key` set repeats;
-  - verification fails identically twice.
+  - verification fails identically twice;
+  - the remote branch moved (`remote_head_moved`).
+- Enforcement points:
+  - **On `request_changes`** (`FixRequestService` + `FixNoProgressService`): compare the latest completed fix request with the new attempt. A re-review at the fixer's base `reviewed_sha` is `no_new_commit`; an identical non-empty critical `finding_key` set is `repeated_critical_findings`. Both escalate instead of creating the next request and return `{escalated:true, reason:'no_progress', detail}`.
+  - **On `fix/fail`** (`FixQueueService` + `FixNoProgressService`): `remote_head_moved` and an empty publish (`Nothing to publish`) escalate immediately; a verification failure whose stable fingerprint (command, exit code and output digest) matches the request's stored `last_error` twice escalates instead of consuming another attempt (`verification_unchanged`). The result carries `noProgress`.
+  - Both use `FixEscalationService` and write `reason=no_progress` plus `detail`/`kind` to the phase history; a retry of the same review attempt returns the same escalation (`idempotent: true`). The ticket ends in `human_approval`, `review_state=escalated`, and the active request is `escalated`.
 - On no-progress or round exhaustion, call `escalate(ticketId)`:
   - `phase=review` -> `review -> human_approval`;
   - `phase=in_progress` -> `in_progress -> review -> human_approval`;

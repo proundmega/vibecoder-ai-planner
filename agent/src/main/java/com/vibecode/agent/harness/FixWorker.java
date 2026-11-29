@@ -632,12 +632,13 @@ public final class FixWorker {
                 if (failure != null) {
                     log.warn("Post-fix dependency install failed: {} exited {}",
                         failure.command(), failure.exitCode());
-                    return false;
+                    throw new IOException(verificationFailureReason("install", failure));
                 }
                 timeout = timeout.minus(Duration.between(installStarted, clock.instant()));
                 if (timeout.isNegative() || timeout.isZero()) {
                     log.warn("Fix verification budget was exhausted by the post-fix install");
-                    return false;
+                    throw new IOException(
+                        "verification failed: budget exhausted by the post-fix install");
                 }
             }
             if (profile != null) {
@@ -649,17 +650,37 @@ public final class FixWorker {
             List<String> commands = verifyCommands(profile, manager.getRepoDir());
             if (commands.isEmpty()) {
                 log.error("No verification commands were detected for the fix; refusing to publish");
-                return false;
+                throw new IOException(
+                    "verification failed: no verification commands were detected");
             }
             List<VerificationResult> results = environment.run(commands, timeout);
             VerificationResult failure = firstFailure(results);
             if (failure != null) {
                 log.warn("Fix verification failed: {} exited {}",
                     failure.command(), failure.exitCode());
-                return false;
+                throw new IOException(verificationFailureReason("command", failure));
             }
             return !results.isEmpty();
         };
+    }
+
+    /**
+     * A stable fingerprint lets the backend apply FR10 ("verification fails
+     * identically twice") without receiving the raw output: the same failing
+     * command/exit and the same output digest match, a different failure does
+     * not.
+     */
+    private static String verificationFailureReason(
+        String kind,
+        VerificationResult failure
+    ) {
+        String digest = HarnessDigest.sha256(
+            failure.output() == null ? "" : failure.output());
+        String shortDigest = digest == null ? "none" : digest.substring(0, 16);
+        return "verification failed: " + kind + " " + failure.command()
+            + " exited " + failure.exitCode()
+            + (failure.timedOut() ? " timed out" : "")
+            + " digest=" + shortDigest;
     }
 
     /**

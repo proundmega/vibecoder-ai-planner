@@ -628,6 +628,24 @@ class FixWorkerTest {
     }
 
     @Test
+    void fingerprintsIdenticalVerificationFailures() throws Exception {
+        due(entry());
+        environment.failVerificationWith(
+            new VerificationResult("npm test", 1, "AssertionError: boom", false));
+
+        assertEquals(1, worker().pollOnce());
+
+        verify(api).finishHarnessRun(
+            eq("run-1"), eq("failed"),
+            org.mockito.ArgumentMatchers.contains(
+                "verification failed: command npm test exited 1"),
+            isNull(), isNull());
+        verify(api).failFix(
+            eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("digest="));
+    }
+
+    @Test
     void isolatesQueueFailuresFromTheBuildLoop() throws IOException {
         when(api.listFixQueue(7L, 1)).thenThrow(new IOException("backend down"));
 
@@ -839,7 +857,12 @@ class FixWorkerTest {
         private final List<String> verificationCommands = new ArrayList<>();
         private final List<List<String>> runs = new ArrayList<>();
         private final List<Duration> timeouts = new ArrayList<>();
+        private VerificationResult verificationFailure;
         private boolean closed;
+
+        void failVerificationWith(VerificationResult failure) {
+            this.verificationFailure = failure;
+        }
 
         @Override
         public SandboxBashBridge bridge() {
@@ -861,7 +884,12 @@ class FixWorkerTest {
             }
             List<VerificationResult> results = new ArrayList<>();
             for (String command : commands) {
-                results.add(new VerificationResult(command, 0, "ok", false));
+                if (verificationFailure != null
+                    && verificationFailure.command().equals(command)) {
+                    results.add(verificationFailure);
+                } else {
+                    results.add(new VerificationResult(command, 0, "ok", false));
+                }
             }
             return results;
         }
