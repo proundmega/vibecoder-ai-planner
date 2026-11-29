@@ -44,15 +44,31 @@ function intValue(value) {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
+function verificationResults(raw) {
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  if (raw == null || typeof raw !== 'object') {
+    return [];
+  }
+  for (const key of ['commands', 'results', 'verification']) {
+    if (Array.isArray(raw[key])) {
+      return raw[key];
+    }
+  }
+  return [];
+}
+
 /**
- * Render the previous fix run's failed verification commands for the prompt.
+ * Render the previous review attempt's (or previous fix run's) failed
+ * verification commands for the prompt.
  *
  * Events are already redacted for storage; the prompt builder treats the
- * result as untrusted data. Prefer failures, but keep passing output when the
- * run failed later (for example at publishing) so the fixer has context.
+ * result as untrusted data. Filter the full result set before capping so a
+ * late failure is not hidden by earlier passing setup commands.
  */
 function formatPreviousVerification(raw) {
-  const results = Array.isArray(raw) ? raw.slice(0, PREVIOUS_VERIFICATION_MAX_ITEMS) : [];
+  const results = verificationResults(raw);
   const failed = results.filter((item) => {
     if (item == null || typeof item !== 'object') return false;
     if (isTruthy(item.timedOut)) return true;
@@ -60,12 +76,14 @@ function formatPreviousVerification(raw) {
     const exitCode = intValue(item.exitCode);
     return exitCode != null && exitCode !== 0;
   });
-  const selected = failed.length > 0 ? failed : results;
+  const selected = (failed.length > 0 ? failed : results)
+    .slice(0, PREVIOUS_VERIFICATION_MAX_ITEMS);
   return selected.map((item) => {
     const command = textValue(item.command) || 'verification';
+    const phase = textValue(item.phase);
     const timedOut = isTruthy(item.timedOut);
     const exitCode = intValue(item.exitCode);
-    let label = command;
+    let label = phase ? `${phase}: ${command}` : command;
     if (timedOut) {
       label += ' (timed out)';
     } else if (exitCode != null) {
@@ -202,9 +220,11 @@ class FixQueueService {
                   FROM ticket_review_findings f
                  WHERE f.attempt_id = fr.attempt_id
               ), '[]'::json) AS findings,
+              a.verification AS attempt_verification,
               COALESCE((
                 SELECT json_agg(json_build_object(
                          'command', e.payload->>'command',
+                         'phase', e.payload->>'phase',
                          'exitCode', e.payload->>'exitCode',
                          'timedOut', e.payload->>'timedOut',
                          'passed', e.payload->>'passed',
@@ -213,17 +233,37 @@ class FixQueueService {
                   FROM harness_events e
                  WHERE e.run_id = previous_run.id
                    AND e.type = 'verification.result'
-              ), '[]'::json) AS previous_verification,
-              (
-                SELECT e.payload
-                  FROM harness_events e
-                 WHERE e.run_id = previous_run.id
-                   AND e.type = 'diff.collected'
-                 ORDER BY e.event_timestamp DESC, e.event_id DESC
-                 LIMIT 1
+              ), '[]'::json) AS previous_fix_verification,
+              COALESCE(
+                (
+                  SELECT e.payload
+                    FROM harness_events e
+                   WHERE e.run_id = reviewed_run.id
+                     AND e.type = 'diff.collected'
+                   ORDER BY e.event_timestamp DESC, e.event_id DESC
+                   LIMIT 1
+                ),
+                (
+                  SELECT e.payload
+                    FROM harness_events e
+                   WHERE e.run_id = previous_run.id
+                     AND e.type = 'diff.collected'
+                   ORDER BY e.event_timestamp DESC, e.event_id DESC
+                   LIMIT 1
+                )
               ) AS previous_diff_summary
          FROM ticket_fix_requests fr
          JOIN tickets t ON t.id = fr.ticket_id
+         LEFT JOIN ticket_review_attempts a ON a.id = fr.attempt_id
+         LEFT JOIN LATERAL (
+           SELECT r.id
+             FROM harness_runs r
+            WHERE r.ticket_id = fr.ticket_id
+              AND r.head_sha = fr.reviewed_sha
+              AND r.status <> 'running'
+            ORDER BY r.started_at DESC, r.id DESC
+            LIMIT 1
+         ) reviewed_run ON TRUE
          LEFT JOIN LATERAL (
            SELECT r.id
              FROM harness_runs r
@@ -247,9 +287,17 @@ class FixQueueService {
         LIMIT $2`,
       [project, limit]
     );
-    return rows.map((row) => ({
+    return rows.map(({
+      attempt_verification: attemptVerification,
+      previous_fix_verification: fixVerification,
+      ...row
+    }) => ({
       ...row,
-      previous_verification: formatPreviousVerification(row.previous_verification),
+      previous_verification: formatPreviousVerification(
+        verificationResults(attemptVerification).length > 0
+          ? attemptVerification
+          : fixVerification
+      ),
       previous_diff_summary: formatPreviousDiffSummary(row.previous_diff_summary),
     }));
   }
