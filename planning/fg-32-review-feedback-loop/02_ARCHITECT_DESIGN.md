@@ -353,13 +353,17 @@ it, and runs `FixTicketProcessor` with the production adapters:
   reviewed_sha)`;
 - `Repo profile` → the active fg-39 profile supplies the sandbox image,
   services, caches, environment, setup/verify commands and timeouts, and the
-  run records its id/version. A missing or transiently unavailable profile
-  falls back to autodetection; an invalid profile, a profile whose `repo_url`
-  does not match the configured repository, an mTLS profile, or a profile whose
-  sandbox cannot be prepared against the planned workspace skips the cycle
-  before the request is claimed (fg-32-d12; mTLS is D15). The per-lockfile cache
-  generation is only prepared after clone, so an environment-open failure at
-  that point remains a runtime failure until fg-32d2 adds release/requeue (D16);
+  run records its id/version. An mTLS profile's client-certificate material is
+  fetched from the backend and applied to the effective sandbox before claim;
+  its host set must match the profile's declared `egress.mtls.hosts` (fg-32-d15).
+  A missing or transiently unavailable profile falls back to autodetection; an
+  invalid profile, a profile whose `repo_url` does not match the configured
+  repository, a profile whose sandbox cannot be prepared against the planned
+  workspace, or mTLS material that cannot be fetched, applied or matched to the
+  declared hosts skips the cycle before the request is claimed (fg-32-d12/d15). The
+  per-lockfile cache generation is only prepared after clone, so an
+  environment-open failure at that point remains a runtime failure until
+  fg-32d2 adds release/requeue (D16);
 - `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits

@@ -27,7 +27,9 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -117,11 +119,18 @@ class FixWorkerTest {
     }
 
     private FixWorker worker(RepoProfileSource repoProfileSource) {
+        return worker(repoProfileSource, repoDir -> environment);
+    }
+
+    private FixWorker worker(
+        RepoProfileSource repoProfileSource,
+        FixWorker.EnvironmentFactory environmentFactory
+    ) {
         return new FixWorker(
             config, api, null, harnessConfig, "repo", null, null,
             planningDocs, verification, publishingGuard, secretLeakGuard,
             () -> workspace,
-            repoDir -> environment,
+            environmentFactory,
             (tempDir, bridge) -> harness,
             repoProfileSource,
             clock
@@ -149,7 +158,7 @@ class FixWorkerTest {
         );
     }
 
-    private RepoProfileSnapshot profileSnapshot() {
+    private RepoProfile defaultProfile() {
         RepoProfile profile = mock(RepoProfile.class);
         when(profile.setup()).thenReturn(List.of("profile-install"));
         when(profile.verify()).thenReturn(List.of("profile-test"));
@@ -159,7 +168,26 @@ class FixWorkerTest {
         when(timeouts.setupMinutes()).thenReturn(7);
         when(timeouts.verifyMinutes()).thenReturn(11);
         when(profile.timeouts()).thenReturn(timeouts);
-        return profileSnapshot(profile, "profile-id", 3);
+        return profile;
+    }
+
+    private RepoProfile mtlsProfile(long credentialId) {
+        return mtlsProfile(credentialId, List.of("api.example.com"));
+    }
+
+    private RepoProfile mtlsProfile(long credentialId, List<String> hosts) {
+        RepoProfile profile = defaultProfile();
+        RepoProfile.Egress egress = mock(RepoProfile.Egress.class);
+        RepoProfile.Mtls mtls = mock(RepoProfile.Mtls.class);
+        when(mtls.credentialId()).thenReturn(credentialId);
+        when(mtls.hosts()).thenReturn(hosts);
+        when(egress.mtls()).thenReturn(mtls);
+        when(profile.egress()).thenReturn(egress);
+        return profile;
+    }
+
+    private RepoProfileSnapshot profileSnapshot() {
+        return profileSnapshot(defaultProfile(), "profile-id", 3);
     }
 
     private RepoProfileSnapshot profileSnapshot(RepoProfile profile) {
@@ -355,18 +383,105 @@ class FixWorkerTest {
     }
 
     @Test
-    void skipsWhenTheProfileRequiresMtls() throws Exception {
+    void fetchesAndAppliesMtlsProfileMaterial() throws Exception {
         due(entry());
-        RepoProfile profile = mock(RepoProfile.class);
-        when(profile.repoUrl()).thenReturn(REPO_URL);
-        when(profile.maxRoundMinutes()).thenReturn(30);
-        RepoProfile.Egress egress = mock(RepoProfile.Egress.class);
-        when(egress.mtls()).thenReturn(mock(RepoProfile.Mtls.class));
-        when(profile.egress()).thenReturn(egress);
+        RepoProfile profile = mtlsProfile(9L, List.of("b.example.com", "a.example.com"));
+        EgressMtlsMaterial material = mock(EgressMtlsMaterial.class);
+        when(material.hosts()).thenReturn(List.of("a.example.com", "b.example.com"));
+        when(api.getRepoProfileMtls("7", "profile-id", 3, 9L)).thenReturn(material);
+        SandboxConfig effective = mock(SandboxConfig.class);
+        when(sandboxConfig.withRepoProfile(any(), anyString(), anyInt(), any(), any()))
+            .thenReturn(effective);
+        when(effective.withEgressMtls(material)).thenReturn(effective);
+        EgressMtlsMaterial[] seen = new EgressMtlsMaterial[1];
+        FixWorker worker = worker(() -> profileSnapshot(profile), new FixWorker.EnvironmentFactory() {
+            @Override
+            public FixWorker.Environment create(Path repoDir) {
+                return environment;
+            }
+
+            @Override
+            public FixWorker.Environment create(
+                Path repoDir, Path cacheRoot, FixWorker.ResolvedProfile resolved) {
+                seen[0] = resolved == null ? null : resolved.mtls();
+                return environment;
+            }
+        });
+
+        assertEquals(1, worker.pollOnce());
+
+        assertSame(material, seen[0]);
+    }
+
+    @Test
+    void skipsBeforeClaimWhenMtlsMaterialCannotBeFetched() throws Exception {
+        due(entry());
+        RepoProfile profile = mtlsProfile(9L);
+        when(api.getRepoProfileMtls(anyString(), anyString(), anyInt(), anyLong()))
+            .thenThrow(new IOException("mTLS backend down"));
 
         assertEquals(0, worker(() -> profileSnapshot(profile)).pollOnce());
 
         verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void skipsBeforeClaimWhenMtlsMaterialCannotBeApplied() throws Exception {
+        due(entry());
+        RepoProfile profile = mtlsProfile(9L);
+        EgressMtlsMaterial material = mock(EgressMtlsMaterial.class);
+        when(material.hosts()).thenReturn(List.of("api.example.com"));
+        when(api.getRepoProfileMtls(anyString(), anyString(), anyInt(), anyLong()))
+            .thenReturn(material);
+        SandboxConfig effective = mock(SandboxConfig.class);
+        when(sandboxConfig.withRepoProfile(any(), anyString(), anyInt(), any(), any()))
+            .thenReturn(effective);
+        when(effective.withEgressMtls(material))
+            .thenThrow(new IllegalStateException("TLS mode is not terminate"));
+
+        assertEquals(0, worker(() -> profileSnapshot(profile)).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void skipsBeforeClaimWhenMtlsMaterialHostsDoNotMatch() throws Exception {
+        due(entry());
+        RepoProfile profile = mtlsProfile(9L, List.of("api.example.com"));
+        EgressMtlsMaterial material = mock(EgressMtlsMaterial.class);
+        when(material.hosts()).thenReturn(List.of("api.example.com", "extra.example.com"));
+        when(api.getRepoProfileMtls(anyString(), anyString(), anyInt(), anyLong()))
+            .thenReturn(material);
+
+        assertEquals(0, worker(() -> profileSnapshot(profile)).pollOnce());
+
+        verify(api, never()).claimFix(anyLong(), anyInt());
+    }
+
+    @Test
+    void productionEnvironmentConfigAppliesProfileAndMtls() {
+        SandboxConfig base = mock(SandboxConfig.class);
+        SandboxConfig afterProfile = mock(SandboxConfig.class);
+        SandboxConfig afterMtls = mock(SandboxConfig.class);
+        RepoProfileSnapshot snapshot = profileSnapshot();
+        EgressMtlsMaterial material = mock(EgressMtlsMaterial.class);
+        Path cache = tempDir.resolve("cache");
+        when(base.withRepoProfile(snapshot.profile(), "7", 3, tempDir, cache))
+            .thenReturn(afterProfile);
+        when(afterProfile.withEgressMtls(material)).thenReturn(afterMtls);
+
+        assertSame(afterMtls, FixWorker.effectiveConfig(
+            base, "7", tempDir, cache, snapshot, material));
+        verify(afterProfile).withEgressMtls(material);
+    }
+
+    @Test
+    void compatibilityEnvironmentFactoryRejectsMtlsProfiles() {
+        FixWorker.EnvironmentFactory factory = repoDir -> environment;
+        FixWorker.ResolvedProfile resolved = new FixWorker.ResolvedProfile(
+            profileSnapshot(), mock(EgressMtlsMaterial.class));
+
+        assertThrows(IOException.class, () -> factory.create(tempDir, tempDir, resolved));
     }
 
     @Test
@@ -394,34 +509,29 @@ class FixWorkerTest {
         due(entry());
         RepoProfileSnapshot snapshot = profileSnapshot();
         RepoProfileSnapshot[] seen = new RepoProfileSnapshot[1];
+        EgressMtlsMaterial[] seenMtls = new EgressMtlsMaterial[1];
         Path[] cache = new Path[1];
         when(workspace.getCacheDir()).thenReturn(tempDir.resolve("cache"));
-        FixWorker worker = new FixWorker(
-            config, api, null, harnessConfig, "repo", null, null,
-            planningDocs, verification, publishingGuard, secretLeakGuard,
-            () -> workspace,
-            new FixWorker.EnvironmentFactory() {
-                @Override
-                public FixWorker.Environment create(Path repoDir) {
-                    return environment;
-                }
+        FixWorker worker = worker(() -> snapshot, new FixWorker.EnvironmentFactory() {
+            @Override
+            public FixWorker.Environment create(Path repoDir) {
+                return environment;
+            }
 
-                @Override
-                public FixWorker.Environment create(
-                    Path repoDir, Path cacheRoot, RepoProfileSnapshot profile) {
-                    seen[0] = profile;
-                    cache[0] = cacheRoot;
-                    return environment;
-                }
-            },
-            (tempDir, bridge) -> harness,
-            () -> snapshot,
-            clock
-        );
+            @Override
+            public FixWorker.Environment create(
+                Path repoDir, Path cacheRoot, FixWorker.ResolvedProfile profile) {
+                seen[0] = profile == null ? null : profile.snapshot();
+                seenMtls[0] = profile == null ? null : profile.mtls();
+                cache[0] = cacheRoot;
+                return environment;
+            }
+        });
 
         assertEquals(1, worker.pollOnce());
 
         assertSame(snapshot, seen[0]);
+        assertNull(seenMtls[0]);
         assertEquals(tempDir.resolve("cache"), cache[0]);
     }
 

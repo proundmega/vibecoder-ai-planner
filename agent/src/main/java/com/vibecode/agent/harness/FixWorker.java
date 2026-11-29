@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,6 +56,23 @@ public final class FixWorker {
         default Environment create(Path repoDir, Path cacheRoot, RepoProfileSnapshot profile)
             throws IOException {
             return create(repoDir);
+        }
+
+        default Environment create(Path repoDir, Path cacheRoot, ResolvedProfile profile)
+            throws IOException {
+            // Compatibility path for factories that only implement the
+            // snapshot overload. Fail closed rather than silently dropping
+            // mTLS material.
+            if (profile != null && profile.mtls() != null) {
+                throw new IOException("environment factory does not support repo-profile mTLS");
+            }
+            return create(repoDir, cacheRoot, profile == null ? null : profile.snapshot());
+        }
+    }
+
+    record ResolvedProfile(RepoProfileSnapshot snapshot, EgressMtlsMaterial mtls) {
+        RepoProfile profile() {
+            return snapshot == null ? null : snapshot.profile();
         }
     }
 
@@ -250,6 +268,7 @@ public final class FixWorker {
                     error.getMessage());
                 return 0;
             }
+            ResolvedProfile resolved = null;
             if (profile != null) {
                 RepoProfile body = profile.profile();
                 if (body == null) {
@@ -261,13 +280,31 @@ public final class FixWorker {
                         + "skipping this fix cycle");
                     return 0;
                 }
+                EgressMtlsMaterial mtls = null;
                 if (usesMtls(body)) {
-                    log.warn("Active repo profile requires mTLS egress; fix runs do not "
-                        + "support it yet; skipping this fix cycle");
-                    return 0;
+                    try {
+                        mtls = api.getRepoProfileMtls(
+                            config.getProjectId(), profile.id(), profile.version(),
+                            body.egress().mtls().credentialId());
+                    } catch (IOException | RuntimeException error) {
+                        log.warn("Could not fetch repo profile mTLS material; "
+                            + "skipping this fix cycle: {}", safe(error));
+                        return 0;
+                    }
+                    if (mtls == null) {
+                        log.warn("Repo profile mTLS material is missing; "
+                            + "skipping this fix cycle");
+                        return 0;
+                    }
+                    if (!mtlsHostsMatch(body, mtls)) {
+                        log.warn("Repo profile mTLS material hosts do not match the "
+                            + "profile; skipping this fix cycle");
+                        return 0;
+                    }
                 }
+                resolved = new ResolvedProfile(profile, mtls);
                 try {
-                    validateProfile(profile, ticketId);
+                    validateProfile(resolved, ticketId);
                 } catch (IOException | RuntimeException error) {
                     log.warn("Active repo profile cannot be applied to the fix; "
                         + "skipping this cycle: {}", safe(error));
@@ -300,7 +337,7 @@ public final class FixWorker {
                     + "waiting for completion", requestId, ticketId);
                 return 0;
             }
-            return attempt(entry, request, profile) ? 1 : 0;
+            return attempt(entry, request, resolved) ? 1 : 0;
         } catch (IOException | RuntimeException error) {
             log.warn("Fix queue cycle failed: {}", safe(error));
             return 0;
@@ -310,10 +347,11 @@ public final class FixWorker {
     private boolean attempt(
         Map<String, Object> entry,
         Map<String, Object> request,
-        RepoProfileSnapshot profileSnapshot
+        ResolvedProfile resolved
     ) {
         long ticketId = longValue(request.get("ticket_id"));
-        RepoProfile profile = profileSnapshot == null ? null : profileSnapshot.profile();
+        RepoProfileSnapshot profileSnapshot = resolved == null ? null : resolved.snapshot();
+        RepoProfile profile = resolved == null ? null : resolved.profile();
         String requestId = string(request.get("id"));
         String branch = string(request.get("branch"));
         String reviewedSha = string(request.get("reviewed_sha"));
@@ -336,7 +374,7 @@ public final class FixWorker {
             FixTicketProcessor processor = new FixTicketProcessor(
                 workspace(workspace, deadline),
                 new PromptBuilder(),
-                harness(workspace, environment, deadline, profileSnapshot, profile),
+                harness(workspace, environment, deadline, resolved, profile),
                 verify(workspace, environment, profile),
                 publish(workspace),
                 journal(workspace, ticketId, requestId, attempt, profileSnapshot),
@@ -468,12 +506,12 @@ public final class FixWorker {
         WorkspaceManager manager,
         Environment[] reference,
         Instant deadline,
-        RepoProfileSnapshot profileSnapshot,
+        ResolvedProfile resolved,
         RepoProfile profile
     ) {
         return (root, title, prompt) -> {
             Environment environment = environments.create(
-                manager.getRepoDir(), manager.getCacheDir(), profileSnapshot);
+                manager.getRepoDir(), manager.getCacheDir(), resolved);
             reference[0] = environment;
             List<String> install = installCommands(profile, manager.getRepoDir());
             if (!install.isEmpty()) {
@@ -856,17 +894,39 @@ public final class FixWorker {
     }
 
     /**
+     * The material is scoped to exactly the hosts declared by the profile.
+     * An extra host would send the client certificate beyond the approved
+     * scope; a missing host would leave it without the certificate.
+     */
+    private static boolean mtlsHostsMatch(RepoProfile profile, EgressMtlsMaterial material) {
+        if (profile == null || profile.egress() == null || profile.egress().mtls() == null) {
+            return material == null;
+        }
+        if (material == null) {
+            return false;
+        }
+        return new HashSet<>(profile.egress().mtls().hosts())
+            .equals(new HashSet<>(material.hosts()));
+    }
+
+    /**
      * Prepare the profile against the planned workspace before claiming, so an
      * origin-CA/TLS mismatch or cache preparation failure leaves the request
      * queued instead of stranding a live lease.
      */
-    private void validateProfile(RepoProfileSnapshot profile, long ticketId) throws IOException {
+    private void validateProfile(ResolvedProfile resolved, long ticketId) throws IOException {
         WorkspaceManager probe = workspaces.create();
         try {
             probe.setWorkspaceKey(String.valueOf(ticketId));
-            sandboxConfig().withRepoProfile(
-                profile.profile(), config.getProjectId(), profile.version(),
+            // The result is discarded: this pre-claim call exists only to run
+            // the same cache/origin-CA/TLS validations the real factory will
+            // run after the clone.
+            SandboxConfig effective = sandboxConfig().withRepoProfile(
+                resolved.profile(), config.getProjectId(), resolved.snapshot().version(),
                 probe.plannedRepoDir(), probe.getCacheDir());
+            if (resolved.mtls() != null) {
+                effective.withEgressMtls(resolved.mtls());
+            }
         } finally {
             probe.cleanup();
         }
@@ -884,7 +944,7 @@ public final class FixWorker {
         return new EnvironmentFactory() {
             @Override
             public Environment create(Path repoDir) throws IOException {
-                return create(repoDir, null, null);
+                return create(repoDir, null, (ResolvedProfile) null);
             }
 
             @Override
@@ -893,15 +953,56 @@ public final class FixWorker {
                 Path cacheRoot,
                 RepoProfileSnapshot profile
             ) throws IOException {
-                SandboxConfig effective = sandboxConfig;
-                if (profile != null) {
-                    effective = sandboxConfig.withRepoProfile(
-                        profile.profile(), config.getProjectId(), profile.version(),
-                        repoDir, cacheRoot);
-                }
-                return DockerEnvironment.open(runner, effective, repoDir, verification);
+                return openEnvironment(runner, sandboxConfig, config.getProjectId(),
+                    verification, repoDir, cacheRoot, profile, null);
+            }
+
+            @Override
+            public Environment create(
+                Path repoDir,
+                Path cacheRoot,
+                ResolvedProfile profile
+            ) throws IOException {
+                return openEnvironment(runner, sandboxConfig, config.getProjectId(),
+                    verification, repoDir, cacheRoot,
+                    profile == null ? null : profile.snapshot(),
+                    profile == null ? null : profile.mtls());
             }
         };
+    }
+
+    private static Environment openEnvironment(
+        SandboxRunner runner,
+        SandboxConfig base,
+        String projectId,
+        VerificationRunner verification,
+        Path repoDir,
+        Path cacheRoot,
+        RepoProfileSnapshot profile,
+        EgressMtlsMaterial mtls
+    ) throws IOException {
+        SandboxConfig effective = effectiveConfig(
+            base, projectId, repoDir, cacheRoot, profile, mtls);
+        return DockerEnvironment.open(runner, effective, repoDir, verification);
+    }
+
+    static SandboxConfig effectiveConfig(
+        SandboxConfig base,
+        String projectId,
+        Path repoDir,
+        Path cacheRoot,
+        RepoProfileSnapshot profile,
+        EgressMtlsMaterial mtls
+    ) {
+        SandboxConfig effective = base;
+        if (profile != null) {
+            effective = base.withRepoProfile(
+                profile.profile(), projectId, profile.version(), repoDir, cacheRoot);
+        }
+        if (mtls != null) {
+            effective = effective.withEgressMtls(mtls);
+        }
+        return effective;
     }
 
     private static final class DockerEnvironment implements Environment {
