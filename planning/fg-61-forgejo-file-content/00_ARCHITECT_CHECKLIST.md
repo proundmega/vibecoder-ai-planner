@@ -58,7 +58,7 @@ API and decodes its base64 response.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this suite | ☑ |
+| Plan merged | pending — #290 | ☐ |
 | Implementation completed | `602b625` (PR #290, in review) | ☑ |
 | Verification results | `03` Results (backend 175/2206, frontend 71/621, contract 39) | ☑ |
 

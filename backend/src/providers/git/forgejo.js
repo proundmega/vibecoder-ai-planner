@@ -34,7 +34,13 @@ function repoPath(owner, repo) {
 }
 
 function contentsPath(path) {
-  const segments = String(path || '').replace(/^\/+|\/+$/g, '').split('/');
+  const raw = String(path || '');
+  if (!raw || raw.startsWith('/') || raw.startsWith('\\')
+      || /^[A-Za-z]:/.test(raw) || raw.includes('\\')) {
+    throw new ValidationError(
+      'Repository file path must be relative and use forward slashes');
+  }
+  const segments = raw.replace(/\/+$/, '').split('/');
   if (!segments.length || segments.some(segment => !segment || segment === '.' || segment === '..')) {
     throw new ValidationError('Repository file path is invalid');
   }

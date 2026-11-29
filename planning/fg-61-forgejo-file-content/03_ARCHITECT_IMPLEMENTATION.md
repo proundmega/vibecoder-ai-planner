@@ -26,7 +26,7 @@
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | base64 file is decoded with the ref | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
-| FR2 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | 404/directory return null; traversal is rejected | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
+| FR2 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | 404/directory return null; absolute, Windows/UNC, backslash and traversal paths are rejected | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
 | NFR1 | Backend unit | `backend/src/__tests__/gitProviders.test.js` | path segments are encoded | `cd backend && npx jest src/__tests__/gitProviders.test.js --runInBand` |
 
 Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
@@ -45,7 +45,7 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | Blocking: absolute/Windows/UNC paths were accepted; Plan merged was checked while the PR was in review. | Rejected leading `/`, backslash, drive and UNC paths with tests; set Plan merged to pending. | this PR (#290) |
 
 ## Results
 

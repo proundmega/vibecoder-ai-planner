@@ -515,6 +515,17 @@ describe('Forgejo/Gitea provider', () => {
         .resolves.toBeNull();
       await expect(provider().getFileContent(repo, '../secrets.yml'))
         .rejects.toThrow('file path is invalid');
+      for (const absolute of [
+        '/etc/passwd',
+        '//server/share',
+        '\\\\server\\share',
+        'C:\\secrets\\id_rsa',
+        'C:/secrets/id_rsa',
+        'docs\\..\\secret',
+      ]) {
+        await expect(provider().getFileContent(repo, absolute))
+          .rejects.toThrow(/relative and use forward slashes|file path is invalid/);
+      }
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
       global.fetch = original;
