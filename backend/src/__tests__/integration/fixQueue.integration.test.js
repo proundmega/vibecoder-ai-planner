@@ -408,4 +408,97 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await cleanup(fixture);
     }
   });
+
+
+  test('fails with backoff and escalates at the attempt limit', async () => {
+    const originalMax = process.env.FIX_MAX_ATTEMPTS;
+    process.env.FIX_MAX_ATTEMPTS = '3';
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+
+      const claim = async () => FixQueueService.claim(
+        fixture.ticketId, { runtimeId: owner, leaseSeconds: 120 });
+      const makeDue = async () => {
+        await global.db.query(
+          `UPDATE ticket_fix_requests
+              SET next_attempt_at = NOW() - INTERVAL '1 second'
+            WHERE ticket_id = $1`,
+          [fixture.ticketId]
+        );
+      };
+
+      let claimed = await claim();
+      let failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner, requestId: claimed.request.id, error: 'first failure',
+      });
+      expect(failed).toMatchObject({
+        attempts: 1, requeued: true, escalated: false, backoffSeconds: 60,
+      });
+
+      await expect(claim()).rejects.toThrow('not due yet');
+      let request = await global.db.query(
+        `SELECT state, attempts, next_attempt_at, last_error
+           FROM ticket_fix_requests WHERE ticket_id = $1`,
+        [fixture.ticketId]
+      );
+      expect(request.rows[0]).toMatchObject({
+        state: 'queued', attempts: 1, last_error: 'first failure',
+      });
+      expect(request.rows[0].next_attempt_at).not.toBeNull();
+      let ticket = await global.db.query(
+        'SELECT review_state FROM tickets WHERE id = $1', [fixture.ticketId]);
+      expect(ticket.rows[0].review_state).toBe('changes_requested');
+
+      await makeDue();
+      claimed = await claim();
+      failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner, requestId: claimed.request.id, error: 'second failure',
+      });
+      expect(failed).toMatchObject({
+        attempts: 2, requeued: true, escalated: false, backoffSeconds: 120,
+      });
+
+      await makeDue();
+      claimed = await claim();
+      failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner, requestId: claimed.request.id, error: 'third failure',
+      });
+      expect(failed).toMatchObject({ attempts: 3, requeued: false, escalated: true });
+
+      request = await global.db.query(
+        'SELECT state, attempts, last_error FROM ticket_fix_requests WHERE ticket_id = $1',
+        [fixture.ticketId]
+      );
+      expect(request.rows[0]).toMatchObject({
+        state: 'escalated', attempts: 3, last_error: 'third failure',
+      });
+      ticket = await global.db.query(
+        'SELECT phase, status, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toMatchObject({
+        phase: 'human_approval', status: 'review', review_state: 'escalated',
+      });
+
+      const history = await global.db.query(
+        `SELECT from_phase, to_phase FROM ticket_phases WHERE ticket_id = $1`,
+        [fixture.ticketId]
+      );
+      const escalation = history.rows
+        .filter(row => ['review', 'human_approval'].includes(row.to_phase))
+        .map(row => `${row.from_phase}->${row.to_phase}`)
+        .sort();
+      expect(escalation).toEqual([
+        'in_progress->review',
+        'review->human_approval',
+      ]);
+    } finally {
+      if (originalMax === undefined) delete process.env.FIX_MAX_ATTEMPTS;
+      else process.env.FIX_MAX_ATTEMPTS = originalMax;
+      await cleanup(fixture);
+    }
+  });
 });

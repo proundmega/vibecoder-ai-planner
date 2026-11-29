@@ -85,6 +85,8 @@ class FixWorkerTest {
             .thenReturn("succeeded");
         when(api.completeFix(anyLong(), anyString(), anyString()))
             .thenReturn(Map.of("completed", true));
+        when(api.failFix(anyLong(), anyString(), any()))
+            .thenReturn(Map.of("requeued", true));
 
         workspace = mock(WorkspaceManager.class);
         when(workspace.getRepoDir()).thenReturn(tempDir);
@@ -555,6 +557,43 @@ class FixWorkerTest {
         verify(api, org.mockito.Mockito.times(2)).completeFix(42L, "req-1", "commit1");
         verify(workspace, org.mockito.Mockito.times(1))
             .publishFastForward(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void recordsAFailureForRequeueOrEscalation() throws Exception {
+        due(entry());
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenThrow(new IOException("remote_head_moved: feat/filter is at abc"));
+
+        assertEquals(1, worker().pollOnce());
+
+        verify(api).failFix(eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("remote_head_moved"));
+        verify(api, never()).completeFix(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void supersedesAPendingCompletionWhenANewAttemptStarts() throws Exception {
+        due(entry());
+        when(api.completeFix(42L, "req-1", "commit1"))
+            .thenThrow(new IOException("backend down"))
+            .thenThrow(new IOException("backend down"));
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenReturn("commit1")
+            .thenThrow(new IOException("remote_head_moved: moved"));
+        FixWorker worker = worker();
+
+        // First attempt publishes but cannot complete: the head is pending.
+        assertEquals(1, worker.pollOnce());
+        // Next cycle retries the completion (still failing), then re-claims and
+        // starts a new attempt; that attempt supersedes the old head.
+        assertEquals(1, worker.pollOnce());
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, worker.pollOnce());
+
+        verify(api, org.mockito.Mockito.times(2)).completeFix(42L, "req-1", "commit1");
+        verify(api, org.mockito.Mockito.times(1))
+            .failFix(eq(42L), eq("req-1"), any());
     }
 
     @Test

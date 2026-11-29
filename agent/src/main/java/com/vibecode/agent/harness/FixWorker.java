@@ -322,6 +322,11 @@ public final class FixWorker {
             return false;
         }
         int attempt = Math.max(0, intValue(request.get("attempts"))) + 1;
+        // A new attempt supersedes an unacknowledged completion or failure for
+        // the same request: the older head/outcome belongs to the previous
+        // attempt and must not land after this one starts.
+        pendingCompletions.remove(requestId);
+        pendingFailures.remove(requestId);
         Duration budget = fixBudget(config.getFixMaxDurationMinutes(), profile);
         Instant deadline = clock.instant().plus(budget);
         Ticket ticket = ticket(entry, ticketId);
@@ -363,8 +368,11 @@ public final class FixWorker {
                 }
                 case SKIPPED -> log.info("Fix attempt for ticket {} skipped: {}",
                     ticketId, outcome.reason());
-                case FAILED -> log.warn("Fix attempt for ticket {} failed: {}",
-                    ticketId, outcome.reason());
+                case FAILED -> {
+                    log.warn("Fix attempt for ticket {} failed: {}",
+                        ticketId, outcome.reason());
+                    fail(ticketId, requestId, outcome.reason());
+                }
                 default -> log.warn("Fix attempt for ticket {} ended as {}: {}",
                     ticketId, outcome.status(), outcome.reason());
             }
@@ -401,6 +409,25 @@ public final class FixWorker {
             pendingCompletions.put(requestId, new PendingCompletion(ticketId, requestId, headSha));
             log.warn("Fix for ticket {} published {} but completion failed; "
                 + "will retry next cycle: {}", ticketId, headSha, safe(error));
+        }
+    }
+
+    /**
+     * Best effort: the backend requeues with backoff or escalates at the
+     * attempt limit. A rejection is terminal (the claim moved or the request
+     * changed), and the claim lease remains the durable fallback either way.
+     */
+    private void fail(long ticketId, String requestId, String reason) {
+        try {
+            api.failFix(ticketId, requestId, reason);
+            log.info("Fix request {} for ticket {} recorded as failed; "
+                + "the backend will requeue or escalate", requestId, ticketId);
+        } catch (ApiService.NonRetryableApiException error) {
+            log.warn("Fix failure for ticket {} was rejected ({}); "
+                + "the claim lease will expire", ticketId, safe(error));
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not record the fix failure for ticket {}; "
+                + "the claim lease will expire: {}", ticketId, safe(error));
         }
     }
 

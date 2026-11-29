@@ -1,8 +1,10 @@
 const { pool, transaction } = require('../db');
+const PhaseService = require('./PhaseService');
 const {
   NotFoundError,
   ValidationError,
   ConflictError,
+  ForbiddenError,
 } = require('../errors/HttpError');
 
 /**
@@ -19,6 +21,11 @@ const MIN_LEASE_SECONDS = 60;
 const MAX_LEASE_SECONDS = 86_400;
 const DEFAULT_QUEUE_LIMIT = 20;
 const MAX_QUEUE_LIMIT = 100;
+const DEFAULT_MAX_ATTEMPTS = 3;
+const MAX_MAX_ATTEMPTS = 10;
+const BASE_BACKOFF_SECONDS = 60;
+const MAX_BACKOFF_SECONDS = 3600;
+const MAX_ERROR_LENGTH = 8192;
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -26,6 +33,45 @@ function positiveId(value, field) {
     throw new ValidationError(`${field} must be a positive integer`);
   }
   return parsed;
+}
+
+function maxAttemptsValue() {
+  const raw = process.env.FIX_MAX_ATTEMPTS;
+  const parsed = raw == null || raw === '' ? DEFAULT_MAX_ATTEMPTS : Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_MAX_ATTEMPTS) {
+    throw new ValidationError(
+      `FIX_MAX_ATTEMPTS must be an integer between 1 and ${MAX_MAX_ATTEMPTS}`);
+  }
+  return parsed;
+}
+
+/** min(2^(attempts-1) * 60s, 1h): the first retry waits a minute. */
+function backoffSeconds(attempts) {
+  return Math.min(
+    BASE_BACKOFF_SECONDS * (2 ** Math.max(0, attempts - 1)),
+    MAX_BACKOFF_SECONDS
+  );
+}
+
+function optionalError(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new ValidationError('error must be a string');
+  }
+  const error = value.trim();
+  if (error.length > MAX_ERROR_LENGTH) {
+    throw new ValidationError(`error exceeds ${MAX_ERROR_LENGTH} characters`);
+  }
+  return error || null;
+}
+
+function optionalUuid(value, field) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new ValidationError(`${field} must be a UUID`);
+  }
+  return value;
 }
 
 function leaseValue(value) {
@@ -211,6 +257,178 @@ class FixQueueService {
       [request.id, leaseSeconds]
     );
     return renewed.rows[0];
+  }
+
+  /**
+   * Record a failed attempt (fg-32d2b, FR12).
+   *
+   * Below `FIX_MAX_ATTEMPTS` the request returns to `queued` with exponential
+   * backoff and the ticket stays `in_progress` (`changes_requested`); at the
+   * limit the request is `failed` and the ticket escalates
+   * `in_progress -> review -> human_approval`. The caller must own the live
+   * claim: a retry after a lost response is a conflict, not a second attempt.
+   */
+  async fail(ticketId, options = {}) {
+    const ticket = positiveId(ticketId, 'ticketId');
+    const runtime = positiveId(options.runtimeId, 'runtimeId');
+    const requestId = optionalUuid(options.requestId, 'requestId');
+    const message = optionalError(options.error);
+    const maxAttempts = maxAttemptsValue();
+    return transaction((client) =>
+      this.failWithClient(client, ticket, runtime, { requestId, message, maxAttempts }));
+  }
+
+  async failWithClient(client, ticketId, runtimeId, { requestId, message, maxAttempts }) {
+    const selected = await client.query(
+      requestId
+        ? `SELECT * FROM ticket_fix_requests
+            WHERE id = $1 AND ticket_id = $2
+            FOR UPDATE`
+        : `SELECT * FROM ticket_fix_requests
+            WHERE ticket_id = $1
+              AND state IN ('claimed', 'fixing')
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE`,
+      requestId ? [requestId, ticketId] : [ticketId]
+    );
+    const request = selected.rows[0];
+    if (!request) {
+      throw new NotFoundError('No fix request to fail for this ticket');
+    }
+    if (request.claimed_by == null || Number(request.claimed_by) !== runtimeId) {
+      throw new ForbiddenError('Fix request is not owned by this runtime');
+    }
+    if (!['claimed', 'fixing'].includes(request.state)) {
+      throw new ConflictError(`Fix request is ${request.state}, not failable`);
+    }
+
+    const ticketResult = await client.query(
+      `SELECT * FROM tickets
+        WHERE id = $1 AND deleted_at IS NULL
+        FOR UPDATE`,
+      [ticketId]
+    );
+    const ticket = ticketResult.rows[0];
+    if (!ticket) {
+      throw new NotFoundError('Ticket not found');
+    }
+
+    const attempts = Number(request.attempts || 0) + 1;
+    if (attempts < maxAttempts) {
+      const backoff = backoffSeconds(attempts);
+      const updated = await client.query(
+        `UPDATE ticket_fix_requests
+            SET state = 'queued',
+                attempts = $2,
+                claimed_by = NULL,
+                lease_expires_at = NULL,
+                next_attempt_at = NOW() + ($3 * INTERVAL '1 second'),
+                last_error = $4,
+                updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [request.id, attempts, backoff, message]
+      );
+      await client.query(
+        `UPDATE tickets
+            SET review_state = 'changes_requested', updated_at = NOW()
+          WHERE id = $1`,
+        [ticketId]
+      );
+      return {
+        request: updated.rows[0],
+        attempts,
+        requeued: true,
+        escalated: false,
+        backoffSeconds: backoff,
+      };
+    }
+
+    // At the limit: failed, then escalated. Both ticket updates and the phase
+    // rows commit with the request update.
+    const failed = await client.query(
+      `UPDATE ticket_fix_requests
+          SET state = 'failed',
+              attempts = $2,
+              claimed_by = NULL,
+              lease_expires_at = NULL,
+              next_attempt_at = NULL,
+              last_error = $3,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [request.id, attempts, message]
+    );
+    await client.query(
+      `UPDATE tickets
+          SET review_state = 'fix_failed', updated_at = NOW()
+        WHERE id = $1`,
+      [ticketId]
+    );
+    await this.escalateWithClient(client, ticket, {
+      requestId: request.id,
+      attempts,
+      error: message,
+    });
+    const escalated = await client.query(
+      `UPDATE ticket_fix_requests
+          SET state = 'escalated', updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [request.id]
+    );
+    return {
+      request: escalated.rows[0] || failed.rows[0],
+      attempts,
+      requeued: false,
+      escalated: true,
+    };
+  }
+
+  /**
+   * Phase-aware escalation (never assumes `in_progress`). A ticket already in
+   * `human_approval` is a no-op; any other unexpected phase fails closed so no
+   * invalid transition is written.
+   */
+  async escalateWithClient(client, ticket, { requestId, attempts, error }) {
+    const metadata = {
+      reason: 'fix_attempts_exhausted',
+      requestId,
+      attempts,
+      ...(error ? { error } : {}),
+    };
+    let phase = ticket.phase || 'draft';
+    if (phase === 'human_approval') {
+      // Already escalated; keep the no-op idempotent.
+    } else {
+      if (phase === 'in_progress') {
+        await PhaseService.applyTransition(client, ticket, 'review', {
+          actorType: 'system',
+          actorId: 'fix-fail',
+          metadata,
+        });
+        // The row is updated in the database; keep the in-memory snapshot in
+        // step for the second transition.
+        phase = 'review';
+        ticket = { ...ticket, phase: 'review' };
+      }
+      if (phase !== 'review') {
+        throw new ConflictError(
+          `Cannot escalate a fix from phase ${ticket.phase || 'unset'}`);
+      }
+      await PhaseService.applyTransition(client, ticket, 'human_approval', {
+        actorType: 'system',
+        actorId: 'fix-fail',
+        metadata,
+      });
+    }
+    await client.query(
+      `UPDATE tickets
+          SET review_state = 'escalated', updated_at = NOW()
+        WHERE id = $1`,
+      [ticket.id]
+    );
   }
 
   async markFixing(client, ticketId) {

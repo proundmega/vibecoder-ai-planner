@@ -335,4 +335,30 @@ class ApiServiceFixQueueTest {
         assertFalse(rateLimited instanceof ApiService.NonRetryableApiException,
             "429 stays retryable");
     }
+
+    @Test
+    void recordsAFailedFix() throws Exception {
+        stub("/api/v1/tickets/42/fix/fail", 200,
+            "{\"success\":true,\"data\":{\"attempts\":2,\"requeued\":false,\"escalated\":true}}");
+
+        Map<String, Object> result = api.failFix(42L, "req-1", "verification failed");
+
+        assertEquals(true, result.get("escalated"));
+        assertEquals("POST", requests.get(0).method());
+        assertTrue(requests.get(0).body().contains("\"requestId\":\"req-1\""),
+            requests.get(0).body());
+        assertTrue(requests.get(0).body().contains("\"error\":\"verification failed\""),
+            requests.get(0).body());
+    }
+
+    @Test
+    void failFixIsTerminalOnAnOwnershipRejection() throws Exception {
+        stub("/api/v1/tickets/42/fix/fail", 403,
+            "{\"success\":false,\"error\":{\"code\":\"FORBIDDEN\","
+                + "\"message\":\"not owned\"}}");
+
+        assertThrows(ApiService.NonRetryableApiException.class,
+            () -> api.failFix(42L, "req-1", "boom"));
+        assertThrows(IllegalArgumentException.class, () -> api.failFix(42L, " ", "boom"));
+    }
 }
