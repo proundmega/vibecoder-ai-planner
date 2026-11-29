@@ -46,10 +46,10 @@ cd frontend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | Blocking: Plan merged was checked while the PR was in review; the non-owner super-admin path had no regression test. | Set Plan merged to pending; added a non-owner super-admin test and a project-access failure test. | this PR (#294) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `099908e` | Frontend 71 files / 624 tests; backend 175 suites / 2206 tests; contract 39 | FR1/FR2/NFR1 pass: owner and super admin see controls; member and non-owner project admin see the notice with no Git reads or controls |
+| 2026-11-29 | `099908e` | Frontend 71 files / 626 tests; backend 175 suites / 2206 tests; contract 39 | FR1/FR2/NFR1 pass: owner and super admin see controls; member and non-owner project admin see the notice with no Git reads or controls |

@@ -275,4 +275,30 @@ describe('GitConnections', () => {
     expect(wrapper.text()).not.toContain('Connect repository')
     expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/git/'))).toBe(false)
   })
+
+  it('FR1: a non-owner super admin still sees Git controls', async () => {
+    useAuthStore().setUser({
+      id: '2', name: 'Operator', email: 'operator@example.com', role: 'super_admin',
+    })
+    useAuthStore().setPermissions([])
+    connectedBackend()
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Branches')
+    expect(wrapper.text()).toContain('Create branch')
+    expect(wrapper.text()).toContain('Reviews')
+    expect(wrapper.text()).toContain('Disconnect')
+  })
+
+  it('shows an error when the project access lookup fails', async () => {
+    mockGet.mockImplementation((url: string) => (
+      url === '/api/v1/projects/1' ? Promise.resolve(null) : Promise.resolve(null)
+    ))
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Failed to load project access')
+    expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/git/'))).toBe(false)
+  })
 })
