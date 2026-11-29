@@ -44,6 +44,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-60 | `DONE/fg-60-git-provider-pagination` | Merged (#287) | Bounded Forgejo/Gitea and GitLab branch/review pagination with capped loops and Forgejo page-2 duplicate reuse | fg-57 |
 | fg-61 | `DONE/fg-61-forgejo-file-content` | Merged (#290) | Forgejo/Gitea contents read for repo-profile detection with ref default and safe path encoding | fg-57 |
 | fg-62 | `DONE/fg-62-git-permission-ui` | Merged (#294) | Owner/super-admin Git settings gate with an explicit notice for other users | fg-57 |
+| fg-63 | `fg-63-webhook-review-state` | Planned | Signed provider webhooks for review/merge state with per-repo secrets, idempotent deliveries and a policy-gated fix handoff | fg-57, fg-32 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
