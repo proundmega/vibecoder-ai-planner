@@ -501,8 +501,10 @@ fg-31's reviewer persists the attempt and findings, then calls `POST /review/req
 
 ## Rounds and escalation
 
-- `FIX_MAX_ROUNDS` default 2 (initial; tune after dogfooding).
+- `FIX_MAX_ROUNDS` default 2 (env range 0..20; tune after dogfooding).
 - Round 0 is the initial review; each accepted `request_changes` increments the round. `FIX_MAX_ROUNDS=2` therefore means 2 fix rounds after the initial review (3 reviews total).
+- Enforcement lives in `FixRequestService`: a reviewer request whose attempt round exceeds the cap escalates (`review -> human_approval`) and returns `{escalated: true, reason: 'max_rounds', round}` instead of inserting a request. The branch lookup is skipped when the cap is already known. Manual (human) requests are never capped.
+- `POST /tickets/:id/fix/escalate` (reviewer agent or human, body `{reason?, requestId?}`) uses the same `FixEscalationService`: phase-aware, no-op in `human_approval`, marks `review_state=escalated` and the request `escalated`.
 - No-progress conditions:
   - fixer produces no new commit;
   - new head SHA equals the reviewed SHA;

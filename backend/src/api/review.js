@@ -12,6 +12,9 @@ const { pathParams } = require('../validators/pathParams');
 const ReviewService = require('../services/ReviewService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
+const FixEscalationService = require('../services/FixEscalationService');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
  * Agents are authorized by runtime role/grant; humans need the same permission
@@ -74,10 +77,61 @@ router.post(
           phaseMetadata: feedback ? { feedback } : null,
         }
       );
+      if (result.escalated) {
+        // FR9: the round cap escalates instead of creating another request.
+        return res.status(200).json({
+          success: true,
+          data: {
+            escalated: true,
+            reason: result.reason,
+            round: result.round,
+          },
+        });
+      }
       res.status(result.created ? 201 : 200).json({
         success: true,
         data: result.request,
       });
+    } catch (err) { next(err); }
+  }
+);
+
+// fg-32d1: reviewer or human escalation (round cap, repeated findings, a
+// moved branch or a stuck fix). Phase-aware; a no-op in human_approval.
+router.post(
+  '/:ticketId/fix/escalate',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireTicketGrant('reviewer'),
+  requireAgentRuntime,
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  async (req, res, next) => {
+    try {
+      const requestId = req.body?.request_id ?? req.body?.requestId ?? null;
+      if (requestId != null && !UUID_RE.test(String(requestId))) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'requestId must be a UUID',
+          },
+        });
+      }
+      const reason = typeof req.body?.reason === 'string'
+        && req.body.reason.trim() !== ''
+        ? req.body.reason.trim().slice(0, 500)
+        : 'manual_escalation';
+      const result = await FixEscalationService.escalate(req.params.ticketId, {
+        reason,
+        requestId,
+        actorType: req.agent ? 'agent' : 'human',
+        actorId: req.runtime?.id ?? req.agent?.id
+          ?? req.user?.userId ?? req.user?.id ?? null,
+      });
+      res.json({ success: true, data: result });
     } catch (err) { next(err); }
   }
 );

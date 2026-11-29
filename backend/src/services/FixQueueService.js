@@ -1,5 +1,5 @@
 const { pool, transaction } = require('../db');
-const PhaseService = require('./PhaseService');
+const FixEscalationService = require('./FixEscalationService');
 const {
   NotFoundError,
   ValidationError,
@@ -404,16 +404,15 @@ class FixQueueService {
         WHERE id = $1`,
       [ticketId]
     );
-    await this.escalateWithClient(client, ticket, {
+    await FixEscalationService.escalateWithClient(client, ticket, {
+      reason: 'fix_attempts_exhausted',
       requestId: request.id,
-      attempts,
-      error: message,
+      details: { attempts, ...(message ? { error: message } : {}) },
+      actorType: 'system',
+      actorId: 'fix-fail',
     });
     const escalated = await client.query(
-      `UPDATE ticket_fix_requests
-          SET state = 'escalated', updated_at = NOW()
-        WHERE id = $1
-        RETURNING *`,
+      `SELECT * FROM ticket_fix_requests WHERE id = $1`,
       [request.id]
     );
     return {
@@ -422,52 +421,6 @@ class FixQueueService {
       requeued: false,
       escalated: true,
     };
-  }
-
-  /**
-   * Phase-aware escalation (never assumes `in_progress`). A ticket already in
-   * `human_approval` is a no-op; any other unexpected phase fails closed so no
-   * invalid transition is written.
-   */
-  async escalateWithClient(client, ticket, { requestId, attempts, error }) {
-    const metadata = {
-      reason: 'fix_attempts_exhausted',
-      requestId,
-      attempts,
-      ...(error ? { error } : {}),
-    };
-    let phase = ticket.phase || 'draft';
-    if (phase === 'human_approval') {
-      // Defensive no-op for the fg-32d1 manual escalate route; fix/fail
-      // terminates earlier when the ticket already left in_progress.
-    } else {
-      if (phase === 'in_progress') {
-        await PhaseService.applyTransition(client, ticket, 'review', {
-          actorType: 'system',
-          actorId: 'fix-fail',
-          metadata,
-        });
-        // The row is updated in the database; keep the in-memory snapshot in
-        // step for the second transition.
-        phase = 'review';
-        ticket = { ...ticket, phase: 'review' };
-      }
-      if (phase !== 'review') {
-        throw new ConflictError(
-          `Cannot escalate a fix from phase ${ticket.phase || 'unset'}`);
-      }
-      await PhaseService.applyTransition(client, ticket, 'human_approval', {
-        actorType: 'system',
-        actorId: 'fix-fail',
-        metadata,
-      });
-    }
-    await client.query(
-      `UPDATE tickets
-          SET review_state = 'escalated', updated_at = NOW()
-        WHERE id = $1`,
-      [ticket.id]
-    );
   }
 
   async markFixing(client, ticketId) {

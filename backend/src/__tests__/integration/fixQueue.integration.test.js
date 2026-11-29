@@ -554,4 +554,48 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await cleanup(fixture);
     }
   });
+
+
+  test('escalates instead of creating a request above FIX_MAX_ROUNDS', async () => {
+    const original = process.env.FIX_MAX_ROUNDS;
+    process.env.FIX_MAX_ROUNDS = '2';
+    const fixture = await createFixture();
+    try {
+      const attempt = await global.db.query(
+        `INSERT INTO ticket_review_attempts
+           (ticket_id, reviewed_sha, status, round, verdict, completed_at)
+         VALUES ($1, $2, 'completed', 3, 'request_changes', NOW())
+         RETURNING id`,
+        [fixture.ticketId, 'c'.repeat(40)]
+      );
+
+      const result = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: attempt.rows[0].id });
+
+      expect(result).toMatchObject({
+        escalated: true,
+        reason: 'max_rounds',
+        round: 3,
+        request: null,
+      });
+      const ticket = await global.db.query(
+        'SELECT phase, status, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({
+        phase: 'human_approval',
+        status: 'review',
+        review_state: 'escalated',
+      });
+      const requests = await global.db.query(
+        'SELECT COUNT(*)::int AS count FROM ticket_fix_requests WHERE ticket_id = $1',
+        [fixture.ticketId]
+      );
+      expect(requests.rows[0].count).toBe(0);
+    } finally {
+      if (original === undefined) delete process.env.FIX_MAX_ROUNDS;
+      else process.env.FIX_MAX_ROUNDS = original;
+      await cleanup(fixture);
+    }
+  });
 });

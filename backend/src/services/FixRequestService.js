@@ -20,6 +20,22 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const ACTIVE_STATES = ['queued', 'claimed', 'fixing'];
 const MAX_FEEDBACK = 8192;
+const DEFAULT_MAX_ROUNDS = 2;
+const MAX_MAX_ROUNDS = 20;
+
+/**
+ * fg-32d1 (FR9): fix rounds allowed after the initial review. Round 0 is the
+ * initial review; each accepted request-changes increments it.
+ */
+function maxRoundsValue() {
+  const raw = process.env.FIX_MAX_ROUNDS;
+  const parsed = raw == null || raw === '' ? DEFAULT_MAX_ROUNDS : Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_MAX_ROUNDS) {
+    throw new ValidationError(
+      `FIX_MAX_ROUNDS must be an integer between 0 and ${MAX_MAX_ROUNDS}`);
+  }
+  return parsed;
+}
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -149,6 +165,10 @@ class FixRequestService {
     const resolved = attemptId
       ? await this.resolveFromAttempt(pool, id, attemptId)
       : await this.resolveManual(pool, ticket);
+    if (attemptId && resolved.round > maxRoundsValue()) {
+      // The transaction path escalates; no branch/provider lookup is needed.
+      return { maxRounds: resolved.round };
+    }
     const branchResolution = await this.branchResolver.resolve(ticket, {
       reviewedSha: resolved.reviewedSha,
       round: resolved.round,
@@ -207,6 +227,31 @@ class FixRequestService {
     }
     if (ticket.phase !== 'review') {
       throw new ConflictError('Ticket phase must be review before a fix request');
+    }
+
+    if (attemptId) {
+      const maxRounds = maxRoundsValue();
+      if (resolved.round > maxRounds) {
+        // FR9: rounds are exhausted. Escalate instead of creating another
+        // request; a manual (human) request is never capped.
+        //
+        // Required lazily: PhaseService -> FixRequestService -> escalation ->
+        // PhaseService would otherwise capture a partially initialized module.
+        const FixEscalationService = require('./FixEscalationService');
+        await FixEscalationService.escalateWithClient(client, ticket, {
+          reason: 'max_rounds',
+          actorType: 'agent',
+          actorId: options.actorId == null ? null : String(options.actorId),
+          details: { round: resolved.round, maxRounds, attemptId },
+        });
+        return {
+          request: null,
+          created: false,
+          escalated: true,
+          reason: 'max_rounds',
+          round: resolved.round,
+        };
+      }
     }
 
     let branchResolution = options.branchResolution;
