@@ -480,6 +480,66 @@ describe('Forgejo/Gitea provider', () => {
     }
   });
 
+  it('FR1: reads and decodes a Forgejo file at the requested ref', async () => {
+    const file = 'name: CI\n';
+    const fetchMock = jest.fn().mockResolvedValue(response(200, {
+      content: Buffer.from(file).toString('base64'),
+      encoding: 'base64',
+    }));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      await expect(provider().getFileContent(
+        { repoUrl: 'acme/widgets', defaultBranch: 'main' },
+        '.github/workflows/ci.yml', 'release')).resolves.toBe(file);
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://git.example.com/api/v1/repos/acme/widgets/contents/'
+          + '.github/workflows/ci.yml?ref=release');
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('token token');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR2: returns null for missing files/directories and rejects traversal', async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(404, { message: 'not found' }))
+      .mockResolvedValueOnce(response(200, []));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const repo = { repoUrl: 'acme/widgets', defaultBranch: 'main' };
+      await expect(provider().getFileContent(repo, 'missing.yml'))
+        .resolves.toBeNull();
+      await expect(provider().getFileContent(repo, 'docs'))
+        .resolves.toBeNull();
+      await expect(provider().getFileContent(repo, '../secrets.yml'))
+        .rejects.toThrow('file path is invalid');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('NFR1: encodes file path segments and defaults the ref', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(response(200, {
+      content: Buffer.from('x').toString('base64'),
+      encoding: 'base64',
+    }));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      await expect(provider().getFileContent(
+        { repoUrl: 'acme/widgets', defaultBranch: 'main' },
+        'docs/my file.md')).resolves.toBe('x');
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://git.example.com/api/v1/repos/acme/widgets/contents/'
+          + 'docs/my%20file.md?ref=main');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('reads a unified diff and manages branches', async () => {
     const diffText = [
       'diff --git a/src/a.js b/src/a.js',

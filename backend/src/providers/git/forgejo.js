@@ -33,6 +33,14 @@ function repoPath(owner, repo) {
   return `${encodeURIComponent(repoName(owner))}/${encodeURIComponent(repoName(repo))}`;
 }
 
+function contentsPath(path) {
+  const segments = String(path || '').replace(/^\/+|\/+$/g, '').split('/');
+  if (!segments.length || segments.some(segment => !segment || segment === '.' || segment === '..')) {
+    throw new ValidationError('Repository file path is invalid');
+  }
+  return segments.map(encodeURIComponent).join('/');
+}
+
 function baseOrigin(baseUrl, id) {
   if (!baseUrl) throw new ValidationError(`${id} base URL is required`);
   try {
@@ -343,7 +351,25 @@ class ForgejoGitProvider {
     return this.parseRepoUrl(repoUrl).cloneUrl;
   }
 
-  async getFileContent() { return null; }
+  async getFileContent(projectRepo, path, ref = null) {
+    const parsed = this.parseRepoUrl(projectRepo.repoUrl);
+    const effectiveRef = ref || projectRepo.defaultBranch || projectRepo.default_branch || 'main';
+    const { response, text } = await this.request(
+      'GET',
+      `/repos/${repoPath(parsed.owner, parsed.repo)}/contents/${contentsPath(path)}`
+        + `?ref=${encodeURIComponent(effectiveRef)}`
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new ValidationError(`Failed to read file: HTTP ${response.status}`);
+    }
+    const data = JSON.parse(text);
+    if (Array.isArray(data)) return null;
+    if (data && data.encoding === 'base64' && typeof data.content === 'string') {
+      return Buffer.from(data.content, 'base64').toString('utf8');
+    }
+    return data && typeof data.content === 'string' ? data.content : null;
+  }
 
   async createBranch(projectRepo, ticketId, ticketTitle) {
     const parsed = this.parseRepoUrl(projectRepo.repoUrl);
