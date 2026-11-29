@@ -46,6 +46,7 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | Blocking: absolute/Windows/UNC paths were accepted; Plan merged was checked while the PR was in review. | Rejected leading `/`, backslash, drive and UNC paths with tests; set Plan merged to pending. | passed; merged as `5ba4515` (#290) |
+| 1 | reviewer | None blocking; non-blocking: stale PR test count, missing trailing newline, redundant D22 wording. | Corrected the PR count to 175/2215, restored the final newline and reworded D22. | this PR (#297) |
 
 ## Results
 
