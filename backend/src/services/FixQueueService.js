@@ -438,7 +438,8 @@ class FixQueueService {
     };
     let phase = ticket.phase || 'draft';
     if (phase === 'human_approval') {
-      // Already escalated; keep the no-op idempotent.
+      // Defensive no-op for the fg-32d1 manual escalate route; fix/fail
+      // terminates earlier when the ticket already left in_progress.
     } else {
       if (phase === 'in_progress') {
         await PhaseService.applyTransition(client, ticket, 'review', {

@@ -628,6 +628,31 @@ class FixWorkerTest {
     }
 
     @Test
+    void supersedesAPendingFailureWhenANewAttemptStarts() throws Exception {
+        due(entry());
+        when(workspace.publishFastForward(anyString(), anyString(), anyString()))
+            .thenThrow(new IOException("remote_head_moved: moved"));
+        when(api.failFix(eq(42L), eq("req-1"), any()))
+            .thenThrow(new IOException("backend down"))
+            .thenThrow(new IOException("backend down"))
+            .thenReturn(Map.of("requeued", true));
+        FixWorker worker = worker();
+
+        // First attempt fails and the failure record is not accepted.
+        assertEquals(1, worker.pollOnce());
+        // Next cycle retries the record (still failing), reclaims the request
+        // and starts a new attempt; the stale failure must be dropped.
+        assertEquals(1, worker.pollOnce());
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
+        assertEquals(0, worker.pollOnce());
+
+        // 1 first attempt + 1 retry + 1 new attempt; no fourth retry of the
+        // superseded failure.
+        verify(api, org.mockito.Mockito.times(3))
+            .failFix(eq(42L), eq("req-1"), any());
+    }
+
+    @Test
     void supersedesAPendingCompletionWhenANewAttemptStarts() throws Exception {
         due(entry());
         when(api.completeFix(42L, "req-1", "commit1"))

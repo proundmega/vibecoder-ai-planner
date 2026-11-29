@@ -426,8 +426,15 @@ public final class FixWorker {
      */
     private void fail(long ticketId, String requestId, String reason) {
         try {
-            api.failFix(ticketId, requestId, reason);
+            Map<String, Object> result = api.failFix(ticketId, requestId, reason);
             pendingFailures.remove(requestId);
+            if (result != null && Boolean.TRUE.equals(result.get("failed"))) {
+                // The ticket left in_progress while the fix ran: the request
+                // was terminated, not requeued, and no phase changed.
+                log.warn("Fix request {} for ticket {} terminated ({})",
+                    requestId, ticketId, string(result.get("reason")));
+                return;
+            }
             log.info("Fix request {} for ticket {} recorded as failed; "
                 + "the backend will requeue or escalate", requestId, ticketId);
         } catch (ApiService.NonRetryableApiException error) {
