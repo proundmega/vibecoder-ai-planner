@@ -1,5 +1,6 @@
 const FixRequestService = require('../../services/FixRequestService');
 const FixQueueService = require('../../services/FixQueueService');
+const FixCompletionService = require('../../services/FixCompletionService');
 const { pool: storePool } = require('../../db');
 
 const SHA = 'e'.repeat(40);
@@ -304,6 +305,105 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       expect(audit.rows[0].runtime_id).toBe(other);
       expect(audit.rows[0].agent_id).toBeNull();
       expect(audit.rows[0].payload.previousOwner).toBe(owner);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('completes a claimed fix and hands the ticket back to review', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner, other] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const headSha = 'f'.repeat(40);
+
+      await expect(FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: other, headSha, requestId: claimed.request.id,
+      })).rejects.toThrow('not owned by this runtime');
+
+      // Recorded publish evidence is authoritative: a contradicting head is
+      // refused.
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'fix', $5, 1, 'failed',
+                 NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '4 minutes')`,
+        [fixture.ticketId, owner, SHA, 'b'.repeat(40), claimed.request.id]
+      );
+      await expect(FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: owner, headSha, requestId: claimed.request.id,
+      })).rejects.toThrow('does not match the published fix run head');
+
+      // The current run's recordHarnessPublish failed (the D9 path): the
+      // latest run has no head, and the older attempt's head must not block
+      // the completion.
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 2)`,
+        [fixture.ticketId, owner, SHA, claimed.request.id]
+      );
+
+      const result = await FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: owner, headSha, requestId: claimed.request.id, summary: 'done',
+      });
+      expect(result).toMatchObject({
+        completed: true,
+        alreadyCompleted: false,
+        fromPhase: 'in_progress',
+        toPhase: 'review',
+      });
+
+      const ticket = await global.db.query(
+        `SELECT phase, status, review_state, reviewed_sha
+           FROM tickets WHERE id = $1`,
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toMatchObject({
+        phase: 'review',
+        status: 'review',
+        review_state: 'awaiting_review',
+        reviewed_sha: headSha,
+      });
+
+      const stored = await global.db.query(
+        `SELECT state, lease_expires_at FROM ticket_fix_requests WHERE id = $1`,
+        [claimed.request.id]
+      );
+      expect(stored.rows[0].state).toBe('completed');
+      expect(stored.rows[0].lease_expires_at).toBeNull();
+
+      const history = await global.db.query(
+        `SELECT from_phase, to_phase, actor_type, actor_id, metadata
+           FROM ticket_phases WHERE ticket_id = $1
+          ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [fixture.ticketId]
+      );
+      expect(history.rows[0]).toMatchObject({
+        from_phase: 'in_progress',
+        to_phase: 'review',
+        actor_type: 'agent',
+        actor_id: String(owner),
+      });
+
+      const repeat = await FixCompletionService.complete(fixture.ticketId, {
+        runtimeId: owner, headSha, requestId: claimed.request.id,
+      });
+      expect(repeat.alreadyCompleted).toBe(true);
+      // The creation moved review -> in_progress; completion must add exactly
+      // one in_progress -> review row, even after the idempotent retry.
+      const phases = await global.db.query(
+        `SELECT COUNT(*)::int AS count FROM ticket_phases
+          WHERE ticket_id = $1 AND to_phase = 'review'`,
+        [fixture.ticketId]
+      );
+      expect(phases.rows[0].count).toBe(1);
     } finally {
       await cleanup(fixture);
     }

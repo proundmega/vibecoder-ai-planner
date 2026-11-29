@@ -785,6 +785,57 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
+     * Mark a claimed fix request complete (fg-32d2a). The backend moves the
+     * ticket back to review in the same transaction; a retry is idempotent by
+     * request id, so a lost response is safe to repeat.
+     */
+    public Map<String, Object> completeFix(
+        long ticketId,
+        String requestId,
+        String headSha
+    ) throws IOException {
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("requestId is required to complete a fix");
+        }
+        if (headSha == null || headSha.isBlank()) {
+            throw new IllegalArgumentException("headSha is required to complete a fix");
+        }
+        Map<String, Object> body = new HashMap<>();
+        body.put("requestId", requestId);
+        body.put("headSha", headSha);
+        ApiResponse<Map<String, Object>> response = executePost(
+            baseUrl + "/tickets/" + ticketId + "/fix/complete",
+            body,
+            new TypeReference<ApiResponse<Map<String, Object>>>() {}
+        );
+        if (response.hasError()) {
+            String code = response.getError() == null ? null : response.getError().getCode();
+            String message = "Failed to complete the fix request: " + response.getError();
+            if (isPermanentErrorCode(code)) {
+                throw new NonRetryableApiException(code, message);
+            }
+            throw new IOException(message);
+        }
+        return response.getData();
+    }
+
+    /**
+     * 4xx codes the agent must not retry. 429 (rate limited) and anything
+     * without a code stay retryable, as do 5xx responses.
+     */
+    static boolean isPermanentErrorCode(String code) {
+        if (code == null || code.isBlank()) {
+            return false;
+        }
+        return switch (code.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "BAD_REQUEST", "VALIDATION_ERROR", "UNAUTHORIZED", "FORBIDDEN",
+                 "NOT_FOUND", "CONFLICT", "RUNTIME_REQUIRED", "PROJECT_SCOPE_REQUIRED",
+                 "AGENT_NOT_ASSIGNED" -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * Workspace paths protected by a running run or an unexpired lease.
      * Workspace cleanup must fail closed when this call fails.
      */
@@ -892,6 +943,24 @@ public class ApiService implements QuestionBridge.Transport {
     public static class FatalRunException extends IOException {
         public FatalRunException(String message) {
             super(message);
+        }
+    }
+
+    /**
+     * The backend permanently rejected the request (4xx). Retrying the same
+     * call cannot succeed until something else changes, so callers must drop
+     * it instead of keeping it in a retry loop.
+     */
+    public static class NonRetryableApiException extends IOException {
+        private final String code;
+
+        public NonRetryableApiException(String code, String message) {
+            super(message);
+            this.code = code;
+        }
+
+        public String getCode() {
+            return code;
         }
     }
 

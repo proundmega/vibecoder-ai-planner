@@ -1,0 +1,251 @@
+const { transaction } = require('../db');
+const PhaseService = require('./PhaseService');
+const {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+  ForbiddenError,
+} = require('../errors/HttpError');
+
+/**
+ * fg-32d2a: a fixer publishes, then hands the ticket back to review.
+ *
+ * `fix/complete` is the only place that moves a fixed ticket
+ * `in_progress -> review`. It runs in one transaction with the fix request
+ * update, the ticket cache fields and the phase-history row, and it is
+ * idempotent: a retry after a lost response returns the completed request
+ * instead of failing or moving the ticket twice.
+ *
+ * The agent's request id is the idempotency key. The runtime that claims the
+ * request is the only one allowed to complete it; a completed request is
+ * readable by any retry so the response can be recovered.
+ */
+
+const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_SUMMARY = 8192;
+
+function positiveId(value, field) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ValidationError(`${field} must be a positive integer`);
+  }
+  return parsed;
+}
+
+function headSha(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ValidationError('headSha is required');
+  }
+  const sha = value.trim().toLowerCase();
+  if (!SHA_RE.test(sha)) {
+    throw new ValidationError('headSha must be a 40- or 64-character hexadecimal SHA');
+  }
+  return sha;
+}
+
+function optionalRequestId(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw new ValidationError('requestId must be a UUID');
+  }
+  return value;
+}
+
+function optionalSummary(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string') {
+    throw new ValidationError('summary must be a string');
+  }
+  const summary = value.trim();
+  if (summary.length > MAX_SUMMARY) {
+    throw new ValidationError(`summary exceeds ${MAX_SUMMARY} characters`);
+  }
+  return summary || null;
+}
+
+class FixCompletionService {
+  /**
+   * Mark the request complete and hand the ticket back to `review`.
+   *
+   * @param {number|string} ticketId
+   * @param {object} input
+   * @param {number|string} input.runtimeId the runtime completing the request
+   * @param {string} input.headSha the published commit
+   * @param {string} [input.requestId] the claimed request id (idempotency key)
+   * @param {string} [input.summary] optional note for the phase history
+   */
+  async complete(ticketId, input = {}) {
+    const id = positiveId(ticketId, 'ticketId');
+    const runtimeId = positiveId(input.runtimeId, 'runtimeId');
+    const sha = headSha(input.headSha);
+    const requestId = optionalRequestId(input.requestId);
+    const summary = optionalSummary(input.summary);
+    return transaction((client) =>
+      this.completeWithClient(client, id, runtimeId, sha, { requestId, summary }));
+  }
+
+  /**
+   * Caller-owned transaction path (the route uses `complete`, tests use this
+   * to assert the SQL without a pool). The caller locks the rows.
+   */
+  async completeWithClient(client, ticketId, runtimeId, sha, { requestId, summary } = {}) {
+    const request = await this.lockRequest(client, ticketId, requestId);
+
+    if (request.state === 'completed') {
+      // A retry after a lost response: the ticket already moved. Report the
+      // stored head, and refuse a different one instead of pretending the
+      // completion it asks for happened.
+      const stored = await this.storedHeadSha(client, ticketId);
+      if (stored && stored !== sha) {
+        throw new ConflictError(
+          `Fix request was already completed at ${stored}`);
+      }
+      return {
+        completed: true,
+        alreadyCompleted: true,
+        request,
+        ticketId,
+        headSha: stored || sha,
+      };
+    }
+    if (request.claimed_by == null || Number(request.claimed_by) !== runtimeId) {
+      throw new ForbiddenError('Fix request is not owned by this runtime');
+    }
+    if (!['claimed', 'fixing'].includes(request.state)) {
+      throw new ConflictError(`Fix request is ${request.state}, not completable`);
+    }
+
+    const ticketResult = await client.query(
+      `SELECT * FROM tickets
+        WHERE id = $1 AND deleted_at IS NULL
+        FOR UPDATE`,
+      [ticketId]
+    );
+    const ticket = ticketResult.rows[0];
+    if (!ticket) {
+      throw new NotFoundError('Ticket not found');
+    }
+    if (ticket.phase !== 'in_progress') {
+      throw new ConflictError(
+        `Ticket phase is ${ticket.phase || 'unset'}, expected in_progress`);
+    }
+
+    // The harness run records the head it published (fg-33 evidence). The
+    // latest run is authoritative even when its head is missing: if
+    // recordHarnessPublish failed (the D9 warning path) an older attempt's
+    // head must not leak into this completion. A blank head means "no
+    // evidence", not "evidence from the previous run".
+    const evidence = await client.query(
+      `SELECT head_sha FROM harness_runs
+        WHERE fix_request_id = $1
+          AND purpose = 'fix'
+        ORDER BY started_at DESC, attempt DESC
+        LIMIT 1`,
+      [request.id]
+    );
+    const latestHead = evidence.rows.length > 0 ? evidence.rows[0].head_sha : null;
+    const recorded = latestHead == null || String(latestHead).trim() === ''
+      ? null
+      : String(latestHead).trim().toLowerCase();
+    if (recorded && recorded !== sha) {
+      throw new ConflictError(
+        `headSha ${sha} does not match the published fix run head ${recorded}`);
+    }
+
+    const updated = await client.query(
+      `UPDATE ticket_fix_requests
+          SET state = 'completed',
+              lease_expires_at = NULL,
+              last_error = NULL,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [request.id]
+    );
+    if (updated.rows.length === 0) {
+      throw new ConflictError('Fix request is no longer completable');
+    }
+
+    await client.query(
+      `UPDATE tickets
+          SET review_state = 'awaiting_review',
+              reviewed_sha = $2,
+              updated_at = NOW()
+        WHERE id = $1`,
+      [ticketId, sha]
+    );
+
+    const transition = await PhaseService.applyTransition(client, ticket, 'review', {
+      actorType: 'agent',
+      actorId: String(runtimeId),
+      metadata: {
+        reason: 'fix_completed',
+        requestId: request.id,
+        headSha: sha,
+        ...(summary ? { summary } : {}),
+      },
+    });
+
+    return {
+      completed: true,
+      alreadyCompleted: false,
+      request: updated.rows[0],
+      ticketId,
+      headSha: sha,
+      fromPhase: transition.fromPhase,
+      toPhase: transition.toPhase,
+      status: transition.status,
+    };
+  }
+
+  async lockRequest(client, ticketId, requestId) {
+    if (requestId) {
+      const result = await client.query(
+        `SELECT * FROM ticket_fix_requests
+          WHERE id = $1 AND ticket_id = $2
+          FOR UPDATE`,
+        [requestId, ticketId]
+      );
+      if (result.rows.length === 0) {
+        throw new NotFoundError('Fix request not found for this ticket');
+      }
+      return result.rows[0];
+    }
+    // Only an active request can be completed without an id. Idempotent
+    // retries always send the id, so a completed row must never be picked
+    // here while an active one exists.
+    const result = await client.query(
+      `SELECT * FROM ticket_fix_requests
+        WHERE ticket_id = $1
+          AND state IN ('claimed', 'fixing')
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [ticketId]
+    );
+    if (result.rows.length === 0) {
+      throw new NotFoundError('No fix request to complete for this ticket');
+    }
+    return result.rows[0];
+  }
+
+  async storedHeadSha(client, ticketId) {
+    const result = await client.query(
+      `SELECT reviewed_sha FROM tickets
+        WHERE id = $1 AND deleted_at IS NULL`,
+      [ticketId]
+    );
+    if (result.rows.length === 0) {
+      throw new NotFoundError('Ticket not found');
+    }
+    const value = result.rows[0].reviewed_sha;
+    return typeof value === 'string' && value.trim() !== ''
+      ? value.trim().toLowerCase()
+      : null;
+  }
+}
+
+const service = new FixCompletionService();
+module.exports = service;
+module.exports.FixCompletionService = FixCompletionService;

@@ -419,8 +419,9 @@ throw. A blank SHA is not a publication, so the processor fails the run.
 
 A publish that succeeded is never downgraded: if `finishRun(succeeded)` fails
 after the push, the processor returns `DONE` with a warning (the run is
-retried once, and fg-33's finish is idempotent). fg-32d2 must retry
-`completeFix` when it sees that warning, so completion is not lost.
+retried once, and fg-33's finish is idempotent). Completion is independent of
+that warning: `FixWorker` always calls `fix/complete`, and a failed call is
+retained in memory and retried before the next queue poll (fg-32d2a).
 
 ### Fix prompt
 
@@ -435,6 +436,41 @@ retried once, and fg-33's finish is idempotent). fg-32d2 must retry
 - previous diff summary;
 - constraints: fix only the findings, no unrelated refactors, add regression tests, run verification, no commit/push/merge;
 - final response: map each finding id to the change made, tests run, residual risks.
+
+### Completion (`fix/complete`, fg-32d2a)
+
+`POST /tickets/:id/fix/complete` is the only path that moves a fixed ticket
+`in_progress -> review`. Body: `{ requestId, headSha, summary? }`.
+
+One transaction, owned by `FixCompletionService`:
+
+1. lock the request by id (or the newest active one) and the ticket;
+2. an active request must be owned by the calling runtime, otherwise 403;
+3. a request already `completed` returns `alreadyCompleted` and writes
+   nothing — the agent's request id is the idempotency key, so a lost response
+   is safe to retry. The response reports the stored `tickets.reviewed_sha`,
+   and a retry that asks for a different head is a `409` instead of a
+   misleading success;
+4. `ticket_fix_requests.state='completed'`, lease cleared;
+5. `tickets.review_state='awaiting_review'`, `reviewed_sha=<headSha>`;
+6. phase `in_progress -> review` through `PhaseService.applyTransition`,
+   which writes the ticket row and the phase-history row in the same
+   transaction (it refuses to enter `in_progress`, which keeps the readiness
+   gate in `PhaseService.transition`).
+
+The **latest** fix run for the request is the evidence, even when its head is
+missing: a current run whose `recordHarnessPublish` failed (the D9 warning
+path) has a null head, and an older attempt's head must not leak into this
+completion. A recorded head that differs from the agent's SHA is a `409`; a
+null/blank head is "no evidence" and accepts the agent's SHA.
+
+The agent retries a 5xx/network failure each poll cycle and drops a `4xx`
+permanently (a `409` cannot start succeeding by itself). Pending completions
+survive a worker rebuild (provider refresh) in memory; a process restart is
+still lost, so durable recovery from the latest run is deferred (D14).
+fg-32d2b must supersede a pending completion for the same request when a new
+attempt starts, so an older attempt's head cannot complete first. The in-process "completed" guard is removed because a
+successful completion takes the ticket out of the queue (D10).
 
 ## Reviewer changes
 
