@@ -52,3 +52,4 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-11-29 | `602b625` (PR #290) | Backend 175 suites / 2206 tests; frontend 71 files / 621 tests; contract 39 | FR1/FR2/NFR1 pass: base64 decode with ref, 404/directory null, traversal rejection, segment encoding |
+| 2026-11-29 | `20723c7` | Forgejo 9.0.3 real-server integration 1/1 | Real contents smoke: `getFileContent` read the ticket-branch file, decoded base64 and returned its text. GitLab, the full worker run and live SSH remain `fg-57` D22. |
