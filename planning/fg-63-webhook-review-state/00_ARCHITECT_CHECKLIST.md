@@ -28,16 +28,6 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 `changes_requested` verdict cannot start the `fg-32` fix loop. This ticket closes
 `fg-57` **D10** with a signed, idempotent webhook receiver.
 
-## Ownership boundaries
-
-- `fg-32` owns `tickets.review_state`, fix requests and the review-to-fix
-  transition. Webhooks call its services; they never write those columns.
-- `fg-36` owns ticket status/phase changes and the merge lifecycle. Webhooks
-  update `tickets.pr_state` only.
-- `fg-57` owns the provider contract; this ticket adds optional webhook methods
-  to it.
-- `fg-62` owns the owner/super-admin Git read gate; the secret routes reuse it.
-
 ## Readiness gate (before implementation)
 
 - [x] Problem, root cause and provider event flow are understood (`01`, `02`)
