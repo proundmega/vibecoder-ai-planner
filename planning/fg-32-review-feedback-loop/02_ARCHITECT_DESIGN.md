@@ -465,7 +465,8 @@ retained in memory and retried before the next queue poll (fg-32d2a).
 
 The queue row carries the reviewed attempt's evidence (D11): the
 `ticket_review_attempts.verification` JSONB linked by
-`ticket_fix_requests.attempt_id` supplies the verification results (with a
+`ticket_fix_requests.attempt_id` supplies the verification results (a separate
+`installs` array is prepended with an `install` phase, then `commands`), with a
 fallback to the latest terminal fix run's `verification.result` events when the
 attempt has none), and the diff summary comes from the terminal run whose
 `head_sha` is `fr.reviewed_sha` (build or fix), falling back to the latest fix
