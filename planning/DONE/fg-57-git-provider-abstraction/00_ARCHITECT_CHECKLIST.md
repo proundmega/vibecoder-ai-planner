@@ -96,7 +96,7 @@ deferred scope are owned by this document; `01`–`05` link here.
 | D19 | Agent backend-proxied Forgejo/Gitea review client (agent-side PR creation) | self | Functionality | fg-57f2b | done (#256) |
 | D20 | Permission-aware Git settings controls (hide connect/disconnect/branch/review actions the user cannot use) | review | UX | follow-up | open |
 | D21 | Agent SSH clone/push with a configured known-hosts file (transient `GIT_SSH` wrapper; `IdentitiesOnly=yes`, `StrictHostKeyChecking=yes`; refuse when no known-hosts file is configured) | review | Security | fg-57d2b | done (#275) |
-| D22 | Real disposable GitLab smoke and a full worker end-to-end run against a disposable self-hosted provider (the real Forgejo provider smoke is done; GitLab is fake-only and live SSH is not exercised) | self | Integration | operator follow-up | open |
+| D22 | Real disposable GitLab smoke, a real-provider contents/file-read smoke and a full worker end-to-end run against a disposable self-hosted provider (the real Forgejo provider smoke is done; GitLab is fake-only and live SSH is not exercised) | self | Integration | operator follow-up | open |
 
 ## Decisions needed from the user
 
