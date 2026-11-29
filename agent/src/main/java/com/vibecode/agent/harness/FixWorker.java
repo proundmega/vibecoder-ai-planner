@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -59,6 +60,12 @@ public final class FixWorker {
 
         default Environment create(Path repoDir, Path cacheRoot, ResolvedProfile profile)
             throws IOException {
+            // Compatibility path for factories that only implement the
+            // snapshot overload. Fail closed rather than silently dropping
+            // mTLS material.
+            if (profile != null && profile.mtls() != null) {
+                throw new IOException("environment factory does not support repo-profile mTLS");
+            }
             return create(repoDir, cacheRoot, profile == null ? null : profile.snapshot());
         }
     }
@@ -287,6 +294,11 @@ public final class FixWorker {
                     if (mtls == null) {
                         log.warn("Repo profile mTLS material is missing; "
                             + "skipping this fix cycle");
+                        return 0;
+                    }
+                    if (!mtlsHostsMatch(body, mtls)) {
+                        log.warn("Repo profile mTLS material hosts do not match the "
+                            + "profile; skipping this fix cycle");
                         return 0;
                     }
                 }
@@ -882,6 +894,22 @@ public final class FixWorker {
     }
 
     /**
+     * The material is scoped to exactly the hosts declared by the profile.
+     * An extra host would send the client certificate beyond the approved
+     * scope; a missing host would leave it without the certificate.
+     */
+    private static boolean mtlsHostsMatch(RepoProfile profile, EgressMtlsMaterial material) {
+        if (profile == null || profile.egress() == null || profile.egress().mtls() == null) {
+            return material == null;
+        }
+        if (material == null) {
+            return false;
+        }
+        return new HashSet<>(profile.egress().mtls().hosts())
+            .equals(new HashSet<>(material.hosts()));
+    }
+
+    /**
      * Prepare the profile against the planned workspace before claiming, so an
      * origin-CA/TLS mismatch or cache preparation failure leaves the request
      * queued instead of stranding a live lease.
@@ -890,6 +918,9 @@ public final class FixWorker {
         WorkspaceManager probe = workspaces.create();
         try {
             probe.setWorkspaceKey(String.valueOf(ticketId));
+            // The result is discarded: this pre-claim call exists only to run
+            // the same cache/origin-CA/TLS validations the real factory will
+            // run after the clone.
             SandboxConfig effective = sandboxConfig().withRepoProfile(
                 resolved.profile(), config.getProjectId(), resolved.snapshot().version(),
                 probe.plannedRepoDir(), probe.getCacheDir());
@@ -950,6 +981,19 @@ public final class FixWorker {
         RepoProfileSnapshot profile,
         EgressMtlsMaterial mtls
     ) throws IOException {
+        SandboxConfig effective = effectiveConfig(
+            base, projectId, repoDir, cacheRoot, profile, mtls);
+        return DockerEnvironment.open(runner, effective, repoDir, verification);
+    }
+
+    static SandboxConfig effectiveConfig(
+        SandboxConfig base,
+        String projectId,
+        Path repoDir,
+        Path cacheRoot,
+        RepoProfileSnapshot profile,
+        EgressMtlsMaterial mtls
+    ) {
         SandboxConfig effective = base;
         if (profile != null) {
             effective = base.withRepoProfile(
@@ -958,7 +1002,7 @@ public final class FixWorker {
         if (mtls != null) {
             effective = effective.withEgressMtls(mtls);
         }
-        return DockerEnvironment.open(runner, effective, repoDir, verification);
+        return effective;
     }
 
     private static final class DockerEnvironment implements Environment {
