@@ -65,9 +65,9 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Auto-dispatch a fix on a human changes-requested review | yes through `fix_loop_mode` / never / auto only | Yes through `FixDispatchService`; `off` stays off and `manual`/`auto` may dispatch | Confirmed 2026-11-29 (operator review): mode-gated handoff |
-| 2 | Merge behaviour | record `pr_state` + notify / auto-complete ticket | Record and notify; `fg-36` owns status/phase changes | Confirmed 2026-11-29 (operator review): record only |
-| 3 | Secret provisioning | generate on connect / dedicated rotate endpoint / env secret | Dedicated owner/super-admin rotate endpoint, returned once | Confirmed 2026-11-29 (operator review): dedicated endpoint |
-| 4 | Provider scope | Forgejo/Gitea first / all three review providers | All three review-capable providers behind one receiver | Confirmed 2026-11-29 (operator review): all three |
-| 5 | GitHub App webhooks | include now / defer | Defer to D1; per-repo secrets cover the pilot | Confirmed 2026-11-29 (operator review): defer |
-| 6 | Lane budget for this planning PR | operator exception / trim docs | Treat the 8-file/400-line cap as implementation-only; the five implementation lanes are each within it | Confirmed 2026-11-29 (operator review): planning docs exempt; code lanes stay capped |
+| 1 | Auto-dispatch a fix on a human changes-requested review | yes through `fix_loop_mode` / never / auto only | Yes through `FixDispatchService`; `off` stays off and `manual`/`auto` may dispatch | Answered 2026-11-29 (operator): mode-gated handoff through `fix_loop_mode` |
+| 2 | Merge behaviour | record `pr_state` + notify / auto-complete ticket | Record and notify; `fg-36` owns status/phase changes | Answered 2026-11-29 (operator): record `pr_state` and notify only |
+| 3 | Secret provisioning | generate on connect / dedicated rotate endpoint / env secret | Dedicated owner/super-admin rotate endpoint, returned once | Answered 2026-11-29 (operator): dedicated rotate endpoint |
+| 4 | Provider scope | Forgejo/Gitea first / all three review providers | All three review-capable providers behind one receiver | Answered 2026-11-29 (operator): all three review providers |
+| 5 | GitHub App webhooks | include now / defer | Defer to D1; per-repo secrets cover the pilot | Answered 2026-11-29 (operator): defer GitHub App webhooks to D1 |
+| 6 | Lane budget for this planning PR | operator exception / trim docs | Treat the 8-file/400-line cap as implementation-only; the five implementation lanes are each within it | Answered 2026-11-29 (operator): planning docs exempt; the five code lanes stay capped |

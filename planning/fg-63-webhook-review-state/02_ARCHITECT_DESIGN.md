@@ -268,8 +268,10 @@ the only status/phase change a webhook may cause.
 
 - `NotificationService.createForGitEvent` inserts one `git_review` row per
   project-audience recipient (`recipientsForProject`: owner + `AGENT_READ`).
-- Payload: `{ provider, reviewUrl, state, action }`; no reviewer identity,
-  email, raw body or secret.
+- Payload: `{ provider, reviewUrl, state, action, reason }`; `reason` is
+  `null`/absent for an applied handoff and one of `fix_loop_off`,
+  `missing_review_head`, `ticket_not_in_review` or `review_base_moved` for an
+  ignored one. No reviewer identity, email, raw body or secret.
 - The notification insert uses the same transaction/client as the `pr_state`
   update or the fix handoff. A notification failure rolls the state/fix change
   back, marks the delivery `failed`, and returns 500; the provider retry sees
