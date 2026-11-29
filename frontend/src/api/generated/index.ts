@@ -22,6 +22,7 @@ export { AuthService } from './services/AuthService';
 export { BillingService } from './services/BillingService';
 export { CredentialsService } from './services/CredentialsService';
 export { CspService } from './services/CspService';
+export { GitService } from './services/GitService';
 export { GitHubService } from './services/GitHubService';
 export { HarnessService } from './services/HarnessService';
 export { MemoryService } from './services/MemoryService';

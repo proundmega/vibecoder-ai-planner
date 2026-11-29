@@ -1,0 +1,256 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+import type { NumericId } from '../models/NumericId';
+import type { CancelablePromise } from '../core/CancelablePromise';
+import { OpenAPI } from '../core/OpenAPI';
+import { request as __request } from '../core/request';
+export class GitService {
+    /**
+     * List Git providers and their capabilities
+     * @returns any Providers with capability flags and registration state
+     * @throws ApiError
+     */
+    public static getGitProviders(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/providers',
+        });
+    }
+    /**
+     * List repository connections for a project
+     * @param projectId
+     * @returns any Repository connections
+     * @throws ApiError
+     */
+    public static getGitRepos(
+        projectId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repos',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * Get repository connection status
+     * @param projectId
+     * @param provider
+     * @returns any Repository status or null
+     * @throws ApiError
+     */
+    public static getGitRepo(
+        projectId: NumericId,
+        provider?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repo',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'provider': provider,
+            },
+        });
+    }
+    /**
+     * Disconnect a repository (optionally scoped to one provider)
+     * @param projectId
+     * @param provider
+     * @returns any Repository disconnected
+     * @throws ApiError
+     */
+    public static deleteGitRepo(
+        projectId: NumericId,
+        provider?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/git/{projectId}/repo',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'provider': provider,
+            },
+        });
+    }
+    /**
+     * Get the provider-scoped repository credential for the agent
+     * @param projectId
+     * @returns any Provider, clone URL, auth mode and credential (or SSH key)
+     * @throws ApiError
+     */
+    public static getGitRepoAgent(
+        projectId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repo/agent',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * Mint or return the provider-scoped Git credential for the agent
+     * @param projectId
+     * @param provider Select one connected provider; defaults to the newest active repo
+     * @param requestBody
+     * @returns any Token, mode, expiry and provider
+     * @throws ApiError
+     */
+    public static postGitToken(
+        projectId: NumericId,
+        provider?: string,
+        requestBody?: {
+            operation?: string;
+            /**
+             * Optional repo binding checked against the connected repo
+             */
+            repo?: string;
+            forceRefresh?: boolean;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/token',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'provider': provider,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `The repository uses SSH and cannot return a bearer token`,
+                404: `No repository connected to this project`,
+            },
+        });
+    }
+    /**
+     * Connect a repository using any registered provider
+     * @param projectId
+     * @param requestBody
+     * @returns any Repository connected
+     * @throws ApiError
+     */
+    public static postGitRepoConnect(
+        projectId: NumericId,
+        requestBody?: {
+            provider?: string;
+            repoUrl: string;
+            baseUrl?: string;
+            authMode?: string;
+            token?: string;
+            /**
+             * GitHub-compatible alias for token
+             */
+            accessToken?: string;
+            sshKey?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/repo/connect',
+            path: {
+                'projectId': projectId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+        });
+    }
+    /**
+     * List ticket branches for a project
+     * @returns any Branch names
+     * @throws ApiError
+     */
+    public static getGitBranches(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/branches',
+        });
+    }
+    /**
+     * List open review requests for a project
+     * @returns any Review requests
+     * @throws ApiError
+     */
+    public static getGitReviews(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/reviews',
+        });
+    }
+    /**
+     * Create the ticket branch through the connected provider
+     * @returns any Branch created
+     * @throws ApiError
+     */
+    public static postGitBranch(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/branch',
+        });
+    }
+    /**
+     * Delete the ticket branch
+     * @returns any Branch deleted
+     * @throws ApiError
+     */
+    public static deleteGitBranch(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/git/{ticketId}/branch',
+        });
+    }
+    /**
+     * Create or reuse the ticket review request
+     * Agents pass the pushed headBranch (and optional baseBranch); humans may omit them to use the ticket branch.
+     * @param ticketId
+     * @param requestBody
+     * @returns any Review request created or reused (or branch + SHA for branch-only providers)
+     * @throws ApiError
+     */
+    public static postGitReview(
+        ticketId: NumericId,
+        requestBody?: {
+            provider?: string;
+            description?: string;
+            /**
+             * Branch the agent pushed
+             */
+            headBranch?: string;
+            /**
+             * Branch the review targets
+             */
+            baseBranch?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+        });
+    }
+    /**
+     * Read the ticket review diff
+     * @returns any Review files
+     * @throws ApiError
+     */
+    public static getGitReviewDiff(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{ticketId}/review/diff',
+        });
+    }
+}

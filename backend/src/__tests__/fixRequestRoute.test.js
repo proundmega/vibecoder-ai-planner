@@ -257,6 +257,32 @@ describe('POST /tickets/:id/review/request-changes (fg-32a)', () => {
       escalated: true,
       reason: 'max_rounds',
       round: 3,
+      idempotent: false,
+    });
+  });
+
+  it('marks the retry of a committed escalation as idempotent', async () => {
+    FixRequestService.createOrEnsure.mockResolvedValue({
+      request: null,
+      created: false,
+      escalated: true,
+      idempotent: true,
+      reason: 'max_rounds',
+      round: 2,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/review/request-changes')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ attempt_id: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toEqual({
+      escalated: true,
+      reason: 'max_rounds',
+      round: 2,
+      idempotent: true,
     });
   });
 });

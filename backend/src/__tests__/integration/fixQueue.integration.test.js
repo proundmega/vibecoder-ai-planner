@@ -594,13 +594,19 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
         lease_expires_at: null,
         next_attempt_at: null,
       });
+      // The two escalation rows share the transaction timestamp, so compare
+      // the transitions as a set rather than relying on row order.
       const history = await global.db.query(
         `SELECT from_phase, to_phase FROM ticket_phases
-          WHERE ticket_id = $1 ORDER BY created_at`,
+          WHERE ticket_id = $1`,
         [fixture.ticketId]
       );
-      expect(history.rows.map(row => `${row.from_phase}->${row.to_phase}`))
-        .toEqual(['review->in_progress', 'in_progress->review', 'review->human_approval']);
+      expect(history.rows.map(row => `${row.from_phase}->${row.to_phase}`).sort())
+        .toEqual([
+          'in_progress->review',
+          'review->human_approval',
+          'review->in_progress',
+        ].sort());
 
       const retry = await FixEscalationService.escalate(fixture.ticketId, {
         reason: 'no progress',

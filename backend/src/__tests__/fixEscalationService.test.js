@@ -9,6 +9,7 @@ const { NotFoundError, ConflictError } = require('../errors/HttpError');
 
 const TICKET_ID = 42;
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
+const ACTIVE_ID = '33333333-3333-4333-8333-333333333333';
 
 function ticketRow(overrides = {}) {
   return { id: TICKET_ID, phase: 'review', status: 'review', ...overrides };
@@ -166,9 +167,11 @@ describe('FixEscalationService (fg-32d1)', () => {
       .toEqual([['in_progress', 'review'], ['review', 'human_approval']]);
   });
 
-  it('leaves a completed or failed request untouched', async () => {
+  it('ignores a stale request id but still stops the active request', async () => {
     const { client, calls } = fakeClient({
+      ticket: ticketRow({ phase: 'in_progress', status: 'in_progress' }),
       request: requestRow({ state: 'completed' }),
+      activeRequest: requestRow({ id: ACTIVE_ID, state: 'queued' }),
     });
     useClient(client);
 
@@ -176,7 +179,27 @@ describe('FixEscalationService (fg-32d1)', () => {
       requestId: REQUEST_ID,
     });
 
-    expect(result.escalated).toBe(true);
+    expect(result).toMatchObject({
+      escalated: true,
+      requestId: ACTIVE_ID,
+    });
+    const updates = calls.filter((call) =>
+      call.sql.includes('UPDATE ticket_fix_requests'));
+    expect(updates).toHaveLength(1);
+    expect(updates[0].params).toEqual([ACTIVE_ID]);
+  });
+
+  it('leaves a stale request id untouched when the ticket has no active fix', async () => {
+    const { client, calls } = fakeClient({
+      request: requestRow({ state: 'failed' }),
+    });
+    useClient(client);
+
+    const result = await new FixEscalationService().escalate(TICKET_ID, {
+      requestId: REQUEST_ID,
+    });
+
+    expect(result).toMatchObject({ escalated: true, requestId: null });
     expect(calls.some((call) =>
       call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
   });

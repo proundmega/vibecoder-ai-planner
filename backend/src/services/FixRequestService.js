@@ -198,15 +198,9 @@ class FixRequestService {
       throw new ValidationError('source must be human for a manual fix request');
     }
 
-    const ticketResult = await client.query(
-      'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
-      [id]
-    );
-    if (ticketResult.rows.length === 0) {
-      throw new NotFoundError('Ticket not found');
-    }
-    const ticket = ticketResult.rows[0];
-
+    // Idempotent retries win before any lock: a request row is unique by
+    // attempt, so a concurrent creator either already exists or loses the
+    // unique insert.
     if (attemptId) {
       const existing = await client.query(
         'SELECT * FROM ticket_fix_requests WHERE attempt_id = $1 AND ticket_id = $2',
@@ -215,26 +209,20 @@ class FixRequestService {
       if (existing.rows[0]) {
         return { request: existing.rows[0], created: false };
       }
-    } else {
-      const active = await this.findActive(client, id);
-      if (active) {
-        return { request: active, created: false };
-      }
     }
 
-    const resolved = attemptId
-      ? await this.resolveFromAttempt(client, id, attemptId)
-      : await this.resolveManual(client, ticket);
-    if (ticket.status !== 'review') {
-      throw new ConflictError('Ticket must be in review before a fix request');
-    }
-
+    // FR9: decide the cap before locking the ticket so the escalation can
+    // lock the active request first (request -> ticket, matching
+    // claim/complete/fail). Locking the ticket here and only then looking for
+    // a request would invert against a concurrent claim on a review ticket.
+    let resolvedAttempt = null;
     if (attemptId) {
+      resolvedAttempt = await this.resolveFromAttempt(client, id, attemptId);
       const maxRounds = maxRoundsValue();
-      // FR9: round 0 is the initial review, so the attempt round is the number
-      // of fixes already requested. Round 1 is the first fix, round 2 the
+      // Round 0 is the initial review, so the attempt round is the number of
+      // fixes already requested. Round 1 is the first fix, round 2 the
       // second; `round >= maxRounds` is the request that would exceed the cap.
-      if (resolved.round >= maxRounds) {
+      if (resolvedAttempt.round >= maxRounds) {
         if (await this.hasRoundsEscalation(client, id, attemptId)) {
           // The escalation committed but the reviewer did not see the
           // response: retrying the same attempt is the same escalation.
@@ -244,7 +232,7 @@ class FixRequestService {
             escalated: true,
             idempotent: true,
             reason: 'max_rounds',
-            round: resolved.round,
+            round: resolvedAttempt.round,
           };
         }
         // Escalate instead of creating another request; a manual (human)
@@ -253,20 +241,44 @@ class FixRequestService {
         // Required lazily: PhaseService -> FixRequestService -> escalation ->
         // PhaseService would otherwise capture a partially initialized module.
         const FixEscalationService = require('./FixEscalationService');
-        await FixEscalationService.escalateWithClient(client, ticket, {
+        await FixEscalationService.escalateWithClient(client, id, {
           reason: 'max_rounds',
           actorType: 'agent',
           actorId: options.actorId == null ? null : String(options.actorId),
-          details: { round: resolved.round, maxRounds, attemptId },
+          details: { round: resolvedAttempt.round, maxRounds, attemptId },
         });
         return {
           request: null,
           created: false,
           escalated: true,
           reason: 'max_rounds',
-          round: resolved.round,
+          round: resolvedAttempt.round,
         };
       }
+    }
+
+    const ticketResult = await client.query(
+      'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+      [id]
+    );
+    if (ticketResult.rows.length === 0) {
+      throw new NotFoundError('Ticket not found');
+    }
+    const ticket = ticketResult.rows[0];
+
+    if (!attemptId) {
+      const active = await this.findActive(client, id);
+      if (active) {
+        return { request: active, created: false };
+      }
+    }
+
+    const resolved = resolvedAttempt
+      || (attemptId
+        ? await this.resolveFromAttempt(client, id, attemptId)
+        : await this.resolveManual(client, ticket));
+    if (ticket.status !== 'review') {
+      throw new ConflictError('Ticket must be in review before a fix request');
     }
 
     if (ticket.phase !== 'review') {

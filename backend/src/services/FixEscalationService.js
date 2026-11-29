@@ -53,15 +53,33 @@ class FixEscalationService {
     // Lock order matches claim/complete/fail: request first, then the ticket.
     // A human `fix/escalate` often omits the request id (no API exposes it),
     // so resolve the active request here instead of leaving it claimable in a
-    // non-executing ticket.
+    // non-executing ticket. A stale explicit id (completed/failed) does not
+    // excuse skipping the active request: it is ignored for marking, but the
+    // ticket's active request is still stopped.
     let request = null;
     if (requestId != null) {
-      request = (await client.query(
+      const explicit = (await client.query(
         'SELECT * FROM ticket_fix_requests WHERE id = $1 FOR UPDATE',
         [requestId]
       )).rows[0] || null;
-      if (!request) {
+      if (!explicit) {
         throw new NotFoundError('Fix request not found for this ticket');
+      }
+      if (ticketId != null && Number(explicit.ticket_id) !== Number(ticketId)) {
+        throw new NotFoundError('Fix request not found for this ticket');
+      }
+      if (ACTIVE_STATES.includes(explicit.state)) {
+        request = explicit;
+      } else {
+        request = (await client.query(
+          `SELECT * FROM ticket_fix_requests
+            WHERE ticket_id = $1
+              AND state = ANY($2::text[])
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE`,
+          [ticketId, ACTIVE_STATES]
+        )).rows[0] || null;
       }
     } else if (ticketId != null) {
       request = (await client.query(

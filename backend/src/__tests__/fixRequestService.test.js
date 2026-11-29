@@ -91,6 +91,9 @@ function fakeClient(overrides = {}) {
       if (sql.includes('UPDATE tickets')) {
         return { rows: [state.ticket] };
       }
+      if (sql.includes('UPDATE ticket_fix_requests')) {
+        return { rows: state.active };
+      }
       if (sql.includes('INSERT INTO ticket_phases')) {
         return { rows: [] };
       }
@@ -578,6 +581,26 @@ describe('FixRequestService round cap (fg-32d1)', () => {
       client, TICKET_ID, { attemptId: ATTEMPT_ID });
 
     expect(result.created).toBe(true);
+  });
+
+  it('locks the active request before the ticket on the cap path', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client, state } = fakeClient({
+      attempt: attempt({ round: 2 }),
+      active: [fixRequest({ state: 'queued' })],
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({ escalated: true, reason: 'max_rounds' });
+    const requestLock = state.queries.findIndex((query) =>
+      query.sql.includes('FROM ticket_fix_requests') && query.sql.includes('state = ANY'));
+    const ticketLock = state.queries.findIndex((query) =>
+      query.sql.includes('FROM tickets') && query.sql.includes('FOR UPDATE'));
+    expect(requestLock).toBeGreaterThanOrEqual(0);
+    expect(ticketLock).toBeGreaterThan(requestLock);
   });
 
   it('treats an idempotent retry after escalation as the same escalation', async () => {

@@ -85,6 +85,7 @@ router.post(
             escalated: true,
             reason: result.reason,
             round: result.round,
+            idempotent: result.idempotent === true,
           },
         });
       }

@@ -514,7 +514,7 @@ export class TicketsService {
         ticketId: NumericId,
         requestBody?: {
             toPhase: string;
-            actorType?: 'human' | 'agent' | 'system';
+            actorType?: 'human' | 'agent';
             metadata?: Record<string, any>;
         },
     ): CancelablePromise<any> {
@@ -549,6 +549,37 @@ export class TicketsService {
             errors: {
                 400: `No PR linked or invalid URL`,
                 404: `Ticket not found`,
+            },
+        });
+    }
+    /**
+     * Escalate a stuck fix to a human
+     * Phase-aware escalation (fg-32d1, FR9). Reviewer agents and human members may call it. It marks the ticket and its active fix request escalated; a ticket already in `human_approval` is an idempotent no-op.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Escalated, or an idempotent no-op
+     * @throws ApiError
+     */
+    public static postTicketsFixEscalate(
+        ticketId: NumericId,
+        requestBody?: {
+            reason?: string;
+            requestId?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/fix/escalate',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or fix request not found`,
+                409: `The current phase cannot be escalated`,
             },
         });
     }
