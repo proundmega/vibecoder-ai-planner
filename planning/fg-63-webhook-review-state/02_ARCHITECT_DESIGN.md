@@ -118,7 +118,14 @@ The service gains `createForGitEvent`. Payload carries
 - `GET /git/:projectId/repo/:provider/webhook` (same gate): return
   `{ configured, webhookUrl, provider, createdAt }`, never the secret.
 - Both routes use `requireProjectAccess`; `PROJECT_MANAGE_MEMBERS` alone is not
-  enough for these Git reads/secret operations (matching `fg-62`).
+  enough for these Git reads/secret operations (matching `fg-62`). The service
+  `rotateWebhookSecret` also fetches the project for a direct 404;
+  `getWebhookInfo` relies on the route's project check and does not duplicate
+  that query.
+- A2 derives the fallback URL with `req.protocol`/`req.get('host')` under the
+  configured `TRUST_PROXY` policy (the same policy as the rest of the API);
+  `GIT_WEBHOOK_BASE_URL` wins when set. Do not trust arbitrary
+  `X-Forwarded-*` headers without that policy.
 - The receiver path also carries `:provider`, so it resolves the exact row and
   never falls back to `getRepo`'s newest-active default. Unknown/`local`
   provider returns 401.

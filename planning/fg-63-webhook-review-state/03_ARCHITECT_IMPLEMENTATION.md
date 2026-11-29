@@ -30,9 +30,9 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 
 | File | Action | Phase | Change |
 |---|---|---|---|
-| `backend/src/migrations/069_git_webhooks.sql` | CREATE | A | Secret columns, delivery table, `git_review` notification type |
-| `backend/src/migrations/069_git_webhooks_rollback.sql` | CREATE | A | Drop the table/columns; keep the extended notification check |
-| `backend/src/migrations/apply.js` | MODIFY | A | Register 069 |
+| `backend/src/migrations/069_git_webhooks.sql` | CREATE | A1 | Secret columns, delivery table, `git_review` notification type |
+| `backend/src/migrations/069_git_webhooks_rollback.sql` | CREATE | A1 | Drop the table/columns; keep the extended notification check |
+| `backend/src/migrations/apply.js` | MODIFY | A1 | Register 069 |
 | `backend/src/services/GitProjectService.js` | MODIFY | A1 | `rotateWebhookSecret`, `getWebhookInfo` for an explicit provider, URL derivation |
 | `backend/src/controllers/gitController.js` | MODIFY | A2/B2 | Secret/read handlers and the receiver handler |
 | `backend/src/api/git.js` | MODIFY | A2/B2 | Owner `/:provider` routes plus the public receiver route |
@@ -52,7 +52,7 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | `README.md` | MODIFY | B2 | Backend env table entries |
 | `backend/src/utils/envValidation.js` | MODIFY | B2 | Validate the boolean and URL env values |
 | `backend/src/services/NotificationService.js` | MODIFY | C | `git_review` type and `createForGitEvent` |
-| `backend/src/__tests__/gitWebhookMigrations.test.js` | CREATE | A1/C | Table/columns, notification check and non-destructive rollback |
+| `backend/src/__tests__/integration/gitWebhookMigration.test.js` | CREATE | A1/C | Real-DB apply: columns/table/unique, git_review row, rollback keeps row/check |
 
 ## Verification matrix (canonical)
 
@@ -65,7 +65,7 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | FR5 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | `pr_state` open/draft/close/merge mapping; status/phase/review_state unchanged; separate from the changes-requested handoff | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR6 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | changes-requested calls the fix services under manual/auto; `off` no request; approval/comment no request; review commit used when the PR head advanced; handoff makes no provider call; notification failure rolls back and retry succeeds; status/phase/review_state change only here | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR7 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | merge/close/changes-requested create one project-audience `git_review` notification with no secret/payload; ignored handoffs still notify once and assert `payload.reason`; no state/fix write | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
-| FR8 | Backend/migration | `backend/src/__tests__/gitWebhookMigrations.test.js`, `gitWebhooks.test.js` | delivery fields/outcomes; no raw-body column; unique `(repo_id, delivery_id)`; duplicate adds no row | `cd backend && npx jest src/__tests__/gitWebhookMigrations.test.js src/__tests__/gitWebhooks.test.js` |
+| FR8 | Backend/migration | `backend/src/__tests__/integration/gitWebhookMigration.test.js`, `gitWebhooks.test.js` | real-DB apply: delivery fields/outcomes, no raw-body column, unique `(repo_id, delivery_id)`; rollback drops table/columns while keeping the `git_review` row/check | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
 | NFR1 | Backend route | `backend/src/__tests__/gitWebhooks.test.js` | 1 MiB+ body 413 before parse; bad signature never parses/applies; constant-time helper used; malformed JSON only after verification | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | NFR2 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | older non-terminal ignored; newer terminal merge/close wins; duplicate id idempotent; body-hash fallback | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | NFR3 | Backend unit | `backend/src/__tests__/gitWebhooks.test.js` | no provider fetch on either path; missing/undecryptable secret 401; DB failure 500 without partial writes | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
@@ -75,7 +75,8 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 
 ```bash
 node planning/check-planning.js
-cd backend && npx jest src/__tests__/gitWebhookMigrations.test.js src/__tests__/gitWebhooks.test.js
+cd backend && npx jest src/__tests__/gitWebhooks.test.js
+cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand
 cd backend && npx jest src/__tests__/gitWebhookRoutes.test.js
 cd backend && npm test
 cd backend && npm run lint
@@ -95,6 +96,7 @@ Forgejo smoke. The full backend suite runs at the end of every phase.
 | 2 | reviewer | Non-blocking: (1) ignored changes-requested notifications were underspecified; (2) delivery-id fallback wording differed between 01/02; (3) Forgejo/Gitea reviewed-SHA field was described as `review.commit_id`; (4) the verification block omitted `gitWebhookForgejo.test.js`; (5) decisions 1–6 were still proposed. | 1. Ignored `fix_loop_off`/`missing_review_head`/`ticket_not_in_review` paths now notify once with the reason and are tested. 2. Both documents use `sha256(rawBody)` only. 3. Forgejo/Gitea use the top-level `commit_id`; B1b/D9 lock it. 4. The Forgejo test is in the command block. 5. Decisions 1–6 were marked confirmed without an explicit operator answer; reverted to Proposed pending answers. | this PR (#299) |
 | 3 | reviewer | Blocking process: decisions 1–6 were marked confirmed without an explicit operator answer; the docs-only lane exemption (decision 6) needs the operator’s actual answer. Non-blocking: notification reason payload was undefined; PR line count was stale. | 1. The operator answered all six decisions through the session questionnaire; the exact selections are quoted in `00` → Operator answer record, and decision 6 records the docs-only exemption. 2. `reason` added to the notification payload and the FR7 test asserts it. 3. The PR body line count is refreshed to the final diff. | this PR (#299) |
 | 4 | reviewer | Blocking process: the plan claimed explicit answers without quoting them, so the decisions were not auditable. Non-blocking: FR7’s notification wording omitted `reason`. | 1. `00` now quotes the operator’s six selections in the Operator answer record and the Answer column. 2. FR7 now names `reason` alongside provider, URL and state/action. | this PR (#299) |
+| 5 | reviewer | A1 blocking: the migration test only read SQL text instead of applying/rolling back on a real database; the A1 review was not recorded. Non-blocking: phase labels still said A; `getWebhookInfo` project asymmetry; A2 URL derivation must use the trusted-proxy policy. | 1. Replaced the text test with a real-PG integration test that applies 068, asserts the columns/table/unique constraint, inserts a `git_review` row, runs the rollback and asserts the row/check survive while the table/columns are gone. 2. This round records the A1 review. 3. Migration/apply rows now say A1. 4. The asymmetry and trusted-proxy rule are documented in `02`. | this PR (#303) |
 
 Non-blocking review items are addressed in `01`/`02`: malformed-body behaviour
 is one rule (400 + `failed`, no ticket), conflict classification is explicit,
@@ -108,4 +110,4 @@ documented.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `cdf50d56` | Backend unit 179 suites / 2284 tests; integration 25 suites / 211 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service and migration/service tests pass; a disposable-PG rollback kept the `git_review` row while dropping the table/columns. A2 routes are next. |
+| 2026-11-29 | `cdf50d56` | Backend unit 178 suites / 2280 tests; integration 26 suites / 213 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |

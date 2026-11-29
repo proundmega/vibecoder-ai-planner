@@ -43,7 +43,7 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
 | Implementation completed | A1 `cdf50d56`; A2 next | ☐ |
-| Verification results | `03` → Results (A1: 179/2284 unit, 25/211 integration) | ☑ |
+| Verification results | `03` → Results (A1: 178/2280 unit, 26/213 integration) | ☑ |
 
 ## Deferred register (canonical)
 
