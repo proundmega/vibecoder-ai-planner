@@ -2,9 +2,15 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useGit } from '@/composables/useGit'
+import { fetchProjectById } from '@/api/projects'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const projectId = String(route.params.id)
+const auth = useAuthStore()
+const project = ref(null)
+const accessLoading = ref(true)
+const accessError = ref('')
 
 const {
   repos, registeredProviders, activeProvider, activeRepo, activeCapabilities,
@@ -16,6 +22,16 @@ const {
 const branchTicketId = ref('')
 const reviewTicketId = ref('')
 const reviewDescription = ref('')
+
+const canReadGit = computed(() => {
+  const user = auth.user.value
+  if (!user) return false
+  if (auth.isSuperAdmin()) return true
+  return Boolean(project.value?.ownerId
+    && String(project.value.ownerId) === String(user.id))
+})
+const pageLoading = computed(() => accessLoading.value || loading.value)
+const pageError = computed(() => accessError.value || error.value)
 
 const repoPlaceholder = computed(() => {
   if (form.provider === 'github') return 'https://github.com/owner/repo'
@@ -34,14 +50,32 @@ const branchOnly = computed(() => {
   return false
 })
 
-onMounted(load)
+async function loadAccess() {
+  accessLoading.value = true
+  accessError.value = ''
+  try {
+    project.value = await fetchProjectById(projectId)
+    if (!project.value) {
+      accessError.value = 'Failed to load project access'
+      return
+    }
+    if (canReadGit.value) await load()
+  } finally {
+    accessLoading.value = false
+  }
+}
+
+onMounted(loadAccess)
 </script>
 
 <template>
   <div class="git-connections">
-    <div v-if="loading" class="loading">Loading Git status...</div>
-    <div v-else-if="error" class="error">
-      <p>{{ error }}</p>
+    <div v-if="pageLoading" class="loading">Loading Git status...</div>
+    <div v-else-if="pageError" class="error">
+      <p>{{ pageError }}</p>
+    </div>
+    <div v-else-if="!canReadGit" class="empty-state">
+      <p>Only the project owner or a super admin can view Git settings.</p>
     </div>
     <div v-else>
       <h1>Git Connections</h1>
