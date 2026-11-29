@@ -1148,12 +1148,14 @@ class HarnessTicketProcessorTest {
 
     @Test
     void happyPathPromptsVerifiesPublishesAndSetsReview() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
         processor.processTicket(ticket());
 
         verify(harness).start(tempDir);
         verify(harness).sendPrompt(eq("ses_test"), contains("Add filtering"));
         verify(verificationRunner).run(eq(tempDir), eq(List.of("npm test")), any());
         verify(workspace).stageFreshDiff();
+        verify(workspace).setPublishOwner("7", 1);
         verify(workspace).commitAndPushStaged("feat: Add filtering", "vibecode/ticket-1-add-filtering");
         verify(workspace).discardStaged();
         verify(gitHubService).createPullRequest(

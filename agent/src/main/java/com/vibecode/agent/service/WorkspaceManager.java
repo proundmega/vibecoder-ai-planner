@@ -118,6 +118,12 @@ public class WorkspaceManager {
     private String baseCommit;
     /** The committer identity the supervisor writes; only these commits are replaceable. */
     static final String AGENT_COMMIT_EMAIL = "agent@vibecode.ai";
+    /** Per-runtime ownership trailers (fg-32-d13). Attempt is audit metadata. */
+    static final String OWNER_TRAILER = "Vibecode-Agent-Id";
+    static final String ATTEMPT_TRAILER = "Vibecode-Agent-Attempt";
+
+    private String publishOwnerRuntimeId;
+    private int publishOwnerAttempt;
 
     private String guardedTree;
     private Path supervisorIndex;
@@ -201,6 +207,34 @@ public class WorkspaceManager {
             safeKey(workspaceKey);
         }
         this.workspaceKey = workspaceKey;
+    }
+
+    /**
+     * Record the runtime/attempt that authors commits published by this
+     * workspace (fg-32-d13).
+     *
+     * <p>Build commits carry {@code Vibecode-Agent-Id} and
+     * {@code Vibecode-Agent-Attempt} trailers. A diverged remote branch is only
+     * replaceable when every commit above the base belongs to this runtime;
+     * the attempt number is audit metadata, so a same-runtime retry can still
+     * replace its previous attempt. Without an owner, replacement fails closed
+     * and only a fast-forward (or a new branch) is allowed.</p>
+     */
+    public void setPublishOwner(String runtimeId, int attempt) {
+        if (runtimeId == null || runtimeId.isBlank()) {
+            this.publishOwnerRuntimeId = null;
+            this.publishOwnerAttempt = 0;
+            return;
+        }
+        String value = runtimeId.trim();
+        if (value.chars().anyMatch(ch -> Character.isWhitespace(ch) || Character.isISOControl(ch))) {
+            throw new IllegalArgumentException("runtimeId must not contain whitespace or control characters");
+        }
+        if (attempt < 1) {
+            throw new IllegalArgumentException("attempt must be positive");
+        }
+        this.publishOwnerRuntimeId = value;
+        this.publishOwnerAttempt = attempt;
     }
 
     private Path generateRepoDir() {
@@ -645,7 +679,8 @@ public class WorkspaceManager {
         runGit("config", "user.email", AGENT_COMMIT_EMAIL);
         runGit("config", "user.name", "Vibecode Agent");
         return runGitWithIndex(
-            "commit-tree", guardedTree, "-p", baseCommitOrHead(), "-m", message).strip();
+            "commit-tree", guardedTree, "-p", baseCommitOrHead(),
+            "-m", messageWithOwner(message)).strip();
     }
 
     private String commitAndPushInternal(
@@ -681,11 +716,12 @@ public class WorkspaceManager {
                 // staging time, so a mutated index or worktree cannot change
                 // the commit.
                 commitSha = runGitWithIndex(
-                    "commit-tree", guardedTree, "-p", baseCommitOrHead(), "-m", message).strip();
+                    "commit-tree", guardedTree, "-p", baseCommitOrHead(),
+                    "-m", messageWithOwner(message)).strip();
             } else {
                 // --no-verify is redundant with core.hooksPath=/dev/null, but
                 // keeps the invariant obvious if an option is ever removed.
-                runGit("commit", "--no-verify", "-m", message);
+                runGit("commit", "--no-verify", "-m", messageWithOwner(message));
                 commitSha = getCommitSha();
             }
 
@@ -733,10 +769,11 @@ public class WorkspaceManager {
      *
      * <p>A new branch is created without force. An existing branch is only
      * fast-forwarded, except when every commit it has on top of our base was
-     * authored and committed by this agent: that is a previous attempt of ours,
-     * which a retry may replace with a lease pinned to the head we just read.
-     * A human commit in that range aborts with {@code remote_head_moved} — the
-     * fresh lease read used before this change would have overwritten it.</p>
+     * published by this runtime (its ownership trailer): that is a previous
+     * attempt of ours, which a retry may replace with a lease pinned to the
+     * head we just read. A human or another runtime's commit in that range
+     * aborts with {@code remote_head_moved} — the fresh lease read used before
+     * this change would have overwritten it.</p>
      */
     private void publishBuildCommit(String commitSha, String branchName) throws IOException {
         String advertised = remoteBranchSha("origin", branchName);
@@ -754,10 +791,10 @@ public class WorkspaceManager {
             pushFastForwardOnce(commitSha, branchName);
             return;
         }
-        if (!isAgentOwnedSince(remote)) {
+        if (!isOwnedByThisRuntimeSince(remote)) {
             throw new IOException(
                 "remote_head_moved: " + branchName + " is at " + remote
-                    + " and contains commits this agent did not author; "
+                    + " and contains commits this runtime did not author; "
                     + "refusing to overwrite them");
         }
         pushWithLease(commitSha, branchName, remote);
@@ -768,31 +805,83 @@ public class WorkspaceManager {
     }
 
     /**
-     * True when every commit the remote has above our base carries the agent
-     * identity as author and committer. Ownership is a heuristic, not a
-     * security boundary: it only decides whether a retry may replace the
-     * branch or a human wins.
+     * True when every commit the remote has above our base carries this
+     * runtime's {@code Vibecode-Agent-Id} trailer and a valid attempt trailer.
+     *
+     * <p>Ownership is a heuristic, not a security boundary: it only decides
+     * whether a retry may replace the branch or a human wins. Unlike the old
+     * author-email check, another runtime's commit (including a stale agent)
+     * no longer counts, and a legacy commit without trailers fails closed.</p>
      */
-    private boolean isAgentOwnedSince(String remoteSha) throws IOException {
+    private boolean isOwnedByThisRuntimeSince(String remoteSha) throws IOException {
+        if (publishOwnerRuntimeId == null) {
+            return false;
+        }
         String output;
         try {
-            // Author and committer on separate lines; a human editing the
-            // branch changes at least one of them.
+            // Record separator after each body so multi-line commit messages
+            // stay separable without assuming a line is a whole commit.
             output = runGitCommand(
-                "log", "--format=%ae%n%ce", baseCommitOrHead() + ".." + remoteSha).strip();
+                "log", "--format=%B%x1e", baseCommitOrHead() + ".." + remoteSha);
         } catch (IOException error) {
             return false;
         }
-        if (output.isBlank()) {
-            return false;
-        }
-        for (String line : output.split("\\R")) {
-            // A missing identity is not evidence of ownership: fail closed.
-            if (line.isBlank() || !AGENT_COMMIT_EMAIL.equalsIgnoreCase(line.trim())) {
+        int commits = 0;
+        for (String body : output.split("\u001e")) {
+            if (body.isBlank()) {
+                continue;
+            }
+            commits++;
+            if (!hasOwnerTrailers(body)) {
                 return false;
             }
         }
-        return true;
+        return commits > 0;
+    }
+
+    private boolean hasOwnerTrailers(String body) {
+        String owner = null;
+        Integer attempt = null;
+        for (String line : body.split("\\R")) {
+            int colon = line.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String key = line.substring(0, colon).trim();
+            String value = line.substring(colon + 1).trim();
+            if (key.equalsIgnoreCase(OWNER_TRAILER)) {
+                if (owner != null && !owner.equals(value)) {
+                    return false;
+                }
+                owner = value;
+            } else if (key.equalsIgnoreCase(ATTEMPT_TRAILER)) {
+                Integer parsed = positiveInt(value);
+                if (parsed == null || (attempt != null && !attempt.equals(parsed))) {
+                    return false;
+                }
+                attempt = parsed;
+            }
+        }
+        return publishOwnerRuntimeId.equals(owner) && attempt != null;
+    }
+
+    private static Integer positiveInt(String value) {
+        try {
+            int parsed = Integer.parseInt(value);
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException error) {
+            return null;
+        }
+    }
+
+    private String messageWithOwner(String message) {
+        if (publishOwnerRuntimeId == null) {
+            return message;
+        }
+        String base = message == null ? "" : message.stripTrailing();
+        return base + "\n\n"
+            + OWNER_TRAILER + ": " + publishOwnerRuntimeId + "\n"
+            + ATTEMPT_TRAILER + ": " + publishOwnerAttempt;
     }
 
     /**

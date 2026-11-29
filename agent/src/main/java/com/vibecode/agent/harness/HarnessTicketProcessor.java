@@ -107,6 +107,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private volatile String startFailureReason;
     private volatile boolean recoveryDeferred;
     private volatile String currentRunId;
+    private volatile int currentAttempt = 1;
     private volatile boolean leaseLost;
     private volatile boolean published;
     private volatile String publishedHeadSha;
@@ -955,6 +956,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
 
             workspace = workspaceFactory.apply(gitService.repoName());
             workspace.setWorkspaceKey(String.valueOf(pickedUp.getId()));
+            workspace.setPublishOwner(config.getRuntimeId(), currentAttempt);
             activeStorageWorkspace = workspace;
             activeStorageTicketId = pickedUp.getId();
             if (currentRunId != null) {
@@ -2344,6 +2346,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
 
         FailureState state = failures.get(ticket.getId());
         int attempt = state == null ? 1 : Math.min(state.attempts + 1, maxAttempts);
+        currentAttempt = attempt;
 
         Map<String, Object> run;
         try {
