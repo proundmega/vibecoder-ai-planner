@@ -43,7 +43,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-57 | `DONE/fg-57-git-provider-abstraction` | Merged (#279) | Provider-neutral Git publishing for GitHub, Forgejo/Gitea, GitLab and local/SSH; generic `/git` routes and branch/SHA evidence; real Forgejo smoke passed, real GitLab/live SSH tracked in D22 | fg-35, fg-54 |
 | fg-60 | `DONE/fg-60-git-provider-pagination` | Merged (#287) | Bounded Forgejo/Gitea and GitLab branch/review pagination with capped loops and Forgejo page-2 duplicate reuse | fg-57 |
 | fg-61 | `DONE/fg-61-forgejo-file-content` | Merged (#290) | Forgejo/Gitea contents read for repo-profile detection with ref default and safe path encoding | fg-57 |
-| fg-62 | `fg-62-git-permission-ui` | In review (#294) | Owner/super-admin Git settings gate with an explicit notice for other users | fg-57 |
+| fg-62 | `DONE/fg-62-git-permission-ui` | Merged (#294) | Owner/super-admin Git settings gate with an explicit notice for other users | fg-57 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
