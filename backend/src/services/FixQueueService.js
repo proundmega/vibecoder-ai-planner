@@ -1,5 +1,6 @@
 const { pool, transaction } = require('../db');
 const FixEscalationService = require('./FixEscalationService');
+const FixNoProgressService = require('./FixNoProgressService');
 const {
   NotFoundError,
   ValidationError,
@@ -354,6 +355,31 @@ class FixQueueService {
       };
     }
     if (attempts < maxAttempts) {
+      // FR10: some failures prove another round cannot help. A moved remote
+      // (a human push), an empty diff, or the same verification failure twice
+      // escalates now instead of consuming the attempt budget.
+      const noProgress = FixNoProgressService.failureNoProgress({
+        error: message,
+        previousError: request.last_error,
+      });
+      if (noProgress) {
+        const escalated = await this.escalateTerminal(client, {
+          request,
+          ticket,
+          attempts,
+          message,
+          reason: 'no_progress',
+          extra: { kind: noProgress },
+        });
+        return {
+          request: escalated,
+          attempts,
+          requeued: false,
+          escalated: true,
+          noProgress,
+        };
+      }
+
       const backoff = backoffSeconds(attempts);
       const updated = await client.query(
         `UPDATE ticket_fix_requests
@@ -385,6 +411,33 @@ class FixQueueService {
 
     // At the limit: failed, then escalated. Both ticket updates and the phase
     // rows commit with the request update.
+    const escalated = await this.escalateTerminal(client, {
+      request,
+      ticket,
+      attempts,
+      message,
+      reason: 'fix_attempts_exhausted',
+    });
+    return {
+      request: escalated,
+      attempts,
+      requeued: false,
+      escalated: true,
+    };
+  }
+
+  /**
+   * Terminal failure: mark the request failed, let the phase-aware escalation
+   * move the ticket to a human, then record the request as escalated.
+   */
+  async escalateTerminal(client, {
+    request,
+    ticket,
+    attempts,
+    message,
+    reason,
+    extra = null,
+  }) {
     const failed = await client.query(
       `UPDATE ticket_fix_requests
           SET state = 'failed',
@@ -402,12 +455,16 @@ class FixQueueService {
       `UPDATE tickets
           SET review_state = 'fix_failed', updated_at = NOW()
         WHERE id = $1`,
-      [ticketId]
+      [ticket.id]
     );
     await FixEscalationService.escalateWithClient(client, ticket, {
-      reason: 'fix_attempts_exhausted',
+      reason,
       requestId: request.id,
-      details: { attempts, ...(message ? { error: message } : {}) },
+      details: {
+        attempts,
+        ...(message ? { error: message } : {}),
+        ...(extra || {}),
+      },
       actorType: 'system',
       actorId: 'fix-fail',
     });
@@ -420,12 +477,7 @@ class FixQueueService {
         RETURNING *`,
       [request.id]
     );
-    return {
-      request: escalated.rows[0] || failed.rows[0],
-      attempts,
-      requeued: false,
-      escalated: true,
-    };
+    return escalated.rows[0] || failed.rows[0];
   }
 
   async markFixing(client, ticketId) {

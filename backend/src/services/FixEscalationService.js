@@ -29,6 +29,9 @@ class FixEscalationService {
    * @param {string} [options.reason] why a human is needed
    * @param {string} [options.requestId] the fix request to mark escalated
    * @param {object} [options.details] extra values for the phase history
+   * @param {object} [options.expect] require the locked ticket to still match
+   *   `{phase, reviewedSha}` before writing (used by the reviewer paths,
+   *   which resolve the attempt before the ticket lock)
    * @param {'system'|'agent'|'human'} [options.actorType]
    * @param {string|number} [options.actorId]
    */
@@ -41,6 +44,7 @@ class FixEscalationService {
       reason = 'fix_escalated',
       requestId = null,
       details = null,
+      expect = null,
       actorType = 'system',
       actorId = null,
     } = options;
@@ -106,6 +110,29 @@ class FixEscalationService {
 
     if (request && Number(request.ticket_id) !== Number(ticket.id)) {
       throw new NotFoundError('Fix request not found for this ticket');
+    }
+
+    // The reviewer paths resolve the attempt/no-progress evidence before the
+    // ticket lock; re-check the locked ticket so a concurrent new fix or a fix
+    // that completed back to review cannot be escalated from a stale attempt.
+    if (expect) {
+      const currentPhase = ticket.phase || 'draft';
+      if (expect.phase && currentPhase !== expect.phase) {
+        throw new ConflictError(
+          `Ticket phase is ${currentPhase}, expected ${expect.phase}`);
+      }
+      if (expect.reviewedSha != null) {
+        const currentSha = typeof ticket.reviewed_sha === 'string'
+          ? ticket.reviewed_sha.trim().toLowerCase()
+          : '';
+        const expectedSha = String(expect.reviewedSha).trim().toLowerCase();
+        // A null cache is legacy/unpopulated and the attempt is authoritative
+        // there; a populated cache must still point at the reviewed head.
+        if (currentSha && currentSha !== expectedSha) {
+          throw new ConflictError(
+            'The ticket moved while the fix was being escalated; retry');
+        }
+      }
     }
 
     const metadata = {

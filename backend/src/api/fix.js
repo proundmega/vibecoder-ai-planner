@@ -109,6 +109,54 @@ router.post(
   }
 );
 
+/**
+ * @openapi
+ * /tickets/{ticketId}/fix/fail:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Record a failed fix attempt
+ *     description: >
+ *       Requeues with backoff, or escalates at the attempt limit. FR10
+ *       no-progress failures (a moved remote, an empty publish or an identical
+ *       verification failure twice) escalate immediately and set `noProgress`.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               request_id: { type: string, format: uuid }
+ *               error: { type: string }
+ *     responses:
+ *       200:
+ *         description: Failure recorded
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     attempts: { type: integer }
+ *                     requeued: { type: boolean }
+ *                     escalated: { type: boolean }
+ *                     failed: { type: boolean }
+ *                     backoffSeconds: { type: integer }
+ *                     reason: { type: string }
+ *                     noProgress: { type: string }
+ *                     request: { type: object }
+ *       400:
+ *         description: Validation error
+ *       409:
+ *         description: The request is not failable or the lease expired
+ */
 // fg-32d2b: a failed fix attempt is requeued with backoff or escalated.
 router.post(
   '/tickets/:ticketId/fix/fail',

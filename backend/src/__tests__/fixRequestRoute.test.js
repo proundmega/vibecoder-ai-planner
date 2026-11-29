@@ -261,6 +261,32 @@ describe('POST /tickets/:id/review/request-changes (fg-32a)', () => {
     });
   });
 
+  it('returns a no-progress escalation with its detail', async () => {
+    FixRequestService.createOrEnsure.mockResolvedValue({
+      request: null,
+      created: false,
+      escalated: true,
+      reason: 'no_progress',
+      detail: 'repeated_critical_findings',
+      round: 1,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/review/request-changes')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ attempt_id: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toEqual({
+      escalated: true,
+      reason: 'no_progress',
+      round: 1,
+      detail: 'repeated_critical_findings',
+      idempotent: false,
+    });
+  });
+
   it('marks the retry of a committed escalation as idempotent', async () => {
     FixRequestService.createOrEnsure.mockResolvedValue({
       request: null,

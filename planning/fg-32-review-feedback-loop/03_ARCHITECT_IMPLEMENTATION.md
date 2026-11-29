@@ -19,7 +19,7 @@
 - [ ] Implement the fixer harness run lifecycle: `startRun` with `purpose=fix`/`fix_request_id`/`base_sha=reviewed_sha`, checkpoints, heartbeat, `finishRun`, and the same-owner identity rule (FR13)
 - [ ] Implement `FIX_LOOP_MODE=off|manual|auto` and `projects.fix_loop_mode` (decided)
 - [ ] Add the human JWT path (`TICKET_STATUS_CHANGE`) and normalize `metadata.reason` / `metadata.feedback`
-- [x] Set max rounds (2 fix rounds after round 0) and `FIX_MAX_ATTEMPTS` (default 3) (fg-32d1/d2b; the no-progress rule remains for the next slice)
+- [x] Set max rounds (2 fix rounds after round 0), `FIX_MAX_ATTEMPTS` (default 3) and the no-progress rule (fg-32d1/d2b/d1b: repeated critical findings or no new commit on `request_changes`; `remote_head_moved`, an empty diff or an identical verification fingerprint on `fix/fail`)
 - [x] Propagate `FIX_WORKER_ENABLED` and `FIX_*` through `AgentConfig`, `agent/.env.example`, `agent/README.md` and `agent/docker-compose.yml` (PoolManager was removed in fg-54, so there is no API-side allowlist to update)
 - [x] Implement phase-aware escalation (`review -> human_approval`, `in_progress -> review -> human_approval`, no-op in `human_approval`) and phase-history audit (fg-32d2b/D1: shared `FixEscalationService`, the attempt limit, the round cap and the reviewer/human `fix/escalate` route)
 - [ ] Resolve `reviewed_sha` for manual requests (latest completed attempt, else PR head) and include `feedback` in the fix prompt
@@ -28,10 +28,10 @@
 - [ ] Add `FIX_WORKER_ENABLED` wiring for `FixTicketProcessor` on the worker runtime (option 1: shared identity; a dedicated fixer identity is deferred)
 - [ ] Add `WorkspaceManager` support for checking out an existing PR branch pinned to `reviewed_sha`
 - [ ] Add a fast-forward-only publish path; do not reuse `pushCommit()` for shared PR branches
-- [ ] Abort on `remote_head_moved` and never overwrite a human push
+- [x] Abort on `remote_head_moved` and never overwrite a human push (fg-32c1 publish; fg-32d1b escalates the first moved-head failure instead of retrying)
 - [ ] Add findings + previous verification to the fixer prompt
 - [x] Route successful fixes back to `review` on the same branch/PR with the new SHA (fg-32d2a: `POST /tickets/:id/fix/complete`, idempotent by request id; unit + route + real-Postgres integration coverage)
-- [ ] Add human escalation when rounds are exhausted, progress stalls, or the branch moved
+- [x] Add human escalation when rounds are exhausted, progress stalls, or the branch moved (fg-32d1 round cap; fg-32d1b no-progress and `remote_head_moved`)
 - [ ] Define the source-of-truth/update order between attempts, fix requests and ticket cache fields
 - [ ] Define Phase 1 budgets (wall clock + diff caps) and record token/cost as dependent on fg-30 Phase 3
 - [ ] Add migration + rollback for `ticket_fix_requests` and `projects.fix_loop_mode`
@@ -68,8 +68,8 @@ One row per requirement from `01`. A requirement with no row is not done.
 | FR6 | | | | |
 | FR7 | | | | |
 | FR8 | | | | |
-| FR9 | | | | |
-| FR10 | | | | |
+| FR9 | Backend | `fixRequestService.test.js`, `fixEscalationService.test.js`, `fixQueue.integration.test.js` | Round boundary (0/1/2, `FIX_MAX_ROUNDS=0`), phase-aware escalation, idempotent retry, real-PG cap escalation | `npm test -- fixRequestService.test.js fixEscalationService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js` |
+| FR10 | Backend | `fixNoProgressService.test.js`, `fixRequestService.test.js`, `fixQueueService.test.js`, `fixQueue.integration.test.js` | Repeated critical findings / no new commit; moved remote / empty diff / identical verification twice; idempotent retry | `npm test -- fixNoProgressService.test.js fixRequestService.test.js fixQueueService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js` |
 | FR11 | | | | |
 | FR12 | | | | |
 | FR13 | | | | |
@@ -94,3 +94,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 2026-11-29 | `d9ed3f2` | backend 2225, fixQueue integration 13/13 | Review fix: recovery now runs **before** terminal-run reconciliation and `reconcileRun()` excludes `purpose='fix'` from adoption/release, so a published fix run cannot be adopted into `review` before D14 completes it. The recovery selects on `phase='in_progress'` (not `status`), repairing tickets an older sweep already adopted; skipped recoveries record `last_error` and yield their queue position. Reaper-level real-DB tests cover both the ordering and the adopted-ticket repair. D14 stays closed. |
 | 2026-11-29 | `a4aa592` | backend 2225, fixQueue integration 15/15 | Review fix: a fix run owned by an active request (`queued`/`claimed`/`fixing`) is excluded from `needs_operator`, so the normal `fix/fail` requeue does not page an operator; a `dead_letter` run or a terminal request still does. The recovery query also skips a legacy `status='done'` row. Real-DB tests cover the requeued attempt (`needsOperator=0`) and the dead-letter hold. |
 | 2026-11-29 | `2a8b8b0` | backend 2249, fixQueue integration 18/18 | Review nits: pin the recovery query's `t.status <> 'done'` exclusion, assert the two recovery metric names/values, and add the terminal-request `needs_operator` branch with a real-DB test. |
+| 2026-11-29 | `05e4242` | backend 2274; real PG 26; agent 1287 (10 skipped) | FR10 no-progress. `request_changes` escalates (`reason=no_progress`) when the re-review is still at the fixer base SHA (`no_new_commit`) or the critical `finding_key` set is unchanged (`repeated_critical_findings`). `fix/fail` escalates on the first `remote_head_moved` or empty publish, and on the same verification fingerprint twice (`verification_unchanged`), instead of consuming the attempt budget. Both use the shared phase-aware escalation, record the detail/kind, and keep the same-attempt retry idempotent. The reviewer path re-checks the locked ticket phase and reviewed SHA (a null legacy cache is allowed), the fix worker hashes the command/output fingerprint for post-fix and pre-prompt install failures, and the new response fields are in the regenerated OpenAPI spec/frontend client. Reviewer-verification structured comparison and lost-fingerprint recovery remain D19/D20. |

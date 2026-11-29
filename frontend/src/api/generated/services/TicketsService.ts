@@ -553,6 +553,47 @@ export class TicketsService {
         });
     }
     /**
+     * Request a fix for a completed request_changes review
+     * Idempotent per `attempt_id`. Returns the request, or an escalation when the round cap or the FR10 no-progress rule stops the loop.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Existing request or an escalation
+     * @throws ApiError
+     */
+    public static postTicketsReviewRequestChanges(
+        ticketId: NumericId,
+        requestBody?: {
+            attempt_id?: string;
+            feedback?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            id?: string;
+            state?: string;
+            escalated?: boolean;
+            reason?: string;
+            round?: number;
+            detail?: string;
+            idempotent?: boolean;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/request-changes',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                409: `The ticket or review cannot be dispatched`,
+            },
+        });
+    }
+    /**
      * Escalate a stuck fix to a human
      * Phase-aware escalation (fg-32d1, FR9). Reviewer agents and human members may call it. It marks the ticket and its active fix request escalated; a ticket already in `human_approval` is an idempotent no-op.
      *
@@ -580,6 +621,48 @@ export class TicketsService {
                 400: `Validation error`,
                 404: `Ticket or fix request not found`,
                 409: `The current phase cannot be escalated`,
+            },
+        });
+    }
+    /**
+     * Record a failed fix attempt
+     * Requeues with backoff, or escalates at the attempt limit. FR10 no-progress failures (a moved remote, an empty publish or an identical verification failure twice) escalate immediately and set `noProgress`.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Failure recorded
+     * @throws ApiError
+     */
+    public static postTicketsFixFail(
+        ticketId: NumericId,
+        requestBody?: {
+            request_id?: string;
+            error?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            attempts?: number;
+            requeued?: boolean;
+            escalated?: boolean;
+            failed?: boolean;
+            backoffSeconds?: number;
+            reason?: string;
+            noProgress?: string;
+            request?: Record<string, any>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/fix/fail',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                409: `The request is not failable or the lease expired`,
             },
         });
     }

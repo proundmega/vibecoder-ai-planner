@@ -332,6 +332,125 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
       .toBe(true);
   });
 
+  it('escalates a moved remote immediately instead of spending attempts', async () => {
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 0, lease_live: true,
+      }),
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'fix run failed: remote_head_moved: feat/x is at abc',
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: false,
+      escalated: true,
+      noProgress: 'remote_head_moved',
+    });
+    expect(calls.some(call =>
+      call.sql.includes('UPDATE ticket_fix_requests') && call.sql.includes("state = 'queued'")))
+      .toBe(false);
+    const history = calls.filter(call => call.sql.includes('INSERT INTO ticket_phases'));
+    expect(JSON.parse(history[0].params[5])).toMatchObject({
+      reason: 'no_progress',
+      kind: 'remote_head_moved',
+      attempts: 1,
+    });
+  });
+
+  it('escalates an empty diff as no new commit', async () => {
+    const { client } = failClient({
+      request: requestRow({
+        state: 'fixing', claimed_by: RUNTIME_ID, attempts: 0, lease_live: true,
+      }),
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'fix run failed: Nothing to publish: the workspace has no changes',
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: false,
+      escalated: true,
+      noProgress: 'no_new_commit',
+    });
+  });
+
+  it('escalates the same verification failure twice', async () => {
+    const reason = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=0123456789abcdef';
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'fixing',
+        claimed_by: RUNTIME_ID,
+        attempts: 1,
+        lease_live: true,
+        last_error: reason,
+      }),
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: reason,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      requeued: false,
+      escalated: true,
+      noProgress: 'verification_unchanged',
+    });
+    const history = calls.filter(call => call.sql.includes('INSERT INTO ticket_phases'));
+    expect(JSON.parse(history[0].params[5])).toMatchObject({
+      reason: 'no_progress',
+      kind: 'verification_unchanged',
+      attempts: 2,
+    });
+  });
+
+  it('requeues when the verification failure changed', async () => {
+    const { client } = failClient({
+      request: requestRow({
+        state: 'fixing',
+        claimed_by: RUNTIME_ID,
+        attempts: 1,
+        lease_live: true,
+        last_error: 'fix run failed: verification failed: command npm test '
+          + 'exited 1 digest=aaaaaaaaaaaaaaaa',
+      }),
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'fix run failed: verification failed: command npm test '
+        + 'exited 1 digest=bbbbbbbbbbbbbbbb',
+    });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      requeued: true,
+      escalated: false,
+      backoffSeconds: 120,
+    });
+  });
+
   it('terminates without a phase change when the ticket is already human_approval', async () => {
     const { client, calls } = failClient({
       request: requestRow({

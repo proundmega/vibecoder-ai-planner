@@ -11,6 +11,9 @@ const Ticket = require('../models/ticket');
 const TICKET_ID = 42;
 const ATTEMPT_ID = '11111111-1111-4111-8111-111111111111';
 const SHA = 'a'.repeat(40);
+const NEXT_SHA = 'b'.repeat(40);
+const PREVIOUS_ATTEMPT_ID = '22222222-2222-4222-8222-222222222222';
+const PREVIOUS_REQUEST_ID = '33333333-3333-4333-8333-333333333333';
 const BRANCH = 'feat/fix-review';
 
 function ticket(overrides = {}) {
@@ -19,7 +22,7 @@ function ticket(overrides = {}) {
     status: 'review',
     phase: 'review',
     branch_name: BRANCH,
-    reviewed_sha: null,
+    reviewed_sha: SHA,
     review_round: 0,
     ...overrides,
   };
@@ -59,7 +62,9 @@ function fakeClient(overrides = {}) {
     latestAttempt: null,
     active: [],
     inserted: fixRequest(),
-    escalation: false,
+    previousRequest: null,
+    findingRows: [],
+    escalationMetadata: null,
     queries: [],
     ...overrides,
   };
@@ -70,7 +75,13 @@ function fakeClient(overrides = {}) {
         return { rows: state.ticket ? [state.ticket] : [] };
       }
       if (sql.includes('FROM ticket_phases')) {
-        return { rows: state.escalation ? [{}] : [] };
+        return { rows: state.escalationMetadata ? [{ metadata: state.escalationMetadata }] : [] };
+      }
+      if (sql.includes('FROM ticket_fix_requests') && sql.includes("state = 'completed'")) {
+        return { rows: state.previousRequest ? [state.previousRequest] : [] };
+      }
+      if (sql.includes('FROM ticket_review_findings')) {
+        return { rows: state.findingRows };
       }
       if (sql.includes('FROM ticket_fix_requests WHERE attempt_id')) {
         return {
@@ -608,7 +619,7 @@ describe('FixRequestService round cap (fg-32d1)', () => {
     const { client, state } = fakeClient({
       ticket: ticket({ phase: 'human_approval' }),
       attempt: attempt({ round: 2 }),
-      escalation: true,
+      escalationMetadata: { reason: 'max_rounds', attemptId: ATTEMPT_ID, round: 2 },
     });
     const service = new FixRequestService();
 
@@ -673,5 +684,132 @@ describe('FixRequestService round cap (fg-32d1)', () => {
     await expect(service.createOrEnsureWithClient(
       client, TICKET_ID, { attemptId: ATTEMPT_ID }))
       .rejects.toThrow('FIX_MAX_ROUNDS');
+  });
+});
+
+describe('FixRequestService no progress (fg-32d1b)', () => {
+  it('escalates when the critical finding set repeats', async () => {
+    const { client, state } = fakeClient({
+      ticket: ticket({ reviewed_sha: NEXT_SHA }),
+      attempt: attempt({ round: 1, reviewed_sha: NEXT_SHA }),
+      previousRequest: {
+        id: PREVIOUS_REQUEST_ID,
+        attempt_id: PREVIOUS_ATTEMPT_ID,
+        reviewed_sha: SHA,
+      },
+      findingRows: [
+        { attempt_id: PREVIOUS_ATTEMPT_ID, finding_key: 'scope-guard' },
+        { attempt_id: PREVIOUS_ATTEMPT_ID, finding_key: 'missing-test' },
+        { attempt_id: ATTEMPT_ID, finding_key: 'missing-test' },
+        { attempt_id: ATTEMPT_ID, finding_key: 'scope-guard' },
+      ],
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID }, { actorId: 3 });
+
+    expect(result).toMatchObject({
+      request: null,
+      created: false,
+      escalated: true,
+      reason: 'no_progress',
+      detail: 'repeated_critical_findings',
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_fix_requests'))).toBe(false);
+    const history = state.queries.filter((query) =>
+      query.sql.includes('INSERT INTO ticket_phases'));
+    expect(history).toHaveLength(1);
+    expect(history[0].params.slice(0, 3))
+      .toEqual([TICKET_ID, 'review', 'human_approval']);
+    expect(JSON.parse(history[0].params[5])).toMatchObject({
+      reason: 'no_progress',
+      detail: 'repeated_critical_findings',
+      previousRequestId: PREVIOUS_REQUEST_ID,
+      attemptId: ATTEMPT_ID,
+    });
+  });
+
+  it('escalates when the re-review is still at the fixer base SHA', async () => {
+    const { client, state } = fakeClient({
+      attempt: attempt({ round: 1, reviewed_sha: SHA }),
+      previousRequest: {
+        id: PREVIOUS_REQUEST_ID,
+        attempt_id: PREVIOUS_ATTEMPT_ID,
+        reviewed_sha: SHA,
+      },
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({
+      escalated: true,
+      reason: 'no_progress',
+      detail: 'no_new_commit',
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_fix_requests'))).toBe(false);
+  });
+
+  it('creates a request when the critical finding set changed', async () => {
+    const { client } = fakeClient({
+      attempt: attempt({ round: 1, reviewed_sha: NEXT_SHA }),
+      previousRequest: {
+        id: PREVIOUS_REQUEST_ID,
+        attempt_id: PREVIOUS_ATTEMPT_ID,
+        reviewed_sha: SHA,
+      },
+      findingRows: [
+        { attempt_id: PREVIOUS_ATTEMPT_ID, finding_key: 'scope-guard' },
+        { attempt_id: ATTEMPT_ID, finding_key: 'scope-guard' },
+        { attempt_id: ATTEMPT_ID, finding_key: 'new-critical' },
+      ],
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result.created).toBe(true);
+  });
+
+  it('returns the same no-progress escalation on retry', async () => {
+    const { client, state } = fakeClient({
+      ticket: ticket({ phase: 'human_approval' }),
+      attempt: attempt({ round: 1, reviewed_sha: NEXT_SHA }),
+      previousRequest: {
+        id: PREVIOUS_REQUEST_ID,
+        attempt_id: PREVIOUS_ATTEMPT_ID,
+        reviewed_sha: SHA,
+      },
+      findingRows: [
+        { attempt_id: PREVIOUS_ATTEMPT_ID, finding_key: 'scope-guard' },
+        { attempt_id: ATTEMPT_ID, finding_key: 'scope-guard' },
+      ],
+      escalationMetadata: {
+        reason: 'no_progress',
+        detail: 'repeated_critical_findings',
+        attemptId: ATTEMPT_ID,
+      },
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({
+      escalated: true,
+      idempotent: true,
+      reason: 'no_progress',
+      detail: 'repeated_critical_findings',
+      request: null,
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_fix_requests'))).toBe(false);
   });
 });

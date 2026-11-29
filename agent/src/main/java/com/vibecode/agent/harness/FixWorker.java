@@ -590,8 +590,11 @@ public final class FixWorker {
                     environment.run(install, installTimeout(deadline, profile));
                 VerificationResult failure = firstFailure(results);
                 if (failure != null) {
-                    throw new IOException("dependency install failed: " + failure.command()
-                        + " exited " + failure.exitCode());
+                    throw new IOException("dependency install failed: cmd="
+                        + shortDigest(failure.command())
+                        + " exited " + failure.exitCode()
+                        + (failure.timedOut() ? " timed out" : "")
+                        + " digest=" + shortDigest(failure.output()));
                 }
             }
             Path tempDir = Files.createTempDirectory(
@@ -632,12 +635,13 @@ public final class FixWorker {
                 if (failure != null) {
                     log.warn("Post-fix dependency install failed: {} exited {}",
                         failure.command(), failure.exitCode());
-                    return false;
+                    throw new IOException(verificationFailureReason("install", failure));
                 }
                 timeout = timeout.minus(Duration.between(installStarted, clock.instant()));
                 if (timeout.isNegative() || timeout.isZero()) {
                     log.warn("Fix verification budget was exhausted by the post-fix install");
-                    return false;
+                    throw new IOException(
+                        "verification failed: budget exhausted by the post-fix install");
                 }
             }
             if (profile != null) {
@@ -649,17 +653,41 @@ public final class FixWorker {
             List<String> commands = verifyCommands(profile, manager.getRepoDir());
             if (commands.isEmpty()) {
                 log.error("No verification commands were detected for the fix; refusing to publish");
-                return false;
+                throw new IOException(
+                    "verification failed: no verification commands were detected");
             }
             List<VerificationResult> results = environment.run(commands, timeout);
             VerificationResult failure = firstFailure(results);
             if (failure != null) {
                 log.warn("Fix verification failed: {} exited {}",
                     failure.command(), failure.exitCode());
-                return false;
+                throw new IOException(verificationFailureReason("command", failure));
             }
             return !results.isEmpty();
         };
+    }
+
+    /**
+     * A stable fingerprint lets the backend apply FR10 ("verification fails
+     * identically twice") without receiving the raw command or output: the
+     * same command/exit and the same output digest match, a different failure
+     * does not. The command is hashed rather than embedded because the reason
+     * is persisted in `fix_requests.last_error` and the phase history (NFR5).
+     */
+    private static String verificationFailureReason(
+        String kind,
+        VerificationResult failure
+    ) {
+        return "verification failed: " + kind
+            + " cmd=" + shortDigest(failure.command())
+            + " exited " + failure.exitCode()
+            + (failure.timedOut() ? " timed out" : "")
+            + " digest=" + shortDigest(failure.output());
+    }
+
+    private static String shortDigest(String value) {
+        String digest = HarnessDigest.sha256(value == null ? "" : value);
+        return digest == null ? "none" : digest.substring(0, 16);
     }
 
     /**
