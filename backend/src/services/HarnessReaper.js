@@ -10,11 +10,12 @@ const DEFAULT_RECONCILE_LIMIT = 50;
 /**
  * Scheduled reaper for durable harness runs (fg-33 slice 2).
  *
- * Reaping a lease and reconciling the ticket are separate statements. If the
- * process dies in between, the run is terminal with no lease, so the next sweep
- * would never see it. Every sweep therefore does both:
+ * Process death between reaping and reconciliation is handled by repeating both
+ * steps every sweep, and by recovering any published fix completion that was
+ * lost to a worker restart before reconciliation can adopt its run:
  *   1. expire stale leases / orphaned runs;
- *   2. reconcile the affected runs and any other terminal run whose
+ *   2. complete active fix requests whose latest fix run published a head;
+ *   3. reconcile the affected runs and any other terminal run whose
  *      `reconciled_at` marker is still unset.
  *
  * Reconciliation itself is guarded: a run with a stored PR URL is adopted into
