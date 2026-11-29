@@ -356,8 +356,10 @@ it, and runs `FixTicketProcessor` with the production adapters:
   run records its id/version. A missing or transiently unavailable profile
   falls back to autodetection; an invalid profile, a profile whose `repo_url`
   does not match the configured repository, an mTLS profile, or a profile whose
-  effective sandbox cannot be prepared skips the cycle before the request is
-  claimed (fg-32-d12; mTLS is D15);
+  sandbox cannot be prepared against the planned workspace skips the cycle
+  before the request is claimed (fg-32-d12; mTLS is D15). The per-lockfile cache
+  generation is only prepared after clone, so an environment-open failure at
+  that point remains a runtime failure until fg-32d2 adds release/requeue (D16);
 - `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits
