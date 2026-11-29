@@ -412,12 +412,20 @@ the agent did not author (`publishBuildCommit`, fg-32c2c3c):
 
 Ownership is a per-runtime heuristic, not a security boundary: the attempt
 trailer is audit metadata, so the same runtime's retry can replace its own
-previous attempt, but a stale or different runtime cannot. A commit without
-trailers (a human commit or a pre-d13 agent commit) fails closed. The fix claim
-lease remains the real guard against two fixers. The heuristic also cannot tell
-a fg-32 fix commit from a build attempt; the ticket state keeps them apart today
+previous attempt, but a stale or different runtime cannot. Only the final
+non-blank paragraph is treated as the trailer block; trailer-looking prose
+earlier in the message does not count. A commit without a trailer block (a
+human commit or a pre-d13 agent commit) fails closed. The fix claim lease
+remains the real guard against two fixers. The heuristic also cannot tell a
+fg-32 fix commit from a build attempt; the ticket state keeps them apart today
 (`in_progress` with a claimed fix request vs `backlog` for build pickup), so a
 build retry must not run on a ticket whose fix is in flight.
+
+During a rolling deploy, new commits use `agent+<runtimeId>@vibecode.ai`, so a
+pre-d13 agent's author-email check fails closed instead of overwriting a new
+commit. A pre-d13 agent commit has no trailer block, so a new agent also fails
+closed; an existing branch created by a pre-d13 agent needs an operator
+replacement/clean cut before a same-runtime retry can publish.
 
 Fix mode is stricter and never replaces: it only fast-forwards from
 `reviewed_sha`.
