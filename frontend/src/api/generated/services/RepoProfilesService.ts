@@ -66,6 +66,35 @@ export class RepoProfilesService {
         });
     }
     /**
+     * List repo profile lifecycle events
+     * @param projectId
+     * @param limit
+     * @param offset
+     * @returns any Profile lifecycle events
+     * @throws ApiError
+     */
+    public static getProjectsRepoProfileEvents(
+        projectId: NumericId,
+        limit: number = 200,
+        offset?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/repo-profile/events',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'limit': limit,
+                'offset': offset,
+            },
+            errors: {
+                400: `Invalid pagination parameters`,
+                403: `Only the project owner or a super admin can read profile events`,
+            },
+        });
+    }
+    /**
      * Detect a repo profile from GitHub manifests
      * @param projectId
      * @returns any Proposed profile and warnings
@@ -120,6 +149,9 @@ export class RepoProfilesService {
                 'projectId': projectId,
                 'profileId': profileId,
             },
+            errors: {
+                400: `Retired draft, missing successful dry run or invalid profile`,
+            },
         });
     }
     /**
@@ -141,6 +173,7 @@ export class RepoProfilesService {
                 'profileId': profileId,
             },
             errors: {
+                400: `Retired draft or invalid profile`,
                 409: `A validation is already queued/running`,
             },
         });
@@ -148,17 +181,28 @@ export class RepoProfilesService {
     /**
      * List dry-run validations
      * @param projectId
+     * @param limit
+     * @param offset
      * @returns any Validation history
      * @throws ApiError
      */
     public static getProjectsRepoProfileValidations(
         projectId: NumericId,
+        limit: number = 200,
+        offset?: number,
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/projects/{projectId}/repo-profile/validations',
             path: {
                 'projectId': projectId,
+            },
+            query: {
+                'limit': limit,
+                'offset': offset,
+            },
+            errors: {
+                400: `Invalid pagination parameters`,
             },
         });
     }

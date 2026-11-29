@@ -59,6 +59,7 @@ function fakeClient(overrides = {}) {
     latestAttempt: null,
     active: [],
     inserted: fixRequest(),
+    escalation: false,
     queries: [],
     ...overrides,
   };
@@ -67,6 +68,9 @@ function fakeClient(overrides = {}) {
       state.queries.push({ sql, params });
       if (sql.includes('FROM tickets')) {
         return { rows: state.ticket ? [state.ticket] : [] };
+      }
+      if (sql.includes('FROM ticket_phases')) {
+        return { rows: state.escalation ? [{}] : [] };
       }
       if (sql.includes('FROM ticket_fix_requests WHERE attempt_id')) {
         return {
@@ -80,11 +84,15 @@ function fakeClient(overrides = {}) {
       if (sql.includes('FROM ticket_review_attempts')) {
         return { rows: state.latestAttempt ? [state.latestAttempt] : [] };
       }
-      if (sql.includes('FROM ticket_fix_requests') && sql.includes('state IN')) {
+      if (sql.includes('FROM ticket_fix_requests')
+          && (sql.includes('state IN') || sql.includes('state = ANY'))) {
         return { rows: state.active };
       }
       if (sql.includes('UPDATE tickets')) {
         return { rows: [state.ticket] };
+      }
+      if (sql.includes('UPDATE ticket_fix_requests')) {
+        return { rows: state.active };
       }
       if (sql.includes('INSERT INTO ticket_phases')) {
         return { rows: [] };
@@ -224,7 +232,7 @@ describe('FixRequestService (fg-32a)', () => {
 
   it('rejects a stale pre-resolved base inside the transaction', async () => {
     const { client, state } = fakeClient({
-      attempt: attempt({ reviewed_sha: 'b'.repeat(40), round: 2 }),
+      attempt: attempt({ reviewed_sha: 'b'.repeat(40), round: 1 }),
     });
     const service = new FixRequestService();
 
@@ -512,5 +520,158 @@ describe('Ticket review cache fields (fg-32b2)', () => {
     expect(ticket.fixBranch).toBe('feat/ticket-1');
     expect(ticket.reviewedSha).toBe('a'.repeat(40));
     expect(ticket.reviewRound).toBe(2);
+  });
+});
+
+describe('FixRequestService round cap (fg-32d1)', () => {
+  const original = process.env.FIX_MAX_ROUNDS;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.FIX_MAX_ROUNDS;
+    else process.env.FIX_MAX_ROUNDS = original;
+  });
+
+  it('escalates at the round that would exceed the cap', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client, state } = fakeClient({ attempt: attempt({ round: 2 }) });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID }, { actorId: 3 });
+
+    expect(result).toMatchObject({
+      request: null,
+      created: false,
+      escalated: true,
+      reason: 'max_rounds',
+      round: 2,
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_fix_requests'))).toBe(false);
+    const history = state.queries.filter((query) =>
+      query.sql.includes('INSERT INTO ticket_phases'));
+    expect(history).toHaveLength(1);
+    expect(history[0].params.slice(0, 3))
+      .toEqual([TICKET_ID, 'review', 'human_approval']);
+    expect(JSON.parse(history[0].params[5])).toMatchObject({
+      reason: 'max_rounds', round: 2, maxRounds: 2, attemptId: ATTEMPT_ID,
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('UPDATE tickets') && query.sql.includes("review_state = 'escalated'")))
+      .toBe(true);
+  });
+
+  it('allows the first fix round (round 0, the initial review)', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client } = fakeClient({ attempt: attempt({ round: 0 }) });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result.created).toBe(true);
+  });
+
+  it('allows the last permitted round (round 1)', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client } = fakeClient({ attempt: attempt({ round: 1 }) });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result.created).toBe(true);
+  });
+
+  it('locks the active request before the ticket on the cap path', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client, state } = fakeClient({
+      attempt: attempt({ round: 2 }),
+      active: [fixRequest({ state: 'queued' })],
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({ escalated: true, reason: 'max_rounds' });
+    const requestLock = state.queries.findIndex((query) =>
+      query.sql.includes('FROM ticket_fix_requests') && query.sql.includes('state = ANY'));
+    const ticketLock = state.queries.findIndex((query) =>
+      query.sql.includes('FROM tickets') && query.sql.includes('FOR UPDATE'));
+    expect(requestLock).toBeGreaterThanOrEqual(0);
+    expect(ticketLock).toBeGreaterThan(requestLock);
+  });
+
+  it('treats an idempotent retry after escalation as the same escalation', async () => {
+    process.env.FIX_MAX_ROUNDS = '2';
+    const { client, state } = fakeClient({
+      ticket: ticket({ phase: 'human_approval' }),
+      attempt: attempt({ round: 2 }),
+      escalation: true,
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({
+      request: null,
+      created: false,
+      escalated: true,
+      idempotent: true,
+      reason: 'max_rounds',
+      round: 2,
+    });
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+    expect(state.queries.some((query) =>
+      query.sql.includes('INSERT INTO ticket_fix_requests'))).toBe(false);
+  });
+
+  it('escalates the initial review when FIX_MAX_ROUNDS=0', async () => {
+    process.env.FIX_MAX_ROUNDS = '0';
+    const { client } = fakeClient({ attempt: attempt({ round: 0 }) });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID });
+
+    expect(result).toMatchObject({
+      escalated: true, reason: 'max_rounds', round: 0,
+    });
+  });
+
+  it('never caps a manual (human) request', async () => {
+    process.env.FIX_MAX_ROUNDS = '0';
+    const branchResolver = {
+      resolve: jest.fn().mockResolvedValue({
+        branch: BRANCH, reviewedSha: SHA, round: 5,
+      }),
+    };
+    const { client } = fakeClient({
+      ticket: ticket({ reviewed_sha: SHA, review_round: 5 }),
+      latestAttempt: null,
+    });
+    const service = new FixRequestService({ branchResolver });
+
+    const result = await service.createOrEnsureWithClient(
+      client, TICKET_ID, { feedback: 'fix it' });
+
+    expect(result.created).toBe(true);
+    expect(branchResolver.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: TICKET_ID }),
+      { reviewedSha: SHA, round: 5 }
+    );
+  });
+
+  it('validates FIX_MAX_ROUNDS', async () => {
+    process.env.FIX_MAX_ROUNDS = 'many';
+    const { client } = fakeClient();
+    const service = new FixRequestService();
+
+    await expect(service.createOrEnsureWithClient(
+      client, TICKET_ID, { attemptId: ATTEMPT_ID }))
+      .rejects.toThrow('FIX_MAX_ROUNDS');
   });
 });

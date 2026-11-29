@@ -20,6 +20,24 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const ACTIVE_STATES = ['queued', 'claimed', 'fixing'];
 const MAX_FEEDBACK = 8192;
+const DEFAULT_MAX_ROUNDS = 2;
+const MAX_MAX_ROUNDS = 20;
+
+/**
+ * fg-32d1 (FR9): fix rounds allowed after the initial review. Round 0 is the
+ * initial review, so an attempt at round N already has N fixes requested
+ * behind it. `FIX_MAX_ROUNDS=2` allows rounds 0 and 1 (two fixes) and
+ * escalates when round 2 requests a third; `0` allows no fixes.
+ */
+function maxRoundsValue() {
+  const raw = process.env.FIX_MAX_ROUNDS;
+  const parsed = raw == null || raw === '' ? DEFAULT_MAX_ROUNDS : Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_MAX_ROUNDS) {
+    throw new ValidationError(
+      `FIX_MAX_ROUNDS must be an integer between 0 and ${MAX_MAX_ROUNDS}`);
+  }
+  return parsed;
+}
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -142,13 +160,18 @@ class FixRequestService {
     if (ticket.status !== 'review') {
       throw new ConflictError('Ticket must be in review before a fix request');
     }
-    if (ticket.phase !== 'review') {
-      throw new ConflictError('Ticket phase must be review before a fix request');
-    }
 
     const resolved = attemptId
       ? await this.resolveFromAttempt(pool, id, attemptId)
       : await this.resolveManual(pool, ticket);
+    if (attemptId && resolved.round >= maxRoundsValue()) {
+      // The transaction path escalates (or recognises an already committed
+      // escalation); no branch/provider lookup is needed.
+      return { maxRounds: resolved.round };
+    }
+    if (ticket.phase !== 'review') {
+      throw new ConflictError('Ticket phase must be review before a fix request');
+    }
     const branchResolution = await this.branchResolver.resolve(ticket, {
       reviewedSha: resolved.reviewedSha,
       round: resolved.round,
@@ -175,6 +198,65 @@ class FixRequestService {
       throw new ValidationError('source must be human for a manual fix request');
     }
 
+    // Idempotent retries win before any lock: a request row is unique by
+    // attempt, so a concurrent creator either already exists or loses the
+    // unique insert.
+    if (attemptId) {
+      const existing = await client.query(
+        'SELECT * FROM ticket_fix_requests WHERE attempt_id = $1 AND ticket_id = $2',
+        [attemptId, id]
+      );
+      if (existing.rows[0]) {
+        return { request: existing.rows[0], created: false };
+      }
+    }
+
+    // FR9: decide the cap before locking the ticket so the escalation can
+    // lock the active request first (request -> ticket, matching
+    // claim/complete/fail). Locking the ticket here and only then looking for
+    // a request would invert against a concurrent claim on a review ticket.
+    let resolvedAttempt = null;
+    if (attemptId) {
+      resolvedAttempt = await this.resolveFromAttempt(client, id, attemptId);
+      const maxRounds = maxRoundsValue();
+      // Round 0 is the initial review, so the attempt round is the number of
+      // fixes already requested. Round 1 is the first fix, round 2 the
+      // second; `round >= maxRounds` is the request that would exceed the cap.
+      if (resolvedAttempt.round >= maxRounds) {
+        if (await this.hasRoundsEscalation(client, id, attemptId)) {
+          // The escalation committed but the reviewer did not see the
+          // response: retrying the same attempt is the same escalation.
+          return {
+            request: null,
+            created: false,
+            escalated: true,
+            idempotent: true,
+            reason: 'max_rounds',
+            round: resolvedAttempt.round,
+          };
+        }
+        // Escalate instead of creating another request; a manual (human)
+        // request is never capped.
+        //
+        // Required lazily: PhaseService -> FixRequestService -> escalation ->
+        // PhaseService would otherwise capture a partially initialized module.
+        const FixEscalationService = require('./FixEscalationService');
+        await FixEscalationService.escalateWithClient(client, id, {
+          reason: 'max_rounds',
+          actorType: 'agent',
+          actorId: options.actorId == null ? null : String(options.actorId),
+          details: { round: resolvedAttempt.round, maxRounds, attemptId },
+        });
+        return {
+          request: null,
+          created: false,
+          escalated: true,
+          reason: 'max_rounds',
+          round: resolvedAttempt.round,
+        };
+      }
+    }
+
     const ticketResult = await client.query(
       'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
       [id]
@@ -184,27 +266,21 @@ class FixRequestService {
     }
     const ticket = ticketResult.rows[0];
 
-    if (attemptId) {
-      const existing = await client.query(
-        'SELECT * FROM ticket_fix_requests WHERE attempt_id = $1 AND ticket_id = $2',
-        [attemptId, id]
-      );
-      if (existing.rows[0]) {
-        return { request: existing.rows[0], created: false };
-      }
-    } else {
+    if (!attemptId) {
       const active = await this.findActive(client, id);
       if (active) {
         return { request: active, created: false };
       }
     }
 
-    const resolved = attemptId
-      ? await this.resolveFromAttempt(client, id, attemptId)
-      : await this.resolveManual(client, ticket);
+    const resolved = resolvedAttempt
+      || (attemptId
+        ? await this.resolveFromAttempt(client, id, attemptId)
+        : await this.resolveManual(client, ticket));
     if (ticket.status !== 'review') {
       throw new ConflictError('Ticket must be in review before a fix request');
     }
+
     if (ticket.phase !== 'review') {
       throw new ConflictError('Ticket phase must be review before a fix request');
     }
@@ -318,6 +394,25 @@ class FixRequestService {
       [ticketId, ...ACTIVE_STATES]
     );
     return result.rows[0] || null;
+  }
+
+  /**
+   * A capped `request_changes` writes no request row, so an idempotent retry
+   * is detected from the escalation history instead. `metadata.attemptId` is
+   * written by the round-cap escalation only.
+   */
+  async hasRoundsEscalation(client, ticketId, attemptId) {
+    const { rows } = await client.query(
+      `SELECT 1
+         FROM ticket_phases
+        WHERE ticket_id = $1
+          AND to_phase = 'human_approval'
+          AND metadata->>'reason' = 'max_rounds'
+          AND metadata->>'attemptId' = $2
+        LIMIT 1`,
+      [ticketId, String(attemptId)]
+    );
+    return rows.length > 0;
   }
 
   async resolveFromAttempt(client, ticketId, attemptId) {

@@ -2,6 +2,7 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../index');
 const FixRequestService = require('../services/FixRequestService');
+const FixEscalationService = require('../services/FixEscalationService');
 const { pool } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
 const Ticket = require('../models/ticket');
@@ -19,6 +20,10 @@ jest.mock('../db', () => ({
 
 jest.mock('../services/FixRequestService', () => ({
   createOrEnsure: jest.fn(),
+}));
+
+jest.mock('../services/FixEscalationService', () => ({
+  escalate: jest.fn(),
 }));
 
 const ATTEMPT_ID = '11111111-1111-4111-8111-111111111111';
@@ -226,6 +231,164 @@ describe('POST /tickets/:id/review/request-changes (fg-32a)', () => {
       .set('X-API-Key', 'at_valid')
       .set('X-Agent-Runtime', '3')
       .send({ attempt_id: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.success).toBe(false);
+  });
+
+  it('returns the round-cap escalation instead of a request', async () => {
+    mockReviewerRuntime();
+    FixRequestService.createOrEnsure.mockResolvedValue({
+      request: null,
+      created: false,
+      escalated: true,
+      reason: 'max_rounds',
+      round: 3,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/review/request-changes')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ attempt_id: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toEqual({
+      escalated: true,
+      reason: 'max_rounds',
+      round: 3,
+      idempotent: false,
+    });
+  });
+
+  it('marks the retry of a committed escalation as idempotent', async () => {
+    FixRequestService.createOrEnsure.mockResolvedValue({
+      request: null,
+      created: false,
+      escalated: true,
+      idempotent: true,
+      reason: 'max_rounds',
+      round: 2,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/review/request-changes')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ attempt_id: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toEqual({
+      escalated: true,
+      reason: 'max_rounds',
+      round: 2,
+      idempotent: true,
+    });
+  });
+});
+
+describe('POST /tickets/:id/fix/escalate (fg-32d1)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jwt.verify.mockReturnValue({ userId: 7, role: 'member' });
+    jest.spyOn(PermissionService, 'hasAnyPermission').mockResolvedValue(true);
+    jest.spyOn(Ticket, 'findById').mockResolvedValue({
+      id: 42,
+      projectId: 5,
+      ownerId: 1,
+    });
+    jest.spyOn(TicketService, 'canActOnTicketProject').mockResolvedValue(true);
+    mockReviewerRuntime();
+  });
+
+  it('escalates for a reviewer agent', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: true,
+      noOp: false,
+      reason: 'repeated critical findings',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ reason: 'repeated critical findings' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.escalated).toBe(true);
+    expect(FixEscalationService.escalate).toHaveBeenCalledWith('42', {
+      reason: 'repeated critical findings',
+      requestId: null,
+      actorType: 'agent',
+      actorId: 3,
+    });
+  });
+
+  it('escalates for a human member', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: true,
+      noOp: false,
+      reason: 'manual_escalation',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('Authorization', 'Bearer mock-token')
+      .send({});
+
+    expect(response.statusCode).toBe(200);
+    expect(FixEscalationService.escalate).toHaveBeenCalledWith('42', {
+      reason: 'manual_escalation',
+      requestId: null,
+      actorType: 'human',
+      actorId: 7,
+    });
+  });
+
+  it('returns an idempotent no-op when the ticket is already escalated', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: false,
+      noOp: true,
+      reason: 'manual_escalation',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({});
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toMatchObject({ escalated: false, noOp: true });
+  });
+
+  it('rejects a non-UUID request id', async () => {
+    mockReviewerRuntime();
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ requestId: 'req-1' });
+
+    expect(response.statusCode).toBe(400);
+    expect(FixEscalationService.escalate).not.toHaveBeenCalled();
+  });
+
+  it('maps an unexpected phase to 409', async () => {
+    mockReviewerRuntime();
+    const { ConflictError } = require('../errors/HttpError');
+    FixEscalationService.escalate.mockRejectedValue(
+      new ConflictError('Cannot escalate a fix from phase blocked'));
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({});
 
     expect(response.statusCode).toBe(409);
     expect(response.body.success).toBe(false);

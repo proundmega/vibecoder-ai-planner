@@ -156,6 +156,8 @@ export class HarnessService {
             attempt?: number;
             repoProfileId?: string | null;
             repoProfileVersion?: number | null;
+            purpose?: 'build' | 'fix';
+            fixRequestId?: string | null;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {

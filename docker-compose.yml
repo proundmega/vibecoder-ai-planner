@@ -97,6 +97,7 @@ services:
       - GITHUB_TOKEN_TTL_SECONDS=${GITHUB_TOKEN_TTL_SECONDS:-3600}
       # fg-32: fix-loop backend knobs (attempts per request; dispatch mode).
       - FIX_MAX_ATTEMPTS=${FIX_MAX_ATTEMPTS:-3}
+      - FIX_MAX_ROUNDS=${FIX_MAX_ROUNDS:-2}
       - FIX_LOOP_MODE=${FIX_LOOP_MODE:-off}
       - SANDBOX_MODE=${SANDBOX_MODE:-host}
       - SANDBOX_IMAGE=${SANDBOX_IMAGE:-vibecode-agent-sandbox:latest}
