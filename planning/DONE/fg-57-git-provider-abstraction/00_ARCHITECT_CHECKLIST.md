@@ -66,7 +66,7 @@ outside a PR UI.
 |---|---|---|
 | Plan merged | PR #206 added this suite to master | ☑ |
 | Implementation merged | PRs #224–#279; final `db676de` (#279) | ☑ |
-| Verification results | `03` → Results (backend 174/2179, agent 1228, frontend 71/621, contract 39; real Forgejo 9.0.3 smoke 1/1) | ☑ |
+| Verification results | `03` → Results (backend 174/2179, agent 1228, frontend 71/621, contract 39; real Forgejo 9.0.3 provider-level smoke 1/1; full worker/live SSH deferred to D22) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -110,9 +110,12 @@ deferred scope are owned by this document; `01`–`05` link here.
 
 ## Completion gate
 
-- [x] Every `FR*`/`NFR*` acceptance statement in `01` is met
+- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met — the full worker
+  and live SSH acceptance remains deferred to D22
 - [x] `03` matrix is green and `03` Results is dated
 - [x] GitHub remains backward compatible
-- [x] A real private repository can be connected, run and reviewed without GitHub
+- [ ] A real private repository can be connected, run and reviewed without
+  GitHub — the provider-level Forgejo smoke passed; the full worker run is
+  deferred to D22
 - [x] The deferred register reflects what was actually left out
 - [x] No production repository or credential is used
