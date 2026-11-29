@@ -124,16 +124,14 @@ class PhaseService {
         fixRequest = result.request;
         fixRequestCreated = result.created;
       } else {
-        await client.query(
-          'UPDATE tickets SET phase = $1, status = $2, updated_at = NOW() WHERE id = $3',
-          [toPhase, newStatus, ticketId]
-        );
-
-        await client.query(
-          `INSERT INTO ticket_phases (ticket_id, from_phase, to_phase, actor_type, actor_id, metadata, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-          [ticketId, currentPhase, toPhase, actorType, actorId, metadata ? JSON.stringify(metadata) : null]
-        );
+        await this.applyTransition(client, ticket, toPhase, {
+          actorType,
+          actorId,
+          metadata,
+          // transition() ran the readiness gate above when the target is
+          // execution; the helper's guard only protects other callers.
+          readinessChecked: newStatus === 'in_progress',
+        });
       }
 
       await client.query('COMMIT');
@@ -157,6 +155,55 @@ class PhaseService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Validate and apply one transition inside a caller-owned transaction.
+   *
+   * <p>The caller has already locked the ticket row and owns commit/rollback.
+   * The fix completion path uses this so the fix request, the ticket cache
+   * fields and the phase history commit together. Entering `in_progress`
+   * still needs the readiness gate in {@link transition}.</p>
+   *
+   * @returns {{fromPhase: string, toPhase: string, status: string}}
+   */
+  async applyTransition(client, ticket, toPhase, {
+    actorType = 'system',
+    actorId = null,
+    metadata = null,
+    readinessChecked = false,
+  } = {}) {
+    if (!ticket || ticket.id == null) {
+      throw new ValidationError('A locked ticket row is required');
+    }
+    const ticketId = ticket.id;
+    const currentPhase = ticket.phase || 'draft';
+    const newStatus = this.PHASE_TO_STATUS[toPhase] || ticket.status;
+    if (newStatus === 'in_progress' && !readinessChecked) {
+      // Entering execution is gated; do not let a caller skip it.
+      throw new ValidationError(
+        `Use transition() to enter '${toPhase}': it runs the readiness gate`);
+    }
+    const allowed = this.ALLOWED_TRANSITIONS[currentPhase] || [];
+    if (!allowed.includes(toPhase)) {
+      throw new ValidationError(
+        `Cannot transition from '${currentPhase}' to '${toPhase}'. Allowed: ${allowed.join(', ')}`
+      );
+    }
+
+    await client.query(
+      'UPDATE tickets SET phase = $1, status = $2, updated_at = NOW() WHERE id = $3',
+      [toPhase, newStatus, ticketId]
+    );
+
+    await client.query(
+      `INSERT INTO ticket_phases (ticket_id, from_phase, to_phase, actor_type, actor_id, metadata, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+      [ticketId, currentPhase, toPhase, actorType, actorId,
+        metadata ? JSON.stringify(metadata) : null]
+    );
+
+    return { fromPhase: currentPhase, toPhase, status: newStatus };
   }
 
   async getAllowedNextPhases(ticketId) {

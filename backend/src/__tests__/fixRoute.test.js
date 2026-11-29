@@ -3,6 +3,7 @@ const app = require('../index');
 const { pool } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
 const FixQueueService = require('../services/FixQueueService');
+const FixCompletionService = require('../services/FixCompletionService');
 
 jest.mock('../db', () => ({
   pool: {
@@ -17,6 +18,10 @@ jest.mock('../services/FixQueueService', () => ({
   listQueue: jest.fn(),
   claim: jest.fn(),
   renew: jest.fn(),
+}));
+
+jest.mock('../services/FixCompletionService', () => ({
+  complete: jest.fn(),
 }));
 
 function mockRuntime() {
@@ -170,6 +175,47 @@ describe('fix queue/claim/renew routes (fg-32b1)', () => {
       .post('/api/v1/tickets/42/fix/claim')
       .set('X-API-Key', 'at_valid')
       .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.success).toBe(false);
+  });
+
+  it('completes a fix for the authenticated runtime', async () => {
+    mockRuntime();
+    FixCompletionService.complete.mockResolvedValue({
+      completed: true,
+      alreadyCompleted: false,
+      headSha: 'a'.repeat(40),
+      toPhase: 'review',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/complete')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ headSha: 'a'.repeat(40), requestId: 'req-1' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.toPhase).toBe('review');
+    expect(FixCompletionService.complete).toHaveBeenCalledWith('42', {
+      runtimeId: 3,
+      headSha: 'a'.repeat(40),
+      requestId: 'req-1',
+      summary: undefined,
+    });
+  });
+
+  it('maps a completion ownership conflict to 409', async () => {
+    mockRuntime();
+    const { ConflictError } = require('../errors/HttpError');
+    FixCompletionService.complete.mockRejectedValue(
+      new ConflictError('Fix request is fixing, not completable'));
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/complete')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ headSha: 'a'.repeat(40) });
 
     expect(response.statusCode).toBe(409);
     expect(response.body.success).toBe(false);

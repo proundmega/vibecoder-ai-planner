@@ -8,6 +8,7 @@ const {
   requireQueryProjectGrant,
 } = require('../middleware/agentRole');
 const FixQueueService = require('../services/FixQueueService');
+const FixCompletionService = require('../services/FixCompletionService');
 
 function requireRuntimeIdentity(req, res, next) {
   if (!req.runtime || !req.runtime.id) {
@@ -79,6 +80,29 @@ router.post(
         leaseSeconds: req.body?.lease_seconds ?? req.body?.leaseSeconds,
       });
       res.json({ success: true, data: { request } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// fg-32d2a: the fixer published, hand the ticket back to review.
+router.post(
+  '/tickets/:ticketId/fix/complete',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker'),
+  requireRuntimeIdentity,
+  async (req, res, next) => {
+    try {
+      const result = await FixCompletionService.complete(req.params.ticketId, {
+        runtimeId: req.runtime.id,
+        headSha: req.body?.head_sha ?? req.body?.headSha,
+        requestId: req.body?.request_id ?? req.body?.requestId,
+        summary: req.body?.summary,
+      });
+      res.json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

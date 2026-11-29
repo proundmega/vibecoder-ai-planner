@@ -1,0 +1,191 @@
+jest.mock('../db', () => ({
+  pool: { query: jest.fn() },
+  transaction: jest.fn(),
+}));
+
+const { transaction } = require('../db');
+const { FixCompletionService } = require('../services/FixCompletionService');
+const {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+  ForbiddenError,
+} = require('../errors/HttpError');
+
+const TICKET_ID = 42;
+const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
+const RUNTIME_ID = 3;
+const SHA = 'a'.repeat(40);
+
+function requestRow(overrides = {}) {
+  return {
+    id: REQUEST_ID,
+    ticket_id: TICKET_ID,
+    state: 'fixing',
+    claimed_by: RUNTIME_ID,
+    lease_expires_at: '2026-11-28T10:00:00Z',
+    ...overrides,
+  };
+}
+
+function ticketRow(overrides = {}) {
+  return { id: TICKET_ID, phase: 'in_progress', status: 'in_progress', ...overrides };
+}
+
+function fakeClient({ request = requestRow(), ticket = ticketRow(), updated } = {}) {
+  const calls = [];
+  const client = {
+    query: jest.fn(async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('FROM ticket_fix_requests')) {
+        return { rows: request ? [request] : [] };
+      }
+      if (sql.includes('FROM tickets')) {
+        return { rows: ticket ? [ticket] : [] };
+      }
+      if (sql.includes('UPDATE ticket_fix_requests')) {
+        return { rows: updated ? [updated] : (request ? [request] : []) };
+      }
+      if (sql.includes('UPDATE tickets') || sql.includes('INSERT INTO ticket_phases')) {
+        return { rows: [] };
+      }
+      throw new Error(`unexpected SQL: ${sql}`);
+    }),
+  };
+  return { client, calls };
+}
+
+function useClient(client) {
+  transaction.mockImplementation(async (fn) => fn(client));
+}
+
+describe('FixCompletionService (fg-32d2a)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('completes the request and hands the ticket back to review', async () => {
+    const completed = requestRow({ state: 'completed', lease_expires_at: null });
+    const { client, calls } = fakeClient({ updated: completed });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+      summary: 'filter fixed',
+    });
+
+    expect(result).toMatchObject({
+      completed: true,
+      alreadyCompleted: false,
+      headSha: SHA,
+      fromPhase: 'in_progress',
+      toPhase: 'review',
+      status: 'review',
+    });
+    const requestUpdate = calls.find(call =>
+      call.sql.includes('UPDATE ticket_fix_requests')
+      && call.sql.includes("state = 'completed'"));
+    expect(requestUpdate).toBeDefined();
+    const ticketUpdate = calls.find(call =>
+      call.sql.includes("review_state = 'awaiting_review'"));
+    expect(ticketUpdate.params).toEqual([TICKET_ID, SHA]);
+    const history = calls.find(call => call.sql.includes('INSERT INTO ticket_phases'));
+    expect(history.params.slice(0, 3)).toEqual([TICKET_ID, 'in_progress', 'review']);
+    expect(JSON.parse(history.params[5])).toMatchObject({
+      reason: 'fix_completed',
+      requestId: REQUEST_ID,
+      headSha: SHA,
+      summary: 'filter fixed',
+    });
+  });
+
+  it('is idempotent when the request is already completed', async () => {
+    const { client, calls } = fakeClient({
+      request: requestRow({ state: 'completed', claimed_by: RUNTIME_ID }),
+    });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    });
+
+    expect(result.alreadyCompleted).toBe(true);
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
+    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+  });
+
+  it('rejects a completion from another runtime without writing', async () => {
+    const { client, calls } = fakeClient({
+      request: requestRow({ claimed_by: 99 }),
+    });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    })).rejects.toThrow(ForbiddenError);
+
+    expect(calls.some(call => call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
+    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
+  });
+
+  it('refuses to complete a ticket that is not in progress', async () => {
+    const { client } = fakeClient({ ticket: ticketRow({ phase: 'review' }) });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    })).rejects.toThrow(ConflictError);
+  });
+
+  it('reports a missing request', async () => {
+    const { client } = fakeClient({ request: null });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await expect(service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    })).rejects.toThrow(NotFoundError);
+  });
+
+  it('falls back to the newest active request without a request id', async () => {
+    const { client, calls } = fakeClient();
+    useClient(client);
+    const service = new FixCompletionService();
+
+    await service.complete(TICKET_ID, { runtimeId: RUNTIME_ID, headSha: SHA });
+
+    const lookup = calls.find(call => call.sql.includes('FROM ticket_fix_requests'));
+    expect(lookup.sql).toContain("state IN ('claimed', 'fixing', 'completed')");
+    expect(lookup.params).toEqual([TICKET_ID]);
+  });
+
+  it('validates the head sha, request id and summary', async () => {
+    const service = new FixCompletionService();
+    const base = { runtimeId: RUNTIME_ID, headSha: SHA };
+
+    await expect(service.complete(TICKET_ID, { ...base, headSha: 'abc' }))
+      .rejects.toThrow(ValidationError);
+    await expect(service.complete(TICKET_ID, { ...base, requestId: 'req-1' }))
+      .rejects.toThrow(ValidationError);
+    await expect(service.complete(TICKET_ID, { ...base, summary: 'x'.repeat(8193) }))
+      .rejects.toThrow(ValidationError);
+    await expect(service.complete(0, base)).rejects.toThrow(ValidationError);
+    await expect(service.complete(TICKET_ID, { runtimeId: 'x', headSha: SHA }))
+      .rejects.toThrow(ValidationError);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});

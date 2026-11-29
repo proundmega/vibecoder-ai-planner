@@ -17,7 +17,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -84,7 +83,12 @@ public final class FixWorker {
     private final EnvironmentFactory environments;
     private final HarnessFactory harnesses;
     private final Clock clock;
-    private final Set<String> completedRequests = ConcurrentHashMap.newKeySet();
+    /**
+     * Published fixes whose completion call has not succeeded yet. Completion
+     * is idempotent by request id, so retrying here is always safe; it is also
+     * what keeps a DONE run with a bookkeeping warning (D9) from being lost.
+     */
+    private final Map<String, PendingCompletion> pendingCompletions = new ConcurrentHashMap<>();
     private volatile String warnedAbout;
 
     public FixWorker(
@@ -189,6 +193,7 @@ public final class FixWorker {
             warnOnce("repo", "FIX_WORKER_ENABLED is set but no repository URL is configured");
             return 0;
         }
+        retryPendingCompletions();
         try {
             List<Map<String, Object>> queue = api.listFixQueue(projectId, 1);
             if (queue == null || queue.isEmpty()) {
@@ -215,15 +220,13 @@ public final class FixWorker {
                 log.warn("Fix claim for ticket {} has no request id", ticketId);
                 return 0;
             }
-            if (!Boolean.TRUE.equals(claimData.get("claimed"))
-                || completedRequests.contains(requestId)) {
+            if (!Boolean.TRUE.equals(claimData.get("claimed"))) {
                 // A live lease owned by this runtime means our previous attempt
-                // is still running or already finished. Re-running it would
-                // burn a model run on a branch that no longer matches
-                // reviewed_sha. Completion bookkeeping is fg-32d2.
-                // D10: completedRequests is in-process only and is lost on a
-                // restart. The backend lease and the fast-forward publish are
-                // the durable guards until fix/complete lands in fg-32d2.
+                // is still running, or it published and its completion is
+                // being retried. A successful completion moves the ticket back
+                // to review, so the request leaves the queue; re-running here
+                // would burn a model run on a branch that no longer matches
+                // reviewed_sha.
                 log.info("Fix request {} for ticket {} is already held by this runtime; "
                     + "waiting for completion", requestId, ticketId);
                 return 0;
@@ -271,7 +274,6 @@ public final class FixWorker {
             FixTicketProcessor.Outcome outcome = processor.process(ticket, claim);
             switch (outcome.status()) {
                 case DONE -> {
-                    completedRequests.add(requestId);
                     if (outcome.reason() == null || outcome.reason().isBlank()) {
                         log.info("Fix attempt for ticket {} published {} ({} ms)",
                             ticketId, outcome.headSha(), outcome.durationMs());
@@ -281,6 +283,9 @@ public final class FixWorker {
                         log.warn("Fix attempt for ticket {} published {} ({} ms) with warning: {}",
                             ticketId, outcome.headSha(), outcome.durationMs(), outcome.reason());
                     }
+                    // D9: completing the request is independent of that
+                    // warning; a failed completion is retried next cycle.
+                    complete(ticketId, requestId, outcome.headSha());
                 }
                 case SKIPPED -> log.info("Fix attempt for ticket {} skipped: {}",
                     ticketId, outcome.reason());
@@ -297,6 +302,43 @@ public final class FixWorker {
             closeEnvironment(environment[0]);
             workspace.cleanup();
         }
+    }
+
+    private void complete(long ticketId, String requestId, String headSha) {
+        if (headSha == null || headSha.isBlank()) {
+            log.warn("Fix for ticket {} reported DONE without a head SHA; "
+                + "completion is left to the operator", ticketId);
+            return;
+        }
+        try {
+            api.completeFix(ticketId, requestId, headSha);
+            pendingCompletions.remove(requestId);
+            log.info("Fix request {} for ticket {} completed; ticket is back in review",
+                requestId, ticketId);
+        } catch (IOException | RuntimeException error) {
+            pendingCompletions.put(requestId, new PendingCompletion(ticketId, requestId, headSha));
+            log.warn("Fix for ticket {} published {} but completion failed; "
+                + "will retry next cycle: {}", ticketId, headSha, safe(error));
+        }
+    }
+
+    private void retryPendingCompletions() {
+        if (pendingCompletions.isEmpty()) {
+            return;
+        }
+        for (PendingCompletion pending : List.copyOf(pendingCompletions.values())) {
+            try {
+                api.completeFix(pending.ticketId(), pending.requestId(), pending.headSha());
+                pendingCompletions.remove(pending.requestId());
+                log.info("Deferred completion for ticket {} succeeded", pending.ticketId());
+            } catch (IOException | RuntimeException error) {
+                log.warn("Deferred completion for ticket {} still failing: {}",
+                    pending.ticketId(), safe(error));
+            }
+        }
+    }
+
+    private record PendingCompletion(long ticketId, String requestId, String headSha) {
     }
 
     private FixTicketProcessor.Workspace workspace(WorkspaceManager manager, Instant deadline) {

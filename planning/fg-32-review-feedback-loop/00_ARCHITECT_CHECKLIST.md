@@ -55,11 +55,12 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D6 | fg-33's publish-evidence `startRun` guard blocks fixer runs on an existing PR; add an explicit fixer-only allow path validated against the claimed fix request, branch and `reviewed_sha` (FR13) | fg-33 | Reliability / Integration | fg-32 (this ticket) | open |
 | D7 | Email notifications for fix requests and escalations (no existing email-notification ticket; bp-71 is account lockout) | new | UX | TBD | open |
 | D8 | Explicit shorter fix lease override for faster crash recovery (the lease is derived as budget + 10 min) | fg-32c2c3b review | Ops | fg-32c2c3b | open |
-| D9 | Retry `completeFix` when a fix attempt returns `DONE` with a warning (the publish succeeded but `finishRun(succeeded)` failed twice), so a live commit is not left half-recorded | fg-32c2c3b3a review | Reliability | fg-32d2 | open |
-| D10 | Remove the fix worker's in-process completed-request guard once `fix/complete` exists (fg-32d2); today a restarted worker can re-claim the request after the lease and only the fast-forward publish stops a duplicate | fg-32c2c3b3b | Reliability | fg-32d2 | open |
+| D9 | Retry `completeFix` when a fix attempt returns `DONE` with a warning (the publish succeeded but `finishRun(succeeded)` failed twice), so a live commit is not left half-recorded | fg-32c2c3b3a review | Reliability | fg-32d2 | done (fg-32d2a) |
+| D10 | Remove the fix worker's in-process completed-request guard once `fix/complete` exists (fg-32d2); today a restarted worker can re-claim the request after the lease and only the fast-forward publish stops a duplicate | fg-32c2c3b3b | Reliability | fg-32d2 | done (fg-32d2a) |
 | D11 | Feed the previous review attempt's verification output and diff summary into the fix prompt (no agent endpoint exposes them yet; `FixClaim.previousVerification`/`previousDiffSummary` are empty) | fg-32c2c3b3b | Agent / Review | new | open |
 | D12 | Use the repo profile's install/verification commands, environment and timeouts for fix runs, matching the build path instead of `VerificationRunner` autodetection | fg-32c2c3b3b | Reliability | new | open |
 | D13 | Replace the agent-wide `agent@vibecode.ai` ownership heuristic for build publishing with a per-runtime/attempt trailer, so a stale or different agent cannot replace another agent's branch (the fix claim lease remains the real two-fixer guard) | fg-32c2c3c review | Reliability | new | open |
+| D14 | Recover a lost fix completion after a restart from the durable publish evidence (`harness_runs.head_sha`) instead of re-claiming the request and failing the fast-forward publish | fg-32d2a | Reliability | new | open |
 
 ## Relationship to fg-54 (planned)
 

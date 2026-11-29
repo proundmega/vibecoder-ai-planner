@@ -785,6 +785,36 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
+     * Mark a claimed fix request complete (fg-32d2a). The backend moves the
+     * ticket back to review in the same transaction; a retry is idempotent by
+     * request id, so a lost response is safe to repeat.
+     */
+    public Map<String, Object> completeFix(
+        long ticketId,
+        String requestId,
+        String headSha
+    ) throws IOException {
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("requestId is required to complete a fix");
+        }
+        if (headSha == null || headSha.isBlank()) {
+            throw new IllegalArgumentException("headSha is required to complete a fix");
+        }
+        Map<String, Object> body = new HashMap<>();
+        body.put("requestId", requestId);
+        body.put("headSha", headSha);
+        ApiResponse<Map<String, Object>> response = executePost(
+            baseUrl + "/tickets/" + ticketId + "/fix/complete",
+            body,
+            new TypeReference<ApiResponse<Map<String, Object>>>() {}
+        );
+        if (response.hasError()) {
+            throw new IOException("Failed to complete the fix request: " + response.getError());
+        }
+        return response.getData();
+    }
+
+    /**
      * Workspace paths protected by a running run or an unexpired lease.
      * Workspace cleanup must fail closed when this call fails.
      */

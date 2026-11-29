@@ -459,4 +459,53 @@ describe('PhaseService', () => {
       expect(phaseService.isBacklogCompatible('deployed')).toBe(false);
     });
   });
+
+  describe('applyTransition (fg-32d2a)', () => {
+    test('applies a transition with the caller transaction and history row', async () => {
+      const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+
+      const result = await phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'in_progress' },
+        'review',
+        { actorType: 'agent', actorId: '3', metadata: { reason: 'fix_completed' } }
+      );
+
+      expect(result).toEqual({
+        fromPhase: 'in_progress',
+        toPhase: 'review',
+        status: 'review',
+      });
+      const update = client.query.mock.calls.find(call =>
+        String(call[0]).includes('UPDATE tickets SET phase'));
+      expect(update[1]).toEqual(['review', 'review', 'ticket-1']);
+      const history = client.query.mock.calls.find(call =>
+        String(call[0]).includes('INSERT INTO ticket_phases'));
+      expect(history[1].slice(0, 3)).toEqual(['ticket-1', 'in_progress', 'review']);
+      expect(history[1][4]).toBe('3');
+      expect(JSON.parse(history[1][5])).toEqual({ reason: 'fix_completed' });
+    });
+
+    test('refuses to enter execution without the readiness gate', async () => {
+      const client = { query: jest.fn() };
+
+      await expect(phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'assigned' },
+        'in_progress'
+      )).rejects.toThrow(ValidationError);
+      expect(client.query).not.toHaveBeenCalled();
+    });
+
+    test('refuses a transition the phase does not allow', async () => {
+      const client = { query: jest.fn() };
+
+      await expect(phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'draft' },
+        'review'
+      )).rejects.toThrow(ValidationError);
+      expect(client.query).not.toHaveBeenCalled();
+    });
+  });
 });

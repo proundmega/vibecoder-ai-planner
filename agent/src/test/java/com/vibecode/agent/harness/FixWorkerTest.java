@@ -81,6 +81,8 @@ class FixWorkerTest {
         when(api.listAcceptanceCriteria(42L)).thenReturn(List.of("filter works"));
         when(api.finishHarnessRun(anyString(), anyString(), any(), any(), any()))
             .thenReturn("succeeded");
+        when(api.completeFix(anyLong(), anyString(), anyString()))
+            .thenReturn(Map.of("completed", true));
 
         workspace = mock(WorkspaceManager.class);
         when(workspace.getRepoDir()).thenReturn(tempDir);
@@ -228,6 +230,7 @@ class FixWorkerTest {
         verify(workspace).publishFastForward("commit1", "feat/filter", SHA);
         verify(api).recordHarnessPublish("run-1", "commit1", null);
         verify(api).finishHarnessRun("run-1", "succeeded", null, "commit1", null);
+        verify(api).completeFix(42L, "req-1", "commit1");
         verify(workspace).cleanup();
         assertTrue(environment.closed, "the sandbox is closed after the attempt");
 
@@ -267,6 +270,8 @@ class FixWorkerTest {
                 && event.getFormattedMessage().contains("finishRun(succeeded) failed")
                 && event.getFormattedMessage().contains("backend down")),
             appender.list.toString());
+        // D9: the run bookkeeping warning never blocks the hand-back.
+        verify(api).completeFix(42L, "req-1", "commit1");
     }
 
     @Test
@@ -341,15 +346,20 @@ class FixWorkerTest {
     }
 
     @Test
-    void doesNotRerunARequestCompletedInThisProcess() throws Exception {
+    void retriesACompletionThatFailsAfterPublishing() throws Exception {
         due(entry());
+        when(api.completeFix(42L, "req-1", "commit1"))
+            .thenThrow(new IOException("backend down"))
+            .thenReturn(Map.of("completed", true));
         FixWorker worker = worker();
 
         assertEquals(1, worker.pollOnce());
-        // The lease expires and the backend returns the same request as due.
-        when(api.claimFix(42L, 2400)).thenReturn(claimData(true));
+        // Next cycle: the queue is empty (the backend still holds our lease),
+        // and the deferred completion is retried before polling.
+        when(api.listFixQueue(7L, 1)).thenReturn(List.of());
         assertEquals(0, worker.pollOnce());
 
+        verify(api, org.mockito.Mockito.times(2)).completeFix(42L, "req-1", "commit1");
         verify(workspace, org.mockito.Mockito.times(1))
             .publishFastForward(anyString(), anyString(), anyString());
     }
