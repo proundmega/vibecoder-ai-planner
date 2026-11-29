@@ -828,4 +828,80 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await cleanup(fixture);
     }
   });
+
+  test('a requeued fix attempt does not page an operator', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, error, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 'verification failed',
+                 NOW() - INTERVAL '3 minutes', NOW() - INTERVAL '2 minutes')`,
+        [fixture.ticketId, owner, SHA, claimed.request.id]
+      );
+      const failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: claimed.request.id,
+        error: 'verification failed',
+      });
+      expect(failed).toMatchObject({ requeued: true, escalated: false });
+
+      const summary = await HarnessReaper.runOnce();
+
+      expect(summary.fixRecovered).toBe(0);
+      expect(summary.needsOperator).toBe(0);
+      const request = await global.db.query(
+        `SELECT state FROM ticket_fix_requests WHERE id = $1`,
+        [claimed.request.id]
+      );
+      expect(request.rows[0].state).toBe('queued');
+      const ticket = await global.db.query(
+        'SELECT phase, status, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toMatchObject({
+        phase: 'in_progress',
+        status: 'in_progress',
+        review_state: 'changes_requested',
+      });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('a dead-letter fix run still needs an operator', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, error, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'dead_letter',
+                 'needs manual recovery',
+                 NOW() - INTERVAL '3 minutes', NOW() - INTERVAL '2 minutes')`,
+        [fixture.ticketId, owner, SHA, claimed.request.id]
+      );
+
+      const summary = await HarnessReaper.runOnce();
+
+      expect(summary.fixRecovered).toBe(0);
+      expect(summary.needsOperator).toBe(1);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
 });

@@ -932,6 +932,9 @@ class HarnessRunService {
    * - `purpose='fix'` runs are never adopted or released here: their ticket is
    *   owned by the fix completion/recovery flow (D14), which moves it to
    *   review with the fix head. They are still marked reconciled and finalized.
+   * - A `purpose='fix'` run is only `needs_operator` when it is `dead_letter`
+   *   or its fix request is no longer queued/claimed/fixing. A normal failed
+   *   attempt is requeued by `fix/fail` (#291), so it must not page an operator.
    * - A failed run with no PR or head evidence releases the ticket only when it
    *   is in_progress with no PR and no newer run exists.
    * - A dead_letter run is a manual-recovery state: it is never auto-released,
@@ -948,6 +951,7 @@ class HarnessRunService {
                 r.started_at,
                 r.status,
                 r.purpose,
+                r.fix_request_id,
                 NULLIF(BTRIM(r.pr_url), '') AS pr_url,
                 NULLIF(BTRIM(r.head_sha), '') AS head_sha,
                 t.status AS ticket_status,
@@ -1090,6 +1094,21 @@ class HarnessRunService {
                 AND run.ticket_status = 'in_progress'
                 AND adopted.id IS NULL
                 AND released.id IS NULL
+                -- A fix run owned by the fix flow is not an operator hold:
+                -- a failed attempt is requeued with backoff (#291) and an
+                -- escalation moves the ticket to human_approval. Only a
+                -- dead_letter run or a terminal request with no active retry
+                -- is left for a human.
+                AND (
+                  run.purpose <> 'fix'
+                  OR run.status = 'dead_letter'
+                  OR NOT EXISTS (
+                    SELECT 1
+                    FROM ticket_fix_requests fr
+                    WHERE fr.id = run.fix_request_id
+                      AND fr.state IN ('queued', 'claimed', 'fixing')
+                  )
+                )
               ) AS needs_operator
        FROM run
        LEFT JOIN marked ON TRUE

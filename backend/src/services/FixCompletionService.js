@@ -126,7 +126,8 @@ class FixCompletionService {
    * A run whose latest attempt has no head is only an attempt marker and is
    * left alone. The ticket is selected by its phase, not its status: an earlier
    * sweep may already have adopted the run into `review` while leaving the
-   * ticket in the `in_progress` phase, and that ticket still needs repair.
+   * ticket in the `in_progress` phase, and that ticket still needs repair. A
+   * legacy `done` row with that phase inconsistency is never reopened.
    */
   async recoverPublished(options = {}) {
     const limit = recoveryLimit(options.limit);
@@ -140,6 +141,7 @@ class FixCompletionService {
          JOIN tickets t ON t.id = fr.ticket_id
           AND t.deleted_at IS NULL
           AND t.phase = 'in_progress'
+          AND t.status <> 'done'
          JOIN LATERAL (
            SELECT id, head_sha, finished_at, heartbeat_at
              FROM harness_runs
