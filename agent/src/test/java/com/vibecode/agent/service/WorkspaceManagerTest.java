@@ -1342,6 +1342,10 @@ class WorkspaceManagerTest {
         String body = gitOutput(bare, "log", "-1", "--format=%B", "vibecode/retry");
         assertTrue(body.contains(WorkspaceManager.OWNER_TRAILER + ": 7"), body);
         assertTrue(body.contains(WorkspaceManager.ATTEMPT_TRAILER + ": 2"), body);
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(bare, "log", "-1", "--format=%ae", "vibecode/retry"));
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(bare, "log", "-1", "--format=%ce", "vibecode/retry"));
     }
 
     @Test
@@ -2575,6 +2579,10 @@ class WorkspaceManagerTest {
         String body = gitOutput(repoDir, "log", "-1", "--format=%B", commit);
         assertTrue(body.contains(WorkspaceManager.OWNER_TRAILER + ": 7"), body);
         assertTrue(body.contains(WorkspaceManager.ATTEMPT_TRAILER + ": 2"), body);
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(repoDir, "log", "-1", "--format=%ae", commit));
+        assertEquals("agent+7@vibecode.ai",
+            gitOutput(repoDir, "log", "-1", "--format=%ce", commit));
 
         // Fix mode commits locally; the fast-forward publish owns the push.
         assertEquals(repo.reviewedSha(),
