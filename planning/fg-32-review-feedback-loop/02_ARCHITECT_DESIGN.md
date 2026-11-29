@@ -404,16 +404,18 @@ the agent did not author (`publishBuildCommit`, fg-32c2c3c):
 
 - the branch is absent → push creates it, never forced;
 - the branch is an ancestor of the new commit → fast-forward;
-- the branch diverged but every commit above our base carries the agent
-  identity as author and committer → a previous attempt of ours, so a retry
-  may replace it with a lease pinned to the head just read;
-- anything else → `remote_head_moved`; the human commit wins.
+- the branch diverged but every commit above our base carries this runtime's
+  `Vibecode-Agent-Id` trailer and a valid `Vibecode-Agent-Attempt` trailer → a
+  previous attempt of ours, so a retry may replace it with a lease pinned to the
+  head just read;
+- anything else → `remote_head_moved`; the human (or another runtime) wins.
 
-Ownership is an agent-wide heuristic (the agent writes `agent@vibecode.ai`),
-not a per-runtime or per-attempt claim and not a security boundary: a stale or
-different agent could replace another agent's commit, and the fix claim lease
-is the real guard against two fixers. The heuristic also cannot tell a fg-32
-fix commit from a build attempt; the ticket state keeps them apart today
+Ownership is a per-runtime heuristic, not a security boundary: the attempt
+trailer is audit metadata, so the same runtime's retry can replace its own
+previous attempt, but a stale or different runtime cannot. A commit without
+trailers (a human commit or a pre-d13 agent commit) fails closed. The fix claim
+lease remains the real guard against two fixers. The heuristic also cannot tell
+a fg-32 fix commit from a build attempt; the ticket state keeps them apart today
 (`in_progress` with a claimed fix request vs `backlog` for build pickup), so a
 build retry must not run on a ticket whose fix is in flight.
 
