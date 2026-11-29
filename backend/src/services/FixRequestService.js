@@ -25,7 +25,9 @@ const MAX_MAX_ROUNDS = 20;
 
 /**
  * fg-32d1 (FR9): fix rounds allowed after the initial review. Round 0 is the
- * initial review; each accepted request-changes increments it.
+ * initial review, so an attempt at round N already has N fixes requested
+ * behind it. `FIX_MAX_ROUNDS=2` allows rounds 0 and 1 (two fixes) and
+ * escalates when round 2 requests a third; `0` allows no fixes.
  */
 function maxRoundsValue() {
   const raw = process.env.FIX_MAX_ROUNDS;
@@ -158,16 +160,17 @@ class FixRequestService {
     if (ticket.status !== 'review') {
       throw new ConflictError('Ticket must be in review before a fix request');
     }
-    if (ticket.phase !== 'review') {
-      throw new ConflictError('Ticket phase must be review before a fix request');
-    }
 
     const resolved = attemptId
       ? await this.resolveFromAttempt(pool, id, attemptId)
       : await this.resolveManual(pool, ticket);
-    if (attemptId && resolved.round > maxRoundsValue()) {
-      // The transaction path escalates; no branch/provider lookup is needed.
+    if (attemptId && resolved.round >= maxRoundsValue()) {
+      // The transaction path escalates (or recognises an already committed
+      // escalation); no branch/provider lookup is needed.
       return { maxRounds: resolved.round };
+    }
+    if (ticket.phase !== 'review') {
+      throw new ConflictError('Ticket phase must be review before a fix request');
     }
     const branchResolution = await this.branchResolver.resolve(ticket, {
       reviewedSha: resolved.reviewedSha,
@@ -225,15 +228,27 @@ class FixRequestService {
     if (ticket.status !== 'review') {
       throw new ConflictError('Ticket must be in review before a fix request');
     }
-    if (ticket.phase !== 'review') {
-      throw new ConflictError('Ticket phase must be review before a fix request');
-    }
 
     if (attemptId) {
       const maxRounds = maxRoundsValue();
-      if (resolved.round > maxRounds) {
-        // FR9: rounds are exhausted. Escalate instead of creating another
-        // request; a manual (human) request is never capped.
+      // FR9: round 0 is the initial review, so the attempt round is the number
+      // of fixes already requested. Round 1 is the first fix, round 2 the
+      // second; `round >= maxRounds` is the request that would exceed the cap.
+      if (resolved.round >= maxRounds) {
+        if (await this.hasRoundsEscalation(client, id, attemptId)) {
+          // The escalation committed but the reviewer did not see the
+          // response: retrying the same attempt is the same escalation.
+          return {
+            request: null,
+            created: false,
+            escalated: true,
+            idempotent: true,
+            reason: 'max_rounds',
+            round: resolved.round,
+          };
+        }
+        // Escalate instead of creating another request; a manual (human)
+        // request is never capped.
         //
         // Required lazily: PhaseService -> FixRequestService -> escalation ->
         // PhaseService would otherwise capture a partially initialized module.
@@ -252,6 +267,10 @@ class FixRequestService {
           round: resolved.round,
         };
       }
+    }
+
+    if (ticket.phase !== 'review') {
+      throw new ConflictError('Ticket phase must be review before a fix request');
     }
 
     let branchResolution = options.branchResolution;
@@ -363,6 +382,25 @@ class FixRequestService {
       [ticketId, ...ACTIVE_STATES]
     );
     return result.rows[0] || null;
+  }
+
+  /**
+   * A capped `request_changes` writes no request row, so an idempotent retry
+   * is detected from the escalation history instead. `metadata.attemptId` is
+   * written by the round-cap escalation only.
+   */
+  async hasRoundsEscalation(client, ticketId, attemptId) {
+    const { rows } = await client.query(
+      `SELECT 1
+         FROM ticket_phases
+        WHERE ticket_id = $1
+          AND to_phase = 'human_approval'
+          AND metadata->>'reason' = 'max_rounds'
+          AND metadata->>'attemptId' = $2
+        LIMIT 1`,
+      [ticketId, String(attemptId)]
+    );
+    return rows.length > 0;
   }
 
   async resolveFromAttempt(client, ticketId, attemptId) {

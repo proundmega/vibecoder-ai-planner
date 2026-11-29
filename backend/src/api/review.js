@@ -96,6 +96,39 @@ router.post(
   }
 );
 
+/**
+ * @openapi
+ * /tickets/{ticketId}/fix/escalate:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Escalate a stuck fix to a human
+ *     description: >
+ *       Phase-aware escalation (fg-32d1, FR9). Reviewer agents and human
+ *       members may call it. It marks the ticket and its active fix request
+ *       escalated; a ticket already in `human_approval` is an idempotent no-op.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason: { type: string, maxLength: 500 }
+ *               requestId: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Escalated, or an idempotent no-op
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or fix request not found
+ *       409:
+ *         description: The current phase cannot be escalated
+ */
 // fg-32d1: reviewer or human escalation (round cap, repeated findings, a
 // moved branch or a stuck fix). Phase-aware; a no-op in human_approval.
 router.post(

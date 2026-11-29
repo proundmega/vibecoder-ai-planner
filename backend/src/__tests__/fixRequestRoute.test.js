@@ -299,6 +299,46 @@ describe('POST /tickets/:id/fix/escalate (fg-32d1)', () => {
     });
   });
 
+  it('escalates for a human member', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: true,
+      noOp: false,
+      reason: 'manual_escalation',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('Authorization', 'Bearer mock-token')
+      .send({});
+
+    expect(response.statusCode).toBe(200);
+    expect(FixEscalationService.escalate).toHaveBeenCalledWith('42', {
+      reason: 'manual_escalation',
+      requestId: null,
+      actorType: 'human',
+      actorId: 7,
+    });
+  });
+
+  it('returns an idempotent no-op when the ticket is already escalated', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: false,
+      noOp: true,
+      reason: 'manual_escalation',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({});
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toMatchObject({ escalated: false, noOp: true });
+  });
+
   it('rejects a non-UUID request id', async () => {
     mockReviewerRuntime();
 

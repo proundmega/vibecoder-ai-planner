@@ -1,6 +1,7 @@
 const FixRequestService = require('../../services/FixRequestService');
 const FixQueueService = require('../../services/FixQueueService');
 const FixCompletionService = require('../../services/FixCompletionService');
+const FixEscalationService = require('../../services/FixEscalationService');
 const { pool: storePool } = require('../../db');
 
 const SHA = 'e'.repeat(40);
@@ -555,8 +556,68 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('escalates the active request without an explicit request id', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
 
-  test('escalates instead of creating a request above FIX_MAX_ROUNDS', async () => {
+      const first = await FixEscalationService.escalate(fixture.ticketId, {
+        reason: 'no progress',
+        actorType: 'human',
+        actorId: String(fixture.userId),
+      });
+
+      expect(first).toMatchObject({
+        ticketId: fixture.ticketId,
+        requestId: created.request.id,
+        escalated: true,
+        noOp: false,
+      });
+      const ticket = await global.db.query(
+        'SELECT phase, status, review_state FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({
+        phase: 'human_approval',
+        status: 'review',
+        review_state: 'escalated',
+      });
+      const request = await global.db.query(
+        `SELECT state, claimed_by, lease_expires_at, next_attempt_at
+           FROM ticket_fix_requests WHERE id = $1`,
+        [created.request.id]
+      );
+      expect(request.rows[0]).toEqual({
+        state: 'escalated',
+        claimed_by: null,
+        lease_expires_at: null,
+        next_attempt_at: null,
+      });
+      const history = await global.db.query(
+        `SELECT from_phase, to_phase FROM ticket_phases
+          WHERE ticket_id = $1 ORDER BY created_at`,
+        [fixture.ticketId]
+      );
+      expect(history.rows.map(row => `${row.from_phase}->${row.to_phase}`))
+        .toEqual(['review->in_progress', 'in_progress->review', 'review->human_approval']);
+
+      const retry = await FixEscalationService.escalate(fixture.ticketId, {
+        reason: 'no progress',
+      });
+      expect(retry).toMatchObject({ escalated: false, noOp: true });
+      const after = await global.db.query(
+        `SELECT COUNT(*)::int AS count FROM ticket_phases
+          WHERE ticket_id = $1 AND to_phase = 'human_approval'`,
+        [fixture.ticketId]
+      );
+      expect(after.rows[0].count).toBe(1);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('escalates at FIX_MAX_ROUNDS and keeps the retry idempotent', async () => {
     const original = process.env.FIX_MAX_ROUNDS;
     process.env.FIX_MAX_ROUNDS = '2';
     const fixture = await createFixture();
@@ -564,18 +625,29 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       const attempt = await global.db.query(
         `INSERT INTO ticket_review_attempts
            (ticket_id, reviewed_sha, status, round, verdict, completed_at)
-         VALUES ($1, $2, 'completed', 3, 'request_changes', NOW())
+         VALUES ($1, $2, 'completed', 2, 'request_changes', NOW())
          RETURNING id`,
         [fixture.ticketId, 'c'.repeat(40)]
       );
 
-      const result = await FixRequestService.createOrEnsure(
+      const first = await FixRequestService.createOrEnsure(
         fixture.ticketId, { attemptId: attempt.rows[0].id });
 
-      expect(result).toMatchObject({
+      expect(first).toMatchObject({
         escalated: true,
         reason: 'max_rounds',
-        round: 3,
+        round: 2,
+        request: null,
+      });
+      // The reviewer retries the same attempt after a lost response.
+      const retry = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: attempt.rows[0].id });
+
+      expect(retry).toMatchObject({
+        escalated: true,
+        idempotent: true,
+        reason: 'max_rounds',
+        round: 2,
         request: null,
       });
       const ticket = await global.db.query(
@@ -592,6 +664,13 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
         [fixture.ticketId]
       );
       expect(requests.rows[0].count).toBe(0);
+      const history = await global.db.query(
+        `SELECT COUNT(*)::int AS count
+           FROM ticket_phases
+          WHERE ticket_id = $1 AND to_phase = 'human_approval'`,
+        [fixture.ticketId]
+      );
+      expect(history.rows[0].count).toBe(1);
     } finally {
       if (original === undefined) delete process.env.FIX_MAX_ROUNDS;
       else process.env.FIX_MAX_ROUNDS = original;

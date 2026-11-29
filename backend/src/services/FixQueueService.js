@@ -411,8 +411,13 @@ class FixQueueService {
       actorType: 'system',
       actorId: 'fix-fail',
     });
+    // The escalation service only rewrites an active request; this one was
+    // just marked `failed` above, so record the terminal escalation here.
     const escalated = await client.query(
-      `SELECT * FROM ticket_fix_requests WHERE id = $1`,
+      `UPDATE ticket_fix_requests
+          SET state = 'escalated', updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
       [request.id]
     );
     return {

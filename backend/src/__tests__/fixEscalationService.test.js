@@ -10,23 +10,41 @@ const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const TICKET_ID = 42;
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
 
-function ticket(overrides = {}) {
+function ticketRow(overrides = {}) {
   return { id: TICKET_ID, phase: 'review', status: 'review', ...overrides };
 }
 
-function fakeClient({ ticket: row = ticket(), request = { id: REQUEST_ID, ticket_id: TICKET_ID } } = {}) {
+function requestRow(overrides = {}) {
+  return {
+    id: REQUEST_ID,
+    ticket_id: TICKET_ID,
+    state: 'queued',
+    claimed_by: null,
+    lease_expires_at: null,
+    next_attempt_at: null,
+    ...overrides,
+  };
+}
+
+function fakeClient({
+  ticket = ticketRow(),
+  request = null,
+  activeRequest = null,
+} = {}) {
   const calls = [];
   const client = {
     query: jest.fn(async (sql, params) => {
       calls.push({ sql, params });
-      if (sql.includes('FROM tickets')) {
-        return { rows: row ? [row] : [] };
-      }
-      if (sql.includes('FROM ticket_fix_requests')) {
+      if (sql.includes('FROM ticket_fix_requests') && sql.includes('WHERE id =')) {
         return { rows: request ? [request] : [] };
       }
-      if (sql.includes('UPDATE tickets') || sql.includes('UPDATE ticket_fix_requests')
-          || sql.includes('INSERT INTO ticket_phases')) {
+      if (sql.includes('FROM ticket_fix_requests')) {
+        return { rows: activeRequest ? [activeRequest] : [] };
+      }
+      if (sql.includes('FROM tickets')) {
+        return { rows: ticket ? [ticket] : [] };
+      }
+      if (sql.includes('UPDATE') || sql.includes('INSERT')) {
         return { rows: [] };
       }
       throw new Error(`unexpected SQL: ${sql}`);
@@ -37,6 +55,10 @@ function fakeClient({ ticket: row = ticket(), request = { id: REQUEST_ID, ticket
 
 function useClient(client) {
   transaction.mockImplementation(async (fn) => fn(client));
+}
+
+function history(calls) {
+  return calls.filter((call) => call.sql.includes('INSERT INTO ticket_phases'));
 }
 
 describe('FixEscalationService (fg-32d1)', () => {
@@ -55,18 +77,26 @@ describe('FixEscalationService (fg-32d1)', () => {
       actorId: '3',
     });
 
-    expect(result).toMatchObject({ ticketId: TICKET_ID, escalated: true, noOp: false });
-    const history = calls.filter(call => call.sql.includes('INSERT INTO ticket_phases'));
-    expect(history).toHaveLength(1);
-    expect(history[0].params.slice(0, 3)).toEqual([TICKET_ID, 'review', 'human_approval']);
-    expect(JSON.parse(history[0].params[5])).toEqual({ reason: 'rounds exhausted' });
-    const cache = calls.find(call =>
+    expect(result).toMatchObject({
+      ticketId: TICKET_ID,
+      requestId: null,
+      escalated: true,
+      noOp: false,
+    });
+    const rows = history(calls);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].params.slice(0, 3)).toEqual([TICKET_ID, 'review', 'human_approval']);
+    expect(JSON.parse(rows[0].params[5])).toEqual({ reason: 'rounds exhausted' });
+    const cache = calls.find((call) =>
       call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'"));
     expect(cache.params).toEqual([TICKET_ID]);
   });
 
   it('does in_progress -> review -> human_approval in one transaction', async () => {
-    const { client, calls } = fakeClient({ ticket: ticket({ phase: 'in_progress', status: 'in_progress' }) });
+    const { client, calls } = fakeClient({
+      ticket: ticketRow({ phase: 'in_progress', status: 'in_progress' }),
+      request: requestRow({ state: 'claimed' }),
+    });
     useClient(client);
     const service = new FixEscalationService();
 
@@ -77,24 +107,83 @@ describe('FixEscalationService (fg-32d1)', () => {
     });
 
     expect(result.escalated).toBe(true);
-    const history = calls.filter(call => call.sql.includes('INSERT INTO ticket_phases'));
-    expect(history.map(call => [call.params[1], call.params[2]])).toEqual([
+    const rows = history(calls);
+    expect(rows.map((call) => [call.params[1], call.params[2]])).toEqual([
       ['in_progress', 'review'],
       ['review', 'human_approval'],
     ]);
-    expect(JSON.parse(history[0].params[5])).toEqual({
+    expect(JSON.parse(rows[0].params[5])).toEqual({
       reason: 'attempts exhausted',
       requestId: REQUEST_ID,
       attempts: 3,
     });
-    const requestUpdate = calls.find(call =>
+    const requestUpdate = calls.find((call) =>
       call.sql.includes('UPDATE ticket_fix_requests'));
     expect(requestUpdate.params).toEqual([REQUEST_ID]);
   });
 
+  it('locks the request before the ticket', async () => {
+    const { client, calls } = fakeClient({
+      request: requestRow({ state: 'claimed' }),
+      ticket: ticketRow({ phase: 'in_progress' }),
+    });
+    useClient(client);
+
+    await new FixEscalationService().escalate(TICKET_ID, {
+      requestId: REQUEST_ID,
+    });
+
+    const requestLock = calls.findIndex((call) =>
+      call.sql.includes('FROM ticket_fix_requests') && call.sql.includes('FOR UPDATE'));
+    const ticketLock = calls.findIndex((call) =>
+      call.sql.includes('FROM tickets') && call.sql.includes('FOR UPDATE'));
+    expect(requestLock).toBeGreaterThanOrEqual(0);
+    expect(ticketLock).toBeGreaterThan(requestLock);
+  });
+
+  it('resolves and escalates the active request without a request id', async () => {
+    const { client, calls } = fakeClient({
+      ticket: ticketRow({ phase: 'in_progress', status: 'in_progress' }),
+      activeRequest: requestRow({ state: 'fixing' }),
+    });
+    useClient(client);
+
+    const result = await new FixEscalationService().escalate(TICKET_ID, {
+      reason: 'no progress',
+    });
+
+    expect(result).toMatchObject({
+      requestId: REQUEST_ID,
+      escalated: true,
+    });
+    const lookup = calls.find((call) =>
+      call.sql.includes('FROM ticket_fix_requests') && call.sql.includes('state = ANY'));
+    expect(lookup).toBeDefined();
+    const update = calls.find((call) =>
+      call.sql.includes('UPDATE ticket_fix_requests') && call.sql.includes("state = 'escalated'"));
+    expect(update.params).toEqual([REQUEST_ID]);
+    expect(history(calls).map((call) => call.params.slice(1, 3)))
+      .toEqual([['in_progress', 'review'], ['review', 'human_approval']]);
+  });
+
+  it('leaves a completed or failed request untouched', async () => {
+    const { client, calls } = fakeClient({
+      request: requestRow({ state: 'completed' }),
+    });
+    useClient(client);
+
+    const result = await new FixEscalationService().escalate(TICKET_ID, {
+      requestId: REQUEST_ID,
+    });
+
+    expect(result.escalated).toBe(true);
+    expect(calls.some((call) =>
+      call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
+  });
+
   it('is a no-op on the phase in human_approval', async () => {
     const { client, calls } = fakeClient({
-      ticket: ticket({ phase: 'human_approval', status: 'review' }),
+      ticket: ticketRow({ phase: 'human_approval', status: 'review' }),
     });
     useClient(client);
     const service = new FixEscalationService();
@@ -102,20 +191,20 @@ describe('FixEscalationService (fg-32d1)', () => {
     const result = await service.escalate(TICKET_ID, { reason: 'repeat' });
 
     expect(result).toMatchObject({ escalated: false, noOp: true });
-    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
-    expect(calls.some(call =>
+    expect(history(calls)).toHaveLength(0);
+    expect(calls.some((call) =>
       call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'")))
       .toBe(true);
   });
 
   it('fails closed before writing from an unexpected phase', async () => {
-    const { client, calls } = fakeClient({ ticket: ticket({ phase: 'blocked' }) });
+    const { client, calls } = fakeClient({ ticket: ticketRow({ phase: 'blocked' }) });
     useClient(client);
 
     await expect(new FixEscalationService().escalate(TICKET_ID))
       .rejects.toThrow(ConflictError);
-    expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
-    expect(calls.some(call =>
+    expect(history(calls)).toHaveLength(0);
+    expect(calls.some((call) =>
       call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'")))
       .toBe(false);
   });
@@ -127,7 +216,7 @@ describe('FixEscalationService (fg-32d1)', () => {
       .rejects.toThrow(NotFoundError);
 
     const foreign = fakeClient({
-      request: { id: REQUEST_ID, ticket_id: 99 },
+      request: requestRow({ ticket_id: 99 }),
     });
     useClient(foreign.client);
     await expect(new FixEscalationService().escalate(TICKET_ID, {
