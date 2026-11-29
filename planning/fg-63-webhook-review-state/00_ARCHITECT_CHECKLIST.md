@@ -1,14 +1,14 @@
 ---
 id: "fg-63"
 title: "Webhook Review and Merge Ingestion"
-status: planned
+status: in_progress
 priority: "P2"
 effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-11-29"
 pr: null
-branch: null
+branch: "feat/fg-63-webhook-secrets"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -41,9 +41,9 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending — this suite | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | #299, merged `f633d03` | ☑ |
+| Implementation completed | A1 `pending`; A2 next | ☐ |
+| Verification results | `03` → Results (A1 pending) | ☐ |
 
 ## Deferred register (canonical)
 

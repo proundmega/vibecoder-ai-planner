@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
 const User = require('../models/user');
@@ -232,6 +233,82 @@ class GitProjectService {
       );
 
     return result.rows.map(row => this._formatRepoResult(row));
+  }
+
+  /**
+   * fg-63: generate and store one webhook secret for an explicit provider.
+   * The plaintext is returned once; the row keeps only the ciphertext.
+   */
+  async rotateWebhookSecret(projectId, provider, { baseUrl = null } = {}) {
+    const providerId = this._webhookProvider(provider);
+    const project = await Project.findById(projectId);
+    if (!project) throw new NotFoundError('Project not found');
+
+    const secret = crypto.randomBytes(32).toString('hex');
+    const result = await pool.query(
+      `UPDATE project_repos
+          SET webhook_secret_encrypted = $3,
+              webhook_secret_created_at = NOW(),
+              updated_at = NOW()
+        WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
+        RETURNING provider, webhook_secret_created_at`,
+      [projectId, providerId, encrypt(secret)]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundError(`No active ${providerId} repository connected to this project`);
+    }
+
+    return {
+      provider: providerId,
+      secret,
+      webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
+      createdAt: row.webhook_secret_created_at,
+    };
+  }
+
+  /**
+   * fg-63: report whether a provider row has a webhook secret. The secret is
+   * never returned; only the configured flag, URL and creation time.
+   */
+  async getWebhookInfo(projectId, provider, { baseUrl = null } = {}) {
+    const providerId = this._webhookProvider(provider);
+    const result = await pool.query(
+      `SELECT provider, webhook_secret_encrypted, webhook_secret_created_at
+         FROM project_repos
+        WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [projectId, providerId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundError(`No active ${providerId} repository connected to this project`);
+    }
+
+    return {
+      provider: providerId,
+      configured: Boolean(row.webhook_secret_encrypted),
+      webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
+      createdAt: row.webhook_secret_created_at || null,
+    };
+  }
+
+  _webhookProvider(provider) {
+    const providerId = gitProviders.normalizeProviderId(provider);
+    const capabilities = gitProviders.getCapabilities(providerId);
+    if (!capabilities.supportsReviewRequests) {
+      throw new ValidationError(`Webhooks are not supported for ${providerId}`);
+    }
+    return providerId;
+  }
+
+  _webhookUrl(providerId, projectId, baseUrl) {
+    const base = String(baseUrl || process.env.GIT_WEBHOOK_BASE_URL || '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (!base) return null;
+    return `${base}/api/v1/git/webhooks/${projectId}/${providerId}`;
   }
 
   async readFile(projectId, path, ref = null, { repo = null, provider = null } = {}) {

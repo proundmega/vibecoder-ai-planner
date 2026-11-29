@@ -118,7 +118,7 @@ Consequences:
 | Permissions/auth | Secret generation/rotation is owner/super-admin only; the receiver is unauthenticated by design and authorized by signature + repository binding. | `fg-62` read gate; `gitController.requireProjectAccess`. |
 | Background jobs/external calls | No queue and no provider call in the receiver; the fix handoff uses a precomputed branch/SHA. Retention job is D8. | `02` → security/failure modes. |
 | Downstream tickets | `fg-32` review/fix ownership and `fg-36` merge lifecycle are preserved; D10 closes in `fg-57`. | `00` ownership boundaries. |
-| Rollback | Set `GIT_WEBHOOKS_ENABLED=false`; the 068 rollback drops the new table/columns and keeps the extended notification check and existing `git_review` rows (non-destructive). | `02` → rollout/rollback; rollback test. |
+| Rollback | Set `GIT_WEBHOOKS_ENABLED=false`; the 069 rollback drops the new table/columns and keeps the extended notification check and existing `git_review` rows (non-destructive). | `02` → rollout/rollback; rollback test. |
 
 ## Out of scope
 
