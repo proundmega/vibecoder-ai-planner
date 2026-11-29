@@ -110,4 +110,4 @@ documented.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `cdf50d56` | Backend unit 178 suites / 2280 tests; integration 26 suites / 213 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
+| 2026-11-29 | `f2d1627e` | Backend unit 178 suites / 2280 tests; integration 26 suites / 213 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
