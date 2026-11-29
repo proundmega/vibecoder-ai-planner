@@ -357,6 +357,7 @@ describe('FixCompletionService (fg-32d2a)', () => {
     expect(sql).toContain("purpose = 'fix'");
     expect(sql).toContain('finished_at IS NOT NULL');
     expect(sql).toContain("t.phase = 'in_progress'");
+    expect(sql).toContain("t.status <> 'done'");
     expect(sql).not.toContain("t.status = 'in_progress'");
     expect(params).toEqual([20, 120]);
   });

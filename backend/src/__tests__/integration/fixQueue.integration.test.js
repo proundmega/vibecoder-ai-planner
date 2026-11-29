@@ -904,4 +904,50 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await cleanup(fixture);
     }
   });
+
+  test('a terminal fix request with no retry needs an operator', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, error, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 'worker gave up',
+                 NOW() - INTERVAL '3 minutes', NOW() - INTERVAL '2 minutes')`,
+        [fixture.ticketId, owner, SHA, claimed.request.id]
+      );
+      // A terminal request that still leaves the ticket in execution is an
+      // operator hold: no retry will ever pick it up.
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET state = 'failed', claimed_by = NULL, lease_expires_at = NULL,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [claimed.request.id]
+      );
+      await global.db.query(
+        `UPDATE tickets SET review_state = 'fix_failed' WHERE id = $1`,
+        [fixture.ticketId]
+      );
+
+      const summary = await HarnessReaper.runOnce();
+
+      expect(summary.fixRecovered).toBe(0);
+      expect(summary.needsOperator).toBe(1);
+      const ticket = await global.db.query(
+        'SELECT phase, status FROM tickets WHERE id = $1',
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toEqual({ phase: 'in_progress', status: 'in_progress' });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
 });
