@@ -1,14 +1,14 @@
 ---
 id: "fg-60"
 title: "Git Provider Pagination"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-11-29"
-pr: null
-branch: null
+pr: 287
+branch: "feat/fg-60-git-pagination"
 depends_on: ["fg-57"]
 ---
 
@@ -61,7 +61,7 @@ provider listings with a bounded page count.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this suite | ☑ |
-| Implementation completed | `f40feae` | ☑ |
+| Implementation completed | `f40feae` (PR #287, in review) | ☑ |
 | Verification results | `03` Results (backend 174/2184, frontend 71/621, contract 39) | ☑ |
 
 ## Deferred register (canonical)
