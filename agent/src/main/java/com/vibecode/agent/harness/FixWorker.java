@@ -775,10 +775,11 @@ public final class FixWorker {
 
     private static String normalizeRepoUrl(String value) {
         String normalized = String.valueOf(value).trim().toLowerCase(java.util.Locale.ROOT);
-        // git@github.com:owner/repo and ssh://git@github.com/owner/repo are the
-        // same repository as https://github.com/owner/repo.
+        // git@github.com:owner/repo, ssh://git@github.com/owner/repo and
+        // ssh://git@github.com:22/owner/repo are the same repository as
+        // https://github.com/owner/repo.
         normalized = normalized.replaceFirst("^git@([^:]+):", "https://$1/");
-        normalized = normalized.replaceFirst("^ssh://git@([^/]+)/", "https://$1/");
+        normalized = normalized.replaceFirst("^ssh://git@([^/:]+)(?::\\d+)?/", "https://$1/");
         return normalized
             .replaceAll("\\.git$", "")
             .replaceAll("/+$", "");

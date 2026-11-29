@@ -344,6 +344,14 @@ class FixWorkerTest {
     }
 
     @Test
+    void acceptsAProfileForTheSameRepositoryOverSshWithAPort() throws Exception {
+        due(entry());
+        when(config.getRepoUrl()).thenReturn("ssh://git@github.com:22/example/repo.git");
+
+        assertEquals(1, worker(() -> profileSnapshot()).pollOnce());
+    }
+
+    @Test
     void skipsWhenTheProfileRequiresMtls() throws Exception {
         due(entry());
         RepoProfile profile = mock(RepoProfile.class);
