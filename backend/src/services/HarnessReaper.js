@@ -2,6 +2,7 @@ const HarnessRunService = require('./HarnessRunService');
 const HarnessMetrics = require('./HarnessMetrics');
 const HarnessEventService = require('./HarnessEventService');
 const HarnessUsageService = require('./HarnessUsageService');
+const FixCompletionService = require('./FixCompletionService');
 const logger = require('../utils/logger');
 
 const DEFAULT_RECONCILE_LIMIT = 50;
@@ -34,6 +35,8 @@ class HarnessReaper {
       adopted: 0,
       reconciled: 0,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     };
 
@@ -80,6 +83,15 @@ class HarnessReaper {
       await reconcile(runId, null);
     }
 
+    try {
+      const fixRecovery = await FixCompletionService.recoverPublished();
+      summary.fixRecovered = fixRecovery.recovered;
+      summary.fixRecoverySkipped = fixRecovery.skipped.length;
+    } catch (error) {
+      complete = false;
+      logger.error(`Harness reaper could not recover fix completions: ${error.message}`);
+    }
+
     HarnessMetrics.recordSweep(summary, { complete });
 
     if (summary.reaped > 0 || summary.reconciled > 0) {
@@ -87,6 +99,7 @@ class HarnessReaper {
         `Harness reaper: reaped=${summary.reaped} reconciled=${summary.reconciled}`
           + ` released=${summary.released} adopted=${summary.adopted}`
           + ` needsOperator=${summary.needsOperator}`
+          + ` fixRecovered=${summary.fixRecovered}`
           + ` skipped=${summary.skipped.length}`
       );
     }

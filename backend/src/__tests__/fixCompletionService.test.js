@@ -3,7 +3,7 @@ jest.mock('../db', () => ({
   transaction: jest.fn(),
 }));
 
-const { transaction } = require('../db');
+const { pool, transaction } = require('../db');
 const { FixCompletionService } = require('../services/FixCompletionService');
 const {
   NotFoundError,
@@ -78,6 +78,10 @@ function useClient(client) {
 describe('FixCompletionService (fg-32d2a)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('completes the request and hands the ticket back to review', async () => {
@@ -276,5 +280,78 @@ describe('FixCompletionService (fg-32d2a)', () => {
     await expect(service.complete(TICKET_ID, { runtimeId: 'x', headSha: SHA }))
       .rejects.toThrow(ValidationError);
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('recovers a published active fix after a restart', async () => {
+    pool.query.mockResolvedValue({
+      rows: [{
+        request_id: REQUEST_ID,
+        ticket_id: TICKET_ID,
+        claimed_by: RUNTIME_ID,
+        head_sha: SHA,
+      }],
+    });
+    const service = new FixCompletionService();
+    const complete = jest.spyOn(service, 'complete')
+      .mockResolvedValue({ completed: true, alreadyCompleted: false });
+
+    const summary = await service.recoverPublished();
+
+    expect(summary).toEqual({ scanned: 1, recovered: 1, skipped: [] });
+    expect(complete).toHaveBeenCalledWith(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+      summary: 'recovered after restart',
+    });
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain('JOIN LATERAL');
+    expect(sql).toContain("purpose = 'fix'");
+    expect(sql).toContain('finished_at IS NOT NULL');
+    expect(params).toEqual([20, 120]);
+  });
+
+  it('skips an already completed recovery and reports errors', async () => {
+    pool.query.mockResolvedValue({
+      rows: [
+        { request_id: REQUEST_ID, ticket_id: TICKET_ID, claimed_by: RUNTIME_ID, head_sha: SHA },
+        { request_id: '33333333-3333-4333-8333-333333333333', ticket_id: 43,
+          claimed_by: RUNTIME_ID, head_sha: SHA },
+      ],
+    });
+    const service = new FixCompletionService();
+    jest.spyOn(service, 'complete')
+      .mockResolvedValueOnce({ completed: true, alreadyCompleted: true })
+      .mockRejectedValueOnce(new ConflictError('ticket moved'));
+
+    const summary = await service.recoverPublished({ limit: 2 });
+
+    expect(summary.scanned).toBe(2);
+    expect(summary.recovered).toBe(0);
+    expect(summary.skipped).toEqual([
+      { requestId: REQUEST_ID, reason: 'already_completed' },
+      expect.objectContaining({ requestId: '33333333-3333-4333-8333-333333333333' }),
+    ]);
+  });
+
+  it('is a no-op when no published active fix exists', async () => {
+    pool.query.mockResolvedValue({ rows: [] });
+    const service = new FixCompletionService();
+    const complete = jest.spyOn(service, 'complete');
+
+    const summary = await service.recoverPublished();
+
+    expect(summary).toEqual({ scanned: 0, recovered: 0, skipped: [] });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('validates the recovery limit', async () => {
+    const service = new FixCompletionService();
+
+    await expect(service.recoverPublished({ limit: 0 }))
+      .rejects.toThrow(ValidationError);
+    await expect(service.recoverPublished({ limit: 101 }))
+      .rejects.toThrow(ValidationError);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-const { transaction } = require('../db');
+const { pool, transaction } = require('../db');
 const PhaseService = require('./PhaseService');
 const {
   NotFoundError,
@@ -24,6 +24,20 @@ const {
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SUMMARY = 8192;
+const DEFAULT_RECOVERY_LIMIT = 20;
+const MAX_RECOVERY_LIMIT = 100;
+// A run that published and is still finishing has a fresh heartbeat. Wait
+// until it is terminal or the heartbeat is stale before completing for it.
+const RECOVERY_STALE_SECONDS = 120;
+
+function recoveryLimit(value) {
+  const parsed = value == null ? DEFAULT_RECOVERY_LIMIT : Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_RECOVERY_LIMIT) {
+    throw new ValidationError(
+      `limit must be between 1 and ${MAX_RECOVERY_LIMIT}`);
+  }
+  return parsed;
+}
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -83,6 +97,76 @@ class FixCompletionService {
     const summary = optionalSummary(input.summary);
     return transaction((client) =>
       this.completeWithClient(client, id, runtimeId, sha, { requestId, summary }));
+  }
+
+  /**
+   * Recover completions lost when a worker restarted after publishing.
+   *
+   * The latest fix run is the evidence: when it recorded a head and is terminal
+   * (or its heartbeat is stale), the request can be completed with that head
+   * even though the original worker no longer has the in-memory pending entry.
+   * A run whose latest attempt has no head is only an attempt marker and is
+   * left alone.
+   */
+  async recoverPublished(options = {}) {
+    const limit = recoveryLimit(options.limit);
+    const { rows } = await pool.query(
+      `SELECT fr.id AS request_id,
+              fr.ticket_id,
+              fr.claimed_by,
+              latest.head_sha
+         FROM ticket_fix_requests fr
+         JOIN tickets t ON t.id = fr.ticket_id
+          AND t.deleted_at IS NULL
+          AND t.status = 'in_progress'
+          AND t.phase = 'in_progress'
+         JOIN LATERAL (
+           SELECT head_sha, finished_at, heartbeat_at
+             FROM harness_runs
+            WHERE fix_request_id = fr.id
+              AND purpose = 'fix'
+            ORDER BY started_at DESC, attempt DESC
+            LIMIT 1
+         ) latest ON TRUE
+        WHERE fr.state IN ('claimed', 'fixing')
+          AND fr.claimed_by IS NOT NULL
+          AND NULLIF(BTRIM(latest.head_sha), '') IS NOT NULL
+          AND (
+            latest.finished_at IS NOT NULL
+            OR latest.heartbeat_at IS NULL
+            OR latest.heartbeat_at < NOW() - make_interval(secs => $2)
+          )
+        ORDER BY fr.updated_at
+        LIMIT $1`,
+      [limit, RECOVERY_STALE_SECONDS]
+    );
+
+    const summary = { scanned: rows.length, recovered: 0, skipped: [] };
+    for (const row of rows) {
+      try {
+        const result = await this.complete(row.ticket_id, {
+          runtimeId: row.claimed_by,
+          headSha: String(row.head_sha).trim(),
+          requestId: row.request_id,
+          summary: 'recovered after restart',
+        });
+        if (result.alreadyCompleted) {
+          summary.skipped.push({
+            requestId: row.request_id,
+            reason: 'already_completed',
+          });
+        } else {
+          summary.recovered += 1;
+        }
+      } catch (error) {
+        summary.skipped.push({
+          requestId: row.request_id,
+          reason: error.code || error.name || 'recovery_failed',
+          message: error.message,
+        });
+      }
+    }
+    return summary;
   }
 
   /**

@@ -683,4 +683,47 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       await cleanup(fixture);
     }
   });
+  test('recovers a published fix after a worker restart', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const claimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const headSha = 'd'.repeat(40);
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'fix', $5, 1, 'succeeded',
+                 NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '4 minutes')`,
+        [fixture.ticketId, owner, SHA, headSha, claimed.request.id]
+      );
+
+      const summary = await FixCompletionService.recoverPublished();
+
+      expect(summary.recovered).toBe(1);
+      const request = await global.db.query(
+        `SELECT state, lease_expires_at FROM ticket_fix_requests WHERE id = $1`,
+        [claimed.request.id]
+      );
+      expect(request.rows[0].state).toBe('completed');
+      expect(request.rows[0].lease_expires_at).toBeNull();
+      const ticket = await global.db.query(
+        `SELECT phase, status, review_state, reviewed_sha
+           FROM tickets WHERE id = $1`,
+        [fixture.ticketId]
+      );
+      expect(ticket.rows[0]).toMatchObject({
+        phase: 'review',
+        status: 'review',
+        review_state: 'awaiting_review',
+        reviewed_sha: headSha,
+      });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
 });

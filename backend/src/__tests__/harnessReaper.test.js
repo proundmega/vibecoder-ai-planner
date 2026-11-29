@@ -14,10 +14,15 @@ jest.mock('../services/HarnessUsageService', () => ({
   flushRunToUsageLogs: jest.fn(),
 }));
 
+jest.mock('../services/FixCompletionService', () => ({
+  recoverPublished: jest.fn(),
+}));
+
 const HarnessReaper = require('../services/HarnessReaper');
 const HarnessRunService = require('../services/HarnessRunService');
 const HarnessEventService = require('../services/HarnessEventService');
 const HarnessUsageService = require('../services/HarnessUsageService');
+const FixCompletionService = require('../services/FixCompletionService');
 
 const RUN_A = '11111111-1111-4111-8111-111111111111';
 const RUN_B = '22222222-2222-4222-8222-222222222222';
@@ -36,6 +41,9 @@ describe('HarnessReaper', () => {
     HarnessEventService.ensureTerminalEvent.mockResolvedValue(null);
     HarnessUsageService.flushRunToUsageLogs.mockResolvedValue({ inserted: 0 });
     HarnessRunService.markArtifactsFinalized.mockResolvedValue({ id: RUN_A });
+    FixCompletionService.recoverPublished.mockResolvedValue({
+      scanned: 0, recovered: 0, skipped: [],
+    });
   });
 
   it('reconciles reaped runs and pending terminal runs', async () => {
@@ -65,8 +73,24 @@ describe('HarnessReaper', () => {
       adopted: 1,
       reconciled: 2,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     });
+  });
+
+  it('recovers published fix completions during a sweep', async () => {
+    FixCompletionService.recoverPublished.mockResolvedValue({
+      scanned: 2,
+      recovered: 1,
+      skipped: [{ requestId: 'req-2', reason: 'already_completed' }],
+    });
+
+    const summary = await HarnessReaper.runOnce();
+
+    expect(FixCompletionService.recoverPublished).toHaveBeenCalledTimes(1);
+    expect(summary.fixRecovered).toBe(1);
+    expect(summary.fixRecoverySkipped).toBe(1);
   });
 
   it('adopts a published run instead of releasing its ticket', async () => {
@@ -172,6 +196,8 @@ describe('HarnessReaper', () => {
       adopted: 0,
       reconciled: 0,
       needsOperator: 0,
+      fixRecovered: 0,
+      fixRecoverySkipped: 0,
       skipped: [],
     });
   });
