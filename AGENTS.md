@@ -261,12 +261,14 @@ per-host origin CA bundle for `terminate` mode),
 `SANDBOX_REQUIRE_SECURE_FILE_ACCESS`, `SANDBOX_CONTROL_NETWORK`,
 `SANDBOX_OWNER`, `SANDBOX_POOL_AGENT`, `SANDBOX_DAEMON_ID`.
 Docker mode needs a daemon connection and a host-visible workspace. The
-standalone supervisor requires the operator to set `DOCKER_HOST` and
-`SANDBOX_HOST_WORKSPACE_ROOT` directly. A future pool manager would forward the
-operator `SANDBOX_*` settings to pool agents, set `DOCKER_HOST` only when Docker
-mode is enabled, resolve the repo volume mountpoint as
-`SANDBOX_HOST_WORKSPACE_ROOT`, and attach Docker-mode agents to an internal
-control network shared only with the restricted socket proxy. Host-mode agents
+standalone supervisor requires the deployment to provide `DOCKER_HOST` and
+`SANDBOX_HOST_WORKSPACE_ROOT`; the Docker overlay defaults `DOCKER_HOST` to
+`tcp://docker-proxy:2375`, while `SANDBOX_HOST_WORKSPACE_ROOT` has no default.
+A future pool manager would forward the operator `SANDBOX_*` settings to pool
+agents, set `DOCKER_HOST` only when Docker mode is enabled, resolve the repo
+volume mountpoint as `SANDBOX_HOST_WORKSPACE_ROOT`, and attach Docker-mode
+agents to an internal control network shared only with the restricted socket
+proxy. Host-mode agents
 receive neither `DOCKER_HOST` nor that network, so repo code cannot reach the
 proxy. `AGENT_DOCKER_HOST` overrides the proxy address; if only the API's unix
 socket is configured, Docker mode fails closed and requires an explicit proxy.
