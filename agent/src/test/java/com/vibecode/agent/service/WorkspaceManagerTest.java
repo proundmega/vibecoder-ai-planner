@@ -1260,6 +1260,48 @@ class WorkspaceManagerTest {
     }
 
     @Test
+    void plannedRepoDirIsAvailableBeforeCheckoutAndMatchesTheClone() throws Exception {
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "planned", false, null);
+        assertNull(wm.plannedRepoDir(), "no key means a random directory");
+
+        wm.setWorkspaceKey("42");
+        Path planned = wm.plannedRepoDir();
+        assertNotNull(planned);
+        assertEquals(wm.getWorkspaceRoot().resolve("repo"), planned);
+        assertNull(wm.getRepoDir());
+
+        Path source = initRepo("planned-source");
+        Path bare = initBare("planned.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        wm.cloneRepo(bare.toString(), "vibecode/ticket-1");
+
+        assertEquals(planned, wm.getRepoDir());
+        assertEquals(planned, wm.plannedRepoDir());
+    }
+
+    @Test
+    void prunesCrashLeftFixHarnessTempDirectories() throws Exception {
+        Path root = Files.createDirectory(tempDir.resolve("tmp-root"));
+        Path stale = Files.createDirectory(root.resolve("fix-harness-stale"));
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(Duration.ofHours(48))));
+        Path fresh = Files.createDirectory(root.resolve("fix-harness-fresh"));
+        Path unrelated = Files.createDirectory(root.resolve("keep-me"));
+        Files.setLastModifiedTime(unrelated,
+            FileTime.from(Instant.now().minus(Duration.ofHours(48))));
+
+        WorkspaceManager wm = new WorkspaceManager(tempDir.toString(), "prune", false, null);
+
+        assertEquals(1, wm.pruneStaleTempDirectories(root, Duration.ofHours(24)));
+        assertFalse(Files.exists(stale), "a stale fix-harness dir holds a provider key");
+        assertTrue(Files.exists(fresh));
+        assertTrue(Files.exists(unrelated));
+    }
+
+    @Test
     void commitAndPushCanUpdateAPreExistingRemoteBranch() throws Exception {
         Path repoDir = initRepo("existing-branch");
         Path bare = initBare("existing-branch.git");
@@ -2205,6 +2247,37 @@ class WorkspaceManagerTest {
             "https://example.test/r.git", "-evil", sha));
         assertThrows(IOException.class, () -> wm.cloneExistingBranch(
             "https://example.test/r.git", "feat/fix", "not-a-sha"));
+    }
+
+    @Test
+    void commitStagedCommitsTheGuardedTreeWithoutPushing() throws Exception {
+        FixRepo repo = initWithFixBranch("commit-staged");
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "commit-staged", false, null);
+        wm.cloneExistingBranch(repo.bare().toString(), "vibecode/fix", repo.reviewedSha());
+        Path repoDir = wm.getRepoDir();
+        Files.writeString(repoDir.resolve("fix.txt"), "fixed\n");
+
+        DiffSummary diff = wm.stageFreshDiff();
+        assertFalse(diff.isEmpty(), "the guarded tree must contain the fix");
+
+        String commit = wm.commitStaged("fix: address review findings");
+
+        // Fix mode commits locally; the fast-forward publish owns the push.
+        assertEquals(repo.reviewedSha(),
+            gitOutput(repo.bare(), "rev-parse", "refs/heads/vibecode/fix"));
+        assertEquals(repo.reviewedSha(), gitOutput(repoDir, "rev-parse", commit + "^"));
+
+        wm.publishFastForward(commit, "vibecode/fix", repo.reviewedSha());
+        assertEquals(commit,
+            gitOutput(repo.bare(), "rev-parse", "refs/heads/vibecode/fix"));
+    }
+
+    @Test
+    void commitStagedRequiresAMessageAndAGuardedTree() throws Exception {
+        WorkspaceManager wm = new WorkspaceManager(tempDir.toString(), "no-tree", false, null);
+        assertThrows(IOException.class, () -> wm.commitStaged(" "));
+        assertThrows(IOException.class, () -> wm.commitStaged("fix: x"));
     }
 
     private record FixRepo(Path source, Path bare, String reviewedSha) {

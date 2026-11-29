@@ -81,8 +81,16 @@ public class WorkspaceManager {
     private static final int MAX_GUARDED_BLOB_BYTES = 8 * 1024 * 1024;
     private static final Pattern WORKSPACE_DIR_PATTERN =
         Pattern.compile("^[0-9a-f]{8}-.+");
+    /**
+     * OpenCode temp dirs created by the fix worker. They hold the provider
+     * config (including the API key), so a crash-left directory must be pruned
+     * by the scheduled cleanup like the build path's {@code opencode-harness-}.
+     */
+    public static final String FIX_HARNESS_TEMP_PREFIX = "fix-harness-";
+
     private static final List<String> TEMP_DIR_PREFIXES = List.of(
-        "opencode-harness-", "vibecode-askpass-", "vibecode-ssh-");
+        "opencode-harness-", "vibecode-askpass-", "vibecode-ssh-",
+        FIX_HARNESS_TEMP_PREFIX);
 
     private Path repoDir;
     private String workspaceKey;
@@ -357,6 +365,27 @@ public class WorkspaceManager {
         return total[0];
     }
 
+    /**
+     * The repo directory this workspace uses, available before checkout.
+     *
+     * <p>{@link #getRepoDir()} is null until the first clone prepares the
+     * workspace. The fix run start needs the path earlier so the backend can
+     * record and protect it (fg-32 review). With a workspace key the path is
+     * deterministic.</p>
+     *
+     * @return the path, or null when no workspace key is set (the generated
+     *     suffix would be random)
+     */
+    public Path plannedRepoDir() {
+        if (repoDir != null) {
+            return repoDir;
+        }
+        if (workspaceKey == null || workspaceKey.isBlank()) {
+            return null;
+        }
+        return generateRepoDir();
+    }
+
     public Path getRepoDir() {
         return repoDir;
     }
@@ -582,6 +611,37 @@ public class WorkspaceManager {
      */
     public String commitAndPushStaged(String message, String branchName) throws IOException {
         return commitAndPushInternal(message, branchName, false);
+    }
+
+    /**
+     * Commit the guarded tree without pushing (fg-32c2c3b3b).
+     *
+     * <p>Fix mode must not use {@link #commitAndPushStaged}: that pushes with a
+     * lease derived from the current remote head, which would overwrite a human
+     * push during the fix. This commits exactly the tree produced by
+     * {@link #stageFreshDiff()} on top of the pinned base and leaves publishing
+     * to {@link #publishFastForward}.</p>
+     *
+     * @return the full commit object id
+     */
+    public String commitStaged(String message) throws IOException {
+        if (message == null || message.isBlank()) {
+            throw new IOException("A commit message is required");
+        }
+        if (dryRun) {
+            log.info("[DRY RUN] Would commit the staged tree: {}", message);
+            return "dry-run-sha";
+        }
+        if (guardedTree == null) {
+            throw new IOException("No guarded tree is staged");
+        }
+        hardenGitRepository();
+        // commit-tree does not read the index, so a leftover agent-controlled
+        // index cannot change what is committed.
+        runGit("config", "user.email", "agent@vibecode.ai");
+        runGit("config", "user.name", "Vibecode Agent");
+        return runGitWithIndex(
+            "commit-tree", guardedTree, "-p", baseCommitOrHead(), "-m", message).strip();
     }
 
     private String commitAndPushInternal(

@@ -86,8 +86,9 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) {
-                events.add("finishRun " + runId + " " + succeeded + " " + error);
+            public void finishRun(String runId, boolean succeeded, String error, String headSha) {
+                events.add("finishRun " + runId + " " + succeeded + " " + error
+                    + (headSha == null ? "" : " " + headSha));
             }
         };
     }
@@ -119,7 +120,7 @@ class FixTicketProcessorTest {
         assertEquals(SHA, outcome.headSha());
         assertEquals(List.of(
             "renew", "startRun", "checkout feat/fix " + SHA, "fix",
-            "renew", "verify", "renew", "publish", "finishRun run-1 true null"
+            "renew", "verify", "renew", "publish", "finishRun run-1 true null " + SHA
         ), events);
     }
 
@@ -175,7 +176,7 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) {
+            public void finishRun(String runId, boolean succeeded, String error, String headSha) {
                 events.add("finishRun " + succeeded + " " + error);
             }
         };
@@ -259,6 +260,27 @@ class FixTicketProcessorTest {
 
         assertEquals(FixTicketProcessor.Status.DONE, outcome.status());
         assertTrue(events.contains("publish"));
+    }
+
+    @Test
+    void fixPromptDescribesTheSandboxAndEgressWhenEnabled() {
+        FixTicketProcessor.Outcome outcome = new FixTicketProcessor(
+            workspace(() -> { }),
+            new PromptBuilder(),
+            (workspace, title, prompt) -> {
+                assertTrue(prompt.contains("## Sandboxed shell"), prompt);
+                assertTrue(prompt.contains("egress proxy"), prompt);
+            },
+            (workspace, timeout) -> true,
+            (message, claim) -> SHA,
+            journal(true),
+            clock,
+            Duration.ofMinutes(30),
+            true,
+            true
+        ).process(ticket(), claim());
+
+        assertEquals(FixTicketProcessor.Status.DONE, outcome.status());
     }
 
     private FixTicketProcessor.Workspace workspace(FixCheckout checkout) {
@@ -371,7 +393,7 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) {
+            public void finishRun(String runId, boolean succeeded, String error, String headSha) {
                 events.add("finishRun");
             }
         };
@@ -435,7 +457,9 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) throws IOException {
+            public void finishRun(
+                String runId, boolean succeeded, String error, String headSha
+            ) throws IOException {
                 if (succeeded) {
                     successes[0]++;
                     if (successes[0] == 1) {
@@ -476,7 +500,7 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) {
+            public void finishRun(String runId, boolean succeeded, String error, String headSha) {
                 events.add("finishRun " + runId);
             }
         };
@@ -526,7 +550,9 @@ class FixTicketProcessorTest {
             }
 
             @Override
-            public void finishRun(String runId, boolean succeeded, String error) throws IOException {
+            public void finishRun(
+                String runId, boolean succeeded, String error, String headSha
+            ) throws IOException {
                 if (!succeeded) {
                     events.add("finishRun failed");
                     return;
