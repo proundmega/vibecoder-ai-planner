@@ -1091,4 +1091,50 @@ describe('Git provider pagination', () => {
       global.fetch = original;
     }
   });
+
+  it('NFR1: stops the Forgejo review loop at the page cap', async () => {
+    const fullPage = Array.from({ length: 50 }, (_, i) => ({
+      id: i, number: i, head: { ref: `feature-${i}` }, state: 'open',
+    }));
+    const original = global.fetch;
+    const fetchMock = jest.fn().mockResolvedValue(response(200, fullPage));
+    global.fetch = fetchMock;
+    try {
+      await expect(forgejo().listReviewRequests({ repoUrl: 'acme/widgets' }))
+        .resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(50);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('NFR1: stops the GitLab branch loop at the page cap', async () => {
+    const fullPage = Array.from({ length: 100 }, (_, i) => ({ name: `feature-${i}` }));
+    const original = global.fetch;
+    const fetchMock = jest.fn().mockResolvedValue(response(200, fullPage));
+    global.fetch = fetchMock;
+    try {
+      await expect(gitlab().listBranches({ repoUrl: 'group/sub/repo' }))
+        .resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(50);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('NFR1: stops the GitLab review loop at the page cap', async () => {
+    const fullPage = Array.from({ length: 100 }, (_, i) => ({
+      id: i, iid: i, source_branch: `feature-${i}`, state: 'opened',
+    }));
+    const original = global.fetch;
+    const fetchMock = jest.fn().mockResolvedValue(response(200, fullPage));
+    global.fetch = fetchMock;
+    try {
+      await expect(gitlab().listReviewRequests({ repoUrl: 'group/sub/repo' }))
+        .resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(50);
+    } finally {
+      global.fetch = original;
+    }
+  });
 });
