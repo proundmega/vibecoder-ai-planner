@@ -463,6 +463,15 @@ retained in memory and retried before the next queue poll (fg-32d2a).
 - constraints: fix only the findings, no unrelated refactors, add regression tests, run verification, no commit/push/merge;
 - final response: map each finding id to the change made, tests run, residual risks.
 
+The queue row carries the previous fix attempt's evidence (D11): the latest
+terminal `purpose='fix'` run for the ticket contributes its
+`verification.result` events and its `diff.collected` payload. Verification
+results are rendered as `command (exit N[, timed out]): output`, preferring
+failed commands and truncating each output; the diff summary is
+`N files changed, +A/-D: file, ...`. Events are already redacted for storage,
+the prompt builder still treats both fields as untrusted data, and the agent
+maps empty/missing values back to an empty list/null.
+
 ### Completion (`fix/complete`, fg-32d2a)
 
 `POST /tickets/:id/fix/complete` is the only path that moves a fixed ticket
