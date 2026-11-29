@@ -3,17 +3,17 @@ const path = require('path');
 const { SQL_FILES } = require('../../migrations/apply');
 const { runMigrationFile } = require('./migrationSupport');
 
-const MIGRATION = path.join(__dirname, '../../migrations/068_git_webhooks.sql');
-const ROLLBACK = path.join(__dirname, '../../migrations/068_git_webhooks_rollback.sql');
+const MIGRATION = path.join(__dirname, '../../migrations/069_git_webhooks.sql');
+const ROLLBACK = path.join(__dirname, '../../migrations/069_git_webhooks_rollback.sql');
 
 function clientPool(client) {
   return { query: (...args) => client.query(...args) };
 }
 
-describe('Migration 068 git webhooks (real DB)', () => {
-  test('registers 068 after 067', () => {
+describe('Migration 069 git webhooks (real DB)', () => {
+  test('registers 069 after 068', () => {
     const names = SQL_FILES.map(file => path.basename(file));
-    expect(names.indexOf('068_git_webhooks.sql')).toBeGreaterThan(
+    expect(names.indexOf('069_git_webhooks.sql')).toBeGreaterThan(
       names.indexOf('067_repo_profile_events.sql')
     );
   });
