@@ -1690,6 +1690,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
             return;
         }
         String externalId = "doom-" + UUID.randomUUID();
+        log.warn("Doom loop detected: {}", detector.diagnostics());
         if (tracker != null) {
             tracker.pause();
         }
@@ -1700,9 +1701,11 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 "The harness repeated the same tool call. Reply `continue` to allow "
                     + "more attempts, or `abort` to stop the run.",
                 null);
-            emitEvent("doom_loop.escalated", Map.of(
-                "questionId", String.valueOf(pending.id()),
-                "continues", detector.continues()));
+            Map<String, Object> escalated = new LinkedHashMap<>();
+            escalated.put("questionId", String.valueOf(pending.id()));
+            escalated.put("continues", detector.continues());
+            escalated.putAll(detector.diagnostics());
+            emitEvent("doom_loop.escalated", escalated);
 
             QuestionBridge.Answer answer = bridge.waitForAnswer(pending);
             if (!answer.answered()) {

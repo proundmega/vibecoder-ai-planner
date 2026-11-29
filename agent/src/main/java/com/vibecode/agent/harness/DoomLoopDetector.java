@@ -36,6 +36,8 @@ public final class DoomLoopDetector {
     private static final int MAX_TRACKED_CALLS = 10_000;
     private final Set<String> seenCallIds = new LinkedHashSet<>();
     private String lastSignature;
+    private String lastTool;
+    private String lastCallId;
     private int repeats;
     private int continues;
     private boolean escalated;
@@ -75,10 +77,13 @@ public final class DoomLoopDetector {
         if (signature == null) {
             return Decision.NONE;
         }
-        if (signature.equals(lastSignature)) {
+        String previous = lastSignature;
+        lastTool = call.tool();
+        lastCallId = call.callId();
+        lastSignature = signature;
+        if (signature.equals(previous)) {
             repeats++;
         } else {
-            lastSignature = signature;
             repeats = 1;
             escalated = false;
         }
@@ -93,6 +98,8 @@ public final class DoomLoopDetector {
     public synchronized Decision continueAfterHuman() {
         continues++;
         lastSignature = null;
+        lastTool = null;
+        lastCallId = null;
         repeats = 0;
         escalated = false;
         if (continues >= maxContinues) {
@@ -176,6 +183,24 @@ public final class DoomLoopDetector {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is unavailable", e);
         }
+    }
+
+    /**
+     * The repeated call that triggered the escalation, without its arguments.
+     * Tool input can contain repository content, so only the tool name, call id
+     * and a short signature prefix are exposed for logs and events.
+     */
+    public synchronized Map<String, Object> diagnostics() {
+        String signature = lastSignature == null ? "" : lastSignature;
+        if (signature.length() > 12) {
+            signature = signature.substring(0, 12);
+        }
+        return Map.of(
+            "tool", lastTool == null ? "" : lastTool,
+            "callId", lastCallId == null ? "" : lastCallId,
+            "repeats", repeats,
+            "signature", signature
+        );
     }
 
     /** Exposed for tests and diagnostics. */
