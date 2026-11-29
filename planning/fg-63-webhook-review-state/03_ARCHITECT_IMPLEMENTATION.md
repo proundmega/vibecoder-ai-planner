@@ -108,4 +108,4 @@ documented.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `cdf50d56` | Backend unit 179 suites / 2284 tests; integration 25 suites / 211 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service and migration/service tests pass; A2 routes are next. |
+| 2026-11-29 | `cdf50d56` | Backend unit 179 suites / 2284 tests; integration 25 suites / 211 tests (1 skipped); lint 0 errors | A1: migration 068, encrypted per-provider secret service and migration/service tests pass; a disposable-PG rollback kept the `git_review` row while dropping the table/columns. A2 routes are next. |
