@@ -43,6 +43,7 @@ function fakeClient({
   ticket = ticketRow(),
   updated,
   runHead = null,
+  runHeads = null,
 } = {}) {
   const calls = [];
   const client = {
@@ -52,7 +53,8 @@ function fakeClient({
         return { rows: request ? [request] : [] };
       }
       if (sql.includes('FROM harness_runs')) {
-        return { rows: runHead ? [{ head_sha: runHead }] : [] };
+        const heads = runHeads || (runHead == null ? [] : [runHead]);
+        return { rows: heads.map(head => ({ head_sha: head })) };
       }
       if (sql.includes('FROM tickets')) {
         return { rows: ticket ? [ticket] : [] };
@@ -151,8 +153,8 @@ describe('FixCompletionService (fg-32d2a)', () => {
     })).rejects.toThrow(ConflictError);
   });
 
-  it('refuses a head SHA that contradicts the published run evidence', async () => {
-    const { client } = fakeClient({ runHead: 'b'.repeat(40) });
+  it('refuses a head SHA that contradicts the latest run evidence', async () => {
+    const { client } = fakeClient({ runHeads: ['b'.repeat(40)] });
     useClient(client);
     const service = new FixCompletionService();
 
@@ -161,6 +163,27 @@ describe('FixCompletionService (fg-32d2a)', () => {
       headSha: SHA,
       requestId: REQUEST_ID,
     })).rejects.toThrow(ConflictError);
+  });
+
+  it('ignores an older run head when the latest run has no head', async () => {
+    // The D9 path: the current run's recordHarnessPublish failed, so the
+    // latest run has a null head while an older attempt has a different one.
+    // The first row is what the ordered query returns: latest run, null head;
+    // the older run's head must not be used.
+    const { client, calls } = fakeClient({ runHeads: [null, 'b'.repeat(40)] });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: SHA,
+      requestId: REQUEST_ID,
+    });
+
+    expect(result.completed).toBe(true);
+    const evidence = calls.find(call => call.sql.includes('FROM harness_runs'));
+    expect(evidence.sql).not.toContain('head_sha IS NOT NULL');
+    expect(evidence.sql).toContain('ORDER BY started_at DESC, attempt DESC');
   });
 
   it('accepts a matching run head and no evidence at all', async () => {

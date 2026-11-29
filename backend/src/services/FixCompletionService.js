@@ -131,22 +131,23 @@ class FixCompletionService {
         `Ticket phase is ${ticket.phase || 'unset'}, expected in_progress`);
     }
 
-    // The harness run records the head it published (fg-33 evidence). When it
-    // exists it is authoritative: an agent that reports a different SHA has a
-    // bug or is not the run that published.
+    // The harness run records the head it published (fg-33 evidence). The
+    // latest run is authoritative even when its head is missing: if
+    // recordHarnessPublish failed (the D9 warning path) an older attempt's
+    // head must not leak into this completion. A blank head means "no
+    // evidence", not "evidence from the previous run".
     const evidence = await client.query(
       `SELECT head_sha FROM harness_runs
         WHERE fix_request_id = $1
           AND purpose = 'fix'
-          AND head_sha IS NOT NULL
-          AND BTRIM(head_sha) <> ''
-        ORDER BY started_at DESC
+        ORDER BY started_at DESC, attempt DESC
         LIMIT 1`,
       [request.id]
     );
-    const recorded = evidence.rows.length > 0
-      ? String(evidence.rows[0].head_sha).trim().toLowerCase()
-      : null;
+    const latestHead = evidence.rows.length > 0 ? evidence.rows[0].head_sha : null;
+    const recorded = latestHead == null || String(latestHead).trim() === ''
+      ? null
+      : String(latestHead).trim().toLowerCase();
     if (recorded && recorded !== sha) {
       throw new ConflictError(
         `headSha ${sha} does not match the published fix run head ${recorded}`);

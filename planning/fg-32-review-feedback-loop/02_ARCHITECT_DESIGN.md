@@ -458,15 +458,18 @@ One transaction, owned by `FixCompletionService`:
    transaction (it refuses to enter `in_progress`, which keeps the readiness
    gate in `PhaseService.transition`).
 
-When the harness run recorded a publish head (`harness_runs.head_sha`), the
-completion must match it; a different SHA is a `409`. Without recorded
-evidence the agent's SHA is accepted.
+The **latest** fix run for the request is the evidence, even when its head is
+missing: a current run whose `recordHarnessPublish` failed (the D9 warning
+path) has a null head, and an older attempt's head must not leak into this
+completion. A recorded head that differs from the agent's SHA is a `409`; a
+null/blank head is "no evidence" and accepts the agent's SHA.
 
 The agent retries a 5xx/network failure each poll cycle and drops a `4xx`
 permanently (a `409` cannot start succeeding by itself). Pending completions
 survive a worker rebuild (provider refresh) in memory; a process restart is
-still lost, so durable recovery from the recorded publish evidence is
-deferred (D14). The in-process "completed" guard is removed because a
+still lost, so durable recovery from the latest run is deferred (D14).
+fg-32d2b must supersede a pending completion for the same request when a new
+attempt starts, so an older attempt's head cannot complete first. The in-process "completed" guard is removed because a
 successful completion takes the ticket out of the queue (D10).
 
 ## Reviewer changes

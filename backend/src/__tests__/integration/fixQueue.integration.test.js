@@ -326,19 +326,28 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
       })).rejects.toThrow('not owned by this runtime');
 
       // Recorded publish evidence is authoritative: a contradicting head is
-      // refused, and the matching one is accepted.
+      // refused.
       await global.db.query(
         `INSERT INTO harness_runs
-           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose, fix_request_id)
-         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'fix', $5)`,
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'fix', $5, 1, 'failed',
+                 NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '4 minutes')`,
         [fixture.ticketId, owner, SHA, 'b'.repeat(40), claimed.request.id]
       );
       await expect(FixCompletionService.complete(fixture.ticketId, {
         runtimeId: owner, headSha, requestId: claimed.request.id,
       })).rejects.toThrow('does not match the published fix run head');
+
+      // The current run's recordHarnessPublish failed (the D9 path): the
+      // latest run has no head, and the older attempt's head must not block
+      // the completion.
       await global.db.query(
-        `UPDATE harness_runs SET head_sha = $2 WHERE fix_request_id = $1`,
-        [claimed.request.id, headSha]
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 2)`,
+        [fixture.ticketId, owner, SHA, claimed.request.id]
       );
 
       const result = await FixCompletionService.complete(fixture.ticketId, {
