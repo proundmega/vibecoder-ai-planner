@@ -501,10 +501,22 @@ class FixQueueService {
       throw new NotFoundError('No fix request to fail for this ticket');
     }
     const recordedAttempts = Number(request.attempts || 0);
+    // Ownership comes first: another runtime's claim (live or expired) must
+    // stay a 403 even when the caller sends an attempt it never owned, so the
+    // stale no-op below cannot leak another runtime's feedback/last_error.
+    if (request.claimed_by != null && Number(request.claimed_by) !== runtimeId) {
+      throw new ForbiddenError('Fix request is not owned by this runtime');
+    }
     if (attempt != null && attempt !== recordedAttempts + 1) {
-      // The attempt this caller started is already recorded (or a newer claim
-      // owns the request). Treat the retry as applied instead of consuming the
-      // new attempt; a lost response must not change the request twice.
+      if (attempt > recordedAttempts + 1) {
+        // A future attempt is a caller bug, not a lost response. Telling it
+        // "already recorded" would leave the claim stuck until the lease
+        // expires; a 400 makes the mismatch visible.
+        throw new ValidationError('attempt is ahead of the recorded attempts');
+      }
+      // The attempt this caller started is already recorded (a lost response
+      // while queued, or a same-runtime re-claim). Treat the retry as applied
+      // instead of consuming the new attempt.
       return {
         request,
         attempts: recordedAttempts,

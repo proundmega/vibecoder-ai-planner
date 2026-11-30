@@ -132,7 +132,7 @@ router.post(
  *             properties:
  *               request_id: { type: string, format: uuid }
  *               error: { type: string }
- *               attempt: { type: integer, minimum: 1, description: 'The attempt the caller started; a stale retry is idempotent' }
+ *               attempt: { type: integer, minimum: 1, description: 'The attempt the caller started; a stale retry is idempotent and a future attempt is rejected' }
  *     responses:
  *       200:
  *         description: Failure recorded, or an idempotent stale-attempt response

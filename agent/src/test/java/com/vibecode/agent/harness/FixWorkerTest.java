@@ -761,7 +761,7 @@ class FixWorkerTest {
         assertEquals(0, worker.pollOnce());
 
         verify(api, org.mockito.Mockito.times(2))
-            .failFix(eq(42L), eq("req-1"), anyString(), anyInt());
+            .failFix(eq(42L), eq("req-1"), anyString(), eq(1));
     }
 
     @Test
@@ -798,7 +798,7 @@ class FixWorkerTest {
         assertEquals(0, rebuilt.pollOnce());
 
         verify(api, org.mockito.Mockito.times(2))
-            .failFix(eq(42L), eq("req-1"), any(), anyInt());
+            .failFix(eq(42L), eq("req-1"), anyString(), eq(1));
     }
 
     @Test
@@ -823,7 +823,7 @@ class FixWorkerTest {
         // 1 first attempt + 1 retry + 1 new attempt; no fourth retry of the
         // superseded failure.
         verify(api, org.mockito.Mockito.times(3))
-            .failFix(eq(42L), eq("req-1"), any(), anyInt());
+            .failFix(eq(42L), eq("req-1"), any(), eq(1));
     }
 
     @Test

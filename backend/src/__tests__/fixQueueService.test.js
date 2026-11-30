@@ -418,6 +418,69 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     expect(calls.some(call => call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
   });
 
+  it('keeps a queued lost-response retry idempotent', async () => {
+    const { client, calls } = failClient({ request: requestRow({
+      state: 'queued',
+      claimed_by: null,
+      attempts: 1,
+      lease_live: false,
+    }) });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'lost response',
+      attempt: 1,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: false,
+      escalated: false,
+      alreadyRecorded: true,
+      reason: 'stale_attempt',
+    });
+    expect(calls.some(call => call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
+  });
+
+  it("rejects another runtime's claim before treating the attempt as stale", async () => {
+    const { client } = failClient({ request: requestRow({
+      state: 'claimed',
+      claimed_by: 99,
+      attempts: 1,
+      lease_live: true,
+    }) });
+    useClient(client);
+    const service = new FixQueueService();
+
+    await expect(service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'lost response',
+      attempt: 1,
+    })).rejects.toThrow('not owned by this runtime');
+  });
+
+  it('rejects an attempt ahead of the recorded count', async () => {
+    const { client } = failClient({ request: requestRow({
+      state: 'claimed',
+      claimed_by: RUNTIME_ID,
+      attempts: 1,
+      lease_live: true,
+    }) });
+    useClient(client);
+    const service = new FixQueueService();
+
+    await expect(service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'future attempt',
+      attempt: 3,
+    })).rejects.toThrow('attempt is ahead of the recorded attempts');
+  });
+
   it('records the attempt that matches the current claim', async () => {
     const { client } = failClient({ request: requestRow({
       state: 'claimed',

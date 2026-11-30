@@ -731,6 +731,50 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('a queued lost-response retry does not requeue twice', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: created.request.id,
+        error: 'first failure',
+        attempt: 1,
+      });
+      expect(failed).toMatchObject({ requeued: true, attempts: 1 });
+
+      const retry = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: created.request.id,
+        error: 'lost response retry',
+        attempt: 1,
+      });
+      expect(retry).toMatchObject({
+        alreadyRecorded: true,
+        attempts: 1,
+        requeued: false,
+      });
+      const stored = await global.db.query(
+        `SELECT state, attempts, claimed_by, last_error
+           FROM ticket_fix_requests WHERE id = $1`,
+        [created.request.id]
+      );
+      expect(stored.rows[0]).toMatchObject({
+        state: 'queued',
+        attempts: 1,
+        last_error: 'first failure',
+      });
+      expect(stored.rows[0].claimed_by).toBeNull();
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
   test('escalates the active request without an explicit request id', async () => {
     const fixture = await createFixture();
     try {

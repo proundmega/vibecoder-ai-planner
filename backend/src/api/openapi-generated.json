@@ -5563,7 +5563,7 @@
                   "attempt": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "The attempt the caller started; a stale retry is idempotent"
+                    "description": "The attempt the caller started; a stale retry is idempotent and a future attempt is rejected"
                   }
                 }
               }
