@@ -138,6 +138,120 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('exposes the reviewed attempt verification and build diff on the queue', async () => {
+    const fixture = await createFixture();
+    try {
+      await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      await global.db.query(
+        `UPDATE ticket_review_attempts SET verification = $2::jsonb WHERE id = $1`,
+        [
+          fixture.attemptId,
+          JSON.stringify({
+            commands: [
+              { command: 'npm ci', phase: 'install', exitCode: 0, passed: true },
+              { command: 'npm test', phase: 'verify', exitCode: 1, passed: false, output: 'boom' },
+            ],
+          }),
+        ]
+      );
+      const [owner] = fixture.runtimeIds;
+      const build = await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, $4, 'build', 1, 'succeeded',
+                 NOW() - INTERVAL '20 minutes', NOW() - INTERVAL '15 minutes')
+         RETURNING id`,
+        [fixture.ticketId, owner, SHA, SHA]
+      );
+      await global.db.query(
+        `INSERT INTO harness_events
+           (event_id, trace_id, run_id, ticket_id, project_id, type, payload, event_timestamp)
+         VALUES
+           (gen_random_uuid(), gen_random_uuid(), $1, $2, $3, 'diff.collected',
+            $4::jsonb, NOW() - INTERVAL '15 minutes')`,
+        [
+          build.rows[0].id,
+          fixture.ticketId,
+          fixture.projectId,
+          JSON.stringify({
+            changedFiles: 2,
+            additions: 5,
+            deletions: 1,
+            files: ['src/a.js', 'src/b.js'],
+          }),
+        ]
+      );
+
+      const rows = await FixQueueService.listQueue(fixture.projectId);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].previous_verification)
+        .toEqual(['verify: npm test (exit 1): boom']);
+      expect(rows[0].previous_diff_summary)
+        .toBe('2 files changed, +5/-1: src/a.js, src/b.js');
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('falls back to the previous fix run evidence when the attempt has none', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const run = await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '4 minutes')
+         RETURNING id`,
+        [fixture.ticketId, owner, SHA, created.request.id]
+      );
+      await global.db.query(
+        `INSERT INTO harness_events
+           (event_id, trace_id, run_id, ticket_id, project_id, type, payload, event_timestamp)
+         VALUES
+           (gen_random_uuid(), gen_random_uuid(), $1, $2, $3, 'verification.result',
+            $4::jsonb, NOW() - INTERVAL '4 minutes'),
+           (gen_random_uuid(), gen_random_uuid(), $1, $2, $3, 'diff.collected',
+            $5::jsonb, NOW() - INTERVAL '4 minutes')`,
+        [
+          run.rows[0].id,
+          fixture.ticketId,
+          fixture.projectId,
+          JSON.stringify({
+            command: 'npm test',
+            phase: 'verify',
+            exitCode: 1,
+            timedOut: false,
+            passed: false,
+            output: 'boom',
+          }),
+          JSON.stringify({
+            changedFiles: 2,
+            additions: 5,
+            deletions: 1,
+            files: ['src/a.js', 'src/b.js'],
+          }),
+        ]
+      );
+
+      const rows = await FixQueueService.listQueue(fixture.projectId);
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].previous_verification)
+        .toEqual(['verify: npm test (exit 1): boom']);
+      expect(rows[0].previous_diff_summary)
+        .toBe('2 files changed, +5/-1: src/a.js, src/b.js');
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
   test('claims atomically, is idempotent for the owner and rejects another runtime', async () => {
     const fixture = await createFixture();
     try {

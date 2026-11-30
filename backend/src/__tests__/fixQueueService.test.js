@@ -66,6 +66,120 @@ describe('FixQueueService (fg-32b1)', () => {
     );
   });
 
+  it('renders the previous review attempt verification and reviewed diff', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      attempt_verification: {
+        commands: [
+          { command: 'npm ci', phase: 'install', exitCode: 0, passed: true },
+          { command: 'npm test', phase: 'verify', exitCode: 1, passed: false, output: 'boom' },
+        ],
+      },
+      previous_fix_verification: [],
+      previous_diff_summary: {
+        changedFiles: 2,
+        additions: 5,
+        deletions: 1,
+        files: ['src/a.js', 'src/b.js'],
+      },
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([
+      'verify: npm test (exit 1): boom',
+    ]);
+    expect(rows[0].previous_diff_summary)
+      .toBe('2 files changed, +5/-1: src/a.js, src/b.js');
+    const [sql] = pool.query.mock.calls[0];
+    expect(sql).toContain('ticket_review_attempts a');
+    expect(sql).toContain('r.head_sha = fr.reviewed_sha');
+    expect(sql).toContain("e.type = 'verification.result'");
+    expect(sql).toContain("e.type = 'diff.collected'");
+    expect(sql).toContain("r.purpose = 'fix'");
+  });
+
+  it('falls back to the previous fix run when the attempt has no verification', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      attempt_verification: null,
+      previous_fix_verification: [
+        { command: 'npm test', phase: 'verify', exitCode: 1, passed: false, output: 'boom' },
+      ],
+      previous_diff_summary: null,
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual(['verify: npm test (exit 1): boom']);
+    expect(rows[0].previous_diff_summary).toBeNull();
+  });
+
+  it('keeps a separate installs failure before the verification commands', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      attempt_verification: {
+        installs: [
+          { command: 'npm ci', exitCode: 1, passed: false, output: 'install boom' },
+        ],
+        commands: [
+          { command: 'npm test', exitCode: 0, passed: true, output: 'ok' },
+        ],
+      },
+      previous_fix_verification: [],
+      previous_diff_summary: null,
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([
+      'install: npm ci (exit 1): install boom',
+    ]);
+  });
+
+  it('filters failures before capping the verification list', async () => {
+    const passing = Array.from({ length: 12 }, (_, index) => ({
+      command: `cmd ${index}`,
+      exitCode: 0,
+      passed: true,
+      output: 'ok',
+    }));
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      attempt_verification: {
+        commands: [...passing, {
+          command: 'npm test',
+          phase: 'verify',
+          exitCode: 1,
+          passed: false,
+          output: 'boom',
+        }],
+      },
+      previous_fix_verification: [],
+      previous_diff_summary: null,
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([
+      'verify: npm test (exit 1): boom',
+    ]);
+  });
+
+  it('returns empty previous evidence when there is no previous attempt or run', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({
+      attempt_verification: null,
+      previous_fix_verification: [],
+      previous_diff_summary: null,
+    })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].previous_verification).toEqual([]);
+    expect(rows[0].previous_diff_summary).toBeNull();
+  });
+
   it('validates the project and queue limit', async () => {
     const service = new FixQueueService();
 

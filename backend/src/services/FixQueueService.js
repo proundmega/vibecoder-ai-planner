@@ -27,6 +27,120 @@ const MAX_MAX_ATTEMPTS = 10;
 const BASE_BACKOFF_SECONDS = 60;
 const MAX_BACKOFF_SECONDS = 3600;
 const MAX_ERROR_LENGTH = 8192;
+const PREVIOUS_VERIFICATION_MAX_ITEMS = 10;
+const PREVIOUS_VERIFICATION_MAX_OUTPUT = 2000;
+const PREVIOUS_DIFF_MAX_FILES = 20;
+
+function textValue(value) {
+  return value == null ? '' : String(value).trim();
+}
+
+function isTruthy(value) {
+  return value === true || value === 'true' || value === 't' || value === 1;
+}
+
+function intValue(value) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
+function withPhase(item, phase) {
+  if (item == null || typeof item !== 'object' || Array.isArray(item)) {
+    return item;
+  }
+  if (textValue(item.phase)) {
+    return item;
+  }
+  return { ...item, phase };
+}
+
+function verificationResults(raw) {
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  if (raw == null || typeof raw !== 'object') {
+    return [];
+  }
+  const results = [];
+  // ReviewTicketProcessor keeps installs and commands separate; a writer that
+  // stores that shape must not drop an install failure.
+  if (Array.isArray(raw.installs)) {
+    results.push(...raw.installs.map((item) => withPhase(item, 'install')));
+  }
+  if (Array.isArray(raw.commands)) {
+    results.push(...raw.commands);
+  }
+  if (Array.isArray(raw.results)) {
+    results.push(...raw.results);
+  }
+  if (Array.isArray(raw.verification)) {
+    results.push(...raw.verification);
+  } else if (raw.verification != null && typeof raw.verification === 'object') {
+    results.push(...verificationResults(raw.verification));
+  }
+  return results;
+}
+
+/**
+ * Render the previous review attempt's (or previous fix run's) failed
+ * verification commands for the prompt.
+ *
+ * Events are already redacted for storage; the prompt builder treats the
+ * result as untrusted data. Filter the full result set before capping so a
+ * late failure is not hidden by earlier passing setup commands.
+ */
+function formatPreviousVerification(raw) {
+  const results = verificationResults(raw);
+  const failed = results.filter((item) => {
+    if (item == null || typeof item !== 'object') return false;
+    if (isTruthy(item.timedOut)) return true;
+    if (item.passed === false || item.passed === 'false') return true;
+    const exitCode = intValue(item.exitCode);
+    return exitCode != null && exitCode !== 0;
+  });
+  const selected = (failed.length > 0 ? failed : results)
+    .slice(0, PREVIOUS_VERIFICATION_MAX_ITEMS);
+  return selected.map((item) => {
+    const command = textValue(item.command) || 'verification';
+    const phase = textValue(item.phase);
+    const timedOut = isTruthy(item.timedOut);
+    const exitCode = intValue(item.exitCode);
+    let label = phase ? `${phase}: ${command}` : command;
+    if (timedOut) {
+      label += ' (timed out)';
+    } else if (exitCode != null) {
+      label += ` (exit ${exitCode})`;
+    }
+    const output = textValue(item.output);
+    return output ? `${label}: ${output.slice(0, PREVIOUS_VERIFICATION_MAX_OUTPUT)}` : label;
+  });
+}
+
+function formatPreviousDiffSummary(raw) {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const files = Array.isArray(raw.files)
+    ? raw.files.map(textValue).filter(Boolean).slice(0, PREVIOUS_DIFF_MAX_FILES)
+    : [];
+  const changedFiles = intValue(raw.changedFiles);
+  const additions = intValue(raw.additions);
+  const deletions = intValue(raw.deletions);
+  const parts = [];
+  if (changedFiles != null) {
+    parts.push(`${changedFiles} file${changedFiles === 1 ? '' : 's'} changed`);
+  }
+  if (additions != null || deletions != null) {
+    parts.push(`+${additions ?? 0}/-${deletions ?? 0}`);
+  }
+  if (parts.length === 0 && files.length === 0) {
+    return null;
+  }
+  const counts = parts.join(', ');
+  return files.length > 0
+    ? `${counts}${counts ? ': ' : ''}${files.join(', ')}`
+    : counts;
+}
 
 function positiveId(value, field) {
   const parsed = Number(value);
@@ -127,9 +241,60 @@ class FixQueueService {
                            f.finding_key)
                   FROM ticket_review_findings f
                  WHERE f.attempt_id = fr.attempt_id
-              ), '[]'::json) AS findings
+              ), '[]'::json) AS findings,
+              a.verification AS attempt_verification,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                         'command', e.payload->>'command',
+                         'phase', e.payload->>'phase',
+                         'exitCode', e.payload->>'exitCode',
+                         'timedOut', e.payload->>'timedOut',
+                         'passed', e.payload->>'passed',
+                         'output', e.payload->>'output'
+                       ) ORDER BY e.event_timestamp, e.event_id)
+                  FROM harness_events e
+                 WHERE e.run_id = previous_run.id
+                   AND e.type = 'verification.result'
+              ), '[]'::json) AS previous_fix_verification,
+              COALESCE(
+                (
+                  SELECT e.payload
+                    FROM harness_events e
+                   WHERE e.run_id = reviewed_run.id
+                     AND e.type = 'diff.collected'
+                   ORDER BY e.event_timestamp DESC, e.event_id DESC
+                   LIMIT 1
+                ),
+                (
+                  SELECT e.payload
+                    FROM harness_events e
+                   WHERE e.run_id = previous_run.id
+                     AND e.type = 'diff.collected'
+                   ORDER BY e.event_timestamp DESC, e.event_id DESC
+                   LIMIT 1
+                )
+              ) AS previous_diff_summary
          FROM ticket_fix_requests fr
          JOIN tickets t ON t.id = fr.ticket_id
+         LEFT JOIN ticket_review_attempts a ON a.id = fr.attempt_id
+         LEFT JOIN LATERAL (
+           SELECT r.id
+             FROM harness_runs r
+            WHERE r.ticket_id = fr.ticket_id
+              AND r.head_sha = fr.reviewed_sha
+              AND r.status <> 'running'
+            ORDER BY r.started_at DESC, r.id DESC
+            LIMIT 1
+         ) reviewed_run ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT r.id
+             FROM harness_runs r
+            WHERE r.ticket_id = fr.ticket_id
+              AND r.purpose = 'fix'
+              AND r.status <> 'running'
+            ORDER BY r.started_at DESC, r.id DESC
+            LIMIT 1
+         ) previous_run ON TRUE
         WHERE t.project_id = $1
           AND t.deleted_at IS NULL
           AND t.status = 'in_progress'
@@ -144,7 +309,19 @@ class FixQueueService {
         LIMIT $2`,
       [project, limit]
     );
-    return rows;
+    return rows.map(({
+      attempt_verification: attemptVerification,
+      previous_fix_verification: fixVerification,
+      ...row
+    }) => ({
+      ...row,
+      previous_verification: formatPreviousVerification(
+        verificationResults(attemptVerification).length > 0
+          ? attemptVerification
+          : fixVerification
+      ),
+      previous_diff_summary: formatPreviousDiffSummary(row.previous_diff_summary),
+    }));
   }
 
   async claim(ticketId, options = {}) {

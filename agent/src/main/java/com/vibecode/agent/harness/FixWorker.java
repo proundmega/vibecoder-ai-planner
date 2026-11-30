@@ -807,8 +807,8 @@ public final class FixWorker {
             string(request.get("feedback")),
             harnessConfig.verificationCommands() == null
                 ? List.of() : harnessConfig.verificationCommands(),
-            List.of(),
-            null,
+            previousVerification(entry.get("previous_verification")),
+            previousDiffSummary(entry.get("previous_diff_summary")),
             acceptanceCriteria(ticketId),
             planningDocuments(ticketId)
         );
@@ -861,6 +861,24 @@ public final class FixWorker {
             ));
         }
         return findings;
+    }
+
+    static List<String> previousVerification(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        List<String> results = new ArrayList<>();
+        for (Object item : list) {
+            String text = text(item);
+            if (text != null) {
+                results.add(text);
+            }
+        }
+        return results;
+    }
+
+    static String previousDiffSummary(Object raw) {
+        return text(raw);
     }
 
     static Ticket ticket(Map<String, Object> entry, long ticketId) {

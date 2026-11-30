@@ -463,6 +463,20 @@ retained in memory and retried before the next queue poll (fg-32d2a).
 - constraints: fix only the findings, no unrelated refactors, add regression tests, run verification, no commit/push/merge;
 - final response: map each finding id to the change made, tests run, residual risks.
 
+The queue row carries the reviewed attempt's evidence (D11): the
+`ticket_review_attempts.verification` JSONB linked by
+`ticket_fix_requests.attempt_id` supplies the verification results (a separate
+`installs` array is prepended with an `install` phase, then `commands`), with a
+fallback to the latest terminal fix run's `verification.result` events when the
+attempt has none), and the diff summary comes from the terminal run whose
+`head_sha` is `fr.reviewed_sha` (build or fix), falling back to the latest fix
+run. Verification results are rendered as `[phase:] command (exit N[, timed
+out]): output`, filtering the full result set for failures before applying the
+10-item cap and truncating each output. The diff summary is
+`N files changed, +A/-D: file, ...`. Events are already redacted for storage,
+the prompt builder still treats both fields as untrusted data, and the agent
+maps empty/missing values back to an empty list/null.
+
 ### Completion (`fix/complete`, fg-32d2a)
 
 `POST /tickets/:id/fix/complete` is the only path that moves a fixed ticket
