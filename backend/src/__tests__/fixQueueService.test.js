@@ -391,6 +391,73 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     expect(calls.some(call => call.sql.includes('INSERT INTO ticket_phases'))).toBe(false);
   });
 
+  it('treats a stale attempt as already recorded without spending another attempt', async () => {
+    const { client, calls } = failClient({ request: requestRow({
+      state: 'claimed',
+      claimed_by: RUNTIME_ID,
+      attempts: 1,
+      lease_live: true,
+    }) });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'lost response',
+      attempt: 1,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: false,
+      escalated: false,
+      alreadyRecorded: true,
+      reason: 'stale_attempt',
+    });
+    expect(calls.some(call => call.sql.includes('UPDATE ticket_fix_requests'))).toBe(false);
+  });
+
+  it('records the attempt that matches the current claim', async () => {
+    const { client } = failClient({ request: requestRow({
+      state: 'claimed',
+      claimed_by: RUNTIME_ID,
+      attempts: 1,
+      lease_live: true,
+    }) });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: 'verification failed',
+      attempt: 2,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 2,
+      requeued: true,
+      escalated: false,
+      backoffSeconds: 120,
+    });
+  });
+
+  it('validates the optional attempt', async () => {
+    transaction.mockClear();
+    const service = new FixQueueService();
+
+    await expect(service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      attempt: 0,
+    })).rejects.toThrow('attempt must be a positive integer');
+    await expect(service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      attempt: 1.5,
+    })).rejects.toThrow('attempt must be a positive integer');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
   it('doubles the backoff and caps it at an hour', async () => {
     const service = new FixQueueService();
 

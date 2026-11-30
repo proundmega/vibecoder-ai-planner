@@ -132,9 +132,10 @@ router.post(
  *             properties:
  *               request_id: { type: string, format: uuid }
  *               error: { type: string }
+ *               attempt: { type: integer, minimum: 1, description: 'The attempt the caller started; a stale retry is idempotent' }
  *     responses:
  *       200:
- *         description: Failure recorded
+ *         description: Failure recorded, or an idempotent stale-attempt response
  *         content:
  *           application/json:
  *             schema:
@@ -148,6 +149,7 @@ router.post(
  *                     requeued: { type: boolean }
  *                     escalated: { type: boolean }
  *                     failed: { type: boolean }
+ *                     alreadyRecorded: { type: boolean }
  *                     backoffSeconds: { type: integer }
  *                     reason: { type: string }
  *                     noProgress: { type: string }
@@ -171,6 +173,7 @@ router.post(
         runtimeId: req.runtime.id,
         requestId: req.body?.request_id ?? req.body?.requestId,
         error: req.body?.error,
+        attempt: req.body?.attempt,
       });
       res.json({ success: true, data: result });
     } catch (error) {

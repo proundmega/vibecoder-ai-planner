@@ -341,13 +341,15 @@ class ApiServiceFixQueueTest {
         stub("/api/v1/tickets/42/fix/fail", 200,
             "{\"success\":true,\"data\":{\"attempts\":2,\"requeued\":false,\"escalated\":true}}");
 
-        Map<String, Object> result = api.failFix(42L, "req-1", "verification failed");
+        Map<String, Object> result = api.failFix(42L, "req-1", "verification failed", 2);
 
         assertEquals(true, result.get("escalated"));
         assertEquals("POST", requests.get(0).method());
         assertTrue(requests.get(0).body().contains("\"requestId\":\"req-1\""),
             requests.get(0).body());
         assertTrue(requests.get(0).body().contains("\"error\":\"verification failed\""),
+            requests.get(0).body());
+        assertTrue(requests.get(0).body().contains("\"attempt\":2"),
             requests.get(0).body());
     }
 

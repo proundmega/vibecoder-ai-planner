@@ -672,6 +672,65 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('a stale fix/fail retry does not consume the reclaimed attempt', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const first = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: first.request.id,
+        error: 'first failure',
+        attempt: 1,
+      });
+      expect(failed).toMatchObject({ requeued: true, attempts: 1 });
+
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET next_attempt_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [created.request.id]
+      );
+      const second = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      expect(second.claimed).toBe(true);
+
+      const stale = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: second.request.id,
+        error: 'late retry of the first failure',
+        attempt: 1,
+      });
+      expect(stale).toMatchObject({
+        alreadyRecorded: true,
+        attempts: 1,
+        requeued: false,
+      });
+      const stored = await global.db.query(
+        `SELECT state, attempts, claimed_by
+           FROM ticket_fix_requests WHERE id = $1`,
+        [created.request.id]
+      );
+      expect(stored.rows[0]).toMatchObject({ state: 'claimed', attempts: 1 });
+      expect(Number(stored.rows[0].claimed_by)).toBe(Number(owner));
+
+      const secondFailure = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: second.request.id,
+        error: 'second failure',
+        attempt: 2,
+      });
+      expect(secondFailure).toMatchObject({ requeued: true, attempts: 2 });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
   test('escalates the active request without an explicit request id', async () => {
     const fixture = await createFixture();
     try {

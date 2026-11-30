@@ -189,6 +189,15 @@ function optionalUuid(value, field) {
   return value;
 }
 
+function optionalAttempt(value) {
+  if (value == null || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+    throw new ValidationError('attempt must be a positive integer');
+  }
+  return parsed;
+}
+
 function leaseValue(value) {
   const raw = value == null ? process.env.FIX_LEASE_TTL_SECONDS : value;
   const parsed = raw == null || raw === '' ? DEFAULT_LEASE_SECONDS : Number(raw);
@@ -449,19 +458,29 @@ class FixQueueService {
    * backoff and the ticket stays `in_progress` (`changes_requested`); at the
    * limit the request is `failed` and the ticket escalates
    * `in_progress -> review -> human_approval`. The caller must own the live
-   * claim: a retry after a lost response is a conflict, not a second attempt.
+   * claim. When the caller sends the attempt it started, a stale retry after a
+   * same-runtime re-claim is an idempotent no-op instead of consuming the new
+   * attempt (fg-32-d17).
    */
   async fail(ticketId, options = {}) {
     const ticket = positiveId(ticketId, 'ticketId');
     const runtime = positiveId(options.runtimeId, 'runtimeId');
     const requestId = optionalUuid(options.requestId, 'requestId');
     const message = optionalError(options.error);
+    const attempt = optionalAttempt(options.attempt);
     const maxAttempts = maxAttemptsValue();
     return transaction((client) =>
-      this.failWithClient(client, ticket, runtime, { requestId, message, maxAttempts }));
+      this.failWithClient(client, ticket, runtime, {
+        requestId, message, maxAttempts, attempt,
+      }));
   }
 
-  async failWithClient(client, ticketId, runtimeId, { requestId, message, maxAttempts }) {
+  async failWithClient(
+    client,
+    ticketId,
+    runtimeId,
+    { requestId, message, maxAttempts, attempt }
+  ) {
     const selected = await client.query(
       requestId
         ? `SELECT fr.*, (fr.lease_expires_at > NOW()) AS lease_live
@@ -480,6 +499,21 @@ class FixQueueService {
     const request = selected.rows[0];
     if (!request) {
       throw new NotFoundError('No fix request to fail for this ticket');
+    }
+    const recordedAttempts = Number(request.attempts || 0);
+    if (attempt != null && attempt !== recordedAttempts + 1) {
+      // The attempt this caller started is already recorded (or a newer claim
+      // owns the request). Treat the retry as applied instead of consuming the
+      // new attempt; a lost response must not change the request twice.
+      return {
+        request,
+        attempts: recordedAttempts,
+        requeued: false,
+        escalated: false,
+        failed: false,
+        alreadyRecorded: true,
+        reason: 'stale_attempt',
+      };
     }
     if (request.claimed_by == null || Number(request.claimed_by) !== runtimeId) {
       throw new ForbiddenError('Fix request is not owned by this runtime');
