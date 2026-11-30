@@ -325,8 +325,10 @@ router.post(
  *     description: >
  *       Normalizes the provider's mergeable state for the ticket's PR:
  *       `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`,
- *       `unknown` or `unsupported`. GitHub may return `unknown` while it
- *       computes mergeability; retry with backoff.
+ *       `unknown` or `unsupported`. `state` is authoritative; `mergeable` is
+ *       the provider boolean (on GitLab it is only the conflict signal).
+ *       GitHub may return `unknown` while it computes mergeability; retry
+ *       with backoff.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -341,6 +343,25 @@ router.post(
  *     responses:
  *       200:
  *         description: Normalized mergeability state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     ticketId: { type: integer }
+ *                     reviewNumber: { type: integer }
+ *                     provider: { type: string, nullable: true }
+ *                     state: { type: string }
+ *                     mergeable: { type: boolean, nullable: true }
+ *                     mergeableState: { type: string, nullable: true }
+ *                     baseBranch: { type: string, nullable: true }
+ *                     baseSha: { type: string, nullable: true }
+ *                     headSha: { type: string, nullable: true }
+ *                     checkedAt: { type: string }
  *       400:
  *         description: No review request is linked to the ticket
  *       404:

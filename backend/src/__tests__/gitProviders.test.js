@@ -1017,6 +1017,33 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('reports GitLab conflicts and legacy merge statuses', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, {
+      iid: 8,
+      source_branch: 'vibecode/ticket-2-x',
+      sha: 'c'.repeat(40),
+      web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/8',
+      state: 'opened',
+      target_branch: 'main',
+      diff_refs: { base_sha: 'd'.repeat(40) },
+      has_conflicts: true,
+      merge_status: 'cannot_be_merged',
+    }));
+    try {
+      await expect(provider().getReviewRequest(
+        { repoUrl: 'group/sub/repo', defaultBranch: 'main' }, 8))
+        .resolves.toMatchObject({
+          mergeable: false,
+          mergeableState: 'cannot_be_merged',
+          baseBranch: 'main',
+          baseSha: 'd'.repeat(40),
+        });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('lists open merge requests for vibecode branches only', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, [

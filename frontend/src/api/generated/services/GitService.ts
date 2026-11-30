@@ -266,7 +266,7 @@ export class GitService {
     }
     /**
      * Read the review mergeability state
-     * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. GitHub may return `unknown` while it computes mergeability; retry with backoff.
+     * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. `state` is authoritative; `mergeable` is the provider boolean (on GitLab it is only the conflict signal). GitHub may return `unknown` while it computes mergeability; retry with backoff.
      *
      * @param ticketId
      * @param provider
@@ -276,7 +276,21 @@ export class GitService {
     public static getGitReviewMergeability(
         ticketId: NumericId,
         provider?: string,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            ticketId?: number;
+            reviewNumber?: number;
+            provider?: string | null;
+            state?: string;
+            mergeable?: boolean | null;
+            mergeableState?: string | null;
+            baseBranch?: string | null;
+            baseSha?: string | null;
+            headSha?: string | null;
+            checkedAt?: string;
+        };
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/git/{ticketId}/review/mergeability',

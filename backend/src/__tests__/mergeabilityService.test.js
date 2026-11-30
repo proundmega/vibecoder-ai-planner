@@ -30,37 +30,83 @@ describe('MergeabilityService (fg-36a2)', () => {
   });
 
   it.each([
-    ['clean', 'clean'],
-    ['dirty', 'conflict'],
-    ['behind', 'behind'],
-    ['blocked', 'blocked'],
-    ['unstable', 'unstable'],
-    ['draft', 'draft'],
-    ['unknown', 'unknown'],
-    ['has_hooks', 'blocked'],
-    ['mergeable', 'clean'],
-    ['can_be_merged', 'clean'],
-    ['not_mergeable', 'conflict'],
-    ['conflict', 'conflict'],
-    ['need_rebase', 'behind'],
-    ['ci_must_pass', 'blocked'],
-    ['discussions_not_resolved', 'blocked'],
-    ['draft_status', 'draft'],
-    ['checking', 'unknown'],
-  ])('maps provider state %s to %s', (raw, expected) => {
-    expect(service.normalize(review({ mergeableState: raw })).state)
-      .toBe(expected);
+    // GitHub
+    ['github', 'clean', true, 'clean'],
+    ['github', 'dirty', false, 'conflict'],
+    ['github', 'behind', true, 'behind'],
+    ['github', 'blocked', false, 'blocked'],
+    ['github', 'unstable', true, 'unstable'],
+    ['github', 'draft', true, 'draft'],
+    ['github', 'has_hooks', false, 'blocked'],
+    ['github', 'unknown', null, 'unknown'],
+    // GitLab detailed_merge_status / legacy merge_status
+    ['gitlab', 'mergeable', true, 'clean'],
+    ['gitlab', 'can_be_merged', true, 'clean'],
+    ['gitlab', 'conflict', false, 'conflict'],
+    ['gitlab', 'need_rebase', true, 'behind'],
+    ['gitlab', 'behind', true, 'behind'],
+    ['gitlab', 'ci_must_pass', true, 'blocked'],
+    ['gitlab', 'ci_still_running', true, 'blocked'],
+    ['gitlab', 'external_status_checks', true, 'blocked'],
+    ['gitlab', 'status_checks_must_pass', true, 'blocked'],
+    ['gitlab', 'blocked_status', true, 'blocked'],
+    ['gitlab', 'merge_request_blocked', true, 'blocked'],
+    ['gitlab', 'not_approved', true, 'blocked'],
+    ['gitlab', 'discussions_not_resolved', true, 'blocked'],
+    ['gitlab', 'requested_changes', true, 'blocked'],
+    ['gitlab', 'security_policy', true, 'blocked'],
+    ['gitlab', 'policies_denied', true, 'blocked'],
+    ['gitlab', 'draft_status', true, 'draft'],
+    ['gitlab', 'checking', true, 'unknown'],
+    ['gitlab', 'unchecked', true, 'unknown'],
+    ['gitlab', 'preparing', true, 'unknown'],
+    ['gitlab', 'waiting_for_mergeability', true, 'unknown'],
+    // Generic cannot-merge states use has_conflicts and never become clean
+    ['gitlab', 'not_mergeable', false, 'conflict'],
+    ['gitlab', 'not_mergeable', true, 'blocked'],
+    ['gitlab', 'cannot_be_merged', false, 'conflict'],
+    ['gitlab', 'cannot_be_merged', true, 'blocked'],
+    ['gitlab', 'cannot_be_merged_recheck', false, 'conflict'],
+    ['gitlab', 'cannot_be_merged_recheck', true, 'blocked'],
+  ])('maps %s %s to %s', (provider, raw, mergeable, expected) => {
+    const normalized = service.normalize(review({
+      provider,
+      mergeableState: raw,
+      mergeable,
+    }));
+    expect(normalized.state).toBe(expected);
   });
 
-  it('falls back to the mergeable boolean when the state is missing', () => {
+  it('never treats an unrecognized GitLab state as clean', () => {
     expect(service.normalize(review({
-      mergeableState: null, mergeable: true,
+      provider: 'gitlab',
+      mergeableState: 'brand_new_state',
+      mergeable: true,
+    })).state).toBe('unknown');
+
+    expect(service.normalize(review({
+      provider: 'gitlab',
+      mergeableState: null,
+      mergeable: true,
+    })).state).toBe('unknown');
+  });
+
+  it('never treats an unrecognized state as clean', () => {
+    expect(service.normalize(review({
+      mergeableState: 'brand_new_state',
+      mergeable: true,
+    })).state).toBe('unknown');
+  });
+
+  it('falls back to the mergeable boolean only when the state is missing', () => {
+    expect(service.normalize(review({
+      provider: 'github', mergeableState: null, mergeable: true,
     })).state).toBe('clean');
     expect(service.normalize(review({
-      mergeableState: null, mergeable: false,
+      provider: 'github', mergeableState: null, mergeable: false,
     })).state).toBe('conflict');
     expect(service.normalize(review({
-      mergeableState: null, mergeable: null,
+      provider: 'github', mergeableState: null, mergeable: null,
     })).state).toBe('unknown');
   });
 
