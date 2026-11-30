@@ -266,7 +266,7 @@ export class GitService {
     }
     /**
      * Read the review mergeability state
-     * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. `state` is authoritative; `mergeable` is the provider boolean (on GitLab it is only the conflict signal). GitHub may return `unknown` while it computes mergeability; retry with backoff.
+     * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. `state` is authoritative; `mergeable` is the provider boolean (on GitLab it is only the conflict signal). GitHub may return `unknown` while it computes mergeability, and transient GitLab CI is `unstable`; both are retryable with backoff.
      *
      * @param ticketId
      * @param provider

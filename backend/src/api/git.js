@@ -327,8 +327,8 @@ router.post(
  *       `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`,
  *       `unknown` or `unsupported`. `state` is authoritative; `mergeable` is
  *       the provider boolean (on GitLab it is only the conflict signal).
- *       GitHub may return `unknown` while it computes mergeability; retry
- *       with backoff.
+ *       GitHub may return `unknown` while it computes mergeability, and
+ *       transient GitLab CI is `unstable`; both are retryable with backoff.
  *     parameters:
  *       - in: path
  *         name: ticketId

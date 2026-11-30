@@ -35,10 +35,11 @@ const GITLAB_STATES = Object.freeze({
   conflict: 'conflict',
   need_rebase: 'behind',
   behind: 'behind',
-  // Merge is blocked by checks, approvals, policy or review state.
+  // Transient CI is retryable; a required check that failed is blocked.
   ci_must_pass: 'blocked',
-  ci_still_running: 'blocked',
-  external_status_checks: 'blocked',
+  ci_still_running: 'unstable',
+  external_status_checks: 'unstable',
+  commits_status: 'unstable',
   status_checks_must_pass: 'blocked',
   blocked_status: 'blocked',
   merge_request_blocked: 'blocked',
@@ -47,6 +48,9 @@ const GITLAB_STATES = Object.freeze({
   requested_changes: 'blocked',
   security_policy: 'blocked',
   policies_denied: 'blocked',
+  jira_association_missing: 'blocked',
+  title_regex: 'blocked',
+  merge_time: 'blocked',
   draft_status: 'draft',
   // GitLab is still computing the mergeability.
   checking: 'unknown',
