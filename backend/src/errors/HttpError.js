@@ -40,6 +40,18 @@ class ConflictError extends AppError {
   }
 }
 
+/**
+ * fg-36b: the provider refused to update the review branch because the base
+ * and head conflict. The route returns a structured `state=conflict` instead
+ * of a generic 409.
+ */
+class ReviewConflictError extends ConflictError {
+  constructor(message = 'The review branch has conflicts') {
+    super(message);
+    this.code = 'REVIEW_CONFLICT';
+  }
+}
+
 class DependencyConflictError extends ConflictError {
   constructor(message = 'Dependencies are not done', details = null) {
     super(message);
@@ -111,6 +123,7 @@ module.exports = {
   ForbiddenError,
   UnauthorizedError,
   ConflictError,
+  ReviewConflictError,
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,

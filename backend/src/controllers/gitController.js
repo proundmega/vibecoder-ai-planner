@@ -3,6 +3,7 @@ const Ticket = require('../models/ticket');
 const GitProjectService = require('../services/GitProjectService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
+const BranchUpdateService = require('../services/BranchUpdateService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -356,6 +357,29 @@ async function getReviewMergeability(req, res, next) {
   }
 }
 
+async function updateReviewBranch(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can update a review branch',
+      { nodeGrant: true }
+    );
+    const result = await BranchUpdateService.update(
+      projectId,
+      req.params.ticketId,
+      {
+        expectedHeadSha: req.body?.expectedHeadSha,
+        provider: requestedProvider(req),
+      }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getReviewDiff(req, res, next) {
   try {
     const projectId = await projectForTicket(req.params.ticketId);
@@ -387,4 +411,5 @@ module.exports = {
   createReview,
   getReviewDiff,
   getReviewMergeability,
+  updateReviewBranch,
 };

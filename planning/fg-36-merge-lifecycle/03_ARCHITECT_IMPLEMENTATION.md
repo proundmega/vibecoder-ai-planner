@@ -7,7 +7,7 @@
 
 - [x] Detect the repository default/base branch instead of hardcoding `main` (fg-36a: shared `BaseBranchResolver`, `projects.base_branch`, profile defaults and the agent no-profile fallback)
 - [x] Detect mergeable/conflict state before review and publish (fg-36a2: provider state + normalized `GET /git/:ticketId/review/mergeability`; the reviewer/fixer/merge gates consume it in fg-36b/c)
-- [ ] Add an update-branch/rebase path and a re-verification step
+- [x] Add an update-branch/rebase path and a re-verification step (fg-36b1: provider merge with a pinned head and mergeability re-read; the normal review run re-verifies. Rebase remains for agent-owned branches)
 - [ ] Decide who resolves conflicts (human, fixer, dedicated integrator)
 - [ ] Define CI check requirements and merge queue ordering
 - [ ] Add post-merge verification and rollback/incident handling
@@ -31,7 +31,11 @@ To be filled in when implementation starts.
 | `backend/src/services/MergeabilityService.js` | add | normalize to `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown`, `unsupported` |
 | `backend/src/services/GitProjectService.js` | edit | include the provider and base/head fields in the review |
 | `backend/src/api/git.js`, `backend/src/controllers/gitController.js` | add | ticket-scoped `GET /git/:ticketId/review/mergeability` |
-| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route |
+| `backend/src/providers/github/index.js`, `backend/src/providers/git/github.js`, `backend/src/providers/git/gitlab.js` | edit | update the review branch through the provider with an expected head; structured conflict |
+| `backend/src/services/BranchUpdateService.js` | add | update decision (`behind`/`conflict`/`unstable`), pinned head, mergeability re-read, structured conflict/retryable |
+| `backend/src/services/GitProjectService.js` | edit | `updateReviewBranch` delegation |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js`, `backend/src/validators/git.js` | add | `POST /git/:ticketId/review/update-branch` |
+| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route, branch update service/provider/route |
 
 ## Dependencies
 
@@ -45,7 +49,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 |---|---|---|---|---|
 | FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `projectModel.test.js`, `projectService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `githubService.test.js`, `repoProfileService.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest`, `ApiServiceHarnessTest`, `RepoProfileTest` | Profile/project/repository/fallback order (blank-profile inherit, explicit-repo fallback), project override validation/keep/clear and mapping, branch/review/credential resolver use, route auth, real-PG migration/resolution, agent blank-profile/backend-failure fallbacks, invalid profile base fail-closed, base-branch client parsing/errors | `npm test -- baseBranchResolver.test.js projectValidator.test.js projectModel.test.js projectService.test.js gitRoutes.test.js gitProjectService.test.js githubService.test.js repoProfileService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest,ApiServiceHarnessTest,RepoProfileTest test` |
 | FR2 | Backend | `mergeabilityService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `gitProviders.test.js` | GitHub/GitLab state mapping, boolean fallback, unsupported providers, ticket-scoped route/auth | `npm test -- mergeabilityService.test.js gitRoutes.test.js gitProjectService.test.js gitProviders.test.js` |
-| FR3 | | | | |
+| FR3 | Backend | `branchUpdateService.test.js`, `gitProjectService.test.js`, `gitProviders.test.js`, `gitRoutes.test.js` | Update decision, pinned expected head, GitHub/GitLab provider merge, structured conflict/retryable, route auth | `npm test -- branchUpdateService.test.js gitProjectService.test.js gitProviders.test.js gitRoutes.test.js` |
 | FR4 | | | | |
 | FR5 | | | | |
 | FR6 | | | | |

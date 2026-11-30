@@ -1,0 +1,136 @@
+jest.mock('../services/MergeabilityService', () => ({
+  check: jest.fn(),
+}));
+jest.mock('../services/GitProjectService', () => ({
+  updateReviewBranch: jest.fn(),
+}));
+
+const MergeabilityService = require('../services/MergeabilityService');
+const GitProjectService = require('../services/GitProjectService');
+const { BranchUpdateService } = require('../services/BranchUpdateService');
+const {
+  ReviewConflictError,
+  ConflictError,
+  ValidationError,
+} = require('../errors/HttpError');
+
+const SHA = 'a'.repeat(40);
+const OTHER_SHA = 'b'.repeat(40);
+
+function merge(overrides = {}) {
+  return {
+    ticketId: 42,
+    reviewNumber: 7,
+    provider: 'github',
+    state: 'behind',
+    headSha: SHA,
+    baseSha: OTHER_SHA,
+    ...overrides,
+  };
+}
+
+describe('BranchUpdateService (fg-36b)', () => {
+  const service = new BranchUpdateService();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('does nothing when the review is already clean', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ state: 'clean' }));
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({ updated: false, state: 'clean' });
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it.each(['blocked', 'draft'])('does not update a %s review', async (state) => {
+    MergeabilityService.check.mockResolvedValue(merge({ state }));
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({ updated: false, state, retryable: false });
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('returns a retryable unknown without updating', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ state: 'unknown' }));
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: false, state: 'unknown', retryable: true,
+    });
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('updates a behind review and re-reads mergeability', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'clean' }));
+    GitProjectService.updateReviewBranch.mockResolvedValue({
+      updated: true,
+      message: 'Updating branch',
+    });
+
+    const result = await service.update(1, 42, { expectedHeadSha: SHA });
+
+    expect(GitProjectService.updateReviewBranch).toHaveBeenCalledWith(1, 42, {
+      provider: null,
+      expectedHeadSha: SHA,
+    });
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'clean',
+      previousState: 'behind',
+      retryable: false,
+      message: 'Updating branch',
+    });
+  });
+
+  it('returns a structured conflict from the provider', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ state: 'conflict' }));
+    GitProjectService.updateReviewBranch.mockRejectedValue(
+      new ReviewConflictError('merge conflict'));
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: false,
+      state: 'conflict',
+      previousState: 'conflict',
+      retryable: false,
+      error: 'merge conflict',
+    });
+  });
+
+  it('refuses a stale expected head', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ headSha: OTHER_SHA }));
+
+    await expect(service.update(1, 42, { expectedHeadSha: SHA }))
+      .rejects.toThrow(ConflictError);
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('rejects providers without branch updates', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ state: 'unsupported' }));
+
+    await expect(service.update(1, 42))
+      .rejects.toThrow(ValidationError);
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('marks an unknown post-update state as retryable', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'unknown' }));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true, state: 'unknown', retryable: true,
+    });
+  });
+});

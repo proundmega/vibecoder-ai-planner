@@ -1,4 +1,4 @@
-const { ValidationError } = require('../../errors/HttpError');
+const { ValidationError, ConflictError, ReviewConflictError } = require('../../errors/HttpError');
 const { getCapabilities } = require('./GitProvider');
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -441,6 +441,54 @@ class GitLabGitProvider {
       baseSha: data.diff_refs?.base_sha || null,
       mergeable: data.has_conflicts == null ? null : !data.has_conflicts,
       mergeableState: data.detailed_merge_status || data.merge_status || null,
+    };
+  }
+
+  /**
+   * fg-36b: merge the target branch into the MR source branch (no force).
+   * The expected head SHA pins the reviewed commit; conflicts are structured.
+   */
+  async updateReviewBranch(projectRepo, reviewNumber, { expectedHeadSha = null } = {}) {
+    const review = await this.getReviewRequest(projectRepo, reviewNumber);
+    if (!review) throw new ValidationError('Review request not found');
+    if (expectedHeadSha && review.headSha !== expectedHeadSha) {
+      throw new ConflictError('The review head moved before the update');
+    }
+    const base = review.baseBranch || this._baseBranch(projectRepo);
+    if (!base || base === review.branch) {
+      throw new ValidationError('The review base and head branches must differ');
+    }
+    const { response, text } = await this.request(
+      'POST',
+      `/projects/${this._projectId(projectRepo)}/repository/merges`,
+      {
+        body: {
+          source_branch: base,
+          target_branch: review.branch,
+          message: `Merge branch '${base}' into ${review.branch}`,
+        },
+      }
+    );
+    if (!response.ok) {
+      const message = String(text || '');
+      if ([409, 422].includes(response.status)
+          || (response.status === 400 && /conflict|merge/i.test(message))) {
+        throw new ReviewConflictError(
+          `GitLab could not update the review branch: HTTP ${response.status}`);
+      }
+      throw new ValidationError(
+        `Failed to update the review branch: HTTP ${response.status}`);
+    }
+    let data = {};
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = {};
+    }
+    return {
+      updated: true,
+      message: data.message || null,
+      headSha: data.id || null,
     };
   }
 

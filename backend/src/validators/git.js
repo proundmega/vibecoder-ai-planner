@@ -61,6 +61,15 @@ const branchName = Joi.string()
     'any.invalid': 'must be a valid git branch name',
   });
 
+const headSha = Joi.string()
+  .pattern(/^[0-9a-f]{40}([0-9a-f]{24})?$/i)
+  .messages({ 'string.pattern.base': 'must be a full commit SHA' });
+
+const updateBranchSchema = Joi.object({
+  provider: provider.optional(),
+  expectedHeadSha: headSha.optional(),
+});
+
 const reviewRequestSchema = Joi.object({
   provider: provider.optional(),
   description: Joi.string().max(10000).allow('').optional(),
@@ -71,6 +80,7 @@ const reviewRequestSchema = Joi.object({
 module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
+  updateBranchSchema,
   idPathParam,
   providerPathParam,
   isValidGitRef,

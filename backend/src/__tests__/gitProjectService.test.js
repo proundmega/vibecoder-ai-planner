@@ -28,6 +28,7 @@ const { encrypt, decrypt } = require('../utils/crypto');
 const gitProviders = require('../providers/git');
 const { GitHubProvider } = require('../providers/github');
 const { GitHubGitProvider } = require('../providers/git/github');
+const { ReviewConflictError } = require('../errors/HttpError');
 
 function fakeProvider(overrides = {}) {
   return {
@@ -96,6 +97,47 @@ describe('GitHubProvider review head', () => {
     await expect(provider.getReviewRequest(
       { repoUrl: 'https://github.com/owner/repo' }, 9))
       .resolves.toBeNull();
+  });
+
+  it('updates the review branch with an expected head', async () => {
+    const provider = new GitHubProvider('token');
+    const updateBranch = jest.fn().mockResolvedValue({
+      data: { message: 'Updating pull request branch.' },
+    });
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: { pulls: { updateBranch } },
+    };
+
+    await expect(provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' },
+      9,
+      { expectedHeadSha: 'a'.repeat(40) }
+    )).resolves.toEqual({
+      updated: true,
+      message: 'Updating pull request branch.',
+    });
+    expect(updateBranch).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      pull_number: 9,
+      expected_head_sha: 'a'.repeat(40),
+    });
+  });
+
+  it('maps a GitHub update conflict', async () => {
+    const provider = new GitHubProvider('token');
+    const conflict = Object.assign(new Error('Merge conflict'), { status: 422 });
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: {
+        pulls: { updateBranch: jest.fn().mockRejectedValue(conflict) },
+      },
+    };
+
+    await expect(provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' }, 9))
+      .rejects.toBeInstanceOf(ReviewConflictError);
   });
 
   it('forwards the provider-neutral review head and handles a null provider result', async () => {
@@ -840,6 +882,41 @@ describe('GitProjectService', () => {
         expect.stringContaining('SET pr_url = $1'),
         [null, 'open', 42]
       );
+    });
+
+    it('updates the review branch through the provider', async () => {
+      const provider = fakeProvider({
+        updateReviewBranch: jest.fn().mockResolvedValue({
+          updated: true,
+          message: 'Updating',
+        }),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      const repo = {
+        provider: 'github',
+        repoUrl: 'owner/repo',
+        accessTokenEncrypted: 'enc:pat',
+      };
+
+      await expect(GitProjectService.updateReviewBranch(1, 42, {
+        repo,
+        expectedHeadSha: 'a'.repeat(40),
+      })).resolves.toEqual({ updated: true, message: 'Updating' });
+      expect(provider.updateReviewBranch).toHaveBeenCalledWith(
+        repo, 7, { expectedHeadSha: 'a'.repeat(40) });
+    });
+
+    it('returns null when the provider has no branch update', async () => {
+      const provider = fakeProvider();
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+
+      await expect(GitProjectService.updateReviewBranch(1, 42, {
+        repo: {
+          provider: 'github',
+          repoUrl: 'owner/repo',
+          accessTokenEncrypted: 'enc:pat',
+        },
+      })).resolves.toBeNull();
     });
 
     it('drops a cross-origin review URL for a self-hosted provider', async () => {

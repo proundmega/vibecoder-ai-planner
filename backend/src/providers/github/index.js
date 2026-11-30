@@ -2,6 +2,7 @@ const { GitHubAPI } = require('./api');
 const { validatePAT, validateRepoAccess, parseRepoUrl } = require('./auth');
 const { createTicketBranch, deleteTicketBranch, listTicketBranches } = require('./branch');
 const { createTicketPR, listTicketPRs } = require('./pr');
+const { ReviewConflictError } = require('../../errors/HttpError');
 
 class GitHubProvider {
   constructor(token) {
@@ -68,6 +69,33 @@ class GitHubProvider {
       mergeable: typeof data.mergeable === 'boolean' ? data.mergeable : null,
       mergeableState: data.mergeable_state || null,
     };
+  }
+
+  /**
+   * fg-36b: merge the base branch into the PR head (GitHub's "Update branch").
+   * The expected head SHA pins the reviewed commit; a conflict is surfaced as
+   * a structured ReviewConflictError.
+   */
+  async updateReviewBranch(projectRepo, reviewNumber, { expectedHeadSha = null } = {}) {
+    const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+    const params = {
+      owner: parsed.owner,
+      repo: parsed.repo,
+      pull_number: reviewNumber,
+    };
+    if (expectedHeadSha) params.expected_head_sha = expectedHeadSha;
+    try {
+      const { data } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.updateBranch(params));
+      return { updated: true, message: data?.message || null };
+    } catch (error) {
+      const status = error?.status || error?.statusCode;
+      if (status === 409 || status === 422) {
+        throw new ReviewConflictError(
+          `GitHub could not update the review branch: ${error.message}`);
+      }
+      throw error;
+    }
   }
 
   async getPRDiff(projectRepo, prNumber) {

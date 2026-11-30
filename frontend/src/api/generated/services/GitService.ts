@@ -307,6 +307,52 @@ export class GitService {
         });
     }
     /**
+     * Update a review branch with its base
+     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Update result
+     * @throws ApiError
+     */
+    public static postGitReviewUpdateBranch(
+        ticketId: NumericId,
+        requestBody?: {
+            /**
+             * Full reviewed head SHA
+             */
+            expectedHeadSha?: string;
+            provider?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            updated?: boolean;
+            state?: string;
+            previousState?: string | null;
+            retryable?: boolean;
+            headSha?: string | null;
+            message?: string | null;
+            error?: string | null;
+            before?: Record<string, any>;
+            after?: Record<string, any>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/update-branch',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `The provider does not support branch updates`,
+                409: `The review head moved or the branch conflicts`,
+            },
+        });
+    }
+    /**
      * Read the ticket review diff
      * @returns any Review files
      * @throws ApiError
