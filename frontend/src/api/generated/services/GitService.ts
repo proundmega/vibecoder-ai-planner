@@ -348,7 +348,7 @@ export class GitService {
             mediaType: 'application/json',
             errors: {
                 400: `The provider does not support branch updates`,
-                409: `The review head moved or the branch conflicts`,
+                409: `The review head moved; refresh and retry`,
             },
         });
     }

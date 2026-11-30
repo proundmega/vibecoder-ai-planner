@@ -483,7 +483,7 @@ router.get(
  *       400:
  *         description: The provider does not support branch updates
  *       409:
- *         description: The review head moved or the branch conflicts
+ *         description: The review head moved; refresh and retry
  */
 router.post(
   '/:ticketId/review/update-branch',
