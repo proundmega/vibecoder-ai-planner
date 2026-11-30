@@ -2,6 +2,7 @@ const Joi = require('joi');
 const { PROVIDER_IDS } = require('../providers/git');
 
 const provider = Joi.string().lowercase().valid(...PROVIDER_IDS);
+const providerPathParam = provider.required();
 
 // Path params stay strings, so require a canonical positive bigint instead of
 // the numeric conversion `Joi.number()` would accept and then discard.
@@ -71,5 +72,6 @@ module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
   idPathParam,
+  providerPathParam,
   isValidGitRef,
 };

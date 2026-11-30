@@ -5410,6 +5410,68 @@
         }
       }
     },
+    "/git/{projectId}/repo/{provider}/webhook": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Read webhook configuration for one connected provider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured flag, receiver URL and creation time (never the secret)"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/repo/{provider}/webhook/secret": {
+      "post": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Rotate the webhook secret for one connected provider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New secret and receiver URL (the secret is returned once)"
+          }
+        }
+      }
+    },
     "/git/{projectId}/branches": {
       "get": {
         "tags": [

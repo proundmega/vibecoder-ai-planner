@@ -55,6 +55,16 @@ function send(res, data, status = 200) {
   res.status(status).json({ success: true, data });
 }
 
+/**
+ * fg-63: prefer the configured public base URL; fall back to the request host
+ * under the existing trust-proxy policy.
+ */
+function webhookBaseUrl(req) {
+  const configured = process.env.GIT_WEBHOOK_BASE_URL;
+  if (configured && String(configured).trim()) return String(configured).trim();
+  return `${req.protocol}://${req.get('host')}`;
+}
+
 async function listProviders(req, res, next) {
   try {
     send(res, gitProviders.registry.list());
@@ -97,6 +107,44 @@ async function getRepoStatus(req, res, next) {
       provider: requestedProvider(req),
     });
     send(res, repo);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function rotateWebhookSecret(req, res, next) {
+  try {
+    const projectId = req.params.projectId;
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can rotate a webhook secret'
+    );
+    const result = await GitProjectService.rotateWebhookSecret(
+      projectId,
+      req.params.provider,
+      { baseUrl: webhookBaseUrl(req) }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getWebhookInfo(req, res, next) {
+  try {
+    const projectId = req.params.projectId;
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read webhook settings'
+    );
+    const result = await GitProjectService.getWebhookInfo(
+      projectId,
+      req.params.provider,
+      { baseUrl: webhookBaseUrl(req) }
+    );
+    send(res, result);
   } catch (error) {
     next(error);
   }
@@ -325,6 +373,8 @@ module.exports = {
   connectRepo,
   disconnectRepo,
   getRepoStatus,
+  rotateWebhookSecret,
+  getWebhookInfo,
   listRepos,
   getRepoForAgent,
   getBaseBranch,
