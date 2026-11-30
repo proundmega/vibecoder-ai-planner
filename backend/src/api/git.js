@@ -318,6 +318,67 @@ router.post(
 
 /**
  * @openapi
+ * /git/{ticketId}/review/mergeability:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the review mergeability state
+ *     description: >
+ *       Normalizes the provider's mergeable state for the ticket's PR:
+ *       `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`,
+ *       `unknown` or `unsupported`. `state` is authoritative; `mergeable` is
+ *       the provider boolean (on GitLab it is only the conflict signal).
+ *       GitHub may return `unknown` while it computes mergeability, and
+ *       transient GitLab CI is `unstable`; both are retryable with backoff.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: provider
+ *         schema: { type: string }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Normalized mergeability state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     ticketId: { type: integer }
+ *                     reviewNumber: { type: integer }
+ *                     provider: { type: string, nullable: true }
+ *                     state: { type: string }
+ *                     mergeable: { type: boolean, nullable: true }
+ *                     mergeableState: { type: string, nullable: true }
+ *                     baseBranch: { type: string, nullable: true }
+ *                     baseSha: { type: string, nullable: true }
+ *                     headSha: { type: string, nullable: true }
+ *                     checkedAt: { type: string }
+ *       400:
+ *         description: No review request is linked to the ticket
+ *       404:
+ *         description: Project or ticket not found
+ */
+router.get(
+  '/:ticketId/review/mergeability',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  gitController.getReviewMergeability
+);
+
+/**
+ * @openapi
  * /git/{ticketId}/review/diff:
  *   get:
  *     tags: [Git]

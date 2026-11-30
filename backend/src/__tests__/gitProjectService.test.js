@@ -49,7 +49,9 @@ describe('GitHubProvider review head', () => {
         html_url: 'https://github.com/owner/repo/pull/9',
         state: 'open',
         head: { ref: 'feat/from-pr', sha: 'b'.repeat(40) },
-        base: { ref: 'main' },
+        base: { ref: 'main', sha: 'c'.repeat(40) },
+        mergeable: true,
+        mergeable_state: 'clean',
       },
     });
     provider.api = {
@@ -67,6 +69,9 @@ describe('GitHubProvider review head', () => {
       branch: 'feat/from-pr',
       headSha: 'b'.repeat(40),
       baseBranch: 'main',
+      baseSha: 'c'.repeat(40),
+      mergeable: true,
+      mergeableState: 'clean',
     });
     expect(get).toHaveBeenCalledWith({
       owner: 'owner',
@@ -1043,6 +1048,7 @@ describe('GitProjectService', () => {
           branch: 'feat/from-pr',
           headSha: 'a'.repeat(40),
           baseBranch: 'main',
+          provider: 'github',
           ticketId: 42,
         });
       expect(provider.getReviewRequest).toHaveBeenCalledWith(repo, 7);

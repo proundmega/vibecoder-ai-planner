@@ -967,6 +967,10 @@ describe('GitLab provider', () => {
         sha: 'a'.repeat(40),
         web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
         state: 'opened',
+        target_branch: 'main',
+        diff_refs: { base_sha: 'b'.repeat(40) },
+        has_conflicts: false,
+        detailed_merge_status: 'mergeable',
       }));
     const original = global.fetch;
     global.fetch = fetchMock;
@@ -1003,7 +1007,38 @@ describe('GitLab provider', () => {
         headSha: 'a'.repeat(40),
         url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
         state: 'open',
+        baseBranch: 'main',
+        baseSha: 'b'.repeat(40),
+        mergeable: true,
+        mergeableState: 'mergeable',
       });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('reports GitLab conflicts and legacy merge statuses', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, {
+      iid: 8,
+      source_branch: 'vibecode/ticket-2-x',
+      sha: 'c'.repeat(40),
+      web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/8',
+      state: 'opened',
+      target_branch: 'main',
+      diff_refs: { base_sha: 'd'.repeat(40) },
+      has_conflicts: true,
+      merge_status: 'cannot_be_merged',
+    }));
+    try {
+      await expect(provider().getReviewRequest(
+        { repoUrl: 'group/sub/repo', defaultBranch: 'main' }, 8))
+        .resolves.toMatchObject({
+          mergeable: false,
+          mergeableState: 'cannot_be_merged',
+          baseBranch: 'main',
+          baseSha: 'd'.repeat(40),
+        });
     } finally {
       global.fetch = original;
     }

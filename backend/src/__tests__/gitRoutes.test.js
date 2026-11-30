@@ -40,6 +40,9 @@ jest.mock('../services/GitProjectService', () => ({
 jest.mock('../services/BaseBranchResolver', () => ({
   resolve: jest.fn(),
 }));
+jest.mock('../services/MergeabilityService', () => ({
+  check: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -49,6 +52,7 @@ const GitProjectService = require('../services/GitProjectService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const AgentNodeService = require('../services/AgentNodeService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
+const MergeabilityService = require('../services/MergeabilityService');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -74,9 +78,13 @@ function mockGrantedPoolNode(projectOwnerId = 3) {
     status: 'running',
     current_project_id: 1,
   });
-  pool.query.mockImplementation(async (sql) => (
-    String(sql).includes('agent_node_grants') ? { rows: [{ ok: 1 }] } : { rows: [] }
-  ));
+  pool.query.mockImplementation(async (sql) => {
+    if (String(sql).includes('agent_node_grants')) return { rows: [{ ok: 1 }] };
+    if (String(sql).includes('SELECT project_id FROM tickets')) {
+      return { rows: [{ project_id: 1 }] };
+    }
+    return { rows: [] };
+  });
 }
 
 describe('Generic Git routes', () => {
@@ -386,6 +394,44 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(GitProjectService.getRepo).toHaveBeenCalledWith('1', { provider: null });
+  });
+
+  it('serves the review mergeability for the owner', async () => {
+    MergeabilityService.check.mockResolvedValue({
+      ticketId: 42,
+      state: 'clean',
+      provider: 'github',
+    });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/42/review/mergeability?provider=forgejo'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.state).toBe('clean');
+    expect(MergeabilityService.check).toHaveBeenCalledWith(
+      1, '42', { provider: 'forgejo' });
+  });
+
+  it('lets a granted pool node read mergeability', async () => {
+    mockGrantedPoolNode();
+    MergeabilityService.check.mockResolvedValue({ ticketId: 42, state: 'conflict' });
+
+    const res = await request(app)
+      .get('/api/v1/git/42/review/mergeability')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.state).toBe('conflict');
+  });
+
+  it('rejects a non-owner mergeability read', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app).get('/api/v1/git/42/review/mergeability'));
+
+    expect(res.statusCode).toBe(403);
+    expect(MergeabilityService.check).not.toHaveBeenCalled();
   });
 
   it('rejects a caller who does not own the project', async () => {
