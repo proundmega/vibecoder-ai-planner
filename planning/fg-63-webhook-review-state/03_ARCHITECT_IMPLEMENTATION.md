@@ -111,4 +111,4 @@ documented.
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-11-29 | `a7cd99f` | Backend unit 180 suites / 2306 tests; integration 26 suites / 214 tests (1 skipped); lint 0 errors | A1: migration 069, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
-| 2026-11-30 | `pending` | Backend unit 181 suites / 2317 tests; integration 26 suites / 216 tests (1 skipped); contract 39 | A2: `:provider` rotate/read routes, owner/super-admin gate, two-provider and invalid-provider tests, regenerated OpenAPI spec. |
+| 2026-11-30 | `6d67d9db` | Backend unit 181 suites / 2317 tests; integration 26 suites / 216 tests (1 skipped); contract 39 | A2: `:provider` rotate/read routes, owner/super-admin gate, two-provider and invalid-provider tests, regenerated OpenAPI spec. |
