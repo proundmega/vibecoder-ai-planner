@@ -50,7 +50,7 @@ repository row.
 
 ## Data model
 
-### `project_repos` additions (migration 068)
+### `project_repos` additions (migration 069)
 
 ```sql
 ALTER TABLE project_repos
@@ -97,7 +97,7 @@ returns the original outcome and adds no row.
 
 ### Notifications
 
-Migration 068 extends the `notifications.type` check with `git_review`:
+Migration 069 extends the `notifications.type` check with `git_review`:
 
 ```sql
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
@@ -118,7 +118,14 @@ The service gains `createForGitEvent`. Payload carries
 - `GET /git/:projectId/repo/:provider/webhook` (same gate): return
   `{ configured, webhookUrl, provider, createdAt }`, never the secret.
 - Both routes use `requireProjectAccess`; `PROJECT_MANAGE_MEMBERS` alone is not
-  enough for these Git reads/secret operations (matching `fg-62`).
+  enough for these Git reads/secret operations (matching `fg-62`). The service
+  `rotateWebhookSecret` also fetches the project for a direct 404;
+  `getWebhookInfo` relies on the route's project check and does not duplicate
+  that query.
+- A2 derives the fallback URL with `req.protocol`/`req.get('host')` under the
+  configured `TRUST_PROXY` policy (the same policy as the rest of the API);
+  `GIT_WEBHOOK_BASE_URL` wins when set. Do not trust arbitrary
+  `X-Forwarded-*` headers without that policy.
 - The receiver path also carries `:provider`, so it resolves the exact row and
   never falls back to `getRepo`'s newest-active default. Unknown/`local`
   provider returns 401.
@@ -329,14 +336,14 @@ the only status/phase change a webhook may cause.
 
 ## Rollout and rollback
 
-1. Migration 068 is additive; run it before deploying the receiver.
+1. Migration 069 is additive; run it before deploying the receiver.
 2. `GIT_WEBHOOKS_ENABLED` (default `true` in development, explicit in
    production) disables the receiver with 404 without a migration rollback.
    `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
 4. Polling stays enabled as the fallback; the receiver does not disable it.
-5. **Non-destructive rollback:** set the flag off, then run the 068 rollback.
+5. **Non-destructive rollback:** set the flag off, then run the 069 rollback.
    It drops `git_webhook_deliveries` and the two `project_repos` columns but
    **keeps** the extended `notifications.type` check and any existing
    `git_review` rows. Restoring the old check would fail validation on those

@@ -70,6 +70,7 @@ const SQL_FILES = [
   path.join(__dirname, './066_harness_run_fix_purpose.sql'),
   path.join(__dirname, './067_repo_profile_events.sql'),
   path.join(__dirname, './068_project_base_branch.sql'),
+  path.join(__dirname, './069_git_webhooks.sql'),
 ];
 
 // 057 is the destructive clean cut and runs after 059. The migration ledger
