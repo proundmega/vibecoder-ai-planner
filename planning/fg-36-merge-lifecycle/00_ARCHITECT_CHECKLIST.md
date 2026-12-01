@@ -6,7 +6,7 @@ priority: "P1"
 effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
-updated: "2026-11-30"
+updated: "2026-12-01"
 pr: 315
 branch: "feat/fg-36b2b-fixer-conflicts"
 depends_on: ["fg-30", "fg-31", "fg-32"]
