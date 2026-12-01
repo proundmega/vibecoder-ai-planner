@@ -10,7 +10,8 @@ const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
   connectRepoSchema, reviewRequestSchema, updateBranchSchema,
-  mergeReviewSchema, conflictReportSchema, idPathParam, providerPathParam,
+  mergeReviewSchema, conflictReportSchema, queueIdPathParam,
+  idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
 
@@ -311,6 +312,114 @@ router.get('/:projectId/branches', verifyToken, validatePathParams({ projectId: 
  *         description: Review requests
  */
 router.get('/:projectId/reviews', verifyToken, validatePathParams({ projectId: idPathParam }), gitController.listReviews);
+
+/**
+ * @openapi
+ * /git/{projectId}/merge-queue:
+ *   get:
+ *     tags: [Git]
+ *     summary: List the project's merge queue
+ *     description: >
+ *       fg-36c: returns recent entries newest first. `status` filters to one
+ *       of queued, merging, merged, failed or cancelled. The queue serializes
+ *       merges per project and records the head SHA, check evidence, method
+ *       and merge commit.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: status
+ *         schema: { type: string }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100 }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Merge queue entries
+ *       403:
+ *         description: Not the project owner or a granted node
+ */
+router.get(
+  '/:projectId/merge-queue',
+  verifyTokenOrAgent,
+  validatePathParams({ projectId: idPathParam }),
+  requireRuntime('running'),
+  forProjectParam(),
+  requireProjectGrant('worker', 'reviewer'),
+  gitController.listMergeQueue
+);
+
+/**
+ * @openapi
+ * /git/{projectId}/merge-queue/{queueId}:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read one merge queue entry
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: queueId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Merge queue entry
+ *       404:
+ *         description: Entry not found
+ */
+router.get(
+  '/:projectId/merge-queue/:queueId',
+  verifyTokenOrAgent,
+  validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
+  requireRuntime('running'),
+  forProjectParam(),
+  requireProjectGrant('worker', 'reviewer'),
+  gitController.getMergeQueueEntry
+);
+
+/**
+ * @openapi
+ * /git/{projectId}/merge-queue/process:
+ *   post:
+ *     tags: [Git]
+ *     summary: Process the next queued merge
+ *     description: >
+ *       Claims the oldest queued entry under a per-project advisory lock,
+ *       re-checks the pinned head SHA and the project check policy, then runs
+ *       the approval/audit merge gate. Returns `processed=false` when the
+ *       queue is empty or another merge is active. Human owner/super-admin
+ *       only, matching POST /review/merge.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Processing result (entry or reason)
+ *       403:
+ *         description: Not the project owner or a super admin
+ */
+router.post(
+  '/:projectId/merge-queue/process',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  gitController.processMergeQueue
+);
 
 /**
  * @openapi

@@ -70,6 +70,65 @@ class ReviewUpdateError extends AppError {
   }
 }
 
+/**
+ * fg-36c: a merge request was refused by policy, checks, mergeability or the
+ * provider's mergeability verdict. 409 because the request conflicts with the
+ * current review state; `details` carries the evidence (`state`, checks,
+ * missing/failing names, queue entry).
+ */
+class MergeBlockedError extends ConflictError {
+  constructor(message = 'The review cannot be merged', details = {}) {
+    super(message);
+    this.code = 'MERGE_BLOCKED';
+    this.details = details;
+  }
+}
+
+/**
+ * fg-36c: the reviewed head moved before the merge. Never merge a commit the
+ * caller did not pin (and, for an agent, did not review).
+ */
+class MergeHeadMovedError extends ConflictError {
+  constructor(message = 'The review head moved; refresh and retry', details = {}) {
+    super(message);
+    this.code = 'MERGE_HEAD_MOVED';
+    this.details = details;
+  }
+}
+
+/**
+ * fg-36c: an active entry exists for another head (or another queue action is
+ * in progress). The row is returned so the caller can poll instead of racing.
+ */
+class MergeQueueBusyError extends ConflictError {
+  constructor(message = 'A merge is already queued for this review', details = {}) {
+    super(message);
+    this.code = 'MERGE_QUEUE_BUSY';
+    this.details = details;
+  }
+}
+
+/**
+ * fg-36c: the provider merge failed for a reason that is not a policy/check
+ * verdict (rate limit, 5xx, timeout). 502 so it is not misreported as a
+ * conflict; `retryable` tells the caller whether another attempt is useful.
+ */
+class MergeError extends AppError {
+  constructor(message = 'The review could not be merged', {
+    retryable = false,
+    providerStatus = null,
+    checks = null,
+  } = {}) {
+    super(message, 502, 'MERGE_FAILED');
+    this.retryable = retryable;
+    this.details = {
+      retryable,
+      providerStatus,
+      ...(checks ? { checks } : {}),
+    };
+  }
+}
+
 class DependencyConflictError extends ConflictError {
   constructor(message = 'Dependencies are not done', details = null) {
     super(message);
@@ -143,6 +202,10 @@ module.exports = {
   ConflictError,
   ReviewConflictError,
   ReviewUpdateError,
+  MergeBlockedError,
+  MergeHeadMovedError,
+  MergeQueueBusyError,
+  MergeError,
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,

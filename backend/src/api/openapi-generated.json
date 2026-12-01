@@ -5498,6 +5498,132 @@
         }
       }
     },
+    "/git/{projectId}/merge-queue": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "List the project's merge queue",
+        "description": "fg-36c: returns recent entries newest first. `status` filters to one of queued, merging, merged, failed or cancelled. The queue serializes merges per project and records the head SHA, check evidence, method and merge commit.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merge queue entries"
+          },
+          "403": {
+            "description": "Not the project owner or a granted node"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/merge-queue/{queueId}": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Read one merge queue entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merge queue entry"
+          },
+          "404": {
+            "description": "Entry not found"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/merge-queue/process": {
+      "post": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Process the next queued merge",
+        "description": "Claims the oldest queued entry under a per-project advisory lock, re-checks the pinned head SHA and the project check policy, then runs the approval/audit merge gate. Returns `processed=false` when the queue is empty or another merge is active. Human owner/super-admin only, matching POST /review/merge.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Processing result (entry or reason)"
+          },
+          "403": {
+            "description": "Not the project owner or a super admin"
+          }
+        }
+      }
+    },
     "/git/{ticketId}/branch": {
       "post": {
         "tags": [

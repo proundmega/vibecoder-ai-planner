@@ -425,7 +425,7 @@ describe('MergeService (fg-36c1)', () => {
 
   it('fails closed for a provider without a checks API', async () => {
     const { service, git } = setup({
-      reviewRow: review({ provider: 'gitlab' }),
+      reviewRow: review({ provider: 'forgejo' }),
     });
 
     await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
@@ -437,7 +437,7 @@ describe('MergeService (fg-36c1)', () => {
 
   it('refuses a provider without a merge API even when checks are off', async () => {
     const { service, git } = setup({
-      reviewRow: review({ provider: 'gitlab' }),
+      reviewRow: review({ provider: 'forgejo' }),
       config: { MERGE_REQUIRE_CHECKS: 'false' },
     });
 

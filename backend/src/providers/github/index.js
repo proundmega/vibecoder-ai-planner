@@ -104,6 +104,52 @@ function normalizeCommitStatus(status) {
   };
 }
 
+function timeValue(value) {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * GitHub returns both lists newest first. Keep the newest item per name using
+ * its timestamp; when a timestamp is missing, keep the first (the API order is
+ * the fallback). Check runs are merged after statuses so a check run still
+ * wins over a status with the same name.
+ */
+function keepNewest(map, name, entry, timestamp) {
+  const key = String(name).toLowerCase();
+  const current = map.get(key);
+  if (!current) {
+    map.set(key, { entry, timestamp });
+    return;
+  }
+  if (timestamp != null && current.timestamp != null
+      && timestamp > current.timestamp) {
+    map.set(key, { entry, timestamp });
+  }
+}
+
+function dedupeChecks(checkRuns, statuses) {
+  const statusesByName = new Map();
+  for (const status of statuses) {
+    const normalized = normalizeCommitStatus(status);
+    if (!normalized) continue;
+    keepNewest(statusesByName, normalized.name, normalized,
+      timeValue(status.updated_at || status.created_at));
+  }
+  const runsByName = new Map();
+  for (const run of checkRuns) {
+    const normalized = normalizeCheckRun(run);
+    if (!normalized) continue;
+    keepNewest(runsByName, normalized.name, normalized,
+      timeValue(run.completed_at || run.started_at || run.created_at));
+  }
+  const byName = new Map();
+  for (const [key, value] of statusesByName) byName.set(key, value.entry);
+  for (const [key, value] of runsByName) byName.set(key, value.entry);
+  return [...byName.values()];
+}
+
 function aggregateCheckState(checks) {
   if (!checks.length) return 'none';
   if (checks.some(check => check.state === 'failure')) return 'failure';
@@ -124,7 +170,8 @@ function classifyMergeError(error) {
     `GitHub could not merge the review`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      retryable: status == null || status === 429
+        || (typeof status === 'number' && status >= 500),
       providerStatus: status || null,
     }
   );
@@ -138,7 +185,8 @@ function classifyChecksError(error) {
     `GitHub could not read review checks`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      retryable: status == null || status === 429
+        || (typeof status === 'number' && status >= 500),
       providerStatus: status || null,
     }
   );
@@ -245,10 +293,7 @@ class GitHubProvider {
         { owner: parsed.owner, repo: parsed.repo, ref: headSha },
       );
 
-      const checks = [
-        ...checkRuns.map(normalizeCheckRun).filter(Boolean),
-        ...statuses.map(normalizeCommitStatus).filter(Boolean),
-      ];
+      const checks = dedupeChecks(checkRuns, statuses);
       return {
         headSha,
         state: aggregateCheckState(checks),

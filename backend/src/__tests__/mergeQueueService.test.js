@@ -1,0 +1,509 @@
+jest.mock('../db', () => ({
+  pool: { query: jest.fn() },
+  transaction: jest.fn(),
+}));
+
+const { pool, transaction } = require('../db');
+const { MergeQueueService } = require('../services/MergeQueueService');
+const {
+  ConflictError,
+  MergeBlockedError,
+  MergeHeadMovedError,
+  MergeQueueBusyError,
+  MergeError,
+} = require('../errors/HttpError');
+
+const HEAD = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+
+function review(overrides = {}) {
+  return {
+    ticketId: 42,
+    reviewNumber: 7,
+    provider: 'github',
+    state: 'clean',
+    headSha: HEAD,
+    baseBranch: 'main',
+    baseSha: OTHER,
+    ...overrides,
+  };
+}
+
+function entryRow(overrides = {}) {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    project_id: 1,
+    ticket_id: 42,
+    pr_number: 7,
+    provider: 'github',
+    head_sha: HEAD,
+    base_branch: 'main',
+    base_sha: OTHER,
+    merge_method: 'squash',
+    priority: 0,
+    status: 'queued',
+    checks: null,
+    merge_commit_sha: null,
+    error_code: null,
+    error: null,
+    enqueued_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    merged_at: null,
+    ...overrides,
+  };
+}
+
+function settings(overrides = {}) {
+  return {
+    merge_method: 'squash',
+    merge_require_checks: true,
+    merge_checks_required: [],
+    ...overrides,
+  };
+}
+
+function fakeService({
+  mergeability = {},
+  merge = {},
+  db = { pool, transaction },
+} = {}) {
+  return new MergeQueueService({
+    mergeability: { check: jest.fn(), ...mergeability },
+    merge: {
+      merge: jest.fn(),
+      ...merge,
+    },
+    db,
+  });
+}
+
+function mockPool({
+  projectSettings = settings(),
+  merged = null,
+  active = null,
+  inserted = null,
+  updated = null,
+} = {}) {
+  pool.query.mockImplementation(async (sql) => {
+    if (sql.includes('SELECT merge_method')) {
+      return { rows: [projectSettings] };
+    }
+    if (sql.includes("SELECT * FROM merge_queue")
+        && sql.includes("status = 'merged'")) {
+      return { rows: merged ? [merged] : [] };
+    }
+    if (sql.includes("SELECT * FROM merge_queue")
+        && sql.includes("status IN ('queued', 'merging')")) {
+      return { rows: active ? [active] : [] };
+    }
+    if (sql.includes('INSERT INTO merge_queue')) {
+      return { rows: inserted ? [inserted] : [] };
+    }
+    if (sql.includes('UPDATE merge_queue')) {
+      return { rows: updated ? [updated] : [] };
+    }
+    if (sql.includes('SELECT * FROM merge_queue')) {
+      return { rows: active ? [active] : [] };
+    }
+    throw new Error(`unexpected SQL: ${sql}`);
+  });
+}
+
+function mockClaim({
+  stale = [],
+  busy = null,
+  next = null,
+  claimed = null,
+} = {}) {
+  const client = {
+    query: jest.fn(async (sql) => {
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+      if (sql.includes('updated_at < NOW()')) {
+        return { rows: stale.map((id) => ({ id })) };
+      }
+      if (sql.includes('SELECT id FROM merge_queue') && sql.includes("status = 'merging'")) {
+        return { rows: busy ? [busy] : [] };
+      }
+      if (sql.includes('SELECT * FROM merge_queue') && sql.includes("status = 'queued'")) {
+        return { rows: next ? [next] : [] };
+      }
+      if (sql.includes("SET status = 'merging'")) {
+        return { rows: claimed ? [claimed] : [] };
+      }
+      throw new Error(`unexpected claim SQL: ${sql}`);
+    }),
+  };
+  transaction.mockImplementation(async (fn) => fn(client));
+  return client;
+}
+
+describe('MergeQueueService (fg-36c)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('enqueue', () => {
+    it('pins the reviewed head and the project merge method', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review());
+      mockPool({
+        projectSettings: settings({ merge_method: 'rebase' }),
+        inserted: entryRow({ merge_method: 'rebase' }),
+      });
+
+      const result = await service.enqueue(1, 42);
+
+      expect(result.created).toBe(true);
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO merge_queue'),
+        [1, 42, 7, 'github', HEAD, 'main', OTHER, 'rebase', 0, null]
+      );
+    });
+
+    it('rejects a caller-pinned head that no longer matches', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+
+      await expect(service.enqueue(1, 42, { expectedHeadSha: HEAD }))
+        .rejects.toBeInstanceOf(MergeHeadMovedError);
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    it('returns the active entry for the same head', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review());
+      mockPool({ active: entryRow() });
+
+      const result = await service.enqueue(1, 42);
+
+      expect(result.created).toBe(false);
+      expect(result.entry.headSha).toBe(HEAD);
+    });
+
+    it('refuses a different head while an entry is active', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({ active: entryRow({ head_sha: HEAD }) });
+
+      await expect(service.enqueue(1, 42))
+        .rejects.toBeInstanceOf(MergeQueueBusyError);
+    });
+
+    it('returns an already-merged entry for the same head', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review());
+      mockPool({ merged: entryRow({ status: 'merged', merge_commit_sha: OTHER }) });
+
+      const result = await service.enqueue(1, 42);
+
+      expect(result.created).toBe(false);
+      expect(result.entry.status).toBe('merged');
+      expect(result.entry.mergeCommitSha).toBe(OTHER);
+    });
+
+    it('fails closed on a merge method the provider does not support', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ provider: 'gitlab' }));
+      mockPool({ projectSettings: settings({ merge_method: 'rebase' }) });
+
+      await expect(service.enqueue(1, 42))
+        .rejects.toBeInstanceOf(MergeBlockedError);
+    });
+
+    it('fails closed for a provider without merge support', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ provider: 'forgejo' }));
+      mockPool({ projectSettings: settings() });
+
+      await expect(service.enqueue(1, 42))
+        .rejects.toBeInstanceOf(MergeBlockedError);
+    });
+  });
+
+  describe('claimNext', () => {
+    it('returns busy while another entry is merging, with expired entries failed', async () => {
+      const service = fakeService();
+      const client = mockClaim({ stale: ['stale-id'], busy: { id: 'busy-id' } });
+
+      const result = await service.claimNext(1);
+
+      expect(result).toMatchObject({ row: null, reason: 'busy', stale: ['stale-id'] });
+      expect(client.query).toHaveBeenCalledWith(
+        expect.stringContaining('pg_advisory_xact_lock'), [1]);
+    });
+
+    it('claims the oldest queued entry', async () => {
+      const service = fakeService();
+      const row = entryRow();
+      mockClaim({ next: row, claimed: { ...row, status: 'merging' } });
+
+      const result = await service.claimNext(1);
+
+      expect(result.reason).toBeNull();
+      expect(result.row.status).toBe('merging');
+    });
+
+    it('reports an empty queue', async () => {
+      const service = fakeService();
+      mockClaim();
+
+      await expect(service.claimNext(1)).resolves.toMatchObject({
+        row: null,
+        reason: 'empty',
+      });
+    });
+  });
+
+  describe('processNext', () => {
+    it('fails a head that moved after enqueue', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({
+          status: 'failed',
+          error_code: 'MERGE_HEAD_MOVED',
+          error: 'The review head moved after it was queued; enqueue the new head',
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+
+      const result = await service.processNext(1);
+
+      expect(result.entry.status).toBe('failed');
+      expect(result.error).toBeInstanceOf(MergeHeadMovedError);
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('refuses a ticket that now links a different review request', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({ status: 'failed', error_code: 'MERGE_BLOCKED' }),
+      });
+      service.mergeability.check.mockResolvedValue(review({ reviewNumber: 8 }));
+
+      const result = await service.processNext(1);
+
+      expect(result.error).toBeInstanceOf(MergeBlockedError);
+      expect(result.error.details).toMatchObject({
+        state: 'stale',
+        expectedPrNumber: 7,
+        reviewNumber: 8,
+      });
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('blocks a review whose provider state is not mergeable', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({ status: 'failed', error_code: 'MERGE_BLOCKED' }),
+      });
+      service.mergeability.check.mockResolvedValue(review({ state: 'conflict' }));
+
+      const result = await service.processNext(1);
+
+      expect(result.error).toBeInstanceOf(MergeBlockedError);
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('delegates the merge with the project policy and pinned head', async () => {
+      const service = fakeService();
+      mockClaim({
+        next: entryRow({ merge_method: 'rebase' }),
+        claimed: entryRow({
+          status: 'merging',
+          merge_method: 'rebase',
+          actor_id: '9',
+        }),
+      });
+      mockPool({
+        projectSettings: settings({
+          merge_method: 'rebase',
+          merge_checks_required: ['build'],
+        }),
+        updated: entryRow({
+          status: 'merged',
+          merge_method: 'rebase',
+          merge_commit_sha: OTHER,
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      const mergeChecks = {
+        required: true,
+        state: 'success',
+        names: ['build'],
+      };
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        mergeCommitSha: OTHER,
+        checks: mergeChecks,
+      });
+
+      const result = await service.processNext(1);
+
+      expect(result.entry.status).toBe('merged');
+      expect(service.merge.merge).toHaveBeenCalledWith(1, 42, {
+        method: 'rebase',
+        expectedHeadSha: HEAD,
+        provider: 'github',
+        actorId: '9',
+        requireChecks: true,
+        requiredChecks: ['build'],
+      });
+      const mergedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'merged'"));
+      expect(JSON.parse(mergedCall[1][3])).toEqual(mergeChecks);
+    });
+
+    it('normalizes an unknown raw error as a non-retryable 502', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({
+          status: 'failed',
+          error_code: 'MERGE_FAILED',
+          retryable: false,
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockRejectedValue(new Error('socket hang up'));
+
+      const result = await service.processNext(1);
+
+      expect(result.error).toMatchObject({
+        code: 'MERGE_FAILED',
+        details: { retryable: false },
+      });
+      const failedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'failed'"));
+      expect(failedCall[1][1]).toBe('MERGE_FAILED');
+      expect(failedCall[1][4]).toBe(false);
+    });
+
+    it('preserves a provider-classified retryable failure', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({
+          status: 'failed',
+          error_code: 'MERGE_FAILED',
+          retryable: true,
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockRejectedValue(
+        new MergeError('rate limited', { retryable: true }));
+
+      const result = await service.processNext(1);
+
+      expect(result.error.details.retryable).toBe(true);
+      const failedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'failed'"));
+      expect(failedCall[1][4]).toBe(true);
+    });
+
+    it('persists the check evidence a blocked merge reports', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings({ merge_checks_required: ['build'] }),
+        updated: entryRow({ status: 'failed', error_code: 'CONFLICT' }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      const blocked = new ConflictError('Required checks are not green (failure)');
+      blocked.details = {
+        reason: 'check_failed',
+        state: 'failure',
+        checks: [{ name: 'build', state: 'failure' }],
+        missing: [],
+      };
+      service.merge.merge.mockRejectedValue(blocked);
+
+      const result = await service.processNext(1);
+
+      expect(result.error).toBe(blocked);
+      const failedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'failed'"));
+      expect(failedCall[1][1]).toBe('CONFLICT');
+      expect(JSON.parse(failedCall[1][3])).toMatchObject({
+        checks: [{ name: 'build', state: 'failure' }],
+      });
+      expect(failedCall[1][4]).toBe(false);
+    });
+
+    it('does not mark a confirmed merge failed when recording it fails', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({ projectSettings: settings({ merge_require_checks: false }) });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        mergeCommitSha: OTHER,
+        checks: { required: false, state: 'skipped', names: [] },
+      });
+      service.markMerged = jest.fn().mockRejectedValue(new Error('db down'));
+
+      const result = await service.processNext(1);
+
+      expect(result.merged).toBe(true);
+      expect(result.merge.mergeCommitSha).toBe(OTHER);
+      expect(result.error).toMatchObject({ code: 'MERGE_FAILED' });
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"),
+        expect.anything()
+      );
+    });
+  });
+
+  describe('failure evidence (fg-36c review)', () => {
+    it('keeps the current row when a failed update loses the merge lease', async () => {
+      const service = fakeService();
+      pool.query.mockImplementation(async (sql) => {
+        if (sql.includes("SET status = 'failed'")) return { rows: [] };
+        if (sql.includes('SELECT * FROM merge_queue')) {
+          return { rows: [entryRow({ status: 'merged' })] };
+        }
+        throw new Error(`unexpected SQL: ${sql}`);
+      });
+
+      const row = await service.markFailed('queue-1', 'MERGE_BLOCKED', 'x');
+
+      expect(row.status).toBe('merged');
+    });
+
+    it('rehydrates retryable and check evidence for a failed entry', () => {
+      const service = fakeService();
+      const error = service.errorFor({
+        errorCode: 'MERGE_FAILED',
+        error: 'socket hang up',
+        retryable: true,
+        checks: { failing: ['build'] },
+      });
+
+      expect(error).toMatchObject({
+        code: 'MERGE_FAILED',
+        details: { retryable: true, checks: { failing: ['build'] } },
+      });
+    });
+  });
+
+  describe('request', () => {
+    it('returns a queued entry when another merge is active', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review());
+      mockPool({ active: entryRow() });
+      mockClaim({ busy: { id: 'other' } });
+
+      const result = await service.request(1, 42);
+
+      expect(result.queued).toBe(true);
+      expect(result.entry.status).toBe('queued');
+    });
+  });
+});

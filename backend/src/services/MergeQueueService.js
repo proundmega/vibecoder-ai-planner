@@ -1,0 +1,583 @@
+const { pool, transaction } = require('../db');
+const MergeabilityService = require('./MergeabilityService');
+const MergeService = require('./MergeService');
+const { getCapabilities } = require('../providers/git/GitProvider');
+const logger = require('../utils/logger');
+const {
+  AppError,
+  ValidationError,
+  NotFoundError,
+  ConflictError,
+  ReviewUpdateError,
+  MergeBlockedError,
+  MergeHeadMovedError,
+  MergeQueueBusyError,
+  MergeError,
+} = require('../errors/HttpError');
+
+/**
+ * fg-36c: serialize merges per project in Postgres and gate every merge on the
+ * reviewed head SHA plus the configured checks.
+ *
+ * The queue is explicit: only an authorized request enqueues, and no code path
+ * merges on its own. A short transaction takes a per-project advisory lock,
+ * reclaims an expired `merging` row, refuses to start while another merge is
+ * active, and claims the oldest queued entry. The provider call runs outside
+ * that transaction so the lock is not held across the network. A head that
+ * moved after enqueue fails the entry; a newer commit is never merged by
+ * accident.
+ */
+
+const ACTIVE = Object.freeze(['queued', 'merging']);
+const MERGEABLE_STATES = new Set(['clean', 'behind', 'unstable']);
+const RETRYABLE_STATES = new Set(['unknown']);
+const METHODS = new Set(['squash', 'merge', 'rebase']);
+const DEFAULT_LEASE_SECONDS = 15 * 60;
+const MAX_PRIORITY = 1000;
+
+function sameSha(left, right) {
+  if (left == null || right == null) return false;
+  return String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
+}
+
+function leaseSeconds() {
+  const value = parseInt(process.env.MERGE_QUEUE_LEASE_SECONDS, 10);
+  if (!Number.isFinite(value) || value < 30) return DEFAULT_LEASE_SECONDS;
+  // A day is the upper bound: a longer lease would leave a crashed merge
+  // blocking the project for too long.
+  return Math.min(value, 24 * 60 * 60);
+}
+
+function clampPriority(value) {
+  if (!Number.isInteger(value)) return 0;
+  return Math.max(-MAX_PRIORITY, Math.min(MAX_PRIORITY, value));
+}
+
+function normalizeChecksRequired(value) {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function mapRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    projectId: Number(row.project_id),
+    ticketId: Number(row.ticket_id),
+    prNumber: row.pr_number == null ? null : Number(row.pr_number),
+    provider: row.provider || null,
+    headSha: row.head_sha,
+    baseBranch: row.base_branch || null,
+    baseSha: row.base_sha || null,
+    mergeMethod: row.merge_method,
+    priority: row.priority == null ? 0 : Number(row.priority),
+    status: row.status,
+    checks: row.checks || null,
+    mergeCommitSha: row.merge_commit_sha || null,
+    retryable: row.retryable === true,
+    actorId: row.actor_id == null ? null : String(row.actor_id),
+    errorCode: row.error_code || null,
+    error: row.error || null,
+    enqueuedAt: row.enqueued_at,
+    updatedAt: row.updated_at,
+    mergedAt: row.merged_at,
+  };
+}
+
+function queueLimit(value) {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return 20;
+  return Math.max(1, Math.min(100, parsed));
+}
+
+class MergeQueueService {
+  constructor(options = {}) {
+    this.mergeability = options.mergeability || MergeabilityService;
+    this.merge = options.merge || MergeService;
+    this.db = options.db || { pool, transaction };
+  }
+
+  async settings(projectId) {
+    const { rows } = await this.db.pool.query(
+      `SELECT merge_method, merge_require_checks, merge_checks_required
+         FROM projects WHERE id = $1 AND deleted_at IS NULL`,
+      [projectId]
+    );
+    if (!rows[0]) throw new NotFoundError('Project not found');
+    return {
+      mergeMethod: METHODS.has(rows[0].merge_method)
+        ? rows[0].merge_method
+        : 'squash',
+      mergeRequireChecks: rows[0].merge_require_checks !== false,
+      mergeChecksRequired: normalizeChecksRequired(rows[0].merge_checks_required),
+    };
+  }
+
+  /**
+   * Insert an idempotent queue entry. The reviewed head is read from the
+   * provider and pinned; a caller-supplied expected head that no longer
+   * matches is a 409. A terminal `merged` row for the same head is returned as
+   * the same result, so retrying a request does not create history.
+   */
+  async enqueue(projectId, ticketId, {
+    expectedHeadSha = null,
+    provider = null,
+    priority = 0,
+    method = null,
+    actorId = null,
+  } = {}) {
+    const review = await this.mergeability.check(projectId, ticketId, {
+      provider,
+    });
+    if (!review || !review.reviewNumber || !review.headSha) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    if (review.state === 'unsupported') {
+      throw new ValidationError('The provider does not support review merges');
+    }
+    if (expectedHeadSha && !sameSha(expectedHeadSha, review.headSha)) {
+      throw new MergeHeadMovedError(
+        'The review head moved; refresh and retry',
+        { expectedHeadSha, headSha: review.headSha }
+      );
+    }
+
+    const settings = await this.settings(projectId);
+    const providerId = review.provider || provider || 'github';
+    const capabilities = getCapabilities(providerId);
+    if (capabilities.supportsMerge !== true) {
+      throw new MergeBlockedError(
+        `The ${capabilities.label} provider does not support merges`,
+        { state: 'unsupported', provider: providerId }
+      );
+    }
+    const requestedMethod = method == null || method === ''
+      ? settings.mergeMethod
+      : String(method).trim().toLowerCase();
+    if (!METHODS.has(requestedMethod)) {
+      throw new ValidationError(
+        `merge method must be one of: ${[...METHODS].join(', ')}`);
+    }
+    if (Array.isArray(capabilities.mergeMethods)
+        && !capabilities.mergeMethods.includes(requestedMethod)) {
+      throw new MergeBlockedError(
+        `The ${capabilities.label} provider does not support the `
+          + `${requestedMethod} merge method`,
+        {
+          state: 'unsupported',
+          provider: providerId,
+          mergeMethod: requestedMethod,
+        }
+      );
+    }
+
+    const alreadyMerged = await this.db.pool.query(
+      `SELECT * FROM merge_queue
+        WHERE project_id = $1 AND pr_number = $2
+          AND status = 'merged' AND head_sha = $3
+        ORDER BY merged_at DESC LIMIT 1`,
+      [projectId, review.reviewNumber, review.headSha]
+    );
+    if (alreadyMerged.rows[0]) {
+      return { entry: mapRow(alreadyMerged.rows[0]), created: false };
+    }
+
+    const active = await this.db.pool.query(
+      `SELECT * FROM merge_queue
+        WHERE ticket_id = $1 AND status IN ('queued', 'merging')
+        ORDER BY enqueued_at DESC LIMIT 1`,
+      [ticketId]
+    );
+    if (active.rows[0]) {
+      if (sameSha(active.rows[0].head_sha, review.headSha)) {
+        return { entry: mapRow(active.rows[0]), created: false };
+      }
+      throw new MergeQueueBusyError(
+        'A merge is already queued for a different head SHA',
+        { entry: mapRow(active.rows[0]), headSha: review.headSha }
+      );
+    }
+
+    try {
+      const { rows } = await this.db.pool.query(
+        `INSERT INTO merge_queue
+           (project_id, ticket_id, pr_number, provider, head_sha,
+            base_branch, base_sha, merge_method, priority, actor_id, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'queued')
+         RETURNING *`,
+        [
+          projectId,
+          ticketId,
+          review.reviewNumber,
+          providerId,
+          review.headSha,
+          review.baseBranch || null,
+          review.baseSha || null,
+          requestedMethod,
+          clampPriority(priority),
+          actorId == null ? null : String(actorId),
+        ]
+      );
+      return { entry: mapRow(rows[0]), created: true };
+    } catch (error) {
+      // A concurrent enqueue hit the partial unique index. Resolve it to the
+      // same two outcomes as the pre-check above.
+      if (error && error.code === '23505') {
+        const current = await this.db.pool.query(
+          `SELECT * FROM merge_queue
+            WHERE ticket_id = $1 AND status IN ('queued', 'merging')
+            ORDER BY enqueued_at DESC LIMIT 1`,
+          [ticketId]
+        );
+        if (current.rows[0] && sameSha(current.rows[0].head_sha, review.headSha)) {
+          return { entry: mapRow(current.rows[0]), created: false };
+        }
+        throw new MergeQueueBusyError(
+          'A merge is already queued for this review',
+          { entry: mapRow(current.rows[0] || null), headSha: review.headSha }
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Claim one queued entry under the per-project advisory lock. A `merging`
+   * row older than the lease is failed first; a live one means the project is
+   * busy. The caller performs the provider merge after this transaction
+   * commits.
+   */
+  async claimNext(projectId) {
+    const lease = leaseSeconds();
+    return this.db.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [projectId]);
+      const stale = await client.query(
+        `UPDATE merge_queue
+            SET status = 'failed',
+                error_code = 'MERGE_TIMEOUT',
+                error = 'The merge attempt exceeded its lease',
+                updated_at = NOW()
+          WHERE project_id = $1 AND status = 'merging'
+            AND updated_at < NOW() - make_interval(secs => $2)
+          RETURNING id`,
+        [projectId, lease]
+      );
+      const busy = await client.query(
+        `SELECT id FROM merge_queue
+          WHERE project_id = $1 AND status = 'merging' LIMIT 1`,
+        [projectId]
+      );
+      if (busy.rows[0]) {
+        return {
+          row: null,
+          reason: 'busy',
+          stale: stale.rows.map((row) => row.id),
+        };
+      }
+      const next = await client.query(
+        `SELECT * FROM merge_queue
+          WHERE project_id = $1 AND status = 'queued'
+          ORDER BY priority DESC, enqueued_at ASC
+          LIMIT 1 FOR UPDATE SKIP LOCKED`,
+        [projectId]
+      );
+      if (!next.rows[0]) {
+        return {
+          row: null,
+          reason: 'empty',
+          stale: stale.rows.map((row) => row.id),
+        };
+      }
+      const claimed = await client.query(
+        `UPDATE merge_queue
+            SET status = 'merging', updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+        [next.rows[0].id]
+      );
+      return {
+        row: claimed.rows[0],
+        reason: null,
+        stale: stale.rows.map((row) => row.id),
+      };
+    });
+  }
+
+  /**
+   * Process at most one entry. It never throws for a merge verdict: the typed
+   * error is returned with the failed entry, so a caller that enqueued another
+   * ticket does not receive someone else's failure.
+   */
+  async processNext(projectId, { provider = null } = {}) {
+    const claim = await this.claimNext(projectId);
+    if (!claim.row) {
+      return {
+        processed: false,
+        reason: claim.reason,
+        stale: claim.stale,
+      };
+    }
+    const entry = mapRow(claim.row);
+    let merged = null;
+    try {
+      const settings = await this.settings(projectId);
+      const review = await this.mergeability.check(
+        projectId, entry.ticketId, { provider: entry.provider || provider });
+      if (!review || !review.headSha) {
+        throw new MergeError('The review head could not be read', {
+          retryable: true,
+        });
+      }
+      if (review.reviewNumber != null
+          && Number(review.reviewNumber) !== Number(entry.prNumber)) {
+        throw new MergeBlockedError(
+          'The ticket now links a different review request; enqueue it',
+          {
+            state: 'stale',
+            expectedPrNumber: entry.prNumber,
+            reviewNumber: review.reviewNumber,
+          }
+        );
+      }
+      if (!sameSha(review.headSha, entry.headSha)) {
+        throw new MergeHeadMovedError(
+          'The review head moved after it was queued; enqueue the new head',
+          { expectedHeadSha: entry.headSha, headSha: review.headSha }
+        );
+      }
+      if (!MERGEABLE_STATES.has(review.state)) {
+        throw new MergeBlockedError(
+          `The review is ${review.state} and cannot be merged`,
+          {
+            state: review.state,
+            retryable: RETRYABLE_STATES.has(review.state),
+          }
+        );
+      }
+
+      // MergeService owns the human-approval gate, the approved head, the PR
+      // binding, the project check gate, the provider merge, the audit event
+      // and the ticket -> done transition. The queue owns ordering and the
+      // pinned head; the project policy is passed through so both use one
+      // gate and the audit records the same evidence.
+      merged = await this.merge.merge(projectId, entry.ticketId, {
+        method: entry.mergeMethod,
+        expectedHeadSha: entry.headSha,
+        provider: entry.provider || provider,
+        actorId: entry.actorId,
+        requireChecks: settings.mergeRequireChecks,
+        requiredChecks: settings.mergeChecksRequired,
+      });
+      const row = await this.markMerged(entry.id, merged.mergeCommitSha || null, {
+        checks: merged.checks || null,
+        baseSha: review.baseSha,
+      });
+      return {
+        processed: true,
+        merged: true,
+        entry: mapRow(row),
+        checks: merged.checks || null,
+        merge: merged,
+      };
+    } catch (error) {
+      const failure = error instanceof AppError
+        ? error
+        : new MergeError(
+          error && error.message ? error.message : 'The merge failed',
+          // An unknown error is a bug or an unwrapped provider failure, not a
+          // reason to retry automatically; the provider wrappers classify the
+          // retryable cases explicitly.
+          { retryable: false }
+        );
+      if (merged) {
+        // MergeService confirmed the merge. A recording failure must not mark
+        // the merge failed; report the evidence for reconciliation. A lost
+        // lease or DB failure leaves the row `merging`; D12/fg-36d owns the
+        // provider-confirmation reconciler.
+        return {
+          processed: true,
+          merged: true,
+          entry,
+          error: failure,
+          merge: merged,
+        };
+      }
+      const checks = failure.details
+        && (failure.details.checks
+          || failure.details.missing
+          || failure.details.failing
+          || failure.details.pending
+          || failure.details.noEvidence)
+        ? failure.details
+        : null;
+      const retryable = failure.details
+        ? failure.details.retryable === true
+        : false;
+      const row = await this.markFailed(
+        entry.id,
+        failure.code || 'MERGE_FAILED',
+        failure.message || 'The merge failed',
+        { checks, retryable }
+      );
+      return { processed: true, entry: mapRow(row), error: failure };
+    }
+  }
+
+  /**
+   * Enqueue and make one processing pass. The returned entry may still be
+   * `queued` when another merge is active; the caller polls the queue or calls
+   * `processNext` again once the active entry finishes.
+   */
+  async request(projectId, ticketId, options = {}) {
+    const { entry } = await this.enqueue(projectId, ticketId, options);
+    if (entry.status === 'merged') {
+      return { entry, queued: false };
+    }
+    if (entry.status === 'failed') {
+      throw this.errorFor(entry);
+    }
+
+    const result = await this.processNext(projectId, {
+      provider: options.provider,
+    });
+    if (result.processed && result.entry && result.entry.id === entry.id) {
+      if (result.error) throw result.error;
+      return {
+        entry: result.entry,
+        queued: false,
+        checks: result.checks,
+        merge: result.merge || null,
+      };
+    }
+
+    const current = await this.get(projectId, entry.id);
+    if (current.status === 'merged') {
+      return { entry: current, queued: false };
+    }
+    if (current.status === 'failed') {
+      throw this.errorFor(current);
+    }
+    return {
+      entry: current,
+      queued: current.status === 'queued' || current.status === 'merging',
+    };
+  }
+
+  errorFor(entry) {
+    const details = { entry, checks: entry.checks };
+    if (entry.errorCode === 'MERGE_HEAD_MOVED') {
+      return new MergeHeadMovedError(
+        entry.error || 'The review head moved; refresh and retry', details);
+    }
+    if (entry.errorCode === 'MERGE_TIMEOUT') {
+      return new MergeBlockedError(
+        entry.error || 'The merge attempt exceeded its lease',
+        { ...details, state: 'timeout' });
+    }
+    if (entry.errorCode === 'MERGE_BLOCKED') {
+      return new MergeBlockedError(
+        entry.error || 'The review cannot be merged',
+        { ...details, state: 'failed' });
+    }
+    if (entry.errorCode === 'CONFLICT') {
+      const error = new ConflictError(
+        entry.error || 'The review cannot be merged');
+      error.details = { ...details, state: 'failed' };
+      return error;
+    }
+    if (entry.errorCode === 'VALIDATION_ERROR') {
+      return new ValidationError(entry.error || 'The merge request is invalid');
+    }
+    if (entry.errorCode === 'REVIEW_UPDATE_FAILED') {
+      return new ReviewUpdateError(
+        entry.error || 'The review could not be merged',
+        { retryable: entry.retryable === true }
+      );
+    }
+    return new MergeError(entry.error || 'The review could not be merged', {
+      retryable: entry.retryable === true,
+      checks: entry.checks,
+    });
+  }
+
+  async markMerged(id, mergeCommitSha, { checks = null, baseSha = null } = {}) {
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_queue
+          SET status = 'merged',
+              merge_commit_sha = $2,
+              base_sha = COALESCE($3, base_sha),
+              checks = $4::jsonb,
+              error_code = NULL,
+              error = NULL,
+              retryable = FALSE,
+              updated_at = NOW(),
+              merged_at = NOW()
+        WHERE id = $1 AND status = 'merging'
+        RETURNING *`,
+      [id, mergeCommitSha || null, baseSha, checks ? JSON.stringify(checks) : null]
+    );
+    if (rows[0]) return rows[0];
+    // The row was reclaimed or already recorded by another attempt. Never
+    // overwrite a terminal row; return it as it stands for the caller.
+    const current = await this.db.pool.query(
+      'SELECT * FROM merge_queue WHERE id = $1', [id]);
+    if (!current.rows[0]) throw new NotFoundError('Merge queue entry not found');
+    logger.warn('Merge queue row {} was not merging when recording; kept status {}',
+      id, current.rows[0].status);
+    return current.rows[0];
+  }
+
+  async markFailed(id, code, message, { checks = null, retryable = false } = {}) {
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_queue
+          SET status = 'failed',
+              error_code = $2,
+              error = $3,
+              checks = COALESCE($4::jsonb, checks),
+              retryable = $5,
+              updated_at = NOW()
+        WHERE id = $1 AND status = 'merging'
+        RETURNING *`,
+      [id, code, message, checks ? JSON.stringify(checks) : null, retryable === true]
+    );
+    if (rows[0]) return rows[0];
+    const current = await this.db.pool.query(
+      'SELECT * FROM merge_queue WHERE id = $1', [id]);
+    return current.rows[0] || null;
+  }
+
+  async get(projectId, id) {
+    const { rows } = await this.db.pool.query(
+      'SELECT * FROM merge_queue WHERE project_id = $1 AND id = $2',
+      [projectId, id]
+    );
+    if (!rows[0]) throw new NotFoundError('Merge queue entry not found');
+    return mapRow(rows[0]);
+  }
+
+  async list(projectId, { status = null, limit = 20 } = {}) {
+    const { rows } = await this.db.pool.query(
+      `SELECT * FROM merge_queue
+        WHERE project_id = $1
+          AND ($2::text IS NULL OR status = $2)
+        ORDER BY enqueued_at DESC
+        LIMIT $3`,
+      [projectId, status || null, queueLimit(limit)]
+    );
+    return rows.map(mapRow);
+  }
+}
+
+const service = new MergeQueueService();
+module.exports = service;
+module.exports.MergeQueueService = MergeQueueService;
+module.exports.ACTIVE = ACTIVE;
+module.exports.mapRow = mapRow;

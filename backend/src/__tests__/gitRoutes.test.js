@@ -49,6 +49,13 @@ jest.mock('../services/BranchUpdateService', () => ({
 jest.mock('../services/ConflictHandoffService', () => ({
   report: jest.fn(),
 }));
+jest.mock('../services/MergeQueueService', () => ({
+  request: jest.fn(),
+  settings: jest.fn(),
+  list: jest.fn(),
+  get: jest.fn(),
+  processNext: jest.fn(),
+}));
 jest.mock('../services/MergeService', () => ({
   checks: jest.fn(),
   merge: jest.fn(),
@@ -66,7 +73,10 @@ const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
-const { ReviewUpdateError, ConflictError } = require('../errors/HttpError');
+const MergeQueueService = require('../services/MergeQueueService');
+const {
+  ReviewUpdateError, ConflictError, MergeBlockedError,
+} = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -110,6 +120,11 @@ describe('Generic Git routes', () => {
     Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
     Ticket.findById.mockResolvedValue({ id: 42, projectId: 1 });
     pool.query.mockResolvedValue({ rows: [] });
+    MergeQueueService.settings.mockResolvedValue({
+      mergeMethod: 'squash',
+      mergeRequireChecks: true,
+      mergeChecksRequired: [],
+    });
   });
 
   it('lists registered providers and their capabilities', async () => {
@@ -499,7 +514,11 @@ describe('Generic Git routes', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.data.state).toBe('success');
     expect(MergeService.checks).toHaveBeenCalledWith(
-      1, '42', { provider: 'github' });
+      1, '42', {
+        provider: 'github',
+        requireChecks: true,
+        requiredChecks: [],
+      });
   });
 
   it('lets a granted pool node read review checks', async () => {
@@ -516,24 +535,54 @@ describe('Generic Git routes', () => {
   });
 
   it('merges an approved review for the owner', async () => {
-    MergeService.merge.mockResolvedValue({
-      merged: true,
-      method: 'squash',
-      mergeCommitSha: 'c'.repeat(40),
-      ticketPhase: 'done',
+    MergeQueueService.request.mockResolvedValue({
+      queued: false,
+      entry: { id: 'queue-1', status: 'merged' },
+      merge: {
+        merged: true,
+        method: 'squash',
+        mergeCommitSha: 'c'.repeat(40),
+        ticketPhase: 'done',
+      },
     });
 
     const res = await auth(request(app)
       .post('/api/v1/git/42/review/merge')
-      .send({ method: 'squash', expectedHeadSha: 'a'.repeat(40) }));
+      .send({
+        method: 'squash',
+        expectedHeadSha: 'a'.repeat(40),
+        priority: 5,
+      }));
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.data).toMatchObject({ merged: true, ticketPhase: 'done' });
-    expect(MergeService.merge).toHaveBeenCalledWith(1, '42', {
+    expect(res.body.data).toMatchObject({
+      merged: true,
+      ticketPhase: 'done',
+      queueEntry: { id: 'queue-1', status: 'merged' },
+    });
+    expect(MergeQueueService.request).toHaveBeenCalledWith(1, '42', {
       method: 'squash',
       expectedHeadSha: 'a'.repeat(40),
+      priority: 5,
       provider: null,
       actorId: 'user-1',
+    });
+  });
+
+  it('returns 202 when the merge is queued behind an active entry', async () => {
+    MergeQueueService.request.mockResolvedValue({
+      queued: true,
+      entry: { id: 'queue-1', status: 'queued' },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({}));
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body.data).toEqual({
+      queued: true,
+      entry: { id: 'queue-1', status: 'queued' },
     });
   });
 
@@ -544,7 +593,7 @@ describe('Generic Git routes', () => {
       .send({});
 
     expect([401, 403]).toContain(res.statusCode);
-    expect(MergeService.merge).not.toHaveBeenCalled();
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid merge method', async () => {
@@ -553,7 +602,7 @@ describe('Generic Git routes', () => {
       .send({ method: 'octopus' }));
 
     expect(res.statusCode).toBe(400);
-    expect(MergeService.merge).not.toHaveBeenCalled();
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
   });
 
   it('rejects a non-owner merge', async () => {
@@ -564,7 +613,7 @@ describe('Generic Git routes', () => {
       .send({}));
 
     expect(res.statusCode).toBe(403);
-    expect(MergeService.merge).not.toHaveBeenCalled();
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
   });
 
   it('classifies a reported conflict for the owner', async () => {
@@ -703,6 +752,87 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(400);
     expect(BranchUpdateService.update).not.toHaveBeenCalled();
+  });
+
+  it('lists the merge queue and one entry for the owner', async () => {
+    MergeQueueService.list.mockResolvedValue([{ id: 'queue-1' }]);
+    MergeQueueService.get.mockResolvedValue({ id: 'queue-1', status: 'queued' });
+    const queueId = '11111111-1111-4111-8111-111111111111';
+
+    const list = await auth(request(app)
+      .get('/api/v1/git/1/merge-queue?status=queued&limit=5'));
+    expect(list.statusCode).toBe(200);
+    expect(MergeQueueService.list).toHaveBeenCalledWith('1', {
+      status: 'queued',
+      limit: 5,
+    });
+
+    const one = await auth(request(app)
+      .get(`/api/v1/git/1/merge-queue/${queueId}`));
+    expect(one.statusCode).toBe(200);
+    expect(MergeQueueService.get).toHaveBeenCalledWith('1', queueId);
+  });
+
+  it('rejects an invalid merge queue status or limit', async () => {
+    const status = await auth(request(app)
+      .get('/api/v1/git/1/merge-queue?status=bogus'));
+    expect(status.statusCode).toBe(400);
+    const limit = await auth(request(app)
+      .get('/api/v1/git/1/merge-queue?limit=0'));
+    expect(limit.statusCode).toBe(400);
+    expect(MergeQueueService.list).not.toHaveBeenCalled();
+  });
+
+  it('processes the queue for the owner', async () => {
+    MergeQueueService.processNext.mockResolvedValue({
+      processed: true,
+      entry: { id: 'queue-1', status: 'merged' },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/1/merge-queue/process')
+      .send({ provider: 'github' }));
+
+    expect(res.statusCode).toBe(200);
+    expect(MergeQueueService.processNext).toHaveBeenCalledWith(
+      '1', { provider: 'github' });
+  });
+
+  it('serializes a queue processing error instead of an empty object', async () => {
+    MergeQueueService.processNext.mockResolvedValue({
+      processed: true,
+      entry: { id: 'queue-1', status: 'failed' },
+      error: new MergeBlockedError('Required checks did not pass', {
+        state: 'checks',
+        failing: ['build'],
+      }),
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/1/merge-queue/process')
+      .send({}));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.error).toMatchObject({
+      code: 'MERGE_BLOCKED',
+      message: 'Required checks did not pass',
+      details: { state: 'checks', failing: ['build'] },
+    });
+  });
+
+  it('rejects an agent or non-owner queue processing attempt', async () => {
+    const agent = await request(app)
+      .post('/api/v1/git/1/merge-queue/process')
+      .set('X-API-Key', 'test-agent-key')
+      .send({});
+    expect([401, 403]).toContain(agent.statusCode);
+
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+    const other = await auth(request(app)
+      .post('/api/v1/git/1/merge-queue/process')
+      .send({}));
+    expect(other.statusCode).toBe(403);
+    expect(MergeQueueService.processNext).not.toHaveBeenCalled();
   });
 
   it('rejects a non-owner mergeability read', async () => {

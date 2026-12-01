@@ -1,4 +1,9 @@
-const { ValidationError } = require('../../errors/HttpError');
+const {
+  ValidationError,
+  MergeBlockedError,
+  MergeHeadMovedError,
+  MergeError,
+} = require('../../errors/HttpError');
 const {
   getCapabilities, webhookHeader, verifySharedSecret,
 } = require('./GitProvider');
@@ -226,6 +231,42 @@ function parseChanges(data) {
         : '',
     };
   });
+}
+
+function pipelineState(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'success': return 'success';
+    // A skipped job is green for the gate; GitHub normalizes the same way.
+    case 'skipped': return 'success';
+    // A manual job is a human gate, not a green result.
+    case 'manual': return 'pending';
+    case 'failed':
+    case 'canceled':
+    case 'cancelled':
+      return 'failure';
+    case 'running':
+    case 'pending':
+    case 'created':
+    case 'preparing':
+    case 'waiting_for_resource':
+    case 'scheduled':
+      return 'pending';
+    default:
+      return 'unknown';
+  }
+}
+
+function mergeErrorText(status, text) {
+  let message = text;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.message === 'string') message = parsed.message;
+    else if (parsed && parsed.error) message = String(parsed.error);
+  } catch {
+    // The raw body is the best available message.
+  }
+  return `GitLab refused the merge${status ? ` (HTTP ${status})` : ''}: `
+    + `${String(message || '').trim() || 'not mergeable'}`;
 }
 
 class GitLabGitProvider {
@@ -489,6 +530,127 @@ class GitLabGitProvider {
       mergeable: data.has_conflicts == null ? null : !data.has_conflicts,
       mergeableState: data.detailed_merge_status || data.merge_status || null,
     };
+  }
+
+  /**
+   * fg-36c: GitLab exposes one head pipeline per MR, not named checks. The
+   * pipeline is reported as a single check named `pipeline`, so a project can
+   * require it (or require every reported check, the default).
+   */
+  async getReviewChecks(projectRepo, reviewNumber) {
+    let response;
+    let text;
+    try {
+      ({ response, text } = await this.request(
+        'GET',
+        `/projects/${this._projectId(projectRepo)}/merge_requests/`
+          + encodeURIComponent(reviewNumber)
+      ));
+    } catch (error) {
+      throw new MergeError(
+        `GitLab could not read review checks: ${error.message || 'network error'}`,
+        { retryable: true }
+      );
+    }
+    if (!response.ok) {
+      throw new MergeError(
+        `Failed to read review checks: HTTP ${response.status}`,
+        { retryable: response.status === 429 || response.status >= 500, providerStatus: response.status }
+      );
+    }
+    const data = JSON.parse(text);
+    const pipeline = data.head_pipeline;
+    const checks = pipeline ? [{
+      name: 'pipeline',
+      state: pipelineState(pipeline.status),
+      source: 'pipeline',
+      url: pipeline.web_url || null,
+    }] : [];
+    const state = checks.some(check => check.state === 'failure')
+      ? 'failure'
+      : checks.some(check => check.state === 'pending')
+        ? 'pending'
+        : checks.length > 0 ? 'success' : 'none';
+    return {
+      headSha: data.sha || null,
+      state,
+      checks,
+      total: checks.length,
+    };
+  }
+
+  /**
+   * fg-36c: merge the MR. GitLab pins the head with `sha`; `squash` toggles the
+   * squash method. Rebase is not a GitLab merge method, so it fails as an
+   * unsupported policy rather than silently using a different method.
+   */
+  async mergeReview(projectRepo, reviewNumber, {
+    method = 'squash',
+    expectedHeadSha = null,
+    commitTitle = null,
+    commitMessage = null,
+  } = {}) {
+    const mergeMethod = method;
+    if (mergeMethod === 'rebase') {
+      throw new MergeBlockedError(
+        'GitLab does not support a rebase merge method; use merge or squash',
+        { state: 'unsupported', mergeMethod });
+    }
+    if (mergeMethod !== 'merge' && mergeMethod !== 'squash') {
+      throw new MergeBlockedError(
+        `GitLab does not support the ${mergeMethod} merge method`,
+        { state: 'unsupported', mergeMethod });
+    }
+    const body = {
+      squash: mergeMethod === 'squash',
+      ...(expectedHeadSha ? { sha: expectedHeadSha } : {}),
+      ...(commitTitle ? { merge_commit_message: commitMessage || commitTitle } : {}),
+    };
+    let response;
+    let text;
+    try {
+      ({ response, text } = await this.request(
+        'PUT',
+        `/projects/${this._projectId(projectRepo)}/merge_requests/`
+          + encodeURIComponent(reviewNumber) + '/merge',
+        { body }
+      ));
+    } catch (error) {
+      // The request may have reached GitLab; a retry is safe because the
+      // pinned head makes a repeated merge a no-op or a blocked verdict.
+      throw new MergeError(
+        `GitLab could not merge the review: ${error.message || 'network error'}`,
+        { retryable: true }
+      );
+    }
+    if (!response.ok) {
+      if ([400, 405, 406, 409, 422].includes(response.status)) {
+        if (/sha|head/i.test(text) && /(match|modified|changed)/i.test(text)) {
+          throw new MergeHeadMovedError(
+            'GitLab rejected the merge because the head moved',
+            { providerStatus: response.status });
+        }
+        throw new MergeBlockedError(mergeErrorText(response.status, text), {
+          providerStatus: response.status,
+          state: 'blocked',
+        });
+      }
+      throw new MergeError(
+        `GitLab could not merge the review (HTTP ${response.status})`,
+        {
+          retryable: response.status === 429 || response.status >= 500,
+          providerStatus: response.status,
+        }
+      );
+    }
+    const data = JSON.parse(text);
+    const sha = data.merge_commit_sha || data.squash_commit_sha || null;
+    if (data.state !== 'merged' && !sha) {
+      throw new MergeBlockedError(
+        `GitLab did not merge the review: ${data.state || 'unknown state'}`,
+        { state: 'blocked' });
+    }
+    return { merged: true, sha, message: null, method: mergeMethod };
   }
 
   async getReviewDiff(projectRepo, reviewNumber) {

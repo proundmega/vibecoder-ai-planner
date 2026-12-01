@@ -201,6 +201,33 @@ describe('Project Model - JOIN Behavior', () => {
       expect(Project.fromRow({ id: 1, name: 'T' }).baseBranch).toBeNull();
     });
 
+    it('maps the merge policy and defaults it for older rows', () => {
+      const project = Project.fromRow({
+        id: 1,
+        name: 'T',
+        merge_method: 'rebase',
+        merge_require_checks: false,
+        merge_checks_required: ['build', 'lint'],
+      });
+      expect(project.mergeMethod).toBe('rebase');
+      expect(project.mergeRequireChecks).toBe(false);
+      expect(project.mergeChecksRequired).toEqual(['build', 'lint']);
+
+      const defaults = Project.fromRow({ id: 2, name: 'T' });
+      expect(defaults.mergeMethod).toBe('squash');
+      expect(defaults.mergeRequireChecks).toBe(true);
+      expect(defaults.mergeChecksRequired).toEqual([]);
+    });
+
+    it('parses a JSONB check list that arrived as a string', () => {
+      expect(Project.fromRow({
+        id: 1, name: 'T', merge_checks_required: '["build"]',
+      }).mergeChecksRequired).toEqual(['build']);
+      expect(Project.fromRow({
+        id: 1, name: 'T', merge_checks_required: 'not-json',
+      }).mergeChecksRequired).toEqual([]);
+    });
+
     it('should handle row with valid owner_name', () => {
       const row = {
         id: 1,
@@ -215,6 +242,53 @@ describe('Project Model - JOIN Behavior', () => {
 
       expect(result.ownerId).toBe(100);
       expect(result.ownerName).toBe('Admin');
+    });
+  });
+});
+
+describe('Project.update merge settings (fg-36c)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('keeps the four-argument update when no settings are supplied', async () => {
+    pool.query.mockResolvedValue({ rows: [{ id: 1, name: 'T' }] });
+
+    await Project.update(1, 'T', 'D', null);
+
+    expect(pool.query).toHaveBeenCalledWith(
+      'UPDATE projects SET name = $1, description = $2, base_branch = $3, updated_at = NOW() WHERE id = $4 RETURNING *',
+      ['T', 'D', null, 1]
+    );
+  });
+
+  it('writes the complete merge policy when settings are supplied', async () => {
+    pool.query.mockResolvedValue({
+      rows: [{
+        id: 1,
+        name: 'T',
+        merge_method: 'rebase',
+        merge_require_checks: false,
+        merge_checks_required: ['build'],
+      }],
+    });
+
+    const result = await Project.update(1, 'T', 'D', 'main', {
+      mergeMethod: 'rebase',
+      mergeRequireChecks: false,
+      mergeChecksRequired: ['build'],
+    });
+
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain('merge_method = $4');
+    expect(sql).toContain('merge_checks_required = $6::jsonb');
+    expect(params).toEqual([
+      'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']), 1,
+    ]);
+    expect(result).toMatchObject({
+      mergeMethod: 'rebase',
+      mergeRequireChecks: false,
+      mergeChecksRequired: ['build'],
     });
   });
 });

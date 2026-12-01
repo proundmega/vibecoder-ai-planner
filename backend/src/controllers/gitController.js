@@ -6,6 +6,8 @@ const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
+const MergeQueueService = require('../services/MergeQueueService');
+const { mergeQueueQuerySchema } = require('../validators/git');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -56,6 +58,16 @@ async function projectForTicket(ticketId) {
 
 function send(res, data, status = 200) {
   res.status(status).json({ success: true, data });
+}
+
+/** A queue drain returns the failure as data, not as a thrown route error. */
+function serializedError(error) {
+  if (!error) return null;
+  return {
+    code: error.code || 'MERGE_FAILED',
+    message: error.message || 'The merge failed',
+    ...(error.details ? { details: error.details } : {}),
+  };
 }
 
 /**
@@ -434,8 +446,11 @@ async function getReviewChecks(req, res, next) {
       'Only the project owner or a super admin can read review checks',
       { nodeGrant: true }
     );
+    const policy = await MergeQueueService.settings(projectId);
     const result = await MergeService.checks(projectId, req.params.ticketId, {
       provider: requestedProvider(req),
+      requireChecks: policy.mergeRequireChecks,
+      requiredChecks: policy.mergeChecksRequired,
     });
     send(res, result);
   } catch (error) {
@@ -454,13 +469,80 @@ async function mergeReview(req, res, next) {
       projectId,
       'Only the project owner or a super admin can merge a review'
     );
-    const result = await MergeService.merge(projectId, req.params.ticketId, {
-      method: req.body?.method,
-      expectedHeadSha: req.body?.expectedHeadSha,
-      provider: requestedProvider(req),
-      actorId: req.user?.userId ?? req.user?.id ?? null,
+    const result = await MergeQueueService.request(
+      projectId,
+      req.params.ticketId,
+      {
+        method: req.body?.method,
+        expectedHeadSha: req.body?.expectedHeadSha,
+        priority: req.body?.priority,
+        provider: requestedProvider(req),
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      }
+    );
+    if (result.queued) {
+      send(res, { queued: true, entry: result.entry }, 202);
+      return;
+    }
+    send(res, { ...result.merge, queueEntry: result.entry });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listMergeQueue(req, res, next) {
+  try {
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can read the merge queue',
+      { nodeGrant: true }
+    );
+    const { error, value } = mergeQueueQuerySchema.validate(req.query || {});
+    if (error) throw new ValidationError(error.message);
+    const entries = await MergeQueueService.list(req.params.projectId, {
+      status: value.status,
+      limit: value.limit,
     });
-    send(res, result);
+    send(res, entries);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getMergeQueueEntry(req, res, next) {
+  try {
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can read the merge queue',
+      { nodeGrant: true }
+    );
+    const entry = await MergeQueueService.get(
+      req.params.projectId, req.params.queueId);
+    send(res, entry);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function processMergeQueue(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can process merges');
+    }
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can process the merge queue'
+    );
+    const result = await MergeQueueService.processNext(
+      req.params.projectId,
+      { provider: requestedProvider(req) }
+    );
+    send(res, result.error
+      ? { ...result, error: serializedError(result.error) }
+      : result);
   } catch (error) {
     next(error);
   }
@@ -488,4 +570,7 @@ module.exports = {
   reportReviewConflict,
   getReviewChecks,
   mergeReview,
+  listMergeQueue,
+  getMergeQueueEntry,
+  processMergeQueue,
 };

@@ -97,11 +97,24 @@ class MergeService {
     this.log = log;
   }
 
-  requireChecks() {
+  requireChecks(override = null) {
+    if (override !== null && override !== undefined) {
+      return override === true;
+    }
     return truthyEnv(this.config.MERGE_REQUIRE_CHECKS, true);
   }
 
-  requiredChecks() {
+  /**
+   * The project policy wins when supplied by the queue or the checks route;
+   * the env lists remain the fallback for a project that has not configured
+   * the new columns (or for a direct service caller).
+   */
+  requiredChecks(override = null) {
+    if (override !== null && override !== undefined) {
+      return Array.isArray(override)
+        ? override.map(name => String(name).trim()).filter(Boolean)
+        : [];
+    }
     return String(this.config.MERGE_REQUIRED_CHECKS || '')
       .split(',')
       .map(name => name.trim())
@@ -141,7 +154,11 @@ class MergeService {
    * Read-only check view. A provider without a checks API is `unsupported`
    * instead of an error so the caller can show why a merge is blocked.
    */
-  async checks(projectId, ticketId, { provider = null } = {}) {
+  async checks(projectId, ticketId, {
+    provider = null,
+    requireChecks = null,
+    requiredChecks = null,
+  } = {}) {
     const prUrl = await this.ticketPrUrl(ticketId);
     if (!prUrl) {
       throw new ValidationError('No review request is linked to this ticket');
@@ -170,16 +187,16 @@ class MergeService {
         reviewNumber: review.number,
         provider: review.provider || provider || null,
         state: 'unsupported',
-        required: this.requireChecks(),
-        requiredChecks: this.requiredChecks(),
+        required: this.requireChecks(requireChecks),
+        requiredChecks: this.requiredChecks(requiredChecks),
         checks: [],
         headSha: review.headSha || null,
       };
     }
     const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
-    const required = this.requireChecks();
+    const required = this.requireChecks(requireChecks);
     const gate = required
-      ? this.evaluateChecks(result)
+      ? this.evaluateChecks(result, { requireChecks, requiredChecks })
       : { required: false, state: 'skipped', checks: result.checks };
     return {
       ...result,
@@ -187,7 +204,7 @@ class MergeService {
       reviewNumber: review.number,
       provider: review.provider || provider || null,
       required,
-      requiredChecks: this.requiredChecks(),
+      requiredChecks: this.requiredChecks(requiredChecks),
       gate: {
         state: gate.state,
         reason: gate.reason || null,
@@ -208,9 +225,9 @@ class MergeService {
    * the provider normalizer maps them to `success`; only a real failure or a
    * pending run blocks.
    */
-  evaluateChecks(result) {
+  evaluateChecks(result, { requiredChecks = null } = {}) {
     const checks = Array.isArray(result && result.checks) ? result.checks : [];
-    const required = this.requiredChecks();
+    const required = this.requiredChecks(requiredChecks);
     const failure = (reason, names = []) => ({
       required: true,
       state: 'failure',
@@ -245,8 +262,13 @@ class MergeService {
     return { required: true, state: 'success', checks };
   }
 
-  async gateChecks(projectId, ticketId, { provider, review }) {
-    if (!this.requireChecks()) {
+  async gateChecks(projectId, ticketId, {
+    provider,
+    review,
+    requireChecks = null,
+    requiredChecks = null,
+  }) {
+    if (!this.requireChecks(requireChecks)) {
       return { required: false, state: 'skipped', checks: [] };
     }
     const caps = this.capabilities(review.provider || provider);
@@ -257,7 +279,7 @@ class MergeService {
       throw error;
     }
     const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
-    const evaluated = this.evaluateChecks(result);
+    const evaluated = this.evaluateChecks(result, { requireChecks, requiredChecks });
     if (evaluated.state !== 'success') {
       const error = new ConflictError(
         `Required checks are not green (${evaluated.state})`);
@@ -265,6 +287,7 @@ class MergeService {
         reason: evaluated.reason || 'checks_not_green',
         state: evaluated.state,
         missing: evaluated.missing || [],
+        checks: evaluated.checks || [],
       };
       throw error;
     }
@@ -341,6 +364,8 @@ class MergeService {
     expectedHeadSha = null,
     provider = null,
     actorId = null,
+    requireChecks = null,
+    requiredChecks = null,
   } = {}) {
     const mergeMethod = this.resolveMethod(method);
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
@@ -465,7 +490,12 @@ class MergeService {
           throw error;
         }
 
-        checks = await this.gateChecks(projectId, ticketId, { provider, review });
+        checks = await this.gateChecks(projectId, ticketId, {
+          provider,
+          review,
+          requireChecks,
+          requiredChecks,
+        });
         const caps = this.capabilities(review.provider || provider);
         if (!caps || !caps.supportsMerge) {
           const error = new ConflictError(

@@ -127,6 +127,70 @@ describe('ProjectService', () => {
     });
   });
 
+  describe('merge settings (fg-36c)', () => {
+    test('keeps the four-argument update when no merge field is sent', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        baseBranch: 'develop',
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, { name: 'Name' }, 100);
+
+      expect(Project.update).toHaveBeenCalledWith(1, 'Name', undefined, 'develop');
+    });
+
+    test('merges the request with the current merge settings', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        baseBranch: null,
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: ['build'],
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        mergeMethod: 'rebase',
+        mergeChecksRequired: ['build', 'lint'],
+      }, 100);
+
+      expect(Project.update).toHaveBeenCalledWith(1, 'Name', undefined, null, {
+        mergeMethod: 'rebase',
+        mergeRequireChecks: true,
+        mergeChecksRequired: ['build', 'lint'],
+      });
+    });
+
+    test('allows disabling the check gate', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        mergeMethod: 'merge',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        mergeRequireChecks: false,
+      }, 100);
+
+      expect(Project.update).toHaveBeenCalledWith(1, 'Name', undefined, null, {
+        mergeMethod: 'merge',
+        mergeRequireChecks: false,
+        mergeChecksRequired: [],
+      });
+    });
+  });
+
   describe('delete', () => {
     test('should throw NotFoundError when project not found', async () => {
       Project.findById.mockResolvedValue(null);
