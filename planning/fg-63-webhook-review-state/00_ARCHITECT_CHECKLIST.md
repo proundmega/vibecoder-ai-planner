@@ -6,9 +6,9 @@ priority: "P2"
 effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
-updated: "2026-11-29"
+updated: "2026-11-30"
 pr: null
-branch: "feat/fg-63-webhook-secrets"
+branch: "feat/fg-63-webhook-routes"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `4ad8a21b`; A2 next | ☐ |
-| Verification results | `03` → Results (A2: 181/2317 unit, 26/216 integration, contract 39) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `9d258629`; B1 next | ☐ |
+| Verification results | `03` → Results (A2: 182/2374 unit, 26/218 integration, contract 39) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -60,6 +60,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | follow-up | open |
 | D9 | Real Forgejo/Gitea 9.0.3 fixtures for event names (`pull_request_sync`, `pull_request edited`, `pull_request_review_rejected`/`review.type`) and the top-level `commit_id`; polling remains the fallback | self | Integration | B1b + phase C smoke | open |
+| D10 | Regenerate the tracked frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form, deferred to keep the A2 lane inside the 8-file/400-line cap | self | Developer experience | with D2 | open |
 
 ## Decisions needed from the user
 

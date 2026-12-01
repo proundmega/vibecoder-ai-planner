@@ -39,8 +39,9 @@ jest.mock('../utils/logger', () => ({
 const app = require('../index');
 const { pool } = require('../db');
 const GitProjectService = require('../services/GitProjectService');
-const { encrypt } = require('../utils/crypto');
 const Project = require('../models/project');
+
+const originalBaseUrl = process.env.GIT_WEBHOOK_BASE_URL;
 
 function asUser(userId = 'user-1', role = 'project_admin') {
   jwt.verify.mockReturnValue({ userId, role });
@@ -63,9 +64,15 @@ function webhookInfo(overrides = {}) {
 describe('fg-63 webhook secret routes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    delete process.env.GIT_WEBHOOK_BASE_URL;
     asUser();
     Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
     pool.query.mockResolvedValue({ rows: [] });
+  });
+
+  afterEach(() => {
+    if (originalBaseUrl === undefined) delete process.env.GIT_WEBHOOK_BASE_URL;
+    else process.env.GIT_WEBHOOK_BASE_URL = originalBaseUrl;
   });
 
   it('FR1: the owner rotates one provider secret and receives it once', async () => {
@@ -92,6 +99,18 @@ describe('fg-63 webhook secret routes', () => {
     );
   });
 
+  it('FR1: derives the receiver URL from GIT_WEBHOOK_BASE_URL when configured', async () => {
+    process.env.GIT_WEBHOOK_BASE_URL = 'https://hooks.example.com';
+    const spy = jest.spyOn(GitProjectService, 'rotateWebhookSecret')
+      .mockResolvedValue({ provider: 'forgejo', secret: 'a'.repeat(64) });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/1/repo/forgejo/webhook/secret'));
+
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith('1', 'forgejo', { baseUrl: 'https://hooks.example.com' });
+  });
+
   it('FR1: the owner reads metadata without the secret', async () => {
     jest.spyOn(GitProjectService, 'getWebhookInfo')
       .mockResolvedValue(webhookInfo());
@@ -107,19 +126,21 @@ describe('fg-63 webhook secret routes', () => {
     expect(res.body.data).not.toHaveProperty('secret');
   });
 
-  it('FR1: a non-owner member cannot rotate or read a secret', async () => {
-    asUser('user-2', 'member');
+  it('FR1: a non-owner member or project admin cannot rotate or read a secret', async () => {
     Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
     const rotate = jest.spyOn(GitProjectService, 'rotateWebhookSecret');
     const read = jest.spyOn(GitProjectService, 'getWebhookInfo');
 
-    const rotateRes = await auth(request(app)
-      .post('/api/v1/git/1/repo/forgejo/webhook/secret'));
-    const readRes = await auth(request(app)
-      .get('/api/v1/git/1/repo/forgejo/webhook'));
+    for (const role of ['member', 'project_admin']) {
+      asUser('user-2', role);
+      const rotateRes = await auth(request(app)
+        .post('/api/v1/git/1/repo/forgejo/webhook/secret'));
+      const readRes = await auth(request(app)
+        .get('/api/v1/git/1/repo/forgejo/webhook'));
 
-    expect(rotateRes.statusCode).toBe(403);
-    expect(readRes.statusCode).toBe(403);
+      expect(rotateRes.statusCode).toBe(403);
+      expect(readRes.statusCode).toBe(403);
+    }
     expect(rotate).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
@@ -152,11 +173,11 @@ describe('fg-63 webhook secret routes', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('FR1: two connected providers rotate independently', async () => {
+  it('FR1: routes each connected provider separately', async () => {
     const spy = jest.spyOn(GitProjectService, 'rotateWebhookSecret')
       .mockImplementation(async (_projectId, provider) => ({
         provider,
-        secret: 'c'.repeat(64),
+        secret: (provider === 'forgejo' ? 'c' : 'd').repeat(64),
         webhookUrl: `https://api.example.com/api/v1/git/webhooks/1/${provider}`,
       }));
 

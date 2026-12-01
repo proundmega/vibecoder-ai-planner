@@ -56,8 +56,9 @@ function send(res, data, status = 200) {
 }
 
 /**
- * fg-63: prefer the configured public base URL; fall back to the request host
- * under the existing trust-proxy policy.
+ * fg-63: prefer GIT_WEBHOOK_BASE_URL; otherwise derive from the request host
+ * under TRUST_PROXY. The fallback ignores X-Forwarded-Host (production must
+ * set the env when a proxy rewrites only that header).
  */
 function webhookBaseUrl(req) {
   const configured = process.env.GIT_WEBHOOK_BASE_URL;
