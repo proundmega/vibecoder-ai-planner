@@ -201,7 +201,7 @@ function storedDelivery(overrides = {}) {
   };
 }
 
-function mockDb({ repo = repoRow(), allowInsert = true, existing = null, insertError = null } = {}) {
+function mockDb({ repo = repoRow(), existing = null } = {}) {
   const deliveries = new Map();
   if (existing) deliveries.set(existing.delivery_id, { ...existing });
   const calls = [];
@@ -209,8 +209,7 @@ function mockDb({ repo = repoRow(), allowInsert = true, existing = null, insertE
     calls.push({ sql, params });
     if (sql.includes('FROM project_repos')) return { rows: repo ? [repo] : [] };
     if (sql.includes('INSERT INTO git_webhook_deliveries')) {
-      if (insertError) throw insertError;
-      if (!allowInsert || deliveries.has(params[3])) return { rows: [] };
+      if (deliveries.has(params[3])) return { rows: [] };
       const row = {
         id: 100, repo_id: params[0], project_id: params[1], provider: params[2],
         delivery_id: params[3], event: params[4], action: params[5], outcome: 'received',

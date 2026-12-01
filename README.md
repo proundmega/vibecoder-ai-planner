@@ -141,8 +141,6 @@ Required for `docker compose --env-file .env.local up`:
 | `AGENT_REFRESH_REPLAY_CACHE_SECONDS` | Idempotent refresh replay window | `60` |
 | `ALLOW_INSECURE_AGENT_ENROLLMENT` | Allow non-TLS enrollment for local testing | `0` |
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
-| `GIT_WEBHOOKS_ENABLED` | Inbound Git webhook receiver; unset defaults on only when `NODE_ENV` is not `production`. On development-mode deployments set `false` to disable or `true` to opt in explicitly | _(unset)_ |
-| `GIT_WEBHOOK_BASE_URL` | Public API origin for the webhook URL; falls back to the request host | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
 ### Frontend `.env.local`
