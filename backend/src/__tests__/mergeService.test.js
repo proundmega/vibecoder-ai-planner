@@ -276,6 +276,19 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
+  it('refuses a provider without a merge API even when checks are off', async () => {
+    const { service, git } = setup({
+      reviewRow: review({ provider: 'gitlab' }),
+      config: { MERGE_REQUIRE_CHECKS: 'false' },
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'merge_unsupported' },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
   it('rejects an invalid merge method before touching the database', async () => {
     const { service, pool } = setup();
 
@@ -287,13 +300,14 @@ describe('MergeService (fg-36c1)', () => {
 
   it('still reports the merge when the audit event fails', async () => {
     const { service, events } = setup();
-    events.record.mockRejectedValueOnce(new Error('event store down'));
+    events.record.mockRejectedValue(new Error('event store down'));
 
     const result = await service.merge(PROJECT_ID, TICKET_ID);
 
     expect(result.merged).toBe(true);
     expect(result.auditRecorded).toBe(false);
     expect(result.warning).toContain('audit not recorded');
+    expect(events.record).toHaveBeenCalledTimes(3);
   });
 
   it('still reports the merge when the ticket transition fails', async () => {

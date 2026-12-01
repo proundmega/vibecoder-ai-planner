@@ -214,38 +214,47 @@ class MergeService {
     if (!this.events || typeof this.events.record !== 'function') {
       return { recorded: false, error: 'event service unavailable' };
     }
-    try {
-      await this.events.record({
-        eventId: crypto.randomUUID(),
-        traceId: crypto.randomUUID(),
-        type: 'audit.merge',
-        version: 1,
-        projectId,
-        ticketId,
-        payload: {
+    const allChecks = Array.isArray(checks && checks.checks) ? checks.checks : [];
+    let lastError = null;
+    // The merge already happened; retry the append-only audit a few times
+    // before surfacing the warning. There is no update/repair path.
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await this.events.record({
+          eventId: crypto.randomUUID(),
+          traceId: crypto.randomUUID(),
+          type: 'audit.merge',
+          version: 1,
           projectId,
           ticketId,
-          prNumber: review.number,
-          provider: review.provider || null,
-          baseBranch: review.baseBranch || null,
-          baseSha: review.baseSha || null,
-          headSha: review.headSha || null,
-          method,
-          alreadyMerged,
-          checks: {
-            required: checks.required,
-            state: checks.state,
-            names: (checks.checks || []).map(check => check.name),
+          payload: {
+            projectId,
+            ticketId,
+            prNumber: review.number,
+            provider: review.provider || null,
+            baseBranch: review.baseBranch || null,
+            baseSha: review.baseSha || null,
+            headSha: review.headSha || null,
+            method,
+            alreadyMerged,
+            checks: {
+              required: checks.required,
+              state: checks.state,
+              total: allChecks.length,
+              names: allChecks.slice(0, 50).map(check => check.name),
+            },
+            mergeCommitSha: merged.sha || null,
+            actorId: actorId == null ? null : String(actorId),
           },
-          mergeCommitSha: merged.sha || null,
-          actorId: actorId == null ? null : String(actorId),
-        },
-      });
-      return { recorded: true };
-    } catch (error) {
-      this.log.warn(`Merge audit event failed for ticket ${ticketId}: ${error.message}`);
-      return { recorded: false, error: error.message };
+        });
+        return { recorded: true };
+      } catch (error) {
+        lastError = error;
+      }
     }
+    this.log.warn(
+      `Merge audit event failed for ticket ${ticketId}: ${lastError.message}`);
+    return { recorded: false, error: lastError.message };
   }
 
   async merge(projectId, ticketId, {
@@ -325,6 +334,13 @@ class MergeService {
         }
 
         checks = await this.gateChecks(projectId, ticketId, { provider, review });
+        const caps = this.capabilities(review.provider || provider);
+        if (!caps || !caps.supportsMerge) {
+          const error = new ConflictError(
+            'The Git provider does not support review merges');
+          error.details = { reason: 'merge_unsupported' };
+          throw error;
+        }
         merged = await this.git.mergeReview(projectId, ticketId, {
           method: mergeMethod,
           expectedHeadSha: headSha,

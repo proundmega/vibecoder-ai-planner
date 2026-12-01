@@ -293,7 +293,7 @@ class GitHubProvider {
       if (items.length < 100) break;
       if (page === 10 && items.length === 100) {
         throw new ValidationError(
-          `GitHub returned more than 1000 ${key}; refusing to truncate`);
+          `GitHub returned 1000 or more ${key}; refusing to truncate`);
       }
     }
     return all;
