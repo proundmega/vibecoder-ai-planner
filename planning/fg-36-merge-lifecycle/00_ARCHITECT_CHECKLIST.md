@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
 updated: "2026-12-01"
-pr: 318
-branch: "feat/fg-36c1-merge-gate"
+pr: 319
+branch: "feat/fg-36c-merge-queue"
 depends_on: ["fg-30", "fg-31", "fg-32"]
 ---
 
@@ -38,6 +38,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | fg-36c (retry the unchanged state instead of trusting the first re-read) | open |
 | D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | fg-36c or later (project members) | open |
 | D8 | Deterministic supervisor-side lockfile regeneration | fg-36b | Agent | fg-36b2b follow-up: the fixer is instructed to run the package manager; the supervisor does not run it itself | open |
-| D9 | Priority merge queue for concurrent pending merges (fg-36c1 serializes with a per-project advisory lock) | fg-36c1 | Reliability | fg-36c2 | open |
+| D9 | Priority merge queue for concurrent pending merges (fg-36c1 serializes with a per-project advisory lock) | fg-36c1 | Reliability | fg-36c: DB-backed `merge_queue`, priority order, stale-lease reclaim and a drain route | done |
 | D10 | Post-merge smoke verification, rollback/revert and owner notification | fg-36c1 | Reliability | fg-36c3 | open |
-| D11 | Per-project required-check configuration (`projects.checks_required`) instead of the process-level `MERGE_REQUIRED_CHECKS` | fg-36c1 | Reliability | fg-36c2 or later | open |
+| D11 | Per-project required-check configuration (`projects.checks_required`) instead of the process-level `MERGE_REQUIRED_CHECKS` | fg-36c1 | Reliability | fg-36c: `projects.merge_method`, `merge_require_checks`, `merge_checks_required`; env remains the direct-call fallback | done |
+| D12 | Reconcile a confirmed merge whose queue row was not recorded (`merged_pending`) | fg-36c | Operations | fg-36c3/fg-36d: a lost lease/DB failure after the provider merged leaves the row `merging`; the code does not mark it failed, but a reconciler should confirm the provider and finalize the row | open |
