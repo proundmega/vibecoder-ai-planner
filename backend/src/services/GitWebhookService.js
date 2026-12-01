@@ -10,7 +10,7 @@ const DISABLED = new Set(['false', '0', 'no', 'off']);
 
 function parseEnabled(value, nodeEnv) {
   if (value === undefined || value === null || String(value).trim() === '') {
-    return nodeEnv !== 'production';
+    return String(nodeEnv || '').toLowerCase() !== 'production';
   }
   const normalized = String(value).trim().toLowerCase();
   if (ENABLED.has(normalized)) return true;
@@ -93,7 +93,7 @@ class GitWebhookService {
       const failed = await this._insert(repo, providerId, deliveryHeader(headers) || fallback, {
         event: eventHeader(headers) || 'unknown', action: null, eventAt: null, payloadSha256: fallback,
       });
-      if (failed.duplicate && !['failed', 'received'].includes(failed.row.outcome)) {
+      if (failed.duplicate && failed.row.outcome !== 'failed') {
         return this._response(failed.row, providerId, true);
       }
       await this._finish(failed.row.id, 'failed', 'invalid_json');
@@ -110,7 +110,7 @@ class GitWebhookService {
         reviewNumber: normalized?.number ?? null,
         payloadSha256: fallback,
       });
-    if (inserted.duplicate && ['applied', 'ignored'].includes(inserted.row.outcome)) {
+    if (inserted.duplicate && inserted.row.outcome !== 'failed') {
       return this._response(inserted.row, providerId, true);
     }
     const reason = normalized ? 'ticket_binding_pending' : 'unsupported_event';
@@ -134,31 +134,46 @@ class GitWebhookService {
   async _insert(repo, providerId, deliveryId, {
     event, action, eventAt, reviewNumber = null, payloadSha256,
   }) {
-    const inserted = await pool.query(
-      `INSERT INTO git_webhook_deliveries
-         (repo_id, project_id, provider, delivery_id, event, action, outcome,
-          review_number, event_at, payload_sha256)
-       VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, $8, $9)
-       ON CONFLICT (repo_id, delivery_id) DO NOTHING RETURNING *`,
-      [repo.id, repo.project_id, providerId, deliveryId, event, action,
-        reviewNumber, eventAt, payloadSha256]
-    );
+    let inserted;
+    try {
+      inserted = await pool.query(
+        `INSERT INTO git_webhook_deliveries
+           (repo_id, project_id, provider, delivery_id, event, action, outcome,
+            review_number, event_at, payload_sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, $8, $9)
+         ON CONFLICT (repo_id, delivery_id) DO NOTHING RETURNING *`,
+        [repo.id, repo.project_id, providerId, deliveryId, event, action,
+          reviewNumber, eventAt, payloadSha256]
+      );
+    } catch {
+      throw new AppError('Webhook delivery could not be recorded', 500, 'WEBHOOK_FAILED');
+    }
     if (inserted.rows[0]) return { row: inserted.rows[0], duplicate: false };
-    const existing = await pool.query(
-      'SELECT * FROM git_webhook_deliveries WHERE repo_id = $1 AND delivery_id = $2',
-      [repo.id, deliveryId]
-    );
+    let existing;
+    try {
+      existing = await pool.query(
+        'SELECT * FROM git_webhook_deliveries WHERE repo_id = $1 AND delivery_id = $2',
+        [repo.id, deliveryId]
+      );
+    } catch {
+      throw new AppError('Webhook delivery could not be read', 500, 'WEBHOOK_FAILED');
+    }
     if (!existing.rows[0]) {
       throw new AppError('Webhook delivery could not be recorded', 500, 'WEBHOOK_FAILED');
     }
     return { row: existing.rows[0], duplicate: true };
   }
   async _finish(deliveryId, outcome, errorCode) {
-    const result = await pool.query(
-      `UPDATE git_webhook_deliveries SET outcome = $2, error_code = $3,
-              processed_at = NOW() WHERE id = $1 RETURNING *`,
-      [deliveryId, outcome, errorCode]
-    );
+    let result;
+    try {
+      result = await pool.query(
+        `UPDATE git_webhook_deliveries SET outcome = $2, error_code = $3,
+                processed_at = NOW() WHERE id = $1 RETURNING *`,
+        [deliveryId, outcome, errorCode]
+      );
+    } catch {
+      throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
+    }
     if (!result.rows[0]) {
       throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
     }

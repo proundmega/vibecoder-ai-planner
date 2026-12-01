@@ -191,13 +191,25 @@ function headersFor(body, event = 'pull_request') {
   };
 }
 
-function mockDb({ repo = repoRow(), allowInsert = true } = {}) {
+function storedDelivery(overrides = {}) {
+  return {
+    id: 100, repo_id: 7, project_id: 1, provider: 'forgejo',
+    delivery_id: 'delivery-1', event: 'pull_request', action: 'opened',
+    outcome: 'received', review_number: 5, event_at: null,
+    payload_sha256: 'hash', received_at: new Date('2026-12-01T12:00:01Z'),
+    ...overrides,
+  };
+}
+
+function mockDb({ repo = repoRow(), allowInsert = true, existing = null, insertError = null } = {}) {
   const deliveries = new Map();
+  if (existing) deliveries.set(existing.delivery_id, { ...existing });
   const calls = [];
   pool.query.mockImplementation(async (sql, params) => {
     calls.push({ sql, params });
     if (sql.includes('FROM project_repos')) return { rows: repo ? [repo] : [] };
     if (sql.includes('INSERT INTO git_webhook_deliveries')) {
+      if (insertError) throw insertError;
       if (!allowInsert || deliveries.has(params[3])) return { rows: [] };
       const row = {
         id: 100, repo_id: params[0], project_id: params[1], provider: params[2],
@@ -253,15 +265,90 @@ describe('fg-63 webhook receiver transport', () => {
     expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'ignored', error_code: 'ticket_binding_pending' });
   });
 
-  it('FR3: a duplicate delivery returns the original outcome without a second row', async () => {
+  it('FR3: duplicates return the stored outcome; only failed rows retry', async () => {
+    const body = bodyFor();
+    const received = mockDb({ existing: storedDelivery({ outcome: 'received' }) });
+    const first = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    expect(first).toMatchObject({ duplicate: true, outcome: 'received' });
+    expect(received.deliveries.get('delivery-1').outcome).toBe('received');
+
+    const failed = mockDb({ existing: storedDelivery({ outcome: 'failed', error_code: 'invalid_json' }) });
+    const retried = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    expect(retried).toMatchObject({ duplicate: false, outcome: 'ignored' });
+    expect(failed.deliveries.get('delivery-1').outcome).toBe('ignored');
+
+    const ignored = mockDb({ existing: storedDelivery({ outcome: 'ignored' }) });
+    const duplicate = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    expect(duplicate).toMatchObject({ duplicate: true, outcome: 'ignored' });
+    expect(ignored.deliveries.size).toBe(1);
+  });
+
+  it('FR2: an in-flight received duplicate is not overwritten by invalid JSON', async () => {
+    const { deliveries } = mockDb({ existing: storedDelivery({ outcome: 'received' }) });
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor('{'), '{');
+
+    expect(result).toMatchObject({ duplicate: true, outcome: 'received' });
+    expect(deliveries.get('delivery-1').outcome).toBe('received');
+  });
+
+  it('NFR2: falls back to the body hash when the delivery header is absent', async () => {
     const { deliveries } = mockDb();
     const body = bodyFor();
+    const headers = headersFor(body);
+    delete headers['x-forgejo-delivery'];
 
-    await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
-    const second = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    await GitWebhookService.receive('1', 'forgejo', headers, body);
+    const second = await GitWebhookService.receive('1', 'forgejo', headers, body);
 
-    expect(second).toMatchObject({ duplicate: true, outcome: 'ignored' });
+    expect(second).toMatchObject({ duplicate: true });
     expect(deliveries.size).toBe(1);
+  });
+
+  it('NFR3: wraps a delivery write failure as 500', async () => {
+    mockDb({ insertError: new Error('db down') });
+    const body = bodyFor();
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 500, code: 'WEBHOOK_FAILED' });
+  });
+
+  it('FR2/FR8: normalizes a GitLab merge request and audits unsupported actions', async () => {
+    const repo = repoRow({
+      provider: 'gitlab',
+      repo_url: 'https://gitlab.example.test/group/app.git',
+      provider_base_url: 'https://gitlab.example.test',
+    });
+    const { deliveries } = mockDb({ repo });
+    const body = JSON.stringify({
+      object_kind: 'merge_request',
+      object_attributes: {
+        iid: 9, action: 'open', draft: false, source_branch: 'feat/x', target_branch: 'main',
+        url: 'https://gitlab.example.test/group/app/-/merge_requests/9',
+        last_commit: { id: 'sha' },
+      },
+      project: { path_with_namespace: 'group/app' },
+    });
+    const headers = {
+      'x-gitlab-event': 'Merge Request Hook',
+      'x-gitlab-event-uuid': 'gl-1',
+      'x-gitlab-token': SECRET,
+    };
+    const result = await GitWebhookService.receive('1', 'gitlab', headers, body);
+    expect(result).toMatchObject({
+      provider: 'gitlab', event: 'merge_request', action: 'open',
+      reviewNumber: 9, reason: 'ticket_binding_pending',
+    });
+    expect(deliveries.size).toBe(1);
+
+    const pushBody = JSON.stringify({ object_kind: 'push', object_attributes: { action: 'pushed' } });
+    const pushHeaders = {
+      'x-gitlab-event': 'Push Hook',
+      'x-gitlab-event-uuid': 'gl-2',
+      'x-gitlab-token': SECRET,
+    };
+    const unsupported = await GitWebhookService.receive('1', 'gitlab', pushHeaders, pushBody);
+    expect(unsupported).toMatchObject({ event: 'Push Hook', action: 'pushed', reason: 'unsupported_event' });
   });
 
   it('FR2: records invalid JSON as failed after a valid signature', async () => {
@@ -283,7 +370,7 @@ describe('fg-63 webhook receiver transport', () => {
     expect(result).toMatchObject({ outcome: 'ignored', reason: 'unsupported_event' });
   });
 
-  it('FR2: rejects a wrong signature, missing secret, disabled receiver and local provider', async () => {
+  it('FR2/NFR3: rejects wrong signatures, missing/undecryptable secrets, disabled receiver and unsupported providers', async () => {
     const body = bodyFor();
     mockDb();
     const wrong = headersFor(body);
@@ -294,6 +381,14 @@ describe('fg-63 webhook receiver transport', () => {
     mockDb({ repo: repoRow({ webhook_secret_encrypted: null }) });
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
       .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+
+    mockDb();
+    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+
+    await expect(GitWebhookService.receive('1', 'unknown', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
 
     process.env.GIT_WEBHOOKS_ENABLED = 'false';
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
@@ -306,7 +401,8 @@ describe('fg-63 webhook receiver transport', () => {
 
   it('parses the enabled flag: development defaults on, production must opt in', () => {
     expect(GitWebhookService.parseEnabled(undefined, 'development')).toBe(true);
-    expect(GitWebhookService.parseEnabled('', 'production')).toBe(false);
+    expect(GitWebhookService.parseEnabled(undefined, 'Production')).toBe(false);
+    expect(GitWebhookService.parseEnabled('', 'PRODUCTION')).toBe(false);
     expect(GitWebhookService.parseEnabled('TRUE', 'production')).toBe(true);
     expect(GitWebhookService.parseEnabled('off', 'development')).toBe(false);
     expect(GitWebhookService.parseEnabled('nonsense', 'development')).toBe(false);
