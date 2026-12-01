@@ -1,10 +1,58 @@
 const { ValidationError } = require('../../errors/HttpError');
-const { getCapabilities } = require('./GitProvider');
+const {
+  getCapabilities, webhookHeader, verifySharedSecret,
+} = require('./GitProvider');
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_PAGES = 50;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const HTTPS_ONLY = 'GitLab connections require an HTTPS clone URL; SSH push is not supported';
+const MERGE_REQUEST_EVENT = 'merge request hook';
+const OPEN_ACTIONS = new Set(['open', 'update', 'reopen']);
+
+function webhookRepositoryName(payload) {
+  const project = payload && payload.project;
+  return project && typeof project.path_with_namespace === 'string'
+    ? project.path_with_namespace : null;
+}
+
+/**
+ * GitLab signals drafts with either `draft` or the legacy `work_in_progress`.
+ * `update` covers a draft toggle, so it maps to draft only when that flag is
+ * set; otherwise it keeps the review open.
+ */
+function mergeRequestState(action, attributes) {
+  if (!attributes) return null;
+  if (action === 'merge') return 'merged';
+  if (action === 'close') return 'closed';
+  if (OPEN_ACTIONS.has(action)) {
+    return attributes.draft || attributes.work_in_progress ? 'draft' : 'open';
+  }
+  if (action === 'approved' || action === 'unapproved') return 'review';
+  return null;
+}
+
+function mergeRequestFields(payload) {
+  const attributes = payload.object_attributes || {};
+  const lastCommit = attributes.last_commit
+    || (payload.merge_request && payload.merge_request.last_commit)
+    || {};
+  return {
+    eventAt: attributes.updated_at || null,
+    repository: webhookRepositoryName(payload),
+    number: Number.isInteger(attributes.iid) ? attributes.iid : null,
+    url: attributes.url || null,
+    headBranch: attributes.source_branch || null,
+    headSha: lastCommit.id || null,
+    baseBranch: attributes.target_branch || null,
+  };
+}
+
+function reviewDecisionFor(action) {
+  if (action === 'approved') return 'approved';
+  if (action === 'unapproved') return 'commented';
+  return null;
+}
 
 function lowerHost(value) {
   return String(value || '').toLowerCase().replace(/\.+$/, '');
@@ -456,6 +504,32 @@ class GitLabGitProvider {
     return {
       files: parseChanges(JSON.parse(text)),
       prNumber: Number(reviewNumber),
+    };
+  }
+
+  verifyWebhook(headers, rawBody, secret) {
+    return verifySharedSecret(webhookHeader(headers, 'x-gitlab-token'), secret);
+  }
+
+  normalizeWebhookEvent(headers, payload) {
+    const event = webhookHeader(headers, 'x-gitlab-event');
+    if (!event || String(event).toLowerCase() !== MERGE_REQUEST_EVENT) return null;
+    if (!payload || typeof payload !== 'object' || payload.object_kind !== 'merge_request') {
+      return null;
+    }
+    const state = mergeRequestState(payload.object_attributes && payload.object_attributes.action,
+      payload.object_attributes);
+    if (!state) return null;
+    const action = payload.object_attributes.action;
+    const fields = mergeRequestFields(payload);
+    return {
+      deliveryId: webhookHeader(headers, 'x-gitlab-event-uuid'),
+      event: 'merge_request',
+      action,
+      ...fields,
+      reviewedSha: fields.headSha,
+      state,
+      reviewDecision: reviewDecisionFor(action),
     };
   }
 }

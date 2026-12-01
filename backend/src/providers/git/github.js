@@ -1,6 +1,75 @@
 const { GitHubProvider } = require('../github');
-const { getCapabilities } = require('./GitProvider');
+const {
+  getCapabilities, webhookHeader, verifyHmacSha256,
+} = require('./GitProvider');
 const { ValidationError } = require('../../errors/HttpError');
+
+const PULL_REQUEST_ACTIONS = new Set([
+  'opened', 'reopened', 'ready_for_review', 'synchronize', 'converted_to_draft',
+]);
+const REVIEW_DECISIONS = new Set(['approved', 'changes_requested', 'commented']);
+
+function repositoryName(repository) {
+  if (!repository) return null;
+  const owner = repository.owner && repository.owner.login;
+  return repository.full_name || (owner && repository.name
+    ? `${owner}/${repository.name}` : null);
+}
+
+function pullRequestState(action, pullRequest) {
+  if (!pullRequest) return null;
+  if (action === 'closed') return pullRequest.merged ? 'merged' : 'closed';
+  if (action === 'converted_to_draft') return 'draft';
+  if (PULL_REQUEST_ACTIONS.has(action)) return pullRequest.draft ? 'draft' : 'open';
+  return null;
+}
+
+function pullRequestFields(payload) {
+  const pullRequest = payload.pull_request || {};
+  const head = pullRequest.head || {};
+  const base = pullRequest.base || {};
+  return {
+    eventAt: pullRequest.updated_at || null,
+    repository: repositoryName(payload.repository),
+    number: Number.isInteger(pullRequest.number) ? pullRequest.number : null,
+    url: pullRequest.html_url || null,
+    headBranch: head.ref || null,
+    headSha: head.sha || null,
+    baseBranch: base.ref || null,
+  };
+}
+
+function normalizePullRequest(deliveryId, payload) {
+  const state = pullRequestState(payload.action, payload.pull_request);
+  if (!state) return null;
+  const fields = pullRequestFields(payload);
+  return {
+    deliveryId,
+    event: 'pull_request',
+    action: payload.action,
+    ...fields,
+    reviewedSha: fields.headSha,
+    state,
+    reviewDecision: null,
+  };
+}
+
+function normalizePullRequestReview(deliveryId, payload) {
+  if (payload.action !== 'submitted') return null;
+  const review = payload.review;
+  if (!review || !REVIEW_DECISIONS.has(review.state)) return null;
+  const fields = pullRequestFields(payload);
+  return {
+    deliveryId,
+    event: 'pull_request_review',
+    action: payload.action,
+    ...fields,
+    eventAt: review.submitted_at || fields.eventAt,
+    reviewedSha: review.commit_id || null,
+    state: 'review',
+    reviewDecision: review.state,
+  };
+}
 
 /**
  * GitHub implementation of the provider-neutral contract.
@@ -84,6 +153,25 @@ class GitHubGitProvider {
 
   async getReviewDiff(projectRepo, reviewNumber) {
     return this.provider.getPRDiff(projectRepo, reviewNumber);
+  }
+
+  verifyWebhook(headers, rawBody, secret) {
+    return verifyHmacSha256(
+      rawBody,
+      secret,
+      webhookHeader(headers, 'x-hub-signature-256')
+    );
+  }
+
+  normalizeWebhookEvent(headers, payload) {
+    const event = webhookHeader(headers, 'x-github-event');
+    if (!event || !payload || typeof payload !== 'object') return null;
+    const deliveryId = webhookHeader(headers, 'x-github-delivery');
+    if (event === 'pull_request') return normalizePullRequest(deliveryId, payload);
+    if (event === 'pull_request_review') {
+      return normalizePullRequestReview(deliveryId, payload);
+    }
+    return null;
   }
 }
 

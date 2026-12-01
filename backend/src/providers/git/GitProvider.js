@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const dns = require('dns');
 const net = require('net');
 const { ValidationError } = require('../../errors/HttpError');
@@ -9,6 +10,10 @@ const { ValidationError } = require('../../errors/HttpError');
  * listBranches, createReviewRequest, listReviewRequests and getReviewDiff.
  * Providers without review requests (local bare/SSH) return null from
  * createReviewRequest and publish branch + SHA instead.
+ *
+ * Webhook ingestion is optional: `supportsWebhooks` requires both
+ * `verifyWebhook(headers, rawBody, secret)` and
+ * `normalizeWebhookEvent(headers, payload)` (see supportsWebhookIngestion).
  */
 function capabilities(id, label, options = {}) {
   const {
@@ -18,12 +23,14 @@ function capabilities(id, label, options = {}) {
     reviewName = 'pull request',
     authModes = ['pat'],
     branchUpdate = false,
+    webhooks = true,
   } = options;
   return Object.freeze({
     id,
     label,
     supportsReviewRequests: review,
     supportsInstallations: installations,
+    supportsWebhooks: webhooks,
     requiresBaseUrl: requiresBase,
     reviewRequestName: reviewName,
     authModes: Object.freeze(authModes),
@@ -49,6 +56,7 @@ const PROVIDERS = Object.freeze({
   }),
   local: capabilities('local', 'Local repository', {
     review: false,
+    webhooks: false,
     reviewName: 'branch',
     authModes: ['ssh', 'none'],
   }),
@@ -68,6 +76,51 @@ function normalizeProviderId(providerId) {
 function getCapabilities(providerId) {
   const provider = PROVIDERS[normalizeProviderId(providerId)];
   return { ...provider, authModes: [...provider.authModes] };
+}
+
+/** The capability flag alone is not enough: both contract methods must exist. */
+function supportsWebhookIngestion(provider) {
+  return Boolean(
+    provider
+    && provider.capabilities
+    && provider.capabilities.supportsWebhooks === true
+    && typeof provider.verifyWebhook === 'function'
+    && typeof provider.normalizeWebhookEvent === 'function'
+  );
+}
+
+/** Case-insensitive header lookup for Node and fixture/proxy casing. */
+function webhookHeader(headers, name) {
+  if (!headers || typeof headers !== 'object') return null;
+  const wanted = String(name).toLowerCase();
+  const key = Object.keys(headers).find(candidate => candidate.toLowerCase() === wanted);
+  if (!key) return null;
+  const value = headers[key];
+  const first = Array.isArray(value) ? value[0] : value;
+  return typeof first === 'string' ? first : null;
+}
+
+/** Verify a hex HMAC-SHA256 (optionally prefixed, e.g. `sha256=`) in constant time. */
+function verifyHmacSha256(rawBody, secret, signature, { prefix = 'sha256=' } = {}) {
+  if (typeof secret !== 'string' || !secret || typeof signature !== 'string') return false;
+  let provided = signature.trim();
+  if (prefix) {
+    if (!provided.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+    provided = provided.slice(prefix.length);
+  }
+  if (!/^[0-9a-f]{64}$/i.test(provided)) return false;
+  const body = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody || ''), 'utf8');
+  const expected = crypto.createHmac('sha256', secret).update(body).digest();
+  return crypto.timingSafeEqual(Buffer.from(provided, 'hex'), expected);
+}
+
+/** Constant-time equality for providers that send a shared token, not an HMAC. */
+function verifySharedSecret(provided, secret) {
+  if (typeof provided !== 'string' || typeof secret !== 'string') return false;
+  if (!provided || !secret) return false;
+  const actual = Buffer.from(provided, 'utf8');
+  const expected = Buffer.from(secret, 'utf8');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
 function normalizeHostname(hostname) {
@@ -263,6 +316,10 @@ module.exports = {
   PROVIDER_IDS,
   normalizeProviderId,
   getCapabilities,
+  supportsWebhookIngestion,
+  webhookHeader,
+  verifyHmacSha256,
+  verifySharedSecret,
   isPrivateHostname,
   assertSafeBaseUrl,
   safeReviewUrl,
