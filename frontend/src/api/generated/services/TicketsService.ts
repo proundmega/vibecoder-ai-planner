@@ -630,7 +630,7 @@ export class TicketsService {
      *
      * @param ticketId
      * @param requestBody
-     * @returns any Failure recorded
+     * @returns any Failure recorded, or an idempotent stale-attempt response
      * @throws ApiError
      */
     public static postTicketsFixFail(
@@ -638,6 +638,10 @@ export class TicketsService {
         requestBody?: {
             request_id?: string;
             error?: string;
+            /**
+             * The attempt the caller started; a stale retry is idempotent and a future attempt is rejected
+             */
+            attempt?: number;
         },
     ): CancelablePromise<{
         success?: boolean;
@@ -646,6 +650,7 @@ export class TicketsService {
             requeued?: boolean;
             escalated?: boolean;
             failed?: boolean;
+            alreadyRecorded?: boolean;
             backoffSeconds?: number;
             reason?: string;
             noProgress?: string;

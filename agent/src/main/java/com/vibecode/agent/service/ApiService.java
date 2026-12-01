@@ -845,6 +845,21 @@ public class ApiService implements QuestionBridge.Transport {
         String requestId,
         String error
     ) throws IOException {
+        return failFix(ticketId, requestId, error, null);
+    }
+
+    /**
+     * Record a failed fix attempt (fg-32d2b), including the attempt started by
+     * this worker so a retry after a same-runtime re-claim is idempotent
+     * (fg-32d17). A retry after a lost response no longer consumes a second
+     * attempt.
+     */
+    public Map<String, Object> failFix(
+        long ticketId,
+        String requestId,
+        String error,
+        Integer attempt
+    ) throws IOException {
         if (requestId == null || requestId.isBlank()) {
             throw new IllegalArgumentException("requestId is required to fail a fix");
         }
@@ -852,6 +867,9 @@ public class ApiService implements QuestionBridge.Transport {
         body.put("requestId", requestId);
         if (error != null && !error.isBlank()) {
             body.put("error", error);
+        }
+        if (attempt != null) {
+            body.put("attempt", attempt);
         }
         ApiResponse<Map<String, Object>> response = executePost(
             baseUrl + "/tickets/" + ticketId + "/fix/fail",

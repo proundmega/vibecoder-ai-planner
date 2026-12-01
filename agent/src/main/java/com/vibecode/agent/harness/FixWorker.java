@@ -417,7 +417,7 @@ public final class FixWorker {
                 case FAILED -> {
                     log.warn("Fix attempt for ticket {} failed: {}",
                         ticketId, outcome.reason());
-                    fail(ticketId, requestId, outcome.reason());
+                    fail(ticketId, requestId, outcome.reason(), attempt);
                 }
                 default -> log.warn("Fix attempt for ticket {} ended as {}: {}",
                     ticketId, outcome.status(), outcome.reason());
@@ -463,10 +463,15 @@ public final class FixWorker {
      * attempt limit. A rejection is terminal (the claim moved or the request
      * changed), and the claim lease remains the durable fallback either way.
      */
-    private void fail(long ticketId, String requestId, String reason) {
+    private void fail(long ticketId, String requestId, String reason, int attempt) {
         try {
-            Map<String, Object> result = api.failFix(ticketId, requestId, reason);
+            Map<String, Object> result = api.failFix(ticketId, requestId, reason, attempt);
             pendingFailures.remove(requestId);
+            if (result != null && Boolean.TRUE.equals(result.get("alreadyRecorded"))) {
+                log.info("Fix failure for ticket {} (attempt {}) was already recorded",
+                    ticketId, attempt);
+                return;
+            }
             if (result != null && Boolean.TRUE.equals(result.get("failed"))) {
                 // The ticket left in_progress while the fix ran: the request
                 // was terminated, not requeued, and no phase changed.
@@ -484,7 +489,7 @@ public final class FixWorker {
             log.warn("Fix failure for ticket {} was not recorded ({}); "
                 + "it may already have been applied", ticketId, safe(error));
         } catch (IOException | RuntimeException error) {
-            pendingFailures.put(requestId, new PendingFailure(ticketId, requestId, reason));
+            pendingFailures.put(requestId, new PendingFailure(ticketId, requestId, reason, attempt));
             log.warn("Could not record the fix failure for ticket {}; "
                 + "will retry next cycle: {}", ticketId, safe(error));
         }
@@ -496,7 +501,8 @@ public final class FixWorker {
         }
         for (PendingFailure pending : List.copyOf(pendingFailures.values())) {
             try {
-                api.failFix(pending.ticketId(), pending.requestId(), pending.reason());
+                api.failFix(pending.ticketId(), pending.requestId(), pending.reason(),
+                    pending.attempt());
                 pendingFailures.remove(pending.requestId());
                 log.info("Deferred fix failure for ticket {} recorded", pending.ticketId());
             } catch (ApiService.NonRetryableApiException error) {
@@ -533,7 +539,7 @@ public final class FixWorker {
     private record PendingCompletion(long ticketId, String requestId, String headSha) {
     }
 
-    private record PendingFailure(long ticketId, String requestId, String reason) {
+    private record PendingFailure(long ticketId, String requestId, String reason, int attempt) {
     }
 
     /**

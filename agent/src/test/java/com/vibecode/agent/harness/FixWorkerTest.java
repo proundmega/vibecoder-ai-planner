@@ -89,7 +89,7 @@ class FixWorkerTest {
             .thenReturn("succeeded");
         when(api.completeFix(anyLong(), anyString(), anyString()))
             .thenReturn(Map.of("completed", true));
-        when(api.failFix(anyLong(), anyString(), any()))
+        when(api.failFix(anyLong(), anyString(), any(), anyInt()))
             .thenReturn(Map.of("requeued", true));
 
         workspace = mock(WorkspaceManager.class);
@@ -666,7 +666,7 @@ class FixWorkerTest {
             isNull(), isNull());
         verify(api).failFix(
             eq(42L), eq("req-1"),
-            org.mockito.ArgumentMatchers.contains("digest="));
+            org.mockito.ArgumentMatchers.contains("digest="), anyInt());
     }
 
     @Test
@@ -688,7 +688,7 @@ class FixWorkerTest {
             isNull(), isNull());
         verify(api).failFix(
             eq(42L), eq("req-1"),
-            org.mockito.ArgumentMatchers.contains("dependency install failed"));
+            org.mockito.ArgumentMatchers.contains("dependency install failed"), anyInt());
     }
 
     @Test
@@ -742,7 +742,7 @@ class FixWorkerTest {
         assertEquals(1, worker().pollOnce());
 
         verify(api).failFix(eq(42L), eq("req-1"),
-            org.mockito.ArgumentMatchers.contains("remote_head_moved"));
+            org.mockito.ArgumentMatchers.contains("remote_head_moved"), eq(1));
         verify(api, never()).completeFix(anyLong(), anyString(), anyString());
     }
 
@@ -751,7 +751,7 @@ class FixWorkerTest {
         due(entry());
         when(workspace.publishFastForward(anyString(), anyString(), anyString()))
             .thenThrow(new IOException("remote_head_moved: moved"));
-        when(api.failFix(eq(42L), eq("req-1"), anyString()))
+        when(api.failFix(eq(42L), eq("req-1"), anyString(), anyInt()))
             .thenThrow(new IOException("backend down"))
             .thenReturn(Map.of("requeued", true));
         FixWorker worker = worker();
@@ -761,7 +761,7 @@ class FixWorkerTest {
         assertEquals(0, worker.pollOnce());
 
         verify(api, org.mockito.Mockito.times(2))
-            .failFix(eq(42L), eq("req-1"), anyString());
+            .failFix(eq(42L), eq("req-1"), anyString(), eq(1));
     }
 
     @Test
@@ -769,7 +769,7 @@ class FixWorkerTest {
         due(entry());
         when(workspace.publishFastForward(anyString(), anyString(), anyString()))
             .thenThrow(new IOException("remote_head_moved: moved"));
-        when(api.failFix(eq(42L), eq("req-1"), any()))
+        when(api.failFix(eq(42L), eq("req-1"), any(), anyInt()))
             .thenThrow(new ApiService.NonRetryableApiException("CONFLICT", "already recorded"));
         FixWorker worker = worker();
 
@@ -778,7 +778,7 @@ class FixWorkerTest {
         assertEquals(0, worker.pollOnce());
 
         verify(api, org.mockito.Mockito.times(1))
-            .failFix(eq(42L), eq("req-1"), any());
+            .failFix(eq(42L), eq("req-1"), any(), anyInt());
     }
 
     @Test
@@ -786,7 +786,7 @@ class FixWorkerTest {
         due(entry());
         when(workspace.publishFastForward(anyString(), anyString(), anyString()))
             .thenThrow(new IOException("remote_head_moved: moved"));
-        when(api.failFix(eq(42L), eq("req-1"), any()))
+        when(api.failFix(eq(42L), eq("req-1"), any(), anyInt()))
             .thenThrow(new IOException("backend down"))
             .thenReturn(Map.of("requeued", true));
         FixWorker first = worker();
@@ -798,7 +798,7 @@ class FixWorkerTest {
         assertEquals(0, rebuilt.pollOnce());
 
         verify(api, org.mockito.Mockito.times(2))
-            .failFix(eq(42L), eq("req-1"), any());
+            .failFix(eq(42L), eq("req-1"), anyString(), eq(1));
     }
 
     @Test
@@ -806,7 +806,7 @@ class FixWorkerTest {
         due(entry());
         when(workspace.publishFastForward(anyString(), anyString(), anyString()))
             .thenThrow(new IOException("remote_head_moved: moved"));
-        when(api.failFix(eq(42L), eq("req-1"), any()))
+        when(api.failFix(eq(42L), eq("req-1"), any(), anyInt()))
             .thenThrow(new IOException("backend down"))
             .thenThrow(new IOException("backend down"))
             .thenReturn(Map.of("requeued", true));
@@ -823,7 +823,7 @@ class FixWorkerTest {
         // 1 first attempt + 1 retry + 1 new attempt; no fourth retry of the
         // superseded failure.
         verify(api, org.mockito.Mockito.times(3))
-            .failFix(eq(42L), eq("req-1"), any());
+            .failFix(eq(42L), eq("req-1"), any(), eq(1));
     }
 
     @Test
@@ -847,7 +847,7 @@ class FixWorkerTest {
 
         verify(api, org.mockito.Mockito.times(2)).completeFix(42L, "req-1", "commit1");
         verify(api, org.mockito.Mockito.times(1))
-            .failFix(eq(42L), eq("req-1"), any());
+            .failFix(eq(42L), eq("req-1"), any(), anyInt());
     }
 
     @Test
