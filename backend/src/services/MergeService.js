@@ -262,7 +262,8 @@ class MergeService {
     const allChecks = Array.isArray(checks && checks.checks) ? checks.checks : [];
     // Stable across retries and across a re-delivered request: the same merge
     // can never append a second audit.merge row.
-    const dedupeKey = `merge:${projectId}:${review.number}:${merged.sha || review.headSha || ''}`;
+    const dedupeKey = `merge:${projectId}:${review.number}:`
+      + `${merged.sha || review.mergeCommitSha || review.headSha || ''}`;
     const payload = {
       provider: review.provider || null,
       prNumber: review.number,
