@@ -188,6 +188,46 @@ export class GitService {
         });
     }
     /**
+     * Read webhook configuration for one connected provider
+     * @param projectId
+     * @param provider
+     * @returns any Configured flag, receiver URL and creation time (never the secret)
+     * @throws ApiError
+     */
+    public static getGitRepoWebhook(
+        projectId: NumericId,
+        provider: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repo/{provider}/webhook',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+        });
+    }
+    /**
+     * Rotate the webhook secret for one connected provider
+     * @param projectId
+     * @param provider
+     * @returns any New secret and receiver URL (the secret is returned once)
+     * @throws ApiError
+     */
+    public static postGitRepoWebhookSecret(
+        projectId: NumericId,
+        provider: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/repo/{provider}/webhook/secret',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+        });
+    }
+    /**
      * List ticket branches for a project
      * @returns any Branch names
      * @throws ApiError
