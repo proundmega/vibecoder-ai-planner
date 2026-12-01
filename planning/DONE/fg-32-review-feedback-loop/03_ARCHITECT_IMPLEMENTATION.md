@@ -3,9 +3,11 @@
 > **Owns:** work order, per-file changes, verification matrix, results.
 > **Not here:** design rationale (`02`), exact signatures (`04`), status (`00`).
 
-## Plan (original; plan merged in #104; implementation pending)
+## Plan (original; plan merged in #104)
 
-> Implementation is pending. This is the work breakdown from the design phase; D6 in `00` is closed by the fg-33 `startRun` fixer allow-path. See the Deferred register in `00` for the current state.
+> Phase 1 is implemented and dogfooded (2026-12-01); this checklist is kept for
+> reference and the Results table below is authoritative. D18/D19 remain blocked
+> on fg-31; D1-D5/D7 are cross-suite follow-ups. See the Deferred register in `00`.
 
 - [ ] Implement the decided fix state: `review -> in_progress` + `review_state` (no new phase)
 - [ ] Use the fg-31 `ticket_review_attempts` + `ticket_review_findings` schema; do not fork it
@@ -39,8 +41,8 @@
 - [ ] Mount the review sub-router before generic `/tickets/:ticketId` handlers; keep `/agents/fix-queue` in the existing `/agents` router
 - [ ] Add backend, agent and contract tests
 - [ ] Add frontend unit/component tests for the review panel, manual request and escalation states
-- [ ] Dogfood reviewer -> fixer -> reviewer on a real PR before enabling auto mode
-- [ ] Keep the loop off by default until proven
+- [x] Dogfood reviewer -> fixer -> reviewer on a real PR before enabling auto mode
+- [x] Keep the loop off by default until proven
 
 ## Per-file changes
 
@@ -108,3 +110,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 2026-11-30 | `12acf293` | agent 1303 (10 skipped); no backend change | D16: a setup failure after `claimFix` (workspace/sandbox preparation) now calls `fix/fail` instead of holding the claim until the lease expires, and a sandbox-open `IOException`/cache-preparation failure is pinned as the existing `FAILED` → requeue path. The attempt is not refunded, so a persistently broken sandbox escalates at the round cap instead of looping. D6 is closed as already implemented by the fg-33 `startRun` fixer allow-path and its test. |
 | 2026-11-30 | `930b5bd6` | backend 2367; fixQueue integration 26/26 | D20: the FR10 "verification failed identically twice" comparison falls back to the latest failed `harness_runs` row that finished before the current claim when the previous `fix/fail` never committed. The run row is written by `finishRun` before the fail call, so a restart no longer needs three attempts to detect the repeat. Unit and real-PG lost-fail/reclaim coverage added. |
 | 2026-11-30 | `fcc0dd32` | backend 2368; fixQueue integration 27/27 | D20 review fix: a run only proves a lost attempt when `run.attempt > request.attempts`; otherwise the recorded `last_error` wins. This keeps the old comparison when an attempt's `finishRun` failed but `fix/fail` landed, so an older run cannot mask a newer recorded fingerprint. Unit and real-PG coverage for the newer-`last_error` case. Rebased onto `072fbb79`: backend 2404; fixQueue integration 27/27. |
+| 2026-12-01 | n/a (pilot) | backend 2404; agent 1306; pilot gtd#28 | Dogfooded the human reviewer -> fixer -> reviewer loop on the disposable pilot: ticket 28 in `review` -> `request-changes` with feedback -> fix request `f829af01` claimed by runtime 55 -> sandbox + model session + `npm test` -> fast-forward commit `856f3d2` (D13 trailer) -> ticket back to `review` with `reviewed_sha=856f3d2` -> second review transitions to `human_approval`. The worker added `test/theme.test.js` as requested; one PR, one branch, no lease left. The image was built from the merged state on the D8 branch (`501eccea` + #310), so D20/#312/#313 were not in it. |

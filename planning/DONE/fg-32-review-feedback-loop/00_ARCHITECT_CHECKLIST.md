@@ -1,12 +1,12 @@
 ---
 id: "fg-32"
 title: "Review Feedback Loop / Fixer Agent"
-status: planned
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-10-31"
-updated: "2026-11-03"
+updated: "2026-12-01"
 pr: null
 branch: null
 depends_on: ["fg-31", "fg-30", "fg-33", "fg-54"]
@@ -20,17 +20,17 @@ depends_on: ["fg-31", "fg-30", "fg-33", "fg-54"]
 **Revised:** 2026-11-02 (addresses PR #104 design review)
 **Revised:** 2026-11-03 (fg-33 fixer-run integration: FR13, run lifecycle, identity rule)
 
-> Plan merged in #104. Implementation is pending; the original checklist is
-> kept in `03` for execution. The follow-up added by this PR is D6 (the fg-33
-> publish-evidence guard allow path, now specified as FR13).
+> Phase 1 is implemented and dogfooded (2026-12-01). The original checklist is
+> kept in `03` for reference; D18/D19 remain blocked on the fg-31 review-attempt
+> writer and D1-D5/D7 are cross-suite deferred follow-ups.
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #104 | ☑ |
-| Implementation merged | pending | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Implementation merged | fg-32 slices #277-#311 (queue, fixer, rounds, escalation, evidence, leases, fingerprints) | ☑ |
+| Verification results | 2026-12-01 pilot dogfood on gtd#28 (review -> fix -> review -> human_approval); backend 2404; fixQueue 27/27; agent 1306 | ☑ |
 
 **Related code:** `ReviewProcessor`, `HarnessTicketProcessor`, `WorkspaceManager`, `PhaseService`, `CodeReview.vue`, `PhaseReview.vue`
 
