@@ -394,6 +394,55 @@ export class GitService {
         });
     }
     /**
+     * Classify a review conflict and hand it off
+     * The agent reports the files it could not merge. A lockfile-only conflict returns `action=regenerate` (no fix round); a source conflict becomes a fix request through the fg-32 path (`action=fixer`), or `action=escalate` when the round cap is reached. The report is pinned to the merged head; a moved head is a 409. Dispatch mode (`FIX_LOOP_MODE`) still applies, so `off`/`manual` refuse an automatic hand-off.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Conflict decision
+     * @throws ApiError
+     */
+    public static postGitReviewConflicts(
+        ticketId: NumericId,
+        requestBody: {
+            files: Array<string>;
+            /**
+             * The merged head SHA
+             */
+            headSha?: string;
+            provider?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            state?: 'lockfile' | 'source' | 'unknown';
+            action?: 'regenerate' | 'fixer' | 'escalate' | 'manual';
+            headSha?: string | null;
+            baseSha?: string | null;
+            mergeState?: string | null;
+            lockfiles?: Array<string>;
+            sources?: Array<string>;
+            created?: boolean;
+            request?: Record<string, any>;
+            reason?: string | null;
+            round?: number | null;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/conflicts',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error or a provider without a review request`,
+                409: `The review head moved or the head is not available yet`,
+            },
+        });
+    }
+    /**
      * Read the ticket review diff
      * @returns any Review files
      * @throws ApiError

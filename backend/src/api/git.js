@@ -9,8 +9,8 @@ const { requireAnyPermission } = require('../middleware/permissions');
 const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
-  connectRepoSchema, reviewRequestSchema, updateBranchSchema, idPathParam,
-  providerPathParam,
+  connectRepoSchema, reviewRequestSchema, updateBranchSchema,
+  conflictReportSchema, idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
 
@@ -500,6 +500,82 @@ router.post(
   requireTicketGrant('worker', 'reviewer'),
   validate(updateBranchSchema),
   gitController.updateReviewBranch
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/conflicts:
+ *   post:
+ *     tags: [Git]
+ *     summary: Classify a review conflict and hand it off
+ *     description: >
+ *       The agent reports the files it could not merge. A lockfile-only
+ *       conflict returns `action=regenerate` (no fix round); a source conflict
+ *       becomes a fix request through the fg-32 path (`action=fixer`), or
+ *       `action=escalate` when the round cap is reached. The report is pinned
+ *       to the merged head; a moved head is a 409. Dispatch mode
+ *       (`FIX_LOOP_MODE`) still applies, so `off`/`manual` refuse an automatic
+ *       hand-off.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [files]
+ *             properties:
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 100
+ *                 items: { type: string, description: Repo-relative conflicting path }
+ *               headSha: { type: string, description: The merged head SHA }
+ *               provider: { type: string }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Conflict decision
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     state: { type: string, enum: [lockfile, source, unknown] }
+ *                     action: { type: string, enum: [regenerate, fixer, escalate, manual] }
+ *                     headSha: { type: string, nullable: true }
+ *                     baseSha: { type: string, nullable: true }
+ *                     mergeState: { type: string, nullable: true }
+ *                     lockfiles: { type: array, items: { type: string } }
+ *                     sources: { type: array, items: { type: string } }
+ *                     created: { type: boolean }
+ *                     request: { type: object }
+ *                     reason: { type: string, nullable: true }
+ *                     round: { type: integer, nullable: true }
+ *       400:
+ *         description: Validation error or a provider without a review request
+ *       409:
+ *         description: The review head moved or the head is not available yet
+ */
+router.post(
+  '/:ticketId/review/conflicts',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  validate(conflictReportSchema),
+  gitController.reportReviewConflict
 );
 
 /**

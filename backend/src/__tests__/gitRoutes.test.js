@@ -46,6 +46,9 @@ jest.mock('../services/MergeabilityService', () => ({
 jest.mock('../services/BranchUpdateService', () => ({
   update: jest.fn(),
 }));
+jest.mock('../services/ConflictHandoffService', () => ({
+  report: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -57,7 +60,8 @@ const AgentNodeService = require('../services/AgentNodeService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
-const { ReviewUpdateError } = require('../errors/HttpError');
+const ConflictHandoffService = require('../services/ConflictHandoffService');
+const { ReviewUpdateError, ConflictError } = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -475,6 +479,93 @@ describe('Generic Git routes', () => {
     expect(res.statusCode).toBe(502);
     expect(res.body.error.code).toBe('REVIEW_UPDATE_FAILED');
     expect(res.body.error.details).toMatchObject({ retryable: true });
+  });
+
+  it('classifies a reported conflict for the owner', async () => {
+    ConflictHandoffService.report.mockResolvedValue({
+      state: 'source',
+      action: 'fixer',
+      headSha: 'a'.repeat(40),
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({
+        headSha: 'a'.repeat(40),
+        files: ['src/app.js'],
+        provider: 'forgejo',
+      }));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ state: 'source', action: 'fixer' });
+    expect(ConflictHandoffService.report).toHaveBeenCalledWith(
+      1,
+      '42',
+      {
+        headSha: 'a'.repeat(40),
+        files: ['src/app.js'],
+        provider: 'forgejo',
+        actorId: 'user-1',
+      }
+    );
+  });
+
+  it('lets a granted pool node report a conflict', async () => {
+    mockGrantedPoolNode();
+    ConflictHandoffService.report.mockResolvedValue({
+      state: 'lockfile',
+      action: 'regenerate',
+    });
+
+    const res = await request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({ files: ['package-lock.json'] });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.action).toBe('regenerate');
+    expect(ConflictHandoffService.report).toHaveBeenCalledWith(
+      1, '42', expect.objectContaining({ actorId: 5 }));
+  });
+
+  it('rejects a non-owner conflict report', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({ files: ['src/app.js'] }));
+
+    expect(res.statusCode).toBe(403);
+    expect(ConflictHandoffService.report).not.toHaveBeenCalled();
+  });
+
+  it('rejects a conflict report with no files or an unsafe path', async () => {
+    const empty = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({ files: [] }));
+    const absolute = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({ files: ['/etc/passwd'] }));
+    const traversal = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({ files: ['src/../../secret'] }));
+
+    expect(empty.statusCode).toBe(400);
+    expect(absolute.statusCode).toBe(400);
+    expect(traversal.statusCode).toBe(400);
+    expect(ConflictHandoffService.report).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 when the reported head moved', async () => {
+    ConflictHandoffService.report.mockRejectedValue(
+      new ConflictError('The review head moved; refresh and retry'));
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/conflicts')
+      .send({ files: ['src/app.js'], headSha: 'b'.repeat(40) }));
+
+    expect(res.statusCode).toBe(409);
   });
 
   it('rejects a non-owner branch update', async () => {

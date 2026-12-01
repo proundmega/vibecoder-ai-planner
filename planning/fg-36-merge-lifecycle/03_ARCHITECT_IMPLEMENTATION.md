@@ -8,7 +8,7 @@
 - [x] Detect the repository default/base branch instead of hardcoding `main` (fg-36a: shared `BaseBranchResolver`, `projects.base_branch`, profile defaults and the agent no-profile fallback)
 - [x] Detect mergeable/conflict state before review and publish (fg-36a2: provider state + normalized `GET /git/:ticketId/review/mergeability`; the reviewer/fixer/merge gates consume it in fg-36b/c)
 - [x] Add an update-branch path and a re-verification step (fg-36b1: provider merge with a pinned head and mergeability re-read; the normal review run re-verifies. GitLab fails closed because its rebase API rewrites history (D5); the local rebase for agent-owned branches and the conflict hand-off remain in fg-36b2)
-- [ ] Decide who resolves conflicts (human, fixer, dedicated integrator)
+- [ ] Decide who resolves conflicts (human, fixer, dedicated integrator) — fg-36b2a: lockfile-only conflicts regenerate, source conflicts dispatch the existing fixer, a capped round escalates; the agent-side detection/merge is fg-36b2b
 - [ ] Define CI check requirements and merge queue ordering
 - [ ] Add post-merge verification and rollback/incident handling
 - [ ] Add a merge audit trail and human approval gate
@@ -36,7 +36,10 @@ To be filled in when implementation starts.
 | `backend/src/services/BranchUpdateService.js` | add | update decision (`behind`/`conflict`/`unstable`), pinned head, mergeability re-read, structured conflict/retryable |
 | `backend/src/services/GitProjectService.js` | edit | `updateReviewBranch` delegation |
 | `backend/src/api/git.js`, `backend/src/controllers/gitController.js`, `backend/src/validators/git.js` | add | `POST /git/:ticketId/review/update-branch` |
-| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route, branch update service/provider/route |
+| `backend/src/services/ConflictClassifier.js` | add | lockfile vs source taxonomy (explicit list, basename match, safe direction) |
+| `backend/src/services/ConflictHandoffService.js` | add | report decision: `regenerate` / `fixer` / `escalate` / `manual`; pinned head; dispatch-mode and round-cap reuse |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js`, `backend/src/validators/git.js` | add | `POST /git/:ticketId/review/conflicts` |
+| tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route, branch update service/provider/route, conflict classifier/hand-off/route |
 
 ## Dependencies
 
@@ -51,7 +54,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 | FR1 | Backend + agent | `baseBranchResolver.test.js`, `projectValidator.test.js`, `projectModel.test.js`, `projectService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `githubService.test.js`, `repoProfileService.test.js`, `repoProfiles.test.js`, `HarnessTicketProcessorTest`, `ApiServiceHarnessTest`, `RepoProfileTest` | Profile/project/repository/fallback order (blank-profile inherit, explicit-repo fallback), project override validation/keep/clear and mapping, branch/review/credential resolver use, route auth, real-PG migration/resolution, agent blank-profile/backend-failure fallbacks, invalid profile base fail-closed, base-branch client parsing/errors | `npm test -- baseBranchResolver.test.js projectValidator.test.js projectModel.test.js projectService.test.js gitRoutes.test.js gitProjectService.test.js githubService.test.js repoProfileService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/repoProfiles.test.js`; `mvn -o -Dtest=HarnessTicketProcessorTest,ApiServiceHarnessTest,RepoProfileTest test` |
 | FR2 | Backend | `mergeabilityService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `gitProviders.test.js` | GitHub/GitLab state mapping, boolean fallback, unsupported providers, ticket-scoped route/auth | `npm test -- mergeabilityService.test.js gitRoutes.test.js gitProjectService.test.js gitProviders.test.js` |
 | FR3 | Backend | `branchUpdateService.test.js`, `gitProjectService.test.js`, `gitProviders.test.js`, `gitRoutes.test.js` | Update decision, pinned expected head, GitHub provider merge, GitLab fail-closed (`state=unsupported`), conflict vs 502 classification with `details.retryable`, moved head 409, route auth | `npm test -- branchUpdateService.test.js gitProjectService.test.js gitProviders.test.js gitRoutes.test.js` |
-| FR4 | | | | |
+| FR4 | Backend | `conflictClassifier.test.js`, `conflictHandoffService.test.js`, `gitRoutes.test.js` | Lockfile vs source classification, regenerate decision, fixer hand-off (pinned head, dispatch mode, round cap), escalation, route auth/validation | `npm test -- conflictClassifier.test.js conflictHandoffService.test.js gitRoutes.test.js` |
 | FR5 | | | | |
 | FR6 | | | | |
 | FR7 | | | | |

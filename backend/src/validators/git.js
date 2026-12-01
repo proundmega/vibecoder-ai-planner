@@ -70,6 +70,31 @@ const updateBranchSchema = Joi.object({
   expectedHeadSha: headSha.optional(),
 });
 
+// fg-36b2: a repo-relative conflicting path. Absolute paths, drive letters
+// and `.`/`..` segments are rejected: the report is rendered into a fix
+// request, so it must stay inside the repository.
+const conflictPath = Joi.string().trim().min(1).max(400)
+  .custom((value, helpers) => {
+    if (value.startsWith('/') || /^[A-Za-z]:/.test(value)) {
+      return helpers.error('any.invalid');
+    }
+    const segments = value.split('/');
+    if (segments.some((segment) => segment === '.' || segment === '..')) {
+      return helpers.error('any.invalid');
+    }
+    return value;
+  })
+  .messages({
+    'any.invalid': 'must be a repo-relative path without . or .. segments',
+  });
+
+const conflictReportSchema = Joi.object({
+  provider: provider.optional(),
+  headSha: headSha.optional(),
+  files: Joi.array().items(conflictPath).min(1).max(100).required()
+    .messages({ 'array.min': 'at least one conflicting file is required' }),
+});
+
 const reviewRequestSchema = Joi.object({
   provider: provider.optional(),
   description: Joi.string().max(10000).allow('').optional(),
@@ -81,6 +106,7 @@ module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
   updateBranchSchema,
+  conflictReportSchema,
   idPathParam,
   providerPathParam,
   isValidGitRef,
