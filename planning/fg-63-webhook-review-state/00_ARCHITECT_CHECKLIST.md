@@ -8,7 +8,7 @@ scope: "Backend"
 created: "2026-11-29"
 updated: "2026-12-01"
 pr: null
-branch: "feat/fg-63-webhook-receiver"
+branch: "feat/fg-63-webhook-route"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,7 +42,7 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, review fix `38cfd1c8`; B2b `50128bfc`; B2c next | ☐ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, review fix `38cfd1c8`; B2b `50128bfc`; B2b-fix next; B2c after | ☐ |
 | Verification results | `03` → Results (B2b: 189/2510 unit, 27/225 integration, contract 39; B1b's real Forgejo 9.0.3 smoke is not B2a evidence) | ☑ |
 
 ## Deferred register (canonical)
@@ -62,6 +62,8 @@ Every deliberate omission and follow-up lives here exactly once.
 | D9 | Real Forgejo/Gitea 9.0.3 webhook evidence: B1b captured PR open/`edited`-draft/`synchronized`/closed-merged and rejected/approved reviews (`X-Forgejo-Event` is `pull_request_rejected`/`pull_request_approved`, the `review_*` name is the event type, and the top-level `commit_id` is empty, so `reviewedSha` is null and the receiver falls back to `tickets.reviewed_sha`); the phase C end-to-end handoff smoke and the polling fallback remain | self | Integration | phase C smoke | open |
 | D10 | Regenerate the tracked OpenAPI spec (`backend/src/api/openapi-generated.json`) and frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form, deferred to keep the lanes inside the 8-file/400-line cap | self | Developer experience | with D2 | open |
 | D11 | A crash after the delivery insert leaves `received`; the duplicate path returns it forever, so that delivery is lost. Add a stale-received lease/threshold or recovery sweep; polling is the fallback but cannot recover every Forgejo/Gitea review verdict. | self | Reliability | follow-up after B2b | open |
+| D12 | Webhook-vs-API merge ordering: an API merge writes `pr_state` without a delivery row, so a delayed older `opened`/`synchronize` webhook can still apply `open`; `_lastApplied` only sees deliveries and `_matchTicket` does not read `pr_state`. Add a merge guard/order test in phase C. | self | Reliability | phase C | open |
+| D13 | `_matchTicket` loads every project ticket with a non-null `pr_url` and matches in JS (`pr_url` has no index). Add a normalized `pr_url` index or exact-match query before larger tenants. | self | Performance | follow-up | open |
 
 ## Decisions needed from the user
 
