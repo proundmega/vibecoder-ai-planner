@@ -297,7 +297,7 @@ class GitProjectService {
   _webhookProvider(provider) {
     const providerId = gitProviders.normalizeProviderId(provider);
     const capabilities = gitProviders.getCapabilities(providerId);
-    if (!capabilities.supportsReviewRequests) {
+    if (!capabilities.supportsWebhooks) {
       throw new ValidationError(`Webhooks are not supported for ${providerId}`);
     }
     return providerId;

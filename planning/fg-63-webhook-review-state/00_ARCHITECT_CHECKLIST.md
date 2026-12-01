@@ -8,7 +8,7 @@ scope: "Backend"
 created: "2026-11-29"
 updated: "2026-11-30"
 pr: null
-branch: "feat/fg-63-webhook-routes"
+branch: "feat/fg-63-provider-webhooks"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `9d258629`; B1 next | ☐ |
-| Verification results | `03` → Results (A2: 182/2374 unit, 26/218 integration, contract 39) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b next | ☐ |
+| Verification results | `03` → Results (B1a: 184/2411 unit, 26/218 integration, contract 39) | ☑ |
 
 ## Deferred register (canonical)
 
