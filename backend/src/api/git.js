@@ -9,7 +9,8 @@ const { requireAnyPermission } = require('../middleware/permissions');
 const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
-  connectRepoSchema, reviewRequestSchema, idPathParam, providerPathParam,
+  connectRepoSchema, reviewRequestSchema, updateBranchSchema, idPathParam,
+  providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
 
@@ -429,6 +430,76 @@ router.get(
   forTicketParam(),
   requireTicketGrant('worker', 'reviewer'),
   gitController.getReviewMergeability
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/update-branch:
+ *   post:
+ *     tags: [Git]
+ *     summary: Update a review branch with its base
+ *     description: >
+ *       Merges the base branch into the ticket's review branch through the
+ *       provider (no force) and re-reads mergeability. `expectedHeadSha` pins
+ *       the reviewed commit; a moved head is a 409. A provider conflict is a
+ *       structured `state=conflict`; `unknown`/`unstable` are retryable. A
+ *       provider that cannot update without rewriting history (GitLab) returns
+ *       `state=unsupported` and the agent updates the branch locally. A
+ *       successful update whose mergeability is still the old state (GitHub's
+ *       async computation) is retryable.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               expectedHeadSha: { type: string, description: Full reviewed head SHA }
+ *               provider: { type: string }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Update result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     updated: { type: boolean }
+ *                     state: { type: string }
+ *                     previousState: { type: string, nullable: true }
+ *                     retryable: { type: boolean }
+ *                     headSha: { type: string, nullable: true }
+ *                     message: { type: string, nullable: true }
+ *                     error: { type: string, nullable: true }
+ *                     before: { type: object }
+ *                     after: { type: object }
+ *       400:
+ *         description: The review is not updatable (a local repository has no review request)
+ *       409:
+ *         description: The review head moved; refresh and retry
+ *       502:
+ *         description: The provider refused or failed the update (rate limit, 5xx, not allowed)
+ */
+router.post(
+  '/:ticketId/review/update-branch',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  validate(updateBranchSchema),
+  gitController.updateReviewBranch
 );
 
 /**

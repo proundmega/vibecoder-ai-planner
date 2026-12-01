@@ -188,6 +188,46 @@ export class GitService {
         });
     }
     /**
+     * Read webhook configuration for one connected provider
+     * @param projectId
+     * @param provider
+     * @returns any Configured flag, receiver URL and creation time (never the secret)
+     * @throws ApiError
+     */
+    public static getGitRepoWebhook(
+        projectId: NumericId,
+        provider: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repo/{provider}/webhook',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+        });
+    }
+    /**
+     * Rotate the webhook secret for one connected provider
+     * @param projectId
+     * @param provider
+     * @returns any New secret and receiver URL (the secret is returned once)
+     * @throws ApiError
+     */
+    public static postGitRepoWebhookSecret(
+        projectId: NumericId,
+        provider: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/repo/{provider}/webhook/secret',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+        });
+    }
+    /**
      * List ticket branches for a project
      * @returns any Branch names
      * @throws ApiError
@@ -303,6 +343,53 @@ export class GitService {
             errors: {
                 400: `No review request is linked to the ticket`,
                 404: `Project or ticket not found`,
+            },
+        });
+    }
+    /**
+     * Update a review branch with its base
+     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable. A provider that cannot update without rewriting history (GitLab) returns `state=unsupported` and the agent updates the branch locally. A successful update whose mergeability is still the old state (GitHub's async computation) is retryable.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Update result
+     * @throws ApiError
+     */
+    public static postGitReviewUpdateBranch(
+        ticketId: NumericId,
+        requestBody?: {
+            /**
+             * Full reviewed head SHA
+             */
+            expectedHeadSha?: string;
+            provider?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            updated?: boolean;
+            state?: string;
+            previousState?: string | null;
+            retryable?: boolean;
+            headSha?: string | null;
+            message?: string | null;
+            error?: string | null;
+            before?: Record<string, any>;
+            after?: Record<string, any>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/update-branch',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `The review is not updatable (a local repository has no review request)`,
+                409: `The review head moved; refresh and retry`,
+                502: `The provider refused or failed the update (rate limit, 5xx, not allowed)`,
             },
         });
     }

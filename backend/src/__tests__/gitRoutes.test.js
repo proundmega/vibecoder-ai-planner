@@ -43,6 +43,9 @@ jest.mock('../services/BaseBranchResolver', () => ({
 jest.mock('../services/MergeabilityService', () => ({
   check: jest.fn(),
 }));
+jest.mock('../services/BranchUpdateService', () => ({
+  update: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -53,6 +56,8 @@ const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const AgentNodeService = require('../services/AgentNodeService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
+const BranchUpdateService = require('../services/BranchUpdateService');
+const { ReviewUpdateError } = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -423,6 +428,73 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data.state).toBe('conflict');
+  });
+
+  it('updates a review branch for the owner with a pinned head', async () => {
+    BranchUpdateService.update.mockResolvedValue({
+      updated: true,
+      state: 'clean',
+      previousState: 'behind',
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({ expectedHeadSha: 'a'.repeat(40), provider: 'forgejo' }));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ updated: true, state: 'clean' });
+    expect(BranchUpdateService.update).toHaveBeenCalledWith(
+      1, '42', { expectedHeadSha: 'a'.repeat(40), provider: 'forgejo' });
+  });
+
+  it('lets a granted pool node update a review branch', async () => {
+    mockGrantedPoolNode();
+    BranchUpdateService.update.mockResolvedValue({
+      updated: false,
+      state: 'conflict',
+    });
+
+    const res = await request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({});
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.state).toBe('conflict');
+  });
+
+  it('returns 502 when the provider update fails', async () => {
+    BranchUpdateService.update.mockRejectedValue(
+      new ReviewUpdateError('rate limited', { retryable: true }));
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({}));
+
+    expect(res.statusCode).toBe(502);
+    expect(res.body.error.code).toBe('REVIEW_UPDATE_FAILED');
+    expect(res.body.error.details).toMatchObject({ retryable: true });
+  });
+
+  it('rejects a non-owner branch update', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({}));
+
+    expect(res.statusCode).toBe(403);
+    expect(BranchUpdateService.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed expected head SHA', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({ expectedHeadSha: 'not-a-sha' }));
+
+    expect(res.statusCode).toBe(400);
+    expect(BranchUpdateService.update).not.toHaveBeenCalled();
   });
 
   it('rejects a non-owner mergeability read', async () => {

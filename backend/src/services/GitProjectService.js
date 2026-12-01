@@ -501,6 +501,35 @@ class GitProjectService {
     };
   }
 
+  /**
+   * fg-36b: merge the base branch into the ticket's review branch without
+   * force. The provider pins the current head when `expectedHeadSha` is set.
+   */
+  async updateReviewBranch(projectId, ticketId, {
+    repo = null, provider = null, expectedHeadSha = null,
+  } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const ticket = await this._ticketForProject(ticketId, projectId);
+    if (!ticket.prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const reviewNumber = this._extractReviewNumber(ticket.prUrl);
+    if (!reviewNumber) {
+      throw new ValidationError('Could not resolve the review request number');
+    }
+    return this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.updateReviewBranch === 'function'
+          ? providerInstance.updateReviewBranch(connected, reviewNumber, {
+            expectedHeadSha,
+          })
+          : null
+      ),
+      { repo: connected, provider }
+    );
+  }
+
   async getReviewDiff(projectId, ticketId, { repo = null, provider = null } = {}) {
     const connected = await this._requireRepo(projectId, repo, { provider });
     const ticket = await this._ticketForProject(ticketId, projectId);

@@ -17,6 +17,7 @@ function capabilities(id, label, options = {}) {
     requiresBase = false,
     reviewName = 'pull request',
     authModes = ['pat'],
+    branchUpdate = false,
   } = options;
   return Object.freeze({
     id,
@@ -26,11 +27,19 @@ function capabilities(id, label, options = {}) {
     requiresBaseUrl: requiresBase,
     reviewRequestName: reviewName,
     authModes: Object.freeze(authModes),
+    // fg-36b: whether the provider can merge the base into a review branch
+    // without rewriting history. GitLab's rebase API rewrites the source
+    // branch, so GitLab branch updates use the agent path (fg-36b2).
+    supportsBranchUpdate: branchUpdate,
   });
 }
 
 const PROVIDERS = Object.freeze({
-  github: capabilities('github', 'GitHub', { installations: true, authModes: ['app', 'pat'] }),
+  github: capabilities('github', 'GitHub', {
+    installations: true,
+    authModes: ['app', 'pat'],
+    branchUpdate: true,
+  }),
   forgejo: capabilities('forgejo', 'Forgejo', { requiresBase: true, authModes: ['pat', 'project_token'] }),
   gitea: capabilities('gitea', 'Gitea', { requiresBase: true, authModes: ['pat', 'project_token'] }),
   gitlab: capabilities('gitlab', 'GitLab', {

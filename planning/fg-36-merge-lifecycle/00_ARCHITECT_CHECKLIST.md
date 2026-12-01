@@ -6,9 +6,9 @@ priority: "P1"
 effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
-updated: "2026-11-29"
-pr: 305
-branch: "feat/fg-36a2-mergeability"
+updated: "2026-11-30"
+pr: 308
+branch: "feat/fg-36b1-update-branch"
 depends_on: ["fg-30", "fg-31", "fg-32"]
 ---
 
@@ -34,3 +34,6 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D2 | Fixer round for conflicts | fg-32 | Agent | fg-32 follow-up | open |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
 | D4 | Merge queue audit events | fg-41 | Observability | DONE/fg-41-harness-observability | open |
+| D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2 (agent local merge/rebase; GitLab's rebase API force-pushes) | open |
+| D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | fg-36c (retry the unchanged state instead of trusting the first re-read) | open |
+| D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | fg-36c or later (project members) | open |

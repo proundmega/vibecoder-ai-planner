@@ -40,6 +40,36 @@ class ConflictError extends AppError {
   }
 }
 
+/**
+ * fg-36b: the provider refused to update the review branch because the base
+ * and head conflict. The route returns a structured `state=conflict` instead
+ * of a generic 409.
+ */
+class ReviewConflictError extends ConflictError {
+  constructor(message = 'The review branch has conflicts') {
+    super(message);
+    this.code = 'REVIEW_CONFLICT';
+  }
+}
+
+/**
+ * fg-36b: the provider update failed for a reason that is not a conflict
+ * (rate limit, 5xx, a head that moved, an update the provider refuses). It is
+ * a 502 so a rate-limited update is never reported as a conflict.
+ */
+class ReviewUpdateError extends AppError {
+  constructor(message = 'The review branch could not be updated', {
+    retryable = false,
+    providerStatus = null,
+  } = {}) {
+    super(message, 502, 'REVIEW_UPDATE_FAILED');
+    this.retryable = retryable;
+    // `details` is the only field the error handler serializes; a client must
+    // be able to see whether the update is worth retrying.
+    this.details = { retryable, providerStatus };
+  }
+}
+
 class DependencyConflictError extends ConflictError {
   constructor(message = 'Dependencies are not done', details = null) {
     super(message);
@@ -111,6 +141,8 @@ module.exports = {
   ForbiddenError,
   UnauthorizedError,
   ConflictError,
+  ReviewConflictError,
+  ReviewUpdateError,
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,

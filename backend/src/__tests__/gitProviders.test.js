@@ -1044,6 +1044,18 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('reports whether a provider can update a review branch', () => {
+    expect(getCapabilities('github').supportsBranchUpdate).toBe(true);
+    expect(getCapabilities('gitlab').supportsBranchUpdate).toBe(false);
+    expect(getCapabilities('forgejo').supportsBranchUpdate).toBe(false);
+  });
+
+  it('fails GitLab updates closed instead of calling an invented endpoint', () => {
+    const gitlab = provider();
+
+    expect(typeof gitlab.updateReviewBranch).toBe('undefined');
+  });
+
   it('lists open merge requests for vibecode branches only', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, [
