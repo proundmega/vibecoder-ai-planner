@@ -49,12 +49,12 @@ merge protocol for the planner and GTD backlogs.
 **Background, not on the pilot critical path:** fg-34 remains in progress for
 D12/D24/D25/D26 hardening. fg-39 is done; its optional follow-ups (D1-D4, D11, D15 and D18) are in the suite's deferred register and are not required for the
 first repo.
-fg-32 is done (#104; slices #277-#311; dogfooded 2026-12-01 on gtd#28). fg-31 remains pending; its reviewer-agent integration is deferred, so the pilot uses human review.
+fg-32 is done (#104; slice PRs #241-#311; dogfooded 2026-12-01 on gtd#28). fg-31 remains pending; its reviewer-agent integration is deferred, so the pilot uses human review.
 
 **Dependency guard:** do not start an optional row until its `Depends on`
-entries are satisfied. fg-31 depends on fg-32 while fg-32 depends on fg-31,
-and fg-36/fg-37 also depend on fg-32. fg-32 is not in this queue; none of these
-are pilot work.
+entries are satisfied. fg-32 is done, so fg-31 (fix dispatch/rounds) and
+fg-36/fg-37 can proceed; fg-31 itself remains pending. None of these are pilot
+work.
 
 ## Suggested Implementation Order
 
@@ -156,7 +156,7 @@ are pilot work.
 | ~~**fg-14**~~ | `DONE/fg-14-api-surface-hardening` | ✅ Done (2026-08-17, PR #94) — Query/path/header/response validation wired into routes. Was missing from this index entirely; added 2026-11-03. |
 | **fg-30** | `fg-30-autonomous-coding-harness` | **Phase 1 merged (#102); Phases 2-4 planned** — Replace the one-shot JSON file-operation agent with an OpenCode-backed coding harness supervised by the Java agent. Read/write/search/edit/run-tests tool loop, verification, supervisor-owned commit/push/PR (never merge), durable human Q&A with notifications, autonomy policies, budgets, sessions/transcripts, multi-agent evolution. Phases: fg-30 harness foundation; Phase 2–4 TBD (human-in-the-loop, autonomy/multi-agent, hardening/observability) and will get their own ticket IDs. Docs: `planning/fg-30-autonomous-coding-harness/00-04`. |
 | **fg-31** | `fg-31-automatic-review-harness` | **Plan merged (#103); implementation pending** — Legacy `ReviewProcessor` only sees the PR patch, posts ticket messages, marks tickets `done` without `human_approval`, has no reviewed-SHA dedupe, and its status-only queue bypasses the human gate. Build an OpenCode review harness: editable-denied session in a disposable writable workspace, supervisor-owned verification, structured findings, CHANGE-request handoff to fg-32, COMMENT-only GitHub review in Phase 1 (no self-approval), phase reconciliation before `approve` -> `human_approval` (never `done`), attempt-status idempotency, `REVIEW_HARNESS_MODE=legacy\|opencode`. Depends on fg-30 Phase 1 (PR #102) + Phase 2 (human loop) and fg-32 (#104) for fix dispatch/rounds. |
-| ~~**fg-32**~~ | `DONE/fg-32-review-feedback-loop` | ✅ **Merged (#104; slices #277-#311; dogfooded 2026-12-01)** — Structured fix requests, atomic fix queue/lease, same-branch fixer harness, prompt evidence, rounds, no-progress escalation, reviewer/human handoff, and the fg-33 fixer-run allow path. D18/D19 stay blocked on the fg-31 review-attempt writer; D1-D5/D7 are cross-suite follow-ups in the suite's deferred register. |
+| ~~**fg-32**~~ | `DONE/fg-32-review-feedback-loop` | ✅ **Merged (#104; slice PRs #241-#311; dogfooded 2026-12-01)** — Structured fix requests, atomic fix queue/lease, same-branch fixer harness, prompt evidence, rounds, no-progress escalation, reviewer/human handoff, and the fg-33 fixer-run allow path. D18/D19 stay blocked on the fg-31 review-attempt writer; D5 is the fg-31 caller and D1-D3/D7 are cross-suite/UI follow-ups in the suite's deferred register. |
 
 ## Harness Roadmap (fg-33..fg-42)
 

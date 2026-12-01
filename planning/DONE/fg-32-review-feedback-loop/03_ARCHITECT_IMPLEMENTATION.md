@@ -3,54 +3,59 @@
 > **Owns:** work order, per-file changes, verification matrix, results.
 > **Not here:** design rationale (`02`), exact signatures (`04`), status (`00`).
 
-## Plan (original; plan merged in #104)
+## Delivered scope (Phase 1)
 
-> Phase 1 is implemented and dogfooded (2026-12-01); this checklist is kept for
-> reference and the Results table below is authoritative. D18/D19 remain blocked
-> on fg-31; D1-D5/D7 are cross-suite follow-ups. See the Deferred register in `00`.
+All Phase 1 slices are merged. The original plan checklist was stale after the
+slice series, so it is replaced by this summary; deferred items link to `00` and
+are not claimed as done.
 
-- [ ] Implement the decided fix state: `review -> in_progress` + `review_state` (no new phase)
-- [ ] Use the fg-31 `ticket_review_attempts` + `ticket_review_findings` schema; do not fork it
-- [ ] Add `ticket_fix_requests` with `attempt_id`, branch, reviewed SHA, state, lease owner/expiry, attempts and last error
-- [ ] Populate `tickets.branch_name` from the agent build path (post-PR update) and expose it via `Ticket.fromRow`; resolve from the PR head as fallback
-- [ ] Define the fix-request creation contract (fg-31 calls the endpoint with `attempt_id`; idempotent)
-- [ ] Define the structured findings contract and version it
-- [ ] Define the fix queue/claim API with atomic locking, lease TTL and `POST /tickets/:id/fix/renew`
-- [ ] Enforce one active fix request per ticket and `UNIQUE(attempt_id)`
-- [ ] Add an explicit fixer-only allow path for fg-33's publish-evidence `startRun` guard; require a claimed fix request, matching branch and `reviewed_sha`, and keep the normal build start refused (FR13)
-- [ ] Implement the fixer harness run lifecycle: `startRun` with `purpose=fix`/`fix_request_id`/`base_sha=reviewed_sha`, checkpoints, heartbeat, `finishRun`, and the same-owner identity rule (FR13)
-- [ ] Implement `FIX_LOOP_MODE=off|manual|auto` and `projects.fix_loop_mode` (decided)
-- [ ] Add the human JWT path (`TICKET_STATUS_CHANGE`) and normalize `metadata.reason` / `metadata.feedback`
-- [x] Set max rounds (2 fix rounds after round 0), `FIX_MAX_ATTEMPTS` (default 3) and the no-progress rule (fg-32d1/d2b/d1b: repeated critical findings or no new commit on `request_changes`; `remote_head_moved`, an empty diff or an identical verification fingerprint on `fix/fail`)
-- [x] Propagate `FIX_WORKER_ENABLED` and `FIX_*` through `AgentConfig`, `agent/.env.example`, `agent/README.md` and `agent/docker-compose.yml` (PoolManager was removed in fg-54, so there is no API-side allowlist to update)
-- [x] Implement phase-aware escalation (`review -> human_approval`, `in_progress -> review -> human_approval`, no-op in `human_approval`) and phase-history audit (fg-32d2b/D1: shared `FixEscalationService`, the attempt limit, the round cap and the reviewer/human `fix/escalate` route)
-- [ ] Resolve `reviewed_sha` for manual requests (latest completed attempt, else PR head) and include `feedback` in the fix prompt
-- [x] Make `fix/fail` reset to `queued` with `next_attempt_at` backoff; select only due queued rows; escalate at `FIX_MAX_ATTEMPTS` (fg-32d2b: `FixQueueService.fail`, unit + real-Postgres coverage)
-- [ ] Keep the `review_state` cache consistent: `changes_requested` on requeue, `fixing` on claim, `fix_failed`/`escalated` on termination
-- [ ] Add `FIX_WORKER_ENABLED` wiring for `FixTicketProcessor` on the worker runtime (option 1: shared identity; a dedicated fixer identity is deferred)
-- [ ] Add `WorkspaceManager` support for checking out an existing PR branch pinned to `reviewed_sha`
-- [ ] Add a fast-forward-only publish path; do not reuse `pushCommit()` for shared PR branches
-- [x] Abort on `remote_head_moved` and never overwrite a human push (fg-32c1 publish; fg-32d1b escalates the first moved-head failure instead of retrying)
-- [x] Add findings + previous verification to the fixer prompt (fg-32-d11: reviewed attempt verification + reviewed-run diff, phase-labelled and failure-first)
-- [x] Route successful fixes back to `review` on the same branch/PR with the new SHA (fg-32d2a: `POST /tickets/:id/fix/complete`, idempotent by request id; unit + route + real-Postgres integration coverage)
-- [x] Add human escalation when rounds are exhausted, progress stalls, or the branch moved (fg-32d1 round cap; fg-32d1b no-progress and `remote_head_moved`)
-- [ ] Define the source-of-truth/update order between attempts, fix requests and ticket cache fields
-- [ ] Define Phase 1 budgets (wall clock + diff caps) and record token/cost as dependent on fg-30 Phase 3
-- [ ] Add migration + rollback for `ticket_fix_requests` and `projects.fix_loop_mode`
-- [ ] Add OpenAPI/JSDoc, regenerate TS types, and validate responses
-- [ ] Mount the review sub-router before generic `/tickets/:ticketId` handlers; keep `/agents/fix-queue` in the existing `/agents` router
-- [ ] Add backend, agent and contract tests
-- [ ] Add frontend unit/component tests for the review panel, manual request and escalation states
-- [x] Dogfood reviewer -> fixer -> reviewer on a real PR before enabling auto mode
-- [x] Keep the loop off by default until proven
+- [x] Fix state `review -> in_progress` (phase **and** status) with `review_state=changes_requested`; no new phase.
+- [x] `ticket_fix_requests` (migration 064 + rollback) keyed by `UNIQUE(attempt_id)`, one active request per ticket, with branch, reviewed SHA, state, lease owner/expiry, attempts and last error; `projects.fix_loop_mode` in the same migration.
+- [x] `tickets.branch_name` populated by both build paths, exposed via `Ticket.fromRow`, with the PR-head fallback (`FixBranchResolver`).
+- [x] Idempotent `POST /tickets/:id/review/request-changes` for reviewer agents and human members.
+- [x] Atomic fix queue/claim/renew with lease TTL and expiry reclaim (`GET /agents/fix-queue?projectId=`, `POST /tickets/:id/fix/claim|renew|complete|fail`).
+- [x] `FIX_LOOP_MODE=off|manual|auto` + `projects.fix_loop_mode`, the human JWT path (`TICKET_STATUS_CHANGE`), `metadata.reason`/`metadata.feedback` normalization and the `PhaseService.transition()` hook.
+- [x] Fixer-only `startRun` allow path (`purpose=fix`, `fix_request_id`, `base_sha=reviewed_sha`, claim/branch/owner checks) and the fix run lifecycle (checkpoints, heartbeats, `finishRun`).
+- [x] Existing-branch checkout pinned to `reviewed_sha`; fast-forward-only publish; `remote_head_moved` aborts without retrying.
+- [x] Prompt context: ticket/planning docs, findings, previous verification and diff summary, round, and the active repo-profile commands.
+- [x] Success hand-back `in_progress -> review` with the new SHA; idempotent completion and restart recovery.
+- [x] Bounded rounds (`FIX_MAX_ROUNDS`), attempts (`FIX_MAX_ATTEMPTS`), no-progress classification and phase-aware escalation with audit history.
+- [x] `review_state` cache transitions (`changes_requested`/`fixing`/`fix_failed`/`escalated`) and `fix/fail` backoff/terminal handling.
+- [x] `FIX_WORKER_ENABLED`/`FIX_*` propagation, migrations 064/066 with rollbacks, JSDoc/OpenAPI + regenerated frontend client, and backend/agent/real-Postgres tests.
+- [x] Dogfooded on pilot gtd#28; the loop remains off by default.
+
+Deferred, **not** claimed as done:
+
+- fg-31's automatic reviewer caller and the versioned structured-findings contract (the first clause of FR1 and the plan's "findings contract" item) — `00` D5; fg-31 is not implemented, so the pilot uses the human path.
+- Server-side review-round derivation (FR9) — `00` D18.
+- Reviewer structured-verification comparison (FR10) — `00` D19.
+- Frontend unit/component/E2E coverage for the review panel, manual request and escalation states — `00` D3.
 
 ## Per-file changes
 
-To be filled in when implementation starts.
+Main files only; tests are named in the matrix below.
 
 | File | Action | Change |
 |---|---|---|
-| | | |
+| `backend/src/migrations/064_ticket_fix_requests.sql` (+ `064_ticket_fix_requests_rollback.sql`) | Added | Fix-request table, ticket review cache fields and `projects.fix_loop_mode` with rollback |
+| `backend/src/migrations/066_harness_run_fix_purpose.sql` (+ `066_harness_run_fix_purpose_rollback.sql`) | Added | `purpose`/`fix_request_id` on `harness_runs` |
+| `backend/src/services/FixRequestService.js` | Added | Idempotent request creation, manual SHA resolution, branch preflight, round cap |
+| `backend/src/services/FixBranchResolver.js` | Added | Branch from `tickets.branch_name` or review head; SHA match and fail-closed mismatch |
+| `backend/src/services/FixQueueService.js` | Added | Due queue, atomic claim, lease renew/reclaim, `fail` backoff/limit, lost-fingerprint recovery |
+| `backend/src/services/FixCompletionService.js` | Added | Completion, `in_progress -> review` hand-back, run-evidence validation, restart recovery |
+| `backend/src/services/FixEscalationService.js` | Added | Phase-aware escalation and phase-history audit |
+| `backend/src/services/FixNoProgressService.js` | Added | Moved-head / empty-diff / repeated-fingerprint and repeated-finding classification |
+| `backend/src/services/FixDispatchService.js` | Added | Mode resolution, feedback normalization, manual prepare, loop gate |
+| `backend/src/services/HarnessRunService.js` | Changed | Fixer allow path; `purpose`/`fix_request_id`/`base_sha` validation |
+| `backend/src/api/review.js`, `backend/src/api/fix.js` | Added/changed | `request-changes`/`fix/escalate` and queue/claim/renew/complete/fail routes |
+| `backend/src/api/v1/index.js` | Changed | Mount the fix/review routes before the generic ticket handlers |
+| `agent/src/main/java/com/vibecode/agent/harness/FixWorker.java` | Added | Queue polling, claim/heartbeat, sandbox session, verification, fast-forward publish, profile/mTLS preflight |
+| `agent/src/main/java/com/vibecode/agent/harness/FixTicketProcessor.java` | Added | One fix run lifecycle: checkpoints, prompt, verify, publish, finish |
+| `agent/src/main/java/com/vibecode/agent/service/WorkspaceManager.java` | Changed | Existing-branch checkout pinned to `reviewed_sha` |
+| `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | Changed | Fix queue/claim/renew/complete/fail and `startHarnessRun` fix fields |
+| `agent/src/main/java/com/vibecode/agent/config/AgentConfig.java`, `agent/.env.example`, `agent/README.md`, `agent/docker-compose.yml` | Changed | `FIX_WORKER_ENABLED` and `FIX_*` propagation |
+| `frontend/src/api/generated/**` | Regenerated | Review/fix endpoints and response types |
+| `planning/DONE/fg-32-review-feedback-loop/**` | Added/updated | Design, implementation and closeout record |
 
 ## Dependencies
 
@@ -59,33 +64,37 @@ To be filled in when implementation starts.
 ## Verification matrix (canonical)
 
 One row per requirement from `01`. A requirement with no row is not done.
+Deferred parts are named in the row and link to `00`; they are not claimed.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | | | | |
-| FR2 | | | | |
-| FR3 | | | | |
-| FR4 | | | | |
-| FR5 | | | | |
-| FR6 | | | | |
-| FR7 | | | | |
-| FR8 | | | | |
-| FR9 | Backend | `fixRequestService.test.js`, `fixEscalationService.test.js`, `fixQueue.integration.test.js` | Round boundary (0/1/2, `FIX_MAX_ROUNDS=0`), phase-aware escalation, idempotent retry, real-PG cap escalation | `npm test -- fixRequestService.test.js fixEscalationService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js` |
-| FR10 | Backend | `fixNoProgressService.test.js`, `fixRequestService.test.js`, `fixQueueService.test.js`, `fixQueue.integration.test.js` | Repeated critical findings / no new commit; moved remote / empty diff / identical verification twice; idempotent retry | `npm test -- fixNoProgressService.test.js fixRequestService.test.js fixQueueService.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js` |
-| FR11 | | | | |
-| FR12 | | | | |
-| FR13 | | | | |
+| FR1 | Backend | `fixRequestService.test.js`, `fixRequestRoute.test.js`, `fixRequest.integration.test.js` | Reviewer request for a completed attempt; repeated `attempt_id` returns the same request; foreign/incomplete/non-`request_changes` attempts rejected; real-PG one request per attempt. fg-31's automatic caller is deferred (`00` D5). | `(cd backend && npm test -- fixRequestService.test.js fixRequestRoute.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixRequest.integration.test.js)` |
+| FR2 | Backend | `fixRequestService.test.js`, `fixRequest.integration.test.js` | "creates a reviewer request and moves review -> in_progress atomically"; "creates one request and moves review -> in_progress" — phase **and** status move with `review_state=changes_requested`, branch/PR retained. | `(cd backend && npm test -- fixRequestService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixRequest.integration.test.js)` |
+| FR3 | Backend | `fixRoute.test.js`, `fixQueueService.test.js`, `fixQueue.integration.test.js` | Due queue scoped to the runtime project; a JWT cannot read it; only due `queued` rows; a ticket that left `in_progress` is neither queued nor claimed. | `(cd backend && npm test -- fixRoute.test.js fixQueueService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR4 | Backend | `fixQueueService.test.js`, `fixRoute.test.js`, `fixQueue.integration.test.js` | Atomic claim, same-owner idempotency, other-runtime 409, lease renew, expired-lease reclaim with an audit event; routes require a runtime. | `(cd backend && npm test -- fixQueueService.test.js fixRoute.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR5 | Agent + Backend | `WorkspaceManagerTest.java`, `FixTicketProcessorTest.java`, `fixRequestService.test.js` (`FixBranchResolver`) | Existing branch checked out at `reviewed_sha` ("runsTheFixLifecycleInOrder", "cloneExistingBranchHonorsTheLocalRoot"); stored branch verified against the review head, PR-head fallback, and a mismatch fails closed. | `(cd agent && mvn test -Dtest=WorkspaceManagerTest,FixTicketProcessorTest)`; `(cd backend && npm test -- fixRequestService.test.js)` |
+| FR6 | Agent | `FixWorkerTest.java`, `FixTicketProcessorTest.java`, `fixQueueService.test.js` | "sendsThePreviousVerificationAndDiffToThePrompt"; "usesTheActiveRepoProfileCommandsForTheFix"; "fixPromptDescribesTheSandboxAndEgressWhenEnabled"; review verification/diff and install failures reach the queue row. | `(cd agent && mvn test -Dtest=FixWorkerTest,FixTicketProcessorTest)`; `(cd backend && npm test -- fixQueueService.test.js)` |
+| FR7 | Agent | `WorkspaceManagerTest.java`, `FixTicketProcessorTest.java`, `FixWorkerTest.java` | "publishFastForwardPushesWhenTheRemoteIsStillAtTheReviewedSha"; "publishFastForwardAbortsWhenAHumanPushedTheBranch"; "reportsAPublishRejectionWithoutRetrying"; no publish after a lost lease; blank publisher SHA fails; production adapters publish the fix. | `(cd agent && mvn test -Dtest=WorkspaceManagerTest,FixTicketProcessorTest,FixWorkerTest)` |
+| FR8 | Backend | `fixCompletionService.test.js`, `fixQueue.integration.test.js` | "completes the request and hands the ticket back to review" with the new SHA; idempotent retry; contradictory/foreign head refused; restart recovery. | `(cd backend && npm test -- fixCompletionService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR9 | Backend | `fixRequestService.test.js`, `fixEscalationService.test.js`, `fixQueue.integration.test.js` | Round boundary (0/1/2, `FIX_MAX_ROUNDS=0`), phase-aware escalation, idempotent retry, real-PG cap escalation. Server-side round derivation is deferred (`00` D18). | `(cd backend && npm test -- fixRequestService.test.js fixEscalationService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR10 | Backend | `fixNoProgressService.test.js`, `fixRequestService.test.js`, `fixQueueService.test.js`, `fixQueue.integration.test.js` | Repeated critical findings / no new commit; moved remote / empty diff / identical verification twice; idempotent retry. Structured reviewer-verification comparison is deferred (`00` D19). | `(cd backend && npm test -- fixNoProgressService.test.js fixRequestService.test.js fixQueueService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR11 | Backend | `fixDispatchService.test.js`, `fixRequestRoute.test.js`, `fixRequestService.test.js`, `phaseService.test.js` | Mode resolution (`off`/`manual`/`auto`), `reason`/`feedback` normalization, human JWT member path, reviewer only in `auto`, manual `reviewed_sha` from the latest completed attempt or the PR head; the `PhaseService.transition()` hook hands a manual request-changes to the fix service. | `(cd backend && npm test -- fixDispatchService.test.js fixRequestRoute.test.js fixRequestService.test.js phaseService.test.js)` |
+| FR12 | Backend | `fixQueueService.test.js`, `fixQueue.integration.test.js`, `fixNoProgressService.test.js` | Failed fix clears the lease, increments `attempts`, requeues with capped backoff below the limit and escalates at `FIX_MAX_ATTEMPTS`; stale attempt does not double-spend; moved head/empty diff/identical fingerprint escalate; no ticket is left `in_progress` without a claimable entry. | `(cd backend && npm test -- fixQueueService.test.js fixNoProgressService.test.js)`; `(cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/fixQueue.integration.test.js)` |
+| FR13 | Backend + Agent | `harnessRunService.test.js`, `FixTicketProcessorTest.java`, `ApiServiceFixQueueTest.java` | "authorises a fix run from the matching claim and skips the PR guard"; missing claim and branch mismatch are refused; the agent sends `purpose=fix`/claim/`baseSha`; the run records the ordered lifecycle and finishes; a cross-ticket claim is refused. | `(cd backend && npm test -- harnessRunService.test.js)`; `(cd agent && mvn test -Dtest=FixTicketProcessorTest,ApiServiceFixQueueTest)` |
 
 ## Review checklist
 
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] Migration has a rollback and is registered in `apply.js`
-- [ ] API contract matches `02`; OpenAPI/types regenerated if it changed
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `04` (if present) matches what was actually built
+- [x] Every `FR*`/`NFR*` has a passing row in the matrix — FR1-FR13 are mapped; FR1's fg-31 caller, FR9's round derivation, FR10's structured verification and the frontend tests are explicitly deferred to `00` D5/D18/D19/D3, not claimed.
+- [x] Error paths and edge cases are covered, not only the happy path — foreign/incomplete attempts, live-lease conflicts, stale `fix/fail`, expired reclaim, moved head, empty diff, repeated fingerprint, phase mismatch, cross-ticket completion and restart recovery all have tests.
+- [x] Migration has a rollback and is registered in `apply.js` — `064_ticket_fix_requests` and `066_harness_run_fix_purpose` each have a `_rollback.sql`; both are registered at `apply.js:68` and `apply.js:70`.
+- [x] API contract matches `02`; OpenAPI/types regenerated if it changed — JSDoc in `review.js`/`fix.js`, the regenerated frontend client, and `fixRoute.test.js`/`fixRequestRoute.test.js` exercise the mounted routes.
+- [x] No secret, `.env`, `Jenkinsfile`, or unrelated file touched — the slice diffs are source/docs only; tokens stay in the encrypted credential store and the publish guard is unchanged.
+- [x] `04` (if present) matches what was actually built — no `04` was created; `02` is the contract and the state model/route map above match the code.
 
 ## Results
+
+`Commit` is the branch commit that produced the measurement (pre-rebase); the
+merge commit is authoritative, and rows after the D8/D16/D20 rebase also name it.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
@@ -105,9 +114,10 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 2026-11-29 | `babf2d6d` | backend 2279; fixQueue integration 23/23; agent 1295 (10 skipped) | Review nit: a separate `installs` array is normalized before `commands` with an `install` phase, so a `{installs:[fail], commands:[pass]}` attempt keeps the install failure. Unit coverage added. |
 | 2026-11-29 | `43f70d97` | backend 2314; fixQueue integration 24/24; agent 1301 (10 skipped) | `fix/fail` accepts the attempt the worker started. A stale retry against a queued request or a same-runtime re-claim returns `alreadyRecorded`/`stale_attempt` without spending the new attempt; older callers that omit it keep the previous 4xx behavior only while the request is queued/unowned (a same-runtime re-claim can still consume the new attempt in a mixed-version fleet). The worker sends and retains the attempt for deferred retries; unit, real-PG reclaim/queued-retry and agent API/pending tests cover it. This closes D17. |
 | 2026-11-30 | `f37522b1` | backend 2317; fixQueue integration 25/25; agent 1301 (10 skipped) | Review nits: ownership is checked before the stale no-op, so another runtime's claim stays a 403 and does not leak `last_error`/feedback; a queued lost-response retry is pinned by a unit and real-PG test; an attempt ahead of the recorded count is a 400; deferred-retry agent tests assert the same attempt; the generated frontend client and the mixed-version wording are refreshed. |
-| 2026-11-30 | `9dd3f9a8` | agent 1302 (10 skipped); no backend change | D8: `FIX_LEASE_SECONDS` optionally shortens the agent's fix claim lease for faster crash recovery. It is validated at construction (60..budget + 10 min) and can never exceed the derived lease. Compose/env/README/design propagation added. |
-| 2026-11-30 | `48c40910` | agent 1304 (10 skipped); no backend change | D8 review fix: a background heartbeat renews the claim every `max(15s, lease/3)` for the whole attempt (clone, session, verification, publish), so a shorter lease cannot expire mid-session and hand the request to a second worker. The heartbeat stops with the attempt, so crash recovery still follows the configured lease. Processor test blocks in the session until two heartbeats arrive and asserts no renewals after return; a worker test pins the interval formula. Rebased onto `501eccea`: agent 1306 (10 skipped). |
-| 2026-11-30 | `12acf293` | agent 1303 (10 skipped); no backend change | D16: a setup failure after `claimFix` (workspace/sandbox preparation) now calls `fix/fail` instead of holding the claim until the lease expires, and a sandbox-open `IOException`/cache-preparation failure is pinned as the existing `FAILED` → requeue path. The attempt is not refunded, so a persistently broken sandbox escalates at the round cap instead of looping. D6 is closed as already implemented by the fg-33 `startRun` fixer allow-path and its test. |
-| 2026-11-30 | `930b5bd6` | backend 2367; fixQueue integration 26/26 | D20: the FR10 "verification failed identically twice" comparison falls back to the latest failed `harness_runs` row that finished before the current claim when the previous `fix/fail` never committed. The run row is written by `finishRun` before the fail call, so a restart no longer needs three attempts to detect the repeat. Unit and real-PG lost-fail/reclaim coverage added. |
-| 2026-11-30 | `fcc0dd32` | backend 2368; fixQueue integration 27/27 | D20 review fix: a run only proves a lost attempt when `run.attempt > request.attempts`; otherwise the recorded `last_error` wins. This keeps the old comparison when an attempt's `finishRun` failed but `fix/fail` landed, so an older run cannot mask a newer recorded fingerprint. Unit and real-PG coverage for the newer-`last_error` case. Rebased onto `072fbb79`: backend 2404; fixQueue integration 27/27. |
-| 2026-12-01 | n/a (pilot) | backend 2404; agent 1306; pilot gtd#28 | Dogfooded the human reviewer -> fixer -> reviewer loop on the disposable pilot: ticket 28 in `review` -> `request-changes` with feedback -> fix request `f829af01` claimed by runtime 55 -> sandbox + model session + `npm test` -> fast-forward commit `856f3d2` (D13 trailer) -> ticket back to `review` with `reviewed_sha=856f3d2` -> second review transitions to `human_approval`. The worker added `test/theme.test.js` as requested; one PR, one branch, no lease left. The image was built from the merged state on the D8 branch (`501eccea` + #310), so D20/#312/#313 were not in it. |
+| 2026-11-30 | `9dd3f9a8` (merged as `731a8cc8`, #310) | agent 1302 (10 skipped); no backend change | D8: `FIX_LEASE_SECONDS` optionally shortens the agent's fix claim lease for faster crash recovery. It is validated at construction (60..budget + 10 min) and can never exceed the derived lease. Compose/env/README/design propagation added. |
+| 2026-11-30 | `48c40910` (merged as `731a8cc8`, #310) | agent 1304 (10 skipped); no backend change | D8 review fix: a background heartbeat renews the claim every `max(15s, lease/3)` for the whole attempt (clone, session, verification, publish), so a shorter lease cannot expire mid-session and hand the request to a second worker. The heartbeat stops with the attempt, so crash recovery still follows the configured lease. Processor test blocks in the session until two heartbeats arrive and asserts no renewals after return; a worker test pins the interval formula. Rebased onto `501eccea`: agent 1306 (10 skipped). |
+| 2026-11-30 | `12acf293` (merged as `072fbb79`, #309) | agent 1303 (10 skipped); no backend change | D16: a setup failure after `claimFix` (workspace/sandbox preparation) now calls `fix/fail` instead of holding the claim until the lease expires, and a sandbox-open `IOException`/cache-preparation failure is pinned as the existing `FAILED` → requeue path. The attempt is not refunded, so a persistently broken sandbox escalates at the attempt cap (`FIX_MAX_ATTEMPTS`) instead of looping. D6 is closed as already implemented by the fg-33 `startRun` fixer allow-path and its test. |
+| 2026-11-30 | `930b5bd6` (merged as `ad3219d2`, #311) | backend 2367; fixQueue integration 26/26 | D20: the FR10 "verification failed identically twice" comparison falls back to the latest failed `harness_runs` row that finished before the current claim when the previous `fix/fail` never committed. The run row is written by `finishRun` before the fail call, so a restart no longer needs three attempts to detect the repeat. Unit and real-PG lost-fail/reclaim coverage added. |
+| 2026-11-30 | `fcc0dd32` (merged as `ad3219d2`, #311) | backend 2368; fixQueue integration 27/27 | D20 review fix: a run only proves a lost attempt when `run.attempt > request.attempts`; otherwise the recorded `last_error` wins. This keeps the old comparison when an attempt's `finishRun` failed but `fix/fail` landed, so an older run cannot mask a newer recorded fingerprint. Unit and real-PG coverage for the newer-`last_error` case. Rebased onto `072fbb79`: backend 2404; fixQueue integration 27/27. |
+| 2026-12-01 | n/a (pilot) | backend 2440 at `ad3219d2` (2404 at the D20 merge `072fbb79`); agent 1306; pilot gtd#28 | Dogfooded the human reviewer -> fixer -> reviewer loop on the disposable pilot: ticket 28 in `review` -> `request-changes` with feedback -> fix request `f829af01` claimed by runtime 55 -> sandbox + model session + `npm test` -> fast-forward commit `856f3d2` (D13 trailer) -> ticket back to `review` with `reviewed_sha=856f3d2` -> second review transitions to `human_approval`. The worker added `test/theme.test.js` as requested; one PR, one branch, no lease left. The image was built from `501eccea` (#312) + the D8 branch (#310), so D20 (#311) and #313 were not in it. |
+| 2026-12-01 | `ad3219d2` (code; closeout docs on the same base) | backend 2440; fg-32 real-PG 32/32; agent 212 (fg-32 subset) | Closeout verification at the merged SHA: the full backend unit suite and both fg-32 real-PG suites pass, and the agent subset for FR5-FR7/FR13 (WorkspaceManager 130, FixTicketProcessor 17, FixWorker 46, ApiServiceFixQueue 19) passes. The matrix above maps FR1-FR13; deferred parts stay in `00` D3/D5/D18/D19. |
