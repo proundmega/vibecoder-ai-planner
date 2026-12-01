@@ -14,7 +14,9 @@ jest.mock('../utils/crypto', () => ({
   encrypt: jest.fn(value => `enc:${value}`),
   decrypt: jest.fn(value => String(value).replace(/^enc:/, '')),
 }));
-jest.mock('../utils/logger', () => ({ warn: jest.fn(), error: jest.fn() }));
+jest.mock('../utils/logger', () => ({
+  warn: jest.fn(), error: jest.fn(), info: jest.fn(),
+}));
 
 const GitProjectService = require('../services/GitProjectService');
 const { pool } = require('../db');
@@ -141,5 +143,172 @@ describe('fg-63 webhook secret service', () => {
     await expect(GitProjectService.rotateWebhookSecret(1, 'github'))
       .rejects.toThrow('Project not found');
     expect(pool.query).not.toHaveBeenCalled();
+  });
+});
+
+const crypto = require('crypto');
+const GitWebhookService = require('../services/GitWebhookService');
+const { decrypt } = require('../utils/crypto');
+
+const SECRET = 'super-secret';
+const sign = body => crypto.createHmac('sha256', SECRET).update(body).digest('hex');
+
+function repoRow(overrides = {}) {
+  return {
+    id: 7,
+    project_id: 1,
+    provider: 'forgejo',
+    repo_url: 'https://git.example.test/team/app.git',
+    provider_base_url: 'https://git.example.test',
+    auth_mode: 'pat',
+    webhook_secret_encrypted: 'enc:super-secret',
+    ...overrides,
+  };
+}
+
+function bodyFor(overrides = {}) {
+  return JSON.stringify({
+    action: 'opened',
+    number: 5,
+    pull_request: {
+      number: 5,
+      html_url: 'https://git.example.test/team/app/pulls/5',
+      state: 'open',
+      head: { ref: 'vibecode/ticket-1', sha: 'head-sha' },
+      base: { ref: 'main' },
+      updated_at: '2026-12-01T12:00:00Z',
+    },
+    repository: { full_name: 'team/app', owner: { login: 'team' }, name: 'app' },
+    ...overrides,
+  });
+}
+
+function headersFor(body, event = 'pull_request') {
+  return {
+    'x-forgejo-event': event,
+    'x-forgejo-delivery': 'delivery-1',
+    'x-forgejo-signature': sign(body),
+  };
+}
+
+function mockDb({ repo = repoRow(), allowInsert = true } = {}) {
+  const deliveries = new Map();
+  const calls = [];
+  pool.query.mockImplementation(async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes('FROM project_repos')) return { rows: repo ? [repo] : [] };
+    if (sql.includes('INSERT INTO git_webhook_deliveries')) {
+      if (!allowInsert || deliveries.has(params[3])) return { rows: [] };
+      const row = {
+        id: 100, repo_id: params[0], project_id: params[1], provider: params[2],
+        delivery_id: params[3], event: params[4], action: params[5], outcome: 'received',
+        review_number: params[6], event_at: params[7], payload_sha256: params[8],
+      };
+      deliveries.set(params[3], row);
+      return { rows: [row] };
+    }
+    if (sql.includes('SELECT * FROM git_webhook_deliveries')) {
+      const row = deliveries.get(params[1]);
+      return { rows: row ? [row] : [] };
+    }
+    if (sql.includes('UPDATE git_webhook_deliveries')) {
+      const row = [...deliveries.values()].find(item => item.id === params[0]);
+      if (!row) return { rows: [] };
+      row.outcome = params[1];
+      row.error_code = params[2];
+      return { rows: [{ ...row }] };
+    }
+    throw new Error(`unexpected SQL: ${sql}`);
+  });
+  return { calls, deliveries };
+}
+
+describe('fg-63 webhook receiver transport', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.NODE_ENV = 'test';
+    process.env.GIT_WEBHOOKS_ENABLED = 'true';
+    decrypt.mockImplementation(value => String(value).replace(/^enc:/, ''));
+  });
+
+  afterEach(() => {
+    delete process.env.GIT_WEBHOOKS_ENABLED;
+  });
+
+  it('FR2/FR8: verifies and audits a normalized delivery without applying it', async () => {
+    const { deliveries } = mockDb();
+    const body = bodyFor();
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({
+      provider: 'forgejo',
+      event: 'pull_request',
+      action: 'opened',
+      outcome: 'ignored',
+      reason: 'ticket_binding_pending',
+      reviewNumber: 5,
+    });
+    expect(deliveries.size).toBe(1);
+    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'ignored', error_code: 'ticket_binding_pending' });
+  });
+
+  it('FR3: a duplicate delivery returns the original outcome without a second row', async () => {
+    const { deliveries } = mockDb();
+    const body = bodyFor();
+
+    await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    const second = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(second).toMatchObject({ duplicate: true, outcome: 'ignored' });
+    expect(deliveries.size).toBe(1);
+  });
+
+  it('FR2: records invalid JSON as failed after a valid signature', async () => {
+    const { deliveries } = mockDb();
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor('{'), '{'))
+      .rejects.toMatchObject({ statusCode: 400, code: 'INVALID_JSON' });
+    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'failed', error_code: 'invalid_json' });
+  });
+
+  it('FR8: records an unsupported event as ignored', async () => {
+    mockDb();
+    const body = JSON.stringify({ action: 'created', issue: { number: 5 } });
+    const headers = headersFor(body, 'issue_comment');
+    headers['x-forgejo-event-type'] = 'pull_request_comment';
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headers, body);
+
+    expect(result).toMatchObject({ outcome: 'ignored', reason: 'unsupported_event' });
+  });
+
+  it('FR2: rejects a wrong signature, missing secret, disabled receiver and local provider', async () => {
+    const body = bodyFor();
+    mockDb();
+    const wrong = headersFor(body);
+    wrong['x-forgejo-signature'] = sign(`${body} `);
+    await expect(GitWebhookService.receive('1', 'forgejo', wrong, body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+
+    mockDb({ repo: repoRow({ webhook_secret_encrypted: null }) });
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+
+    process.env.GIT_WEBHOOKS_ENABLED = 'false';
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 404, code: 'WEBHOOKS_DISABLED' });
+
+    process.env.GIT_WEBHOOKS_ENABLED = 'true';
+    await expect(GitWebhookService.receive('1', 'local', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
+  });
+
+  it('parses the enabled flag: development defaults on, production must opt in', () => {
+    expect(GitWebhookService.parseEnabled(undefined, 'development')).toBe(true);
+    expect(GitWebhookService.parseEnabled('', 'production')).toBe(false);
+    expect(GitWebhookService.parseEnabled('TRUE', 'production')).toBe(true);
+    expect(GitWebhookService.parseEnabled('off', 'development')).toBe(false);
+    expect(GitWebhookService.parseEnabled('nonsense', 'development')).toBe(false);
   });
 });
