@@ -95,6 +95,9 @@ services:
       - GITHUB_APP_PRIVATE_KEY=${GITHUB_APP_PRIVATE_KEY:-}
       - GITHUB_APP_INSTALLATION_ID=${GITHUB_APP_INSTALLATION_ID:-}
       - GITHUB_TOKEN_TTL_SECONDS=${GITHUB_TOKEN_TTL_SECONDS:-3600}
+      # fg-63: inbound webhook receiver (empty = enabled unless NODE_ENV=production).
+      - GIT_WEBHOOKS_ENABLED=${GIT_WEBHOOKS_ENABLED:-}
+      - GIT_WEBHOOK_BASE_URL=${GIT_WEBHOOK_BASE_URL:-}
       # fg-32: fix-loop backend knobs (attempts per request; dispatch mode).
       - FIX_MAX_ATTEMPTS=${FIX_MAX_ATTEMPTS:-3}
       - FIX_MAX_ROUNDS=${FIX_MAX_ROUNDS:-2}

@@ -121,6 +121,8 @@ Required for `docker compose --env-file .env.local up`:
 | `REQUEST_TIMEOUT_MS` | Request timeout | `30000` |
 | `SLOW_REQUEST_THRESHOLD_MS` | Slow request log threshold | `5000` |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) | `http://localhost:3000,http://localhost:3002` |
+| `GIT_WEBHOOKS_ENABLED` | Inbound webhook receiver; empty = on unless `NODE_ENV=production` | _(empty)_ |
+| `GIT_WEBHOOK_BASE_URL` | Public origin used for the webhook URL shown to owners | _(request-derived)_ |
 | `DOCKER_API_URL` | Docker socket URL | `http://docker-proxy:2375` |
 | `ENCRYPTION_KEY` | 64 hex chars for AES-256 | _(required)_ |
 | `PROVIDER_DEFAULT_TEMPERATURE` | Sampling temperature for registry-resolved providers (empty/invalid → 0.1) | `0.1` |
