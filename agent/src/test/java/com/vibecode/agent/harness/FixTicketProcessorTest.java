@@ -75,6 +75,109 @@ class FixTicketProcessorTest {
         );
     }
 
+    @Test
+    void mergesTheBaseBeforeThePromptAndPassesTheConflicts() {
+        List<String> prompts = new ArrayList<>();
+        FixTicketProcessor processor = new FixTicketProcessor(
+            new FixTicketProcessor.Workspace() {
+                @Override
+                public Path root() {
+                    return Path.of("/tmp/fix-workspace");
+                }
+
+                @Override
+                public void checkout(String branch, String reviewedSha) {
+                    events.add("checkout");
+                }
+
+                @Override
+                public List<String> prepareConflicts() {
+                    events.add("prepare");
+                    return List.of("src/app.js", "package-lock.json");
+                }
+
+                @Override
+                public void assertConflictsResolved() {
+                    events.add("resolved");
+                }
+            },
+            new PromptBuilder(),
+            (workspace, title, prompt) -> {
+                events.add("fix");
+                prompts.add(prompt);
+            },
+            (workspace, timeout) -> {
+                events.add("verify");
+                return true;
+            },
+            (message, claim) -> {
+                events.add("publish");
+                return SHA;
+            },
+            journal(true),
+            clock,
+            Duration.ofMinutes(30)
+        );
+
+        FixTicketProcessor.Outcome outcome = processor.process(ticket(), claim());
+
+        assertEquals(FixTicketProcessor.Status.DONE, outcome.status());
+        assertEquals(1, prompts.size());
+        assertTrue(prompts.get(0).contains("## Base branch conflicts"), prompts.get(0));
+        assertTrue(prompts.get(0).contains("src/app.js"), prompts.get(0));
+        assertTrue(prompts.get(0).contains("package-lock.json"), prompts.get(0));
+        assertTrue(events.indexOf("prepare") < events.indexOf("fix"), events.toString());
+        assertTrue(events.indexOf("fix") < events.indexOf("resolved"), events.toString());
+        assertTrue(events.indexOf("resolved") < events.indexOf("verify"), events.toString());
+    }
+
+    @Test
+    void refusesToPublishWhileConflictMarkersRemain() {
+        FixTicketProcessor processor = new FixTicketProcessor(
+            new FixTicketProcessor.Workspace() {
+                @Override
+                public Path root() {
+                    return Path.of("/tmp/fix-workspace");
+                }
+
+                @Override
+                public void checkout(String branch, String reviewedSha) {
+                }
+
+                @Override
+                public List<String> prepareConflicts() {
+                    return List.of("src/app.js");
+                }
+
+                @Override
+                public void assertConflictsResolved() throws IOException {
+                    throw new IOException(
+                        "conflict_unresolved: 1 file(s) still have conflict markers: src/app.js");
+                }
+            },
+            new PromptBuilder(),
+            (workspace, title, prompt) -> events.add("fix"),
+            (workspace, timeout) -> {
+                events.add("verify");
+                return true;
+            },
+            (message, claim) -> {
+                events.add("publish");
+                return SHA;
+            },
+            journal(true),
+            clock,
+            Duration.ofMinutes(30)
+        );
+
+        FixTicketProcessor.Outcome outcome = processor.process(ticket(), claim());
+
+        assertEquals(FixTicketProcessor.Status.FAILED, outcome.status());
+        assertTrue(outcome.reason().contains("conflict_unresolved"), outcome.reason());
+        assertFalse(events.contains("verify"), events.toString());
+        assertFalse(events.contains("publish"), events.toString());
+    }
+
     private FixTicketProcessor.Journal journal(boolean renew) {
         return new FixTicketProcessor.Journal() {
             @Override

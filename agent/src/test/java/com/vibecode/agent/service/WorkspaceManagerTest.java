@@ -2604,6 +2604,81 @@ class WorkspaceManagerTest {
     private record FixRepo(Path source, Path bare, String reviewedSha) {
     }
 
+    @Test
+    void mergeBaseForConflictsLeavesTheMergeForTheFixer() throws Exception {
+        Path source = initRepo("merge-conflict-source");
+        Path bare = initBare("merge-conflict.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+
+        Files.writeString(source.resolve("README.md"), "base side\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "base change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+
+        runGit(source, "checkout", "-B", "vibecode/fix", "HEAD~1");
+        Files.writeString(source.resolve("README.md"), "fix side\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "fix change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+        String reviewedSha = gitOutput(source, "rev-parse", "HEAD");
+
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-conflict", false, null);
+        wm.cloneExistingBranch(bare.toString(), "vibecode/fix", reviewedSha);
+
+        List<String> conflicts = wm.mergeBaseForConflicts("main");
+
+        assertEquals(List.of("README.md"), conflicts);
+        assertTrue(Files.readString(wm.getRepoDir().resolve("README.md"))
+            .contains("<<<<<<<"));
+        assertEquals(List.of("README.md"), wm.unmergedPaths());
+    }
+
+    @Test
+    void mergeBaseForConflictsAbortsACleanMerge() throws Exception {
+        Path source = initRepo("merge-clean-source");
+        Path bare = initBare("merge-clean.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+
+        Files.writeString(source.resolve("base.txt"), "base\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "base change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+
+        runGit(source, "checkout", "-B", "vibecode/fix", "HEAD~1");
+        Files.writeString(source.resolve("fix.txt"), "fix\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "fix change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+        String reviewedSha = gitOutput(source, "rev-parse", "HEAD");
+
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-clean", false, null);
+        wm.cloneExistingBranch(bare.toString(), "vibecode/fix", reviewedSha);
+
+        List<String> conflicts = wm.mergeBaseForConflicts("main");
+
+        assertTrue(conflicts.isEmpty(), String.join(",", conflicts));
+        assertFalse(Files.exists(wm.getRepoDir().resolve(".git").resolve("MERGE_HEAD")),
+            "a clean merge must be aborted, not left in progress");
+        assertEquals(reviewedSha, gitOutput(wm.getRepoDir(), "rev-parse", "HEAD"));
+        assertEquals(List.of(), wm.unmergedPaths());
+    }
+
+    @Test
+    void mergeBaseForConflictsWithoutACloneIsANoOp() throws Exception {
+        WorkspaceManager wm = new WorkspaceManager(tempDir.toString(), "merge-none", false, null);
+
+        assertEquals(List.of(), wm.mergeBaseForConflicts("main"));
+        assertEquals(List.of(), wm.unmergedPaths());
+    }
+
     private FixRepo initWithFixBranch(String name) throws Exception {
         Path source = initRepo(name + "-source");
         Path bare = initBare(name + ".git");

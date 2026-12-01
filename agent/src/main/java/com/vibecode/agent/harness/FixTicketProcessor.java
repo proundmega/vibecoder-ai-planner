@@ -135,6 +135,7 @@ public final class FixTicketProcessor {
             Instant deadline = clock.instant().plus(budget);
 
             workspace.checkout(claim.branch(), claim.reviewedSha());
+            List<String> conflictFiles = workspace.prepareConflicts();
 
             String prompt = prompts.buildFix(new PromptBuilder.FixContext(
                 ticket,
@@ -146,13 +147,15 @@ public final class FixTicketProcessor {
                 claim.feedback(),
                 claim.previousVerification(),
                 claim.previousDiffSummary(),
-                claim.verificationCommands()
+                claim.verificationCommands(),
+                conflictFiles
             ), sandboxedBash, egressAllowlist);
 
             if (expired(deadline)) {
                 return failRun(runId, "fix_timeout before prompting", elapsed(startedAt));
             }
             harness.fix(workspace.root(), sessionTitle(ticket, claim), prompt);
+            workspace.assertConflictsResolved();
 
             if (!journal.renew()) {
                 return failRun(runId, "fix_lease_lost before verification", elapsed(startedAt));
@@ -360,6 +363,19 @@ public final class FixTicketProcessor {
         Path root();
 
         void checkout(String branch, String reviewedSha) throws IOException;
+
+        /**
+         * fg-36b2b: merge the base branch and return the conflicting paths
+         * (empty when the merge is clean). A non-empty result leaves the
+         * conflict markers in the workspace for the fixer to resolve.
+         */
+        default List<String> prepareConflicts() throws IOException {
+            return List.of();
+        }
+
+        /** fg-36b2b: refuse to publish while conflict markers remain. */
+        default void assertConflictsResolved() throws IOException {
+        }
     }
 
     @FunctionalInterface

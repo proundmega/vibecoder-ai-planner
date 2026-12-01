@@ -951,6 +951,53 @@ public class WorkspaceManager {
      * @return the full commit object id that was published; in dry-run, the
      *     resolved id when a workspace exists, otherwise the supplied value
      */
+    /**
+     * fg-36b2b: merge the base branch into the checked-out fix branch when the
+     * two conflict.
+     *
+     * <p>The merge is attempted with {@code --no-ff --no-commit}. A clean merge
+     * (or an already up-to-date branch) is aborted so the fixer starts from the
+     * reviewed tree; a conflicting merge is left in progress so the fixer can
+     * resolve the markers with both sides in front of it. The returned paths
+     * are the unmerged ones (empty when nothing conflicts).</p>
+     */
+    public List<String> mergeBaseForConflicts(String baseBranch) throws IOException {
+        String base = validateBranch(baseBranch);
+        if (dryRun || !hasGitWorkspace()) {
+            return List.of();
+        }
+        hardenGitRepository();
+        // A merge needs a committer identity even with --no-commit (git
+        // prepares the commit object), and the image has no global config.
+        runGit("config", "user.email", commitEmail());
+        runGit("config", "user.name", "Vibecode Agent");
+        List<String> conflicts = new ArrayList<>();
+        runWithCredentials(() -> {
+            fetchRemoteBranch(base);
+            int exit = runGitStatus(
+                "merge", "--no-ff", "--no-commit", FETCHED_REF_PREFIX + base);
+            if (exit == 0) {
+                // Nothing conflicts: leave the reviewed tree untouched.
+                runGitCommandAllowFailure("merge", "--abort");
+                return;
+            }
+            conflicts.addAll(unmergedPaths());
+        });
+        return List.copyOf(conflicts);
+    }
+
+    /** The paths git reports as unmerged (conflict markers in the index). */
+    public List<String> unmergedPaths() throws IOException {
+        if (!hasGitWorkspace()) {
+            return List.of();
+        }
+        String output = runGitCommand("diff", "--name-only", "--diff-filter=U");
+        return output.lines()
+            .map(String::strip)
+            .filter(line -> !line.isEmpty())
+            .toList();
+    }
+
     public String publishFastForward(
         String commitSha,
         String branchName,

@@ -385,7 +385,7 @@ public final class FixWorker {
             workspace.setWorkspaceKey(String.valueOf(ticketId));
             workspace.setPublishOwner(config.getRuntimeId(), attempt);
             FixTicketProcessor processor = new FixTicketProcessor(
-                workspace(workspace, deadline),
+                workspace(workspace, deadline, resolveFixBaseBranch(profile)),
                 new PromptBuilder(),
                 harness(workspace, environment, deadline, resolved, profile),
                 verify(workspace, environment, profile),
@@ -561,7 +561,36 @@ public final class FixWorker {
         pendingFailures.putAll(previous.pendingFailures);
     }
 
-    private FixTicketProcessor.Workspace workspace(WorkspaceManager manager, Instant deadline) {
+    /**
+     * fg-36b2b: the base the fixer merges into its branch. A profile value
+     * wins; a blank profile inherits the backend resolution (fg-36a). A
+     * failure returns null so the fix proceeds unmerged instead of guessing a
+     * base and merging the wrong branch.
+     */
+    private String resolveFixBaseBranch(RepoProfile profile) {
+        if (profile != null && profile.baseBranch() != null
+                && !profile.baseBranch().isBlank()) {
+            return profile.baseBranch().trim();
+        }
+        String projectId = config.getProjectId();
+        if (projectId == null || projectId.isBlank()) {
+            return null;
+        }
+        try {
+            String branch = api.getBaseBranch(projectId);
+            return branch == null || branch.isBlank() ? null : branch.trim();
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not resolve the base branch for the fix; "
+                + "continuing without a base merge: {}", safe(error));
+            return null;
+        }
+    }
+
+    private FixTicketProcessor.Workspace workspace(
+        WorkspaceManager manager,
+        Instant deadline,
+        String baseBranch
+    ) {
         return new FixTicketProcessor.Workspace() {
             @Override
             public Path root() {
@@ -577,6 +606,39 @@ public final class FixWorker {
                     ? timeout
                     : DEFAULT_CLONE_TIMEOUT;
                 manager.cloneExistingBranch(repoUrl, branch, reviewedSha, cloneTimeout);
+            }
+
+            @Override
+            public List<String> prepareConflicts() throws IOException {
+                if (baseBranch == null || baseBranch.isBlank()) {
+                    return List.of();
+                }
+                try {
+                    List<String> conflicts = manager.mergeBaseForConflicts(baseBranch);
+                    if (!conflicts.isEmpty()) {
+                        log.info("The fix branch conflicts with {} in {} file(s); "
+                            + "leaving the merge for the fixer to resolve",
+                            baseBranch, conflicts.size());
+                    }
+                    return conflicts;
+                } catch (IOException | RuntimeException error) {
+                    // A merge that cannot even be attempted must not fail the
+                    // run: the fix is still valuable and the reviewer/merge
+                    // gate reports the conflict separately.
+                    log.warn("Could not attempt the base merge; continuing unmerged: {}",
+                        safe(error));
+                    return List.of();
+                }
+            }
+
+            @Override
+            public void assertConflictsResolved() throws IOException {
+                List<String> unresolved = manager.unmergedPaths();
+                if (!unresolved.isEmpty()) {
+                    throw new IOException("conflict_unresolved: " + unresolved.size()
+                        + " file(s) still have conflict markers: "
+                        + String.join(", ", unresolved));
+                }
             }
         };
     }
