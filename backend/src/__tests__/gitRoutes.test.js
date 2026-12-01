@@ -53,6 +53,11 @@ jest.mock('../services/MergeService', () => ({
   checks: jest.fn(),
   merge: jest.fn(),
 }));
+jest.mock('../services/MergeQueueService', () => ({
+  enabled: jest.fn().mockReturnValue(false),
+  enqueue: jest.fn(),
+  latest: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -66,6 +71,7 @@ const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
+const MergeQueueService = require('../services/MergeQueueService');
 const { ReviewUpdateError, ConflictError } = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
@@ -110,6 +116,9 @@ describe('Generic Git routes', () => {
     Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
     Ticket.findById.mockResolvedValue({ id: 42, projectId: 1 });
     pool.query.mockResolvedValue({ rows: [] });
+    MergeQueueService.enabled.mockReset().mockReturnValue(false);
+    MergeQueueService.enqueue.mockReset();
+    MergeQueueService.latest.mockReset();
   });
 
   it('lists registered providers and their capabilities', async () => {
@@ -564,6 +573,68 @@ describe('Generic Git routes', () => {
       .send({}));
 
     expect(res.statusCode).toBe(403);
+    expect(MergeService.merge).not.toHaveBeenCalled();
+  });
+
+  it('queues a merge when the queue is enabled', async () => {
+    MergeQueueService.enabled.mockReturnValue(true);
+    MergeQueueService.enqueue.mockResolvedValue({
+      created: true,
+      entry: { id: 'entry-1', status: 'queued' },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({ method: 'rebase', priority: 5 }));
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body.data).toMatchObject({
+      queued: true,
+      created: true,
+      entry: { id: 'entry-1' },
+    });
+    expect(MergeService.merge).not.toHaveBeenCalled();
+    expect(MergeQueueService.enqueue).toHaveBeenCalledWith(1, '42', {
+      method: 'rebase',
+      expectedHeadSha: undefined,
+      provider: null,
+      actorId: 'user-1',
+      priority: 5,
+    });
+  });
+
+  it('reads the latest merge-queue entry', async () => {
+    MergeQueueService.latest.mockResolvedValue({
+      id: 'entry-1',
+      status: 'merged',
+      head_sha: 'a'.repeat(40),
+    });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/42/review/merge-queue'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.entry).toMatchObject({ id: 'entry-1', status: 'merged' });
+    expect(MergeQueueService.latest).toHaveBeenCalledWith('42');
+  });
+
+  it('rejects a non-owner merge-queue read', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/42/review/merge-queue'));
+
+    expect(res.statusCode).toBe(403);
+    expect(MergeQueueService.latest).not.toHaveBeenCalled();
+  });
+
+  it('rejects a priority outside the queue range', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({ priority: 1000 }));
+
+    expect(res.statusCode).toBe(400);
+    expect(MergeQueueService.enqueue).not.toHaveBeenCalled();
     expect(MergeService.merge).not.toHaveBeenCalled();
   });
 

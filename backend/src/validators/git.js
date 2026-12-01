@@ -75,6 +75,7 @@ const mergeReviewSchema = Joi.object({
   provider: provider.optional(),
   method: Joi.string().lowercase().valid('squash', 'merge', 'rebase').optional(),
   expectedHeadSha: headSha.optional(),
+  priority: Joi.number().integer().min(-100).max(100).optional(),
 });
 
 // fg-36b2: a repo-relative conflicting path. The report is rendered into a

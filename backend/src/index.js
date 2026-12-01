@@ -194,6 +194,30 @@ if (process.env.NODE_ENV !== 'test') {
     readinessSweepTick();
   }
 
+  // fg-36c2: drain the priority merge queue when enabled. A single worker
+  // processes one due entry per tick; the merge service still holds the
+  // per-project lock and re-checks the approved head/checks.
+  const MergeQueueService = require('./services/MergeQueueService');
+  const mergeQueueMs = MergeQueueService.intervalMs();
+  if (MergeQueueService.enabled() && mergeQueueMs > 0) {
+    let mergeQueueRunning = false;
+    const mergeQueueTick = async () => {
+      if (mergeQueueRunning) return;
+      mergeQueueRunning = true;
+      try {
+        await MergeQueueService.processNext();
+      } catch (err) {
+        logger.error('Merge queue tick failed:', err.message);
+      } finally {
+        mergeQueueRunning = false;
+      }
+    };
+    const mergeQueueInterval = setInterval(mergeQueueTick, mergeQueueMs);
+    mergeQueueInterval.unref();
+    mergeQueueTick();
+    logger.info(`Merge queue enabled (every ${mergeQueueMs / 1000}s)`);
+  }
+
   // Bounded retention for the append-only event store (fg-41 FR5). Retention
   // is the only delete path and opts in to the trigger guard inside the
   // service transaction. Audit events keep a longer window.

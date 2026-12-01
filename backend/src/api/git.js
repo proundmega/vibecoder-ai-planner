@@ -645,7 +645,9 @@ router.get(
  *       provider without a checks API fails closed. `expectedHeadSha` pins the
  *       head and is re-checked under a per-project merge lock. `method`
  *       defaults to `MERGE_METHOD` (`squash`). The merge is audited and the
- *       ticket moves to `done`.
+ *       ticket moves to `done`. When `MERGE_QUEUE_ENABLED=true` the call
+ *       enqueues a priority-ordered entry and returns 202; the worker merges
+ *       it later with the same gate.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -660,6 +662,7 @@ router.get(
  *               method: { type: string, enum: [squash, merge, rebase] }
  *               expectedHeadSha: { type: string, description: Full approved head SHA }
  *               provider: { type: string }
+ *               priority: { type: integer, description: Queue priority (higher first) }
  *     security:
  *       - BearerAuth: []
  *     responses:
@@ -684,6 +687,20 @@ router.get(
  *                     auditRecorded: { type: boolean }
  *                     ticketPhase: { type: string }
  *                     warning: { type: string, nullable: true }
+ *       202:
+ *         description: Queued for the merge worker
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     queued: { type: boolean }
+ *                     created: { type: boolean }
+ *                     entry: { type: object }
  *       400:
  *         description: The ticket has no review request or the body is invalid
  *       403:
@@ -702,6 +719,40 @@ router.post(
   requireAnyPermission('TICKET_STATUS_CHANGE'),
   validate(mergeReviewSchema),
   gitController.mergeReview
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/merge-queue:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the latest merge-queue entry for a ticket
+ *     description: >
+ *       Returns the newest queue entry (queued, merging, merged, failed or
+ *       reverted) with its pinned head, method, attempts and error. A ticket
+ *       that was never queued returns `entry: null`.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Latest queue entry
+ *       404:
+ *         description: Project or ticket not found
+ */
+router.get(
+  '/:ticketId/review/merge-queue',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  gitController.getMergeQueue
 );
 
 /**

@@ -478,7 +478,7 @@ export class GitService {
     }
     /**
      * Merge an approved review
-     * Merges the ticket's review request after human approval. The ticket must be in `human_approval`, the review must be open, and its head must equal the approved `reviewed_sha`. Required checks (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked under a per-project merge lock. `method` defaults to `MERGE_METHOD` (`squash`). The merge is audited and the ticket moves to `done`.
+     * Merges the ticket's review request after human approval. The ticket must be in `human_approval`, the review must be open, and its head must equal the approved `reviewed_sha`. Required checks (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked under a per-project merge lock. `method` defaults to `MERGE_METHOD` (`squash`). The merge is audited and the ticket moves to `done`. When `MERGE_QUEUE_ENABLED=true` the call enqueues a priority-ordered entry and returns 202; the worker merges it later with the same gate.
      *
      * @param ticketId
      * @param requestBody
@@ -494,6 +494,10 @@ export class GitService {
              */
             expectedHeadSha?: string;
             provider?: string;
+            /**
+             * Queue priority (higher first)
+             */
+            priority?: number;
         },
     ): CancelablePromise<{
         success?: boolean;
@@ -524,6 +528,28 @@ export class GitService {
                 409: `Wrong phase, moved head, required checks not green, or the review is not open/mergeable
                 `,
                 502: `The provider failed the merge (rate limit or 5xx)`,
+            },
+        });
+    }
+    /**
+     * Read the latest merge-queue entry for a ticket
+     * Returns the newest queue entry (queued, merging, merged, failed or reverted) with its pinned head, method, attempts and error. A ticket that was never queued returns `entry: null`.
+     *
+     * @param ticketId
+     * @returns any Latest queue entry
+     * @throws ApiError
+     */
+    public static getGitReviewMergeQueue(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{ticketId}/review/merge-queue',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                404: `Project or ticket not found`,
             },
         });
     }

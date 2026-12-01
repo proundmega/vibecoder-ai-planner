@@ -65,7 +65,13 @@ Use one shared `BaseBranchResolver` for PR creation, branch updates and post-mer
 > **fg-36c1 implementation note:** the first slice uses the process-level
 > `MERGE_REQUIRE_CHECKS`/`MERGE_REQUIRED_CHECKS`/`MERGE_METHOD` settings and a
 > per-project advisory lock (stricter than per-repo). Per-project
-> `checks_required` and the priority per-repo queue are D11/D9.
+> `checks_required` is D11.
+>
+> **fg-36c2:** the priority queue is implemented as a `merge_queue` table plus
+> a single global worker that claims one due row at a time
+> (`FOR UPDATE SKIP LOCKED`). A single worker is stricter than per-repo
+> concurrency; `MergeService` still takes the per-project lock and re-checks
+> the approved head/checks at processing time.
 >
 > The audit's `approval` evidence distinguishes the `human_approval`
 > phase-history row (which may be an automated fix escalation) from the actual

@@ -137,6 +137,87 @@ class MergeService {
     return result.rows[0].pr_url || null;
   }
 
+  async ticketRow(ticketId) {
+    const result = await this.pool.query(
+      'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+      [ticketId]
+    );
+    if (result.rows.length === 0) throw new NotFoundError('Ticket not found');
+    return result.rows[0];
+  }
+
+  /**
+   * Shared pre-merge validation used by the synchronous gate and the queue
+   * preflight: approval phase, the ticket's own PR, the approved head and the
+   * caller's pin. Checks and provider mergeability are evaluated later, under
+   * the merge lock, so a queued entry can wait for CI.
+   */
+  assertReviewForMerge(ticket, review, pinnedHead, provider) {
+    if (!ticket) throw new NotFoundError('Ticket not found');
+    if (ticket.phase !== 'human_approval') {
+      const error = new ConflictError(
+        `Ticket must be in human_approval before merging (is ${ticket.phase})`);
+      error.details = { phase: ticket.phase };
+      throw error;
+    }
+    if (!ticket.pr_url) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    if (!ticket.reviewed_sha) {
+      throw new ConflictError('The ticket has no approved review SHA');
+    }
+    if (!review) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    // A provider override must not select a different repository whose PR
+    // happens to share the ticket's review number.
+    if (!sameReviewUrl(review.url, ticket.pr_url)) {
+      const error = new ConflictError(
+        'The selected provider review does not match the ticket PR');
+      error.details = {
+        reason: 'review_pr_mismatch',
+        expectedPrUrl: ticket.pr_url,
+        reviewUrl: review.url || null,
+        provider: review.provider || provider || null,
+      };
+      throw error;
+    }
+
+    // These checks run before the already-merged branch too: a PR merged
+    // outside the gate at a never-approved head must not mark the ticket done.
+    const headSha = normalizeSha(review.headSha);
+    if (!sameSha(ticket.reviewed_sha, headSha)) {
+      const error = new ConflictError(
+        'The review head moved since approval; re-review before merging');
+      error.details = {
+        approvedHeadSha: ticket.reviewed_sha,
+        currentHeadSha: headSha,
+      };
+      throw error;
+    }
+    if (pinnedHead && !sameSha(pinnedHead, headSha)) {
+      const error = new ConflictError(
+        'expectedHeadSha does not match the current review head');
+      error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
+      throw error;
+    }
+    return headSha;
+  }
+
+  /** Preflight a merge (or a queue enqueue) without evaluating checks. */
+  async inspect(projectId, ticketId, {
+    provider = null,
+    expectedHeadSha = null,
+  } = {}) {
+    const pinnedHead = expectedHeadSha
+      ? normalizeSha(expectedHeadSha, 'expected head SHA')
+      : null;
+    const ticket = await this.ticketRow(ticketId);
+    const review = await this.git.getReviewRequest(projectId, ticketId, { provider });
+    const headSha = this.assertReviewForMerge(ticket, review, pinnedHead, provider);
+    return { ticket, review, headSha };
+  }
+
   /**
    * Read-only check view. A provider without a checks API is `unsupported`
    * instead of an error so the caller can show why a merge is blocked.
@@ -281,6 +362,7 @@ class MergeService {
     actorId,
     approval,
     alreadyMerged = false,
+    queueEntryId = null,
   }) {
     if (!this.events || typeof this.events.recordMerge !== 'function') {
       return { recorded: false, error: 'audit service unavailable' };
@@ -305,6 +387,7 @@ class MergeService {
       },
       mergeCommitSha: merged.sha || null,
       approval,
+      queueEntryId: queueEntryId || null,
     };
 
     let lastError = null;
@@ -341,6 +424,7 @@ class MergeService {
     expectedHeadSha = null,
     provider = null,
     actorId = null,
+    queueEntryId = null,
   } = {}) {
     const mergeMethod = this.resolveMethod(method);
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
@@ -365,57 +449,8 @@ class MergeService {
         [ticketId]
       );
       const ticket = ticketResult.rows[0];
-      if (!ticket) throw new NotFoundError('Ticket not found');
-      if (ticket.phase !== 'human_approval') {
-        const error = new ConflictError(
-          `Ticket must be in human_approval before merging (is ${ticket.phase})`);
-        error.details = { phase: ticket.phase };
-        throw error;
-      }
-      if (!ticket.pr_url) {
-        throw new ValidationError('No review request is linked to this ticket');
-      }
-      if (!ticket.reviewed_sha) {
-        throw new ConflictError('The ticket has no approved review SHA');
-      }
-
       review = await this.git.getReviewRequest(projectId, ticketId, { provider });
-      if (!review) {
-        throw new ValidationError('No review request is linked to this ticket');
-      }
-      // A provider override must not select a different repository whose PR
-      // happens to share the ticket's review number.
-      if (!sameReviewUrl(review.url, ticket.pr_url)) {
-        const error = new ConflictError(
-          'The selected provider review does not match the ticket PR');
-        error.details = {
-          reason: 'review_pr_mismatch',
-          expectedPrUrl: ticket.pr_url,
-          reviewUrl: review.url || null,
-          provider: review.provider || provider || null,
-        };
-        throw error;
-      }
-
-      // These checks run before the already-merged branch too: a PR merged
-      // outside the gate at a never-approved head must not mark the ticket
-      // done. The caller can reconcile it only after a matching approval.
-      const headSha = normalizeSha(review.headSha);
-      if (!sameSha(ticket.reviewed_sha, headSha)) {
-        const error = new ConflictError(
-          'The review head moved since approval; re-review before merging');
-        error.details = {
-          approvedHeadSha: ticket.reviewed_sha,
-          currentHeadSha: headSha,
-        };
-        throw error;
-      }
-      if (pinnedHead && !sameSha(pinnedHead, headSha)) {
-        const error = new ConflictError(
-          'expectedHeadSha does not match the current review head');
-        error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
-        throw error;
-      }
+      const headSha = this.assertReviewForMerge(ticket, review, pinnedHead, provider);
 
       const approvalResult = await client.query(
         `SELECT id, actor_type, actor_id, created_at
@@ -510,6 +545,7 @@ class MergeService {
       actorId,
       approval,
       alreadyMerged,
+      queueEntryId,
     });
 
     let ticketPhase = null;

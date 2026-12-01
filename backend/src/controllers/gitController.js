@@ -6,6 +6,7 @@ const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
+const MergeQueueService = require('../services/MergeQueueService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -454,13 +455,39 @@ async function mergeReview(req, res, next) {
       projectId,
       'Only the project owner or a super admin can merge a review'
     );
-    const result = await MergeService.merge(projectId, req.params.ticketId, {
+    const input = {
       method: req.body?.method,
       expectedHeadSha: req.body?.expectedHeadSha,
       provider: requestedProvider(req),
       actorId: req.user?.userId ?? req.user?.id ?? null,
-    });
-    send(res, result);
+      priority: req.body?.priority,
+    };
+    if (MergeQueueService.enabled()) {
+      const queued = await MergeQueueService.enqueue(
+        projectId,
+        req.params.ticketId,
+        input
+      );
+      return send(res, { queued: true, ...queued }, 202);
+    }
+    const result = await MergeService.merge(projectId, req.params.ticketId, input);
+    return send(res, result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getMergeQueue(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read the merge queue',
+      { nodeGrant: true }
+    );
+    const entry = await MergeQueueService.latest(req.params.ticketId);
+    send(res, { entry });
   } catch (error) {
     next(error);
   }
@@ -488,4 +515,5 @@ module.exports = {
   reportReviewConflict,
   getReviewChecks,
   mergeReview,
+  getMergeQueue,
 };
