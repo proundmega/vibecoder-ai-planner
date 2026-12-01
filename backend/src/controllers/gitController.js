@@ -4,6 +4,7 @@ const GitProjectService = require('../services/GitProjectService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
+const ConflictHandoffService = require('../services/ConflictHandoffService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -380,6 +381,36 @@ async function updateReviewBranch(req, res, next) {
   }
 }
 
+async function reportReviewConflict(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can report a review conflict',
+      { nodeGrant: true }
+    );
+    const result = await ConflictHandoffService.report(
+      projectId,
+      req.params.ticketId,
+      {
+        headSha: req.body?.headSha,
+        files: req.body?.files,
+        attemptId: req.body?.attemptId,
+        // Only a node acts as the reviewer; a person keeps the human source,
+        // so FIX_LOOP_MODE=manual still accepts their report.
+        source: req.agent ? 'reviewer' : 'human',
+        provider: requestedProvider(req),
+        actorId: req.runtime?.id ?? req.agent?.id
+          ?? req.user?.userId ?? req.user?.id ?? null,
+      }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getReviewDiff(req, res, next) {
   try {
     const projectId = await projectForTicket(req.params.ticketId);
@@ -412,4 +443,5 @@ module.exports = {
   getReviewDiff,
   getReviewMergeability,
   updateReviewBranch,
+  reportReviewConflict,
 };

@@ -70,6 +70,45 @@ const updateBranchSchema = Joi.object({
   expectedHeadSha: headSha.optional(),
 });
 
+// fg-36b2: a repo-relative conflicting path. The report is rendered into a
+// fix request, so it must stay inside the repository and cannot smuggle
+// instructions: normalise separators first (the classifier does the same),
+// then reject absolute/UNC paths, drive letters, `.`/`..`/empty segments and
+// control characters (a newline would start a new prompt line).
+const conflictPath = Joi.string().trim().min(1).max(400)
+  .custom((value, helpers) => {
+    const normalized = value.replace(/\\/g, '/');
+    // C0/C1 controls, the Unicode line/paragraph separators, and the bidi
+    // embedding/override/isolate controls. Any of them can hide a path
+    // boundary or start a new line in the fixer prompt.
+    if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(normalized)) {
+      return helpers.error('any.invalid');
+    }
+    if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
+      return helpers.error('any.invalid');
+    }
+    const segments = normalized.split('/');
+    if (segments.some((segment) => (
+      segment === '' || segment === '.' || segment === '..'))) {
+      return helpers.error('any.invalid');
+    }
+    return normalized;
+  })
+  .messages({
+    'any.invalid': 'must be a repo-relative path without . or .. segments',
+  });
+
+const conflictReportSchema = Joi.object({
+  provider: provider.optional(),
+  headSha: headSha.optional(),
+  attemptId: Joi.string()
+    .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+    .messages({ 'string.pattern.base': 'must be a review attempt id' })
+    .optional(),
+  files: Joi.array().items(conflictPath).min(1).max(100).required()
+    .messages({ 'array.min': 'at least one conflicting file is required' }),
+});
+
 const reviewRequestSchema = Joi.object({
   provider: provider.optional(),
   description: Joi.string().max(10000).allow('').optional(),
@@ -81,6 +120,7 @@ module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
   updateBranchSchema,
+  conflictReportSchema,
   idPathParam,
   providerPathParam,
   isValidGitRef,
