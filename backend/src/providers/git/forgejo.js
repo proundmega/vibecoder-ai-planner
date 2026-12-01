@@ -1,9 +1,93 @@
 const { ValidationError } = require('../../errors/HttpError');
-const { getCapabilities } = require('./GitProvider');
+const {
+  getCapabilities, webhookHeader, verifyHmacSha256,
+} = require('./GitProvider');
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_PAGES = 50;
 const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
+const PR_OPEN_ACTIONS = new Set([
+  'opened', 'reopened', 'edited', 'synchronized', 'synchronize',
+]);
+const REVIEW_TYPE_DECISIONS = Object.freeze({
+  pull_request_review_approved: 'approved',
+  pull_request_review_rejected: 'changes_requested',
+  pull_request_review_comment: 'commented',
+});
+// X-Forgejo-Event uses coarser names than X-Forgejo-Event-Type. A
+// pull_request_comment event is a comment-only review, but the same value as
+// an event type belongs to issue_comment (a PR conversation comment), which
+// must not be recorded as a review.
+const REVIEW_EVENT_DECISIONS = Object.freeze({
+  ...REVIEW_TYPE_DECISIONS,
+  pull_request_approved: 'approved',
+  pull_request_rejected: 'changes_requested',
+  pull_request_comment: 'commented',
+});
+
+/** Forgejo and Gitea use their own header prefix; accept the sibling too. */
+function webhookHeaderNames(id, suffix) {
+  const primary = id === 'gitea' ? 'x-gitea-' : 'x-forgejo-';
+  const secondary = id === 'gitea' ? 'x-forgejo-' : 'x-gitea-';
+  return [`${primary}${suffix}`, `${secondary}${suffix}`];
+}
+
+function repositoryName(repository) {
+  if (!repository) return null;
+  const owner = repository.owner && repository.owner.login;
+  return repository.full_name || (owner && repository.name
+    ? `${owner}/${repository.name}` : null);
+}
+
+function pullRequestFields(payload) {
+  const pullRequest = payload.pull_request || {};
+  const head = pullRequest.head || {};
+  const base = pullRequest.base || {};
+  const number = Number.isInteger(pullRequest.number)
+    ? pullRequest.number : payload.number;
+  return {
+    eventAt: pullRequest.updated_at || null,
+    repository: repositoryName(payload.repository),
+    number: Number.isInteger(number) ? number : null,
+    url: pullRequest.html_url || null,
+    headBranch: head.ref || null,
+    headSha: head.sha || null,
+    baseBranch: base.ref || null,
+  };
+}
+
+function isDraft(pullRequest) {
+  return Boolean(pullRequest.draft || pullRequest.work_in_progress);
+}
+
+function pullRequestState(sync, action, pullRequest) {
+  if (!pullRequest) return null;
+  if (action === 'closed') return pullRequest.merged ? 'merged' : 'closed';
+  // An edit after close/merge must not reopen the PR state.
+  const state = String(pullRequest.state || '').toLowerCase();
+  if (pullRequest.merged || state === 'closed') return null;
+  if (sync || PR_OPEN_ACTIONS.has(action)) {
+    return isDraft(pullRequest) ? 'draft' : 'open';
+  }
+  return null;
+}
+
+/** Event type first; fall back to review.type/state for older servers. */
+function reviewDecision(eventType, review, eventHeader) {
+  const direct = REVIEW_TYPE_DECISIONS[eventType]
+    || REVIEW_TYPE_DECISIONS[review && review.type]
+    || REVIEW_EVENT_DECISIONS[eventHeader];
+  if (direct) return direct;
+  const type = String((review && review.type) || '').toLowerCase();
+  if (type.includes('approved')) return 'approved';
+  if (type.includes('rejected') || type.includes('request')) return 'changes_requested';
+  if (type.includes('comment')) return 'commented';
+  const state = String((review && review.state) || '').toUpperCase();
+  if (state === 'APPROVED') return 'approved';
+  if (state === 'REQUEST_CHANGES' || state === 'CHANGES_REQUESTED') return 'changes_requested';
+  if (state === 'COMMENT' || state === 'COMMENTED') return 'commented';
+  return null;
+}
 
 function lowerHost(value) {
   return String(value || '').toLowerCase().replace(/\.+$/, '');
@@ -505,6 +589,69 @@ class ForgejoGitProvider {
       throw new ValidationError(`Failed to read review diff: HTTP ${response.status}`);
     }
     return { files: parseDiff(text), prNumber: Number(reviewNumber) };
+  }
+
+  _webhookHeader(headers, suffix) {
+    for (const name of webhookHeaderNames(this.id, suffix)) {
+      const value = webhookHeader(headers, name);
+      if (value != null) return value;
+    }
+    return null;
+  }
+
+  verifyWebhook(headers, rawBody, secret) {
+    return verifyHmacSha256(
+      rawBody,
+      secret,
+      this._webhookHeader(headers, 'signature'),
+      { prefix: '' }
+    );
+  }
+
+  normalizeWebhookEvent(headers, payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const event = String(this._webhookHeader(headers, 'event') || '').toLowerCase();
+    const eventType = String(this._webhookHeader(headers, 'event-type') || '').toLowerCase();
+    const deliveryId = this._webhookHeader(headers, 'delivery');
+
+    // PR conversation comments arrive as issue_comment with the
+    // pull_request_comment event type; they are not reviews.
+    if (event === 'issue_comment') return null;
+
+    if (event === 'pull_request' || event === 'pull_request_sync') {
+      const sync = event === 'pull_request_sync' || eventType === 'pull_request_sync';
+      const state = pullRequestState(sync, payload.action, payload.pull_request);
+      if (!state) return null;
+      const fields = pullRequestFields(payload);
+      return {
+        deliveryId,
+        event: 'pull_request',
+        action: payload.action || null,
+        ...fields,
+        reviewedSha: fields.headSha,
+        state,
+        reviewDecision: null,
+      };
+    }
+
+    const isReview = event.includes('review') || Boolean(REVIEW_TYPE_DECISIONS[eventType])
+      || Boolean(REVIEW_EVENT_DECISIONS[event]);
+    if (!isReview) return null;
+    const review = payload.review || {};
+    const decision = reviewDecision(eventType, review, event);
+    if (!decision) return null;
+    const fields = pullRequestFields(payload);
+    return {
+      deliveryId,
+      event: 'pull_request_review',
+      action: payload.action || eventType || event,
+      ...fields,
+      // Forgejo/Gitea expose the reviewed commit at the top level; review.commit_id
+      // is a different field and must never be used here.
+      reviewedSha: payload.commit_id || null,
+      state: 'review',
+      reviewDecision: decision,
+    };
   }
 }
 

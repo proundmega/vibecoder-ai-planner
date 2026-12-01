@@ -6,9 +6,9 @@ priority: "P2"
 effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
-updated: "2026-11-30"
+updated: "2026-12-01"
 pr: null
-branch: "feat/fg-63-provider-webhooks"
+branch: "feat/fg-63-forgejo-webhooks"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b next | ☐ |
-| Verification results | `03` → Results (B1a: 184/2411 unit, 26/218 integration, contract 39) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2 next | ☐ |
+| Verification results | `03` → Results (B1b: 187/2450 unit, 27/225 integration, contract 39; real Forgejo 9.0.3 webhook smoke) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -59,7 +59,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D6 | Dedicated rate limiting and abuse controls beyond the 1 MiB body cap | self | Security | follow-up | open |
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | follow-up | open |
-| D9 | Real Forgejo/Gitea 9.0.3 fixtures for event names (`pull_request_sync`, `pull_request edited`, `pull_request_review_rejected`/`review.type`) and the top-level `commit_id`; polling remains the fallback | self | Integration | B1b + phase C smoke | open |
+| D9 | Real Forgejo/Gitea 9.0.3 webhook evidence: B1b captured PR open/`edited`-draft/`synchronized`/closed-merged and rejected/approved reviews (`X-Forgejo-Event` is `pull_request_rejected`/`pull_request_approved`, the `review_*` name is the event type, and the top-level `commit_id` is empty, so `reviewedSha` is null and the receiver falls back to `tickets.reviewed_sha`); the phase C end-to-end handoff smoke and the polling fallback remain | self | Integration | phase C smoke | open |
 | D10 | Regenerate the tracked frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form, deferred to keep the A2 lane inside the 8-file/400-line cap | self | Developer experience | with D2 | open |
 
 ## Decisions needed from the user

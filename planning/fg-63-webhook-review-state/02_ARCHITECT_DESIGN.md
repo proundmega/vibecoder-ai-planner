@@ -163,11 +163,11 @@ normalizeWebhookEvent(headers, payload) -> {
 If a provider does not implement the methods, the receiver returns 401
 (`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. The receiver gates on
 `supportsWebhookIngestion` (the flag **and** both methods), not
-`supportsWebhooks` alone: Forgejo/Gitea advertise the flag before B1b adds their
-methods, so the flag by itself would trust an unimplemented provider. `local`
+`supportsWebhooks` alone: a provider can advertise the flag while a method is
+missing or still unimplemented, so the flag by itself would trust it. `local`
 rejects webhooks entirely.
 
-`reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. If a review event lacks it, fall back to `tickets.reviewed_sha` and never to `headSha`; a missing value makes the handoff `ignored` (`missing_review_head`).
+`reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. Forgejo 9.0.3 sends an **empty** top-level `commit_id` even when the review stores one, and omits `review.commit_id`; an empty value is treated as missing, so the receiver falls back to `tickets.reviewed_sha` and never to `headSha`. A missing value makes the handoff `ignored` (`missing_review_head`).
 
 **Delivery-id fallback (A1):** if the provider header is absent, use
 `sha256(rawBody)` as the delivery id and `received_at` as `event_at`. Identical
@@ -186,21 +186,28 @@ residual replay risk.
 | GitHub `pull_request` `closed` without merge | `closed` | `pr_state='closed'` + notification |
 | GitHub `pull_request_review` `submitted` with `changes_requested` | `review` | fix handoff + notification |
 | GitHub `pull_request_review` `submitted` with `approved`/`commented` | `review` | audit only; `pr_state` unchanged |
-| Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync`, `draft=false` | `open` | `pr_state='open'` |
-| Same events/edits with `pull_request.draft`/`work_in_progress=true` (including an `edited` draft toggle) | `draft` | `pr_state='draft'` |
+| Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync` on an open PR, `draft=false` | `open` | `pr_state='open'` |
+| Same events/edits with `pull_request.draft` (or `work_in_progress` on older Gitea/Forgejo servers before `draft`) true (including an `edited` draft toggle) | `draft` | `pr_state='draft'` |
+| Forgejo/Gitea `edited`/`synchronized` with `pull_request.state='closed'` or `merged=true` | ignored | never regress a terminal state (NFR2) |
 | Forgejo/Gitea `pull_request` `closed` (`merged` flag) | `merged`/`closed` | `pr_state` + notification |
-| Forgejo/Gitea `pull_request_review_rejected` or `review.type='rejected'` | `review` | fix handoff + notification (phase C smoke, D9) |
-| Forgejo/Gitea `pull_request_review_approved` / `pull_request_review_comment` or `review.type='approved'`/`'comment'` | `review` | audit only; `pr_state` unchanged |
-| GitLab `Merge Request Hook` `open`/`update`/`reopen`, `draft`/`work_in_progress` false | `open` | `pr_state='open'` |
-| Same actions with `object_attributes.draft`/`work_in_progress` true | `draft` | `pr_state='draft'` |
+| Forgejo/Gitea `issue_comment` with event type `pull_request_comment` (PR conversation comment) | ignored | recorded as `ignored` (`unsupported_event`); no ticket effect |
+| Forgejo/Gitea `X-Forgejo-Event: pull_request_rejected` (event type `pull_request_review_rejected`) or `review.type` rejected | `review` | fix handoff + notification (phase C smoke, D9) |
+| Forgejo/Gitea `X-Forgejo-Event: pull_request_approved` / `pull_request_comment` (event types `pull_request_review_approved`/`_comment`) or `review.type` approved/comment | `review` | audit only; `pr_state` unchanged |
+| GitLab `Merge Request Hook` `open`/`update`/`reopen`, `draft` false (or `work_in_progress` false on older GitLab servers) | `open` | `pr_state='open'` |
+| Same actions with `object_attributes.draft` (or `work_in_progress` on older GitLab servers) true | `draft` | `pr_state='draft'` |
 | GitLab `Merge Request Hook` `merge` | `merged` | `pr_state='merged'` + notification |
 | GitLab `Merge Request Hook` `close` | `closed` | `pr_state='closed'` + notification |
 | GitLab `Merge Request Hook` `approved`/`unapproved` | `review` | audit; `unapproved` is a comment, not a fix request |
 
 State precedence is `merged > closed > draft > open` for a single payload.
-Unknown events/actions are `ignored`, never guessed. The `reviewDecision` is
-separate from `state`, so a changes-requested review on an open PR keeps
-`pr_state` from being overwritten by the review action.
+Unknown events/actions are `ignored`, never guessed. A signature-valid event
+that normalizes to `null` is recorded as `ignored` with
+`error_code='unsupported_event'` (FR8); only a missing/wrong signature or an
+oversized body writes no row, and invalid JSON after verification records
+`failed`. That row uses the provider event header (or `unknown`) as `event` and
+the payload action when present. The `reviewDecision` is separate from `state`,
+so a changes-requested review on an open PR keeps `pr_state` from being
+overwritten by the review action.
 
 ## Repository and ticket binding
 
