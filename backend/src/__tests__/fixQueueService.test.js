@@ -338,13 +338,17 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     claimed_by: RUNTIME_ID,
     attempts: 0,
     lease_live: true,
-  }), ticket = { id: TICKET_ID, phase: 'in_progress', status: 'in_progress' } } = {}) {
+  }), ticket = { id: TICKET_ID, phase: 'in_progress', status: 'in_progress' },
+    runs = [] } = {}) {
     const calls = [];
     const client = {
       query: jest.fn(async (sql, params) => {
         calls.push({ sql, params });
         if (sql.includes('FROM ticket_fix_requests')) {
           return { rows: request ? [request] : [] };
+        }
+        if (sql.includes('FROM harness_runs')) {
+          return { rows: runs };
         }
         if (sql.includes('FROM tickets')) {
           return { rows: ticket ? [ticket] : [] };
@@ -663,6 +667,75 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
       reason: 'no_progress',
       kind: 'verification_unchanged',
       attempts: 2,
+    });
+  });
+
+  it('falls back to the previous failed run fingerprint when the fail call was lost', async () => {
+    const reason = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=0123456789abcdef';
+    const claimedAt = '2026-11-30T10:00:00Z';
+    const { client, calls } = failClient({
+      request: requestRow({
+        state: 'claimed',
+        claimed_by: RUNTIME_ID,
+        attempts: 0,
+        lease_live: true,
+        last_error: null,
+        updated_at: claimedAt,
+      }),
+      runs: [{ attempt: 1, error: reason }],
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: reason,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 1,
+      requeued: false,
+      escalated: true,
+      noProgress: 'verification_unchanged',
+    });
+    const runQuery = calls.find(call => call.sql.includes('FROM harness_runs'));
+    expect(runQuery.params).toEqual([TICKET_ID, REQUEST_ID, claimedAt]);
+  });
+
+  it('prefers a newer recorded error over an older failed run', async () => {
+    process.env.FIX_MAX_ATTEMPTS = '5';
+    const previous = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=aaaaaaaaaaaaaaaa';
+    const current = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=bbbbbbbbbbbbbbbb';
+    const { client } = failClient({
+      request: requestRow({
+        state: 'fixing',
+        claimed_by: RUNTIME_ID,
+        attempts: 2,
+        lease_live: true,
+        last_error: current,
+        updated_at: '2026-11-30T10:00:00Z',
+      }),
+      // Attempt 1's run is older than attempt 2's recorded failure.
+      runs: [{ attempt: 1, error: previous }],
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: current,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 3,
+      requeued: false,
+      escalated: true,
+      noProgress: 'verification_unchanged',
     });
   });
 

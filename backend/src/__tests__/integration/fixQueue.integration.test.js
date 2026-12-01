@@ -775,6 +775,127 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
     }
   });
 
+  test('a lost fail still escalates the same verification fingerprint from the run', async () => {
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const reason = 'fix run failed: verification failed: command npm test '
+        + 'exited 1 digest=0123456789abcdef';
+      // finishRun landed before the fail call; the fail call itself was lost.
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, error, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 $5, NOW() - INTERVAL '6 minutes', NOW() - INTERVAL '5 minutes')`,
+        [fixture.ticketId, owner, SHA, created.request.id, reason]
+      );
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET lease_expires_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [created.request.id]
+      );
+      const reclaimed = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      expect(reclaimed.claimed).toBe(true);
+
+      const failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: reclaimed.request.id,
+        error: reason,
+      });
+      expect(failed).toMatchObject({
+        attempts: 1,
+        escalated: true,
+        noProgress: 'verification_unchanged',
+      });
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('a recorded failure newer than an older run still escalates', async () => {
+    const originalMax = process.env.FIX_MAX_ATTEMPTS;
+    process.env.FIX_MAX_ATTEMPTS = '5';
+    const fixture = await createFixture();
+    try {
+      const created = await FixRequestService.createOrEnsure(
+        fixture.ticketId, { attemptId: fixture.attemptId });
+      const [owner] = fixture.runtimeIds;
+      const err1 = 'fix run failed: verification failed: command npm test '
+        + 'exited 1 digest=aaaaaaaaaaaaaaaa';
+      const err2 = 'fix run failed: verification failed: command npm test '
+        + 'exited 1 digest=bbbbbbbbbbbbbbbb';
+
+      const first = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await global.db.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, branch, base_sha, head_sha, purpose,
+            fix_request_id, attempt, status, error, started_at, finished_at)
+         VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
+                 $5, NOW() - INTERVAL '10 seconds', NOW())`,
+        [fixture.ticketId, owner, SHA, created.request.id, err1]
+      );
+      await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: first.request.id,
+        error: err1,
+        attempt: 1,
+      });
+
+      // Attempt 2's finishRun fails, but fix/fail records err2.
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET next_attempt_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [created.request.id]
+      );
+      const second = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: second.request.id,
+        error: err2,
+        attempt: 2,
+      });
+
+      await global.db.query(
+        `UPDATE ticket_fix_requests
+            SET next_attempt_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [created.request.id]
+      );
+      const third = await FixQueueService.claim(fixture.ticketId, {
+        runtimeId: owner, leaseSeconds: 120,
+      });
+      const failed = await FixQueueService.fail(fixture.ticketId, {
+        runtimeId: owner,
+        requestId: third.request.id,
+        error: err2,
+        attempt: 3,
+      });
+      expect(failed).toMatchObject({
+        attempts: 3,
+        escalated: true,
+        noProgress: 'verification_unchanged',
+      });
+    } finally {
+      if (originalMax === undefined) delete process.env.FIX_MAX_ATTEMPTS;
+      else process.env.FIX_MAX_ATTEMPTS = originalMax;
+      await cleanup(fixture);
+    }
+  });
+
   test('escalates the active request without an explicit request id', async () => {
     const fixture = await createFixture();
     try {
@@ -1212,7 +1333,7 @@ describe('fg-32b1 fix queue and lease (real DB)', () => {
             fix_request_id, attempt, status, error, started_at, finished_at)
          VALUES ($1, $2, 'feat/fix-queue', $3, NULL, 'fix', $4, 1, 'failed',
                  'verification failed',
-                 NOW() - INTERVAL '3 minutes', NOW() - INTERVAL '2 minutes')`,
+                 NOW() - INTERVAL '1 minute', NOW())`,
         [fixture.ticketId, owner, SHA, claimed.request.id]
       );
       const failed = await FixQueueService.fail(fixture.ticketId, {

@@ -66,7 +66,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D17 | Make `fix/fail` idempotent across a same-runtime re-claim by sending the attempt or run id, so a lost response cannot consume a second attempt after the lease is reclaimed | fg-32d2b review | Reliability | new | done (fg-32-d17) |
 | D18 | Derive `ticket_review_attempts.round` server-side (from the ticket's completed attempts) instead of trusting the reviewer-supplied value; the round cap and the idempotent escalation lookup both depend on it | fg-32d1 review | Reliability | fg-31 | open |
 | D19 | Compare the reviewer's structured `ticket_review_attempts.verification` JSONB across rounds (per command/exit), not only the fixer's failure reason fingerprint; a fix that keeps failing the same reviewer command is then caught even when the fixer's own verification text differs | fg-32d1b | Reliability | fg-31 | open |
-| D20 | Persist the last verification fingerprint independently of the `fix/fail` response (for example on the harness run) so a lost failure or a reclaim after restart does not reset the FR10 "identically twice" comparison (D14/D17 cover the surrounding recovery) | fg-32d1b review | Reliability | fg-33 | open |
+| D20 | Persist the last verification fingerprint independently of the `fix/fail` response (for example on the harness run) so a lost failure or a reclaim after restart does not reset the FR10 "identically twice" comparison (D14/D17 cover the surrounding recovery) | fg-32d1b review | Reliability | fg-33 | done (fg-32-d20) |
 
 ## Relationship to fg-54 (planned)
 

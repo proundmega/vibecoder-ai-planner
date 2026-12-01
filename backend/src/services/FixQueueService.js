@@ -198,6 +198,44 @@ function optionalAttempt(value) {
   return parsed;
 }
 
+/**
+ * The failure reason for the attempt before the current claim. `last_error` is
+ * written by the same `fix/fail` transaction, so it is normally authoritative;
+ * a failed fix run that finished before this claim covers the lost-response or
+ * restart case where the call never committed (fg-32-d20). The current attempt's
+ * run finishes after the claim, so it is excluded by the claim timestamp.
+ *
+ * A run only proves a *lost* attempt when its attempt number is above the
+ * recorded `attempts` (the lost call never incremented the count). A run at or
+ * below `attempts` was already covered by `last_error`, which can be newer
+ * (for example when that attempt's `finishRun` failed but `fix/fail` landed),
+ * so the recorded error must win.
+ */
+async function previousFailureReason(client, ticketId, request) {
+  if (request.updated_at == null) {
+    return request.last_error ?? null;
+  }
+  const { rows } = await client.query(
+    `SELECT attempt, error
+       FROM harness_runs
+      WHERE ticket_id = $1
+        AND purpose = 'fix'
+        AND fix_request_id = $2
+        AND status = 'failed'
+        AND finished_at IS NOT NULL
+        AND finished_at < $3
+        AND NULLIF(BTRIM(error), '') IS NOT NULL
+      ORDER BY finished_at DESC
+      LIMIT 1`,
+    [ticketId, request.id, request.updated_at]
+  );
+  const run = rows[0];
+  if (run && Number(run.attempt) > Number(request.attempts || 0)) {
+    return run.error || request.last_error || null;
+  }
+  return request.last_error || (run ? run.error : null);
+}
+
 function leaseValue(value) {
   const raw = value == null ? process.env.FIX_LEASE_TTL_SECONDS : value;
   const parsed = raw == null || raw === '' ? DEFAULT_LEASE_SECONDS : Number(raw);
@@ -580,10 +618,14 @@ class FixQueueService {
     if (attempts < maxAttempts) {
       // FR10: some failures prove another round cannot help. A moved remote
       // (a human push), an empty diff, or the same verification failure twice
-      // escalates now instead of consuming the attempt budget.
+      // escalates now instead of consuming the attempt budget. The previous
+      // fingerprint is normally in last_error; if that failure call was lost
+      // (a restart between finishRun and fix/fail), the failed run row still
+      // carries it, so the comparison survives (fg-32-d20).
+      const previousError = await previousFailureReason(client, ticketId, request);
       const noProgress = FixNoProgressService.failureNoProgress({
         error: message,
-        previousError: request.last_error,
+        previousError,
       });
       if (noProgress) {
         const escalated = await this.escalateTerminal(client, {
