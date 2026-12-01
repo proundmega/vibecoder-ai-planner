@@ -24,7 +24,7 @@ function githubPayload({ action = 'opened', draft = false, merged = false } = {}
   };
 }
 
-function gitlabPayload({ action = 'open', draft = false } = {}) {
+function gitlabPayload({ action = 'open', draft = false, workInProgress = false } = {}) {
   return {
     object_kind: 'merge_request',
     project: { path_with_namespace: 'group/sub/app' },
@@ -33,6 +33,7 @@ function gitlabPayload({ action = 'open', draft = false } = {}) {
       iid: 7,
       url: 'https://gitlab.example.com/group/sub/app/-/merge_requests/7',
       draft,
+      work_in_progress: workInProgress,
       updated_at: '2026-11-30T11:00:00Z',
       source_branch: 'feat/login',
       target_branch: 'master',
@@ -63,12 +64,12 @@ describe('GitHub webhook contract', () => {
       state: 'open', deliveryId: 'delivery-1', reviewedSha: 'head-sha',
     });
     expect(normalize(githubPayload({ draft: true }))).toMatchObject({ state: 'draft' });
-    expect(normalize(githubPayload({ action: 'converted_to_draft', draft: true })))
-      .toMatchObject({ state: 'draft' });
-    expect(normalize(githubPayload({ action: 'synchronize', draft: true })))
-      .toMatchObject({ state: 'draft' });
-    expect(normalize(githubPayload({ action: 'closed', merged: true })))
-      .toMatchObject({ state: 'merged' });
+    expect(normalize(githubPayload({ action: 'converted_to_draft', draft: true }))).toMatchObject({ state: 'draft' });
+    expect(normalize(githubPayload({ action: 'synchronize', draft: true }))).toMatchObject({ state: 'draft' });
+    expect(normalize(githubPayload({ action: 'reopened' }))).toMatchObject({ state: 'open' });
+    expect(normalize(githubPayload({ action: 'ready_for_review' }))).toMatchObject({ state: 'open' });
+    expect(normalize(githubPayload({ action: 'synchronize' }))).toMatchObject({ state: 'open' });
+    expect(normalize(githubPayload({ action: 'closed', merged: true }))).toMatchObject({ state: 'merged' });
     expect(normalize(githubPayload({ action: 'closed' }))).toMatchObject({ state: 'closed' });
     expect(normalize(githubPayload({ action: 'edited' }))).toBeNull();
   });
@@ -78,11 +79,7 @@ describe('GitHub webhook contract', () => {
     const payload = {
       ...githubPayload(),
       action: 'submitted',
-      review: {
-        state: 'changes_requested',
-        commit_id: 'old-sha',
-        submitted_at: '2026-11-30T09:00:00Z',
-      },
+      review: { state: 'changes_requested', commit_id: 'old-sha', submitted_at: '2026-11-30T09:00:00Z' },
     };
     expect(provider.normalizeWebhookEvent(reviewHeaders, payload)).toMatchObject({
       state: 'review',
@@ -111,12 +108,8 @@ describe('GitHub webhook contract', () => {
 });
 
 describe('GitLab webhook contract', () => {
-  const provider = gitlab.createProvider({
-    baseUrl: 'https://gitlab.example.com', credential: 'token',
-  });
-  const headers = {
-    'x-gitlab-event': 'Merge Request Hook', 'x-gitlab-event-uuid': 'gitlab-1',
-  };
+  const provider = gitlab.createProvider({ baseUrl: 'https://gitlab.example.com', credential: 'token' });
+  const headers = { 'x-gitlab-event': 'Merge Request Hook', 'x-gitlab-event-uuid': 'gitlab-1' };
 
   it('verifies the shared token', () => {
     expect(provider.verifyWebhook({ 'x-gitlab-token': 'token' }, '', 'token')).toBe(true);
@@ -128,17 +121,16 @@ describe('GitLab webhook contract', () => {
   it('maps merge request actions, drafts and the review commit', () => {
     const normalize = payload => provider.normalizeWebhookEvent(headers, payload);
     expect(normalize(gitlabPayload())).toMatchObject({
-      state: 'open',
-      repository: 'group/sub/app',
-      number: 7,
-      reviewedSha: 'reviewed-sha',
-      deliveryId: 'gitlab-1',
+      state: 'open', repository: 'group/sub/app', number: 7, reviewedSha: 'reviewed-sha', deliveryId: 'gitlab-1',
     });
-    expect(normalize(gitlabPayload({ action: 'update', draft: true })))
-      .toMatchObject({ state: 'draft' });
-    expect(normalize(gitlabPayload({ action: 'reopen', draft: true })))
-      .toMatchObject({ state: 'draft' });
+    expect(normalize(gitlabPayload({ action: 'update', draft: true }))).toMatchObject({ state: 'draft' });
+    expect(normalize(gitlabPayload({ action: 'update', workInProgress: true }))).toMatchObject({ state: 'draft' });
+    expect(normalize(gitlabPayload({ action: 'reopen', draft: true }))).toMatchObject({ state: 'draft' });
     expect(normalize(gitlabPayload({ action: 'update' }))).toMatchObject({ state: 'open' });
+    const fallback = gitlabPayload({ action: 'update' });
+    fallback.object_attributes.last_commit = {};
+    fallback.merge_request = { last_commit: { id: 'mr-sha' } };
+    expect(normalize(fallback)).toMatchObject({ reviewedSha: 'mr-sha' });
     expect(normalize(gitlabPayload({ action: 'merge' }))).toMatchObject({ state: 'merged' });
     expect(normalize(gitlabPayload({ action: 'close' }))).toMatchObject({ state: 'closed' });
   });
@@ -164,8 +156,9 @@ describe('webhook ingestion gate', () => {
       baseUrl: 'https://gitlab.example.com', credential: 'token',
     }))).toBe(true);
     expect(contract.getCapabilities('local').supportsWebhooks).toBe(false);
-    expect(contract.supportsWebhookIngestion({ capabilities: { supportsWebhooks: true } }))
-      .toBe(false);
+    const partial = { capabilities: { supportsWebhooks: true }, verifyWebhook() {} };
+    expect(contract.supportsWebhookIngestion(partial)).toBe(false);
+    expect(contract.supportsWebhookIngestion({ ...partial, normalizeWebhookEvent() {} })).toBe(true);
     expect(contract.supportsWebhookIngestion({
       capabilities: { supportsWebhooks: false },
       verifyWebhook() {},

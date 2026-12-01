@@ -161,8 +161,11 @@ normalizeWebhookEvent(headers, payload) -> {
 | GitLab | `X-Gitlab-Token` constant-time equality (no HMAC) | `X-Gitlab-Event-UUID` | `X-Gitlab-Event` |
 
 If a provider does not implement the methods, the receiver returns 401
-(`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. `local` rejects
-webhooks entirely.
+(`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. The receiver gates on
+`supportsWebhookIngestion` (the flag **and** both methods), not
+`supportsWebhooks` alone: Forgejo/Gitea advertise the flag before B1b adds their
+methods, so the flag by itself would trust an unimplemented provider. `local`
+rejects webhooks entirely.
 
 `reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. If a review event lacks it, fall back to `tickets.reviewed_sha` and never to `headSha`; a missing value makes the handoff `ignored` (`missing_review_head`).
 

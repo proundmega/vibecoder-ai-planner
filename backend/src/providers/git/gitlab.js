@@ -34,16 +34,15 @@ function mergeRequestState(action, attributes) {
 
 function mergeRequestFields(payload) {
   const attributes = payload.object_attributes || {};
-  const lastCommit = attributes.last_commit
-    || (payload.merge_request && payload.merge_request.last_commit)
-    || {};
   return {
     eventAt: attributes.updated_at || null,
     repository: webhookRepositoryName(payload),
     number: Number.isInteger(attributes.iid) ? attributes.iid : null,
     url: attributes.url || null,
     headBranch: attributes.source_branch || null,
-    headSha: lastCommit.id || null,
+    headSha: attributes.last_commit?.id
+      || payload.merge_request?.last_commit?.id
+      || null,
     baseBranch: attributes.target_branch || null,
   };
 }
