@@ -278,6 +278,32 @@ class FixWorkerTest {
     }
 
     @Test
+    void requeuesWhenTheSandboxCannotBeOpened() throws Exception {
+        due(entry());
+        FixWorker failing = worker(
+            () -> null,
+            (Path repoDir) -> { throw new IOException("docker daemon down"); });
+
+        assertEquals(1, failing.pollOnce());
+
+        verify(api).failFix(eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("docker daemon down"), eq(1));
+    }
+
+    @Test
+    void requeuesWhenTheAttemptCannotStartAfterTheClaim() throws Exception {
+        due(entry());
+        doThrow(new IllegalStateException("workspace root is not writable"))
+            .when(workspace).setWorkspaceKey("42");
+
+        assertEquals(0, worker().pollOnce());
+
+        verify(api).failFix(eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("could not start"), eq(1));
+        verify(workspace).cleanup();
+    }
+
+    @Test
     void publishesAFixThroughTheProductionAdapters() throws Exception {
         due(entry());
 

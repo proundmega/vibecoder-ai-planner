@@ -363,9 +363,12 @@ it, and runs `FixTicketProcessor` with the production adapters:
   repository, a profile whose sandbox cannot be prepared against the planned
   workspace, or mTLS material that cannot be fetched, applied or matched to the
   declared hosts skips the cycle before the request is claimed (fg-32-d12/d15). The
-  per-lockfile cache generation is only prepared after clone, so an
-  environment-open failure at that point remains a runtime failure until
-  fg-32d2 adds release/requeue (D16);
+  per-lockfile cache generation is only prepared after clone. An environment-open
+  failure at that point is reported as a failed attempt, so `fix/fail` requeues
+  with backoff and the retry budget stays bounded; a setup failure before the
+  processor starts also now requeues instead of holding the claim until the lease
+  expires (fg-32-d16). The attempt is not refunded, so a repeatedly broken sandbox
+  escalates at the round cap instead of looping forever;
 - `Harness` → sandbox + `SandboxBashBridge`, profile setup install, then one
   OpenCode session through `HarnessPromptRunner` (shared with the reviewer);
   the environment is opened before the prompt because the fix session edits

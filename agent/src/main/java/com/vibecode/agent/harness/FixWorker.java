@@ -425,6 +425,12 @@ public final class FixWorker {
             return true;
         } catch (RuntimeException error) {
             log.warn("Fix attempt for ticket {} could not run: {}", ticketId, safe(error));
+            // The claim is already ours. A failure before the processor runs
+            // (workspace setup, sandbox preparation) must return the request to
+            // the queue instead of holding it until the lease expires
+            // (fg-32-d16). fail() is idempotent via the attempt (fg-32-d17).
+            fail(ticketId, requestId,
+                "fix attempt could not start: " + safe(error), attempt);
             return false;
         } finally {
             closeEnvironment(environment[0]);
