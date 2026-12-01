@@ -29,8 +29,8 @@ B2 was split after the full receiver (service, route, binding and tests)
 crossed 400 lines: B2a is the service core, B2b the HTTP route plus repository/ticket binding
 and B2c the deferred hardening. B2b grew past the 8-file/400-line lane because it now carries the
 receiver route, the transaction/ordering fix, the indexed lookup migration and a real-provider
-composition suite; the reviewer accepted the split plan, and `stale-received` (D11) plus the env
-docs moved from B2c into B2b with the crash-recovery fix. FR6/FR7 stay deferred to phase C;
+composition suite requested in review; `stale-received` (D11) and the env docs moved from B2c into
+B2b with the crash-recovery fix. FR6/FR7 stay deferred to phase C;
 A1/A2/B1a/B1b/B2a/B2b/B2c ship the `pr_state` path and audit only.
 
 ## Per-file changes
