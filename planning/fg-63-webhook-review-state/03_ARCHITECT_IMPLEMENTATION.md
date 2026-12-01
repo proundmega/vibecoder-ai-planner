@@ -17,7 +17,7 @@ verification; B2 adds the receiver; C adds the fix handoff and notifications.
 | A1 | Migration 069, secret storage/service and migration/service tests | 6 | ~285 | Secret service stores/reads metadata for two providers; no HTTP routes yet |
 | A2 | `:provider` rotate/read routes, controller/validator, route and per-provider service tests, OpenAPI spec | 6 | ~395 | Owner rotates/reads metadata over HTTP; no receiver yet |
 | B1a | Contract + GitHub/GitLab verification/normalization and fixtures | 5 | ~400 | GitHub/GitLab signatures and draft mapping are unit-tested |
-| B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~200 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
+| B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~312 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
 | B2 | Raw-body mount, receiver route/controller, delivery service (`supportsWebhookIngestion` gate), `GIT_WEBHOOKS_ENABLED`/`GIT_WEBHOOK_BASE_URL` env docs | 8 | ~380 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
@@ -115,3 +115,5 @@ documented.
 | 2026-11-29 | `a7cd99f` | Backend unit 180 suites / 2306 tests; integration 26 suites / 214 tests (1 skipped); lint 0 errors | A1: migration 069, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
 | 2026-11-30 | `5ce835a5` | Backend unit 182 suites / 2374 tests; integration 26 suites / 218 tests (1 skipped); contract 39 | A2: `:provider` rotate/read routes, owner/super-admin gate, hermetic base-URL tests, service-level per-provider storage, member/project-admin refusal, regenerated OpenAPI spec. |
 | 2026-11-30 | `c42a09cc` | Backend unit 184 suites / 2411 tests; integration 26 suites / 218 tests (1 skipped); contract 39; lint 0 errors | B1a: optional webhook contract (`supportsWebhooks`, `supportsWebhookIngestion`, shared HMAC/token helpers); GitHub `X-Hub-Signature-256` and GitLab `X-Gitlab-Token` verification; GitHub/GitLab draft, merge/close and review normalization with `review.commit_id`/last commit as `reviewedSha`; secret rotation gates on `supportsWebhooks`. |
+
+| 2026-12-01 | `ae2dce91` | Backend unit 185 suites / 2418 tests; integration 26 suites / 218 tests (1 skipped); contract 39; lint 0 errors; real Forgejo 9.0.3 webhook smoke | B1b: Forgejo/Gitea signature verification and normalization for open/draft/edit/sync/merge/close and rejected/approved/comment reviews. Real 9.0.3 payloads confirmed `X-Forgejo-Event: pull_request_rejected`/`pull_request_approved`, event types, `pull_request` + `edited` draft, `pull_request` + `event-type: pull_request_sync`, and an empty top-level `commit_id` on reviews (receiver falls back to `tickets.reviewed_sha`). |
