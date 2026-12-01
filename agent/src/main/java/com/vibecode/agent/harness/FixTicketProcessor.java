@@ -135,6 +135,7 @@ public final class FixTicketProcessor {
             Instant deadline = clock.instant().plus(budget);
 
             workspace.checkout(claim.branch(), claim.reviewedSha());
+            List<String> conflictFiles = workspace.prepareConflicts();
 
             String prompt = prompts.buildFix(new PromptBuilder.FixContext(
                 ticket,
@@ -146,13 +147,19 @@ public final class FixTicketProcessor {
                 claim.feedback(),
                 claim.previousVerification(),
                 claim.previousDiffSummary(),
-                claim.verificationCommands()
+                claim.verificationCommands(),
+                conflictFiles
             ), sandboxedBash, egressAllowlist);
 
             if (expired(deadline)) {
                 return failRun(runId, "fix_timeout before prompting", elapsed(startedAt));
             }
-            harness.fix(workspace.root(), sessionTitle(ticket, claim), prompt);
+            // A conflicted tree is not installable (a conflicted lockfile makes
+            // npm ci fail before the model can regenerate it), so the pre-prompt
+            // install is skipped; verify() reinstalls after the resolution.
+            harness.fix(workspace.root(), sessionTitle(ticket, claim), prompt,
+                !conflictFiles.isEmpty());
+            workspace.assertConflictsResolved();
 
             if (!journal.renew()) {
                 return failRun(runId, "fix_lease_lost before verification", elapsed(startedAt));
@@ -360,11 +367,43 @@ public final class FixTicketProcessor {
         Path root();
 
         void checkout(String branch, String reviewedSha) throws IOException;
+
+        /**
+         * fg-36b2b: merge the base branch and return the conflicting paths
+         * (empty when the merge is clean). A non-empty result leaves the
+         * conflict markers in the workspace for the fixer to resolve.
+         */
+        default List<String> prepareConflicts() throws IOException {
+            return List.of();
+        }
+
+        /**
+         * fg-36b2b: refuse to verify or publish while a conflicted file still
+         * contains conflict markers. A resolved-but-unstaged worktree is fine:
+         * the supervisor stages the worktree itself.
+         */
+        default void assertConflictsResolved() throws IOException {
+        }
     }
 
     @FunctionalInterface
     public interface Harness {
         void fix(Path workspace, String sessionTitle, String prompt) throws IOException;
+
+        /**
+         * fg-36b2b: run the model on a workspace that may have an unresolved
+         * base merge. {@code skipInstall} suppresses the pre-prompt dependency
+         * install, which cannot succeed on a conflicted tree. The default keeps
+         * existing harnesses (and tests) source-compatible.
+         */
+        default void fix(
+            Path workspace,
+            String sessionTitle,
+            String prompt,
+            boolean skipInstall
+        ) throws IOException {
+            fix(workspace, sessionTitle, prompt);
+        }
     }
 
     @FunctionalInterface
