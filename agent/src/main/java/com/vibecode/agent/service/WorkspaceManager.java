@@ -79,6 +79,8 @@ public class WorkspaceManager {
      * A larger blob is rejected instead of being truncated (fail closed).
      */
     private static final int MAX_GUARDED_BLOB_BYTES = 8 * 1024 * 1024;
+    /** A base fetch/merge that exceeds this bounds a hung remote (fg-36b2b). */
+    private static final Duration DEFAULT_MERGE_TIMEOUT = Duration.ofMinutes(10);
     private static final Pattern WORKSPACE_DIR_PATTERN =
         Pattern.compile("^[0-9a-f]{8}-.+");
     /**
@@ -116,6 +118,14 @@ public class WorkspaceManager {
     private Path sshKeyTempFile;
     private String trustedGitConfig;
     private String baseCommit;
+    /**
+     * fg-36b2b: the base-branch head merged into the fix branch. It is the
+     * second parent of the published commit and the diff/guard base, so the
+     * base's own changes are not counted against the fixer.
+     */
+    private String mergeParent;
+    /** fg-36b2b: paths git reported as conflicted by the base merge. */
+    private List<String> mergeConflictPaths = List.of();
     /** Base committer identity; per-runtime publishes suffix the runtime id. */
     static final String AGENT_COMMIT_EMAIL = "agent@vibecode.ai";
     /** Per-runtime ownership trailers (fg-32-d13). Attempt is audit metadata. */
@@ -678,9 +688,33 @@ public class WorkspaceManager {
         // index cannot change what is committed.
         runGit("config", "user.email", commitEmail());
         runGit("config", "user.name", "Vibecode Agent");
-        return runGitWithIndex(
-            "commit-tree", guardedTree, "-p", baseCommitOrHead(),
-            "-m", messageWithOwner(message)).strip();
+        if (!mergeConflictPaths.isEmpty()) {
+            List<String> unresolved = conflictMarkersInGuardedTree();
+            if (!unresolved.isEmpty()) {
+                throw new IOException("conflict_unresolved: " + unresolved.size()
+                    + " file(s) still contain conflict markers: "
+                    + String.join(", ", unresolved));
+            }
+        }
+        List<String> args = new ArrayList<>(List.of(
+            "commit-tree", guardedTree, "-p", baseCommitOrHead()));
+        if (mergeParent != null && !mergeParent.isBlank()) {
+            // A real merge commit: the first parent stays the reviewed SHA so
+            // the fast-forward check still passes, and the base head is the
+            // second parent so the branch contains the base history.
+            args.add("-p");
+            args.add(mergeParent);
+        }
+        args.add("-m");
+        args.add(messageWithOwner(message));
+        String commit = runGitWithIndex(args.toArray(String[]::new)).strip();
+        if (mergeParent != null && !mergeParent.isBlank()) {
+            // The tree is committed; drop the in-progress merge metadata so a
+            // later operation in this workspace cannot resume it.
+            deleteMergeStateFiles();
+            clearConflictState();
+        }
+        return commit;
     }
 
     private String commitAndPushInternal(
@@ -933,6 +967,238 @@ public class WorkspaceManager {
     }
 
     /**
+     * fg-36b2b: merge the base branch into the checked-out fix branch when the
+     * two conflict.
+     *
+     * <p>The merge is attempted with {@code --no-ff --no-commit}. A clean merge
+     * (or an already up-to-date branch) is aborted so the fixer starts from the
+     * reviewed tree; a conflicting merge is left in progress so the fixer can
+     * resolve the markers with both sides in front of it. The returned paths
+     * are the conflicting ones (empty when nothing conflicts). The merged base
+     * head becomes the second parent of the published commit and the diff and
+     * guard base.</p>
+     *
+     * <p>A merge that fails without conflicts (dirty tree, unrelated
+     * histories) is aborted and reported, never left half-applied.</p>
+     */
+    public List<String> mergeBaseForConflicts(String baseBranch) throws IOException {
+        return mergeBaseForConflicts(baseBranch, DEFAULT_MERGE_TIMEOUT);
+    }
+
+    public List<String> mergeBaseForConflicts(String baseBranch, Duration timeout)
+        throws IOException {
+        String base = validateBranch(baseBranch);
+        if (dryRun || !hasGitWorkspace()) {
+            return List.of();
+        }
+        Duration bounded = timeout == null || timeout.isZero() || timeout.isNegative()
+            ? DEFAULT_MERGE_TIMEOUT
+            : timeout;
+        hardenGitRepository();
+        // A merge needs a committer identity even with --no-commit (git
+        // prepares the commit object), and the image has no global config.
+        runGit("config", "user.email", commitEmail());
+        runGit("config", "user.name", "Vibecode Agent");
+        clearConflictState();
+        List<String> conflicts = new ArrayList<>();
+        try {
+            runWithCredentials(() -> {
+                runGitAtWithTimeout(
+                    repoDir, Map.of(), bounded,
+                    "fetch", "--no-tags", "origin",
+                    "+refs/heads/" + base + ":" + FETCHED_REF_PREFIX + base);
+                String baseHead = runGitCommand(
+                    "rev-parse", "--verify", FETCHED_REF_PREFIX + base).trim();
+                int exit = runGitStatusAtWithTimeout(
+                    repoDir, bounded,
+                    "merge", "--no-ff", "--no-commit", FETCHED_REF_PREFIX + base);
+                if (exit == 0) {
+                    // Nothing conflicts: leave the reviewed tree untouched.
+                    abortMergeQuietly();
+                    return;
+                }
+                List<String> paths = unmergedPaths();
+                if (paths.isEmpty()) {
+                    // Not a content conflict (dirty tree, unrelated histories,
+                    // a merge hook): clear the state and fail closed instead of
+                    // pretending the base merged.
+                    abortMergeQuietly();
+                    throw new IOException(
+                        "base_merge_failed: merging " + base
+                            + " failed without conflicts");
+                }
+                this.mergeParent = baseHead;
+                this.mergeConflictPaths = List.copyOf(paths);
+                conflicts.addAll(paths);
+            });
+        } catch (IOException | RuntimeException error) {
+            abortMergeQuietly();
+            clearConflictState();
+            throw error;
+        }
+        return List.copyOf(conflicts);
+    }
+
+    /** The paths git reports as unmerged (conflict markers in the index). */
+    public List<String> unmergedPaths() throws IOException {
+        if (!hasGitWorkspace()) {
+            return List.of();
+        }
+        // -z keeps paths raw: the default quoting would hide a newline or
+        // non-ASCII path from the marker scan (and could be forged).
+        String output = runGitCommand("diff", "--name-only", "-z", "--diff-filter=U");
+        List<String> paths = new ArrayList<>();
+        for (String path : output.split("\u0000", -1)) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        return List.copyOf(paths);
+    }
+
+    /**
+     * fg-36b2b: true when a base merge is still in progress (the fixer has not
+     * published it yet). The pre-prompt dependency install is skipped in this
+     * state because a conflicted lockfile is not installable.
+     */
+    public boolean hasPendingMerge() {
+        return hasGitWorkspace()
+            && Files.exists(mergeStatePath("MERGE_HEAD"), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * fg-36b2b: conflicting paths whose worktree file still contains conflict
+     * markers. The index alone is not evidence: an unstaged resolution is
+     * valid (the supervisor stages the worktree), while a staged marker is not.
+     */
+    public List<String> conflictMarkerPaths() throws IOException {
+        if (!hasGitWorkspace() || mergeConflictPaths.isEmpty()) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String path : mergeConflictPaths) {
+            Path file = repoDir.resolve(path).normalize();
+            if (!file.startsWith(repoDir)
+                    || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            if (fileHasConflictMarkers(file)) {
+                found.add(path);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /** Scan the guarded tree for markers in the files the base merge conflicted. */
+    private List<String> conflictMarkersInGuardedTree() throws IOException {
+        if (guardedTree == null || mergeConflictPaths.isEmpty()) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (String path : mergeConflictPaths) {
+            if (blobHasConflictMarkers(guardedTree, path)) {
+                found.add(path);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    private static boolean fileHasConflictMarkers(Path file) throws IOException {
+        // ISO-8859-1 maps every byte to one char, so arbitrary binary content
+        // cannot raise a decoder exception and ASCII markers always match.
+        try (java.io.BufferedReader reader = Files.newBufferedReader(
+                file, StandardCharsets.ISO_8859_1)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (isConflictMarker(line)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean blobHasConflictMarkers(String tree, String path) throws IOException {
+        Process process = startGit(repoDir, Map.of(),
+            "cat-file", "blob", tree + ":" + path);
+        boolean found = false;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(
+                    process.getInputStream(), StandardCharsets.ISO_8859_1))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (isConflictMarker(line)) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found) {
+            process.destroyForcibly();
+            waitFor(process);
+            return true;
+        }
+        // A non-zero exit means the path is not in the tree (deleted by the
+        // resolution), so there is nothing to scan.
+        waitFor(process);
+        return false;
+    }
+
+    /**
+     * A git conflict marker is a line starting with seven or more of
+     * {@code <}, {@code >} or {@code |} followed by a space. Checking the outer
+     * markers (not the {@code =======} separator, which is valid Markdown) is
+     * enough to detect an unresolved conflict without flagging normal files.
+     */
+    private static boolean isConflictMarker(String line) {
+        if (line == null || line.length() < 8) {
+            return false;
+        }
+        char first = line.charAt(0);
+        if (first != '<' && first != '>' && first != '|') {
+            return false;
+        }
+        int run = 1;
+        while (run < line.length() && line.charAt(run) == first) {
+            run++;
+        }
+        return run >= 7 && run < line.length() && line.charAt(run) == ' ';
+    }
+
+    private void abortMergeQuietly() {
+        if (!hasGitWorkspace()) {
+            return;
+        }
+        if (Files.exists(mergeStatePath("MERGE_HEAD"), LinkOption.NOFOLLOW_LINKS)) {
+            runGitCommandAllowFailure("merge", "--abort");
+        }
+        deleteMergeStateFiles();
+    }
+
+    private Path mergeStatePath(String name) {
+        return repoDir.resolve(".git").resolve(name);
+    }
+
+    private void deleteMergeStateFiles() {
+        if (!hasGitWorkspace()) {
+            return;
+        }
+        for (String name : List.of(
+                "MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "AUTO_MERGE")) {
+            try {
+                Files.deleteIfExists(mergeStatePath(name));
+            } catch (IOException e) {
+                log.debug("Could not remove merge state {}: {}", name, e.getMessage());
+            }
+        }
+    }
+
+    private void clearConflictState() {
+        mergeParent = null;
+        mergeConflictPaths = List.of();
+    }
+
+    /**
      * Publish a fix commit with fast-forward semantics only (fg-32c1).
      *
      * <p>The remote branch must still point at {@code reviewedSha} and
@@ -951,53 +1217,6 @@ public class WorkspaceManager {
      * @return the full commit object id that was published; in dry-run, the
      *     resolved id when a workspace exists, otherwise the supplied value
      */
-    /**
-     * fg-36b2b: merge the base branch into the checked-out fix branch when the
-     * two conflict.
-     *
-     * <p>The merge is attempted with {@code --no-ff --no-commit}. A clean merge
-     * (or an already up-to-date branch) is aborted so the fixer starts from the
-     * reviewed tree; a conflicting merge is left in progress so the fixer can
-     * resolve the markers with both sides in front of it. The returned paths
-     * are the unmerged ones (empty when nothing conflicts).</p>
-     */
-    public List<String> mergeBaseForConflicts(String baseBranch) throws IOException {
-        String base = validateBranch(baseBranch);
-        if (dryRun || !hasGitWorkspace()) {
-            return List.of();
-        }
-        hardenGitRepository();
-        // A merge needs a committer identity even with --no-commit (git
-        // prepares the commit object), and the image has no global config.
-        runGit("config", "user.email", commitEmail());
-        runGit("config", "user.name", "Vibecode Agent");
-        List<String> conflicts = new ArrayList<>();
-        runWithCredentials(() -> {
-            fetchRemoteBranch(base);
-            int exit = runGitStatus(
-                "merge", "--no-ff", "--no-commit", FETCHED_REF_PREFIX + base);
-            if (exit == 0) {
-                // Nothing conflicts: leave the reviewed tree untouched.
-                runGitCommandAllowFailure("merge", "--abort");
-                return;
-            }
-            conflicts.addAll(unmergedPaths());
-        });
-        return List.copyOf(conflicts);
-    }
-
-    /** The paths git reports as unmerged (conflict markers in the index). */
-    public List<String> unmergedPaths() throws IOException {
-        if (!hasGitWorkspace()) {
-            return List.of();
-        }
-        String output = runGitCommand("diff", "--name-only", "--diff-filter=U");
-        return output.lines()
-            .map(String::strip)
-            .filter(line -> !line.isEmpty())
-            .toList();
-    }
-
     public String publishFastForward(
         String commitSha,
         String branchName,
@@ -1126,6 +1345,59 @@ public class WorkspaceManager {
                 "git " + redact(String.join(" ", args)) + " failed: " + redact(output));
         }
         return exitCode;
+    }
+
+    /**
+     * Like {@link #runGitStatus(String...)} but bounded, for the base merge:
+     * exit 1 is a verdict (conflict), anything above 1 is a failure.
+     */
+    private int runGitStatusAtWithTimeout(
+        Path directory,
+        Duration timeout,
+        String... args
+    ) throws IOException {
+        Process process = startGit(directory, Map.of(), args);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Thread reader = new Thread(() -> {
+            try (InputStream input = process.getInputStream()) {
+                input.transferTo(output);
+            } catch (IOException ignored) {
+                // The exit code below carries the failure.
+            }
+        }, "git-merge-output");
+        reader.setDaemon(true);
+        reader.start();
+        boolean finished;
+        try {
+            finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            ProcessGroup.kill(process);
+            throw new IOException("Git command interrupted", e);
+        }
+        if (!finished) {
+            ProcessGroup.kill(process);
+            process.destroyForcibly();
+            try {
+                reader.join(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("git " + redact(String.join(" ", args))
+                + " timed out after " + timeout.toSeconds() + "s");
+        }
+        try {
+            reader.join(5_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Git output reader interrupted", e);
+        }
+        int exit = process.exitValue();
+        if (exit > 1) {
+            throw new IOException("git " + redact(String.join(" ", args))
+                + " failed: " + redact(output.toString(StandardCharsets.UTF_8)));
+        }
+        return exit;
     }
 
     private void verifyPublished(String branch, String commit) throws IOException {
@@ -1296,7 +1568,7 @@ public class WorkspaceManager {
         }
         hardenGitRepository();
         discardStaged();
-        String base = baseCommitOrHead();
+        String base = diffBase();
 
         // The object store is agent-writable. Verify integrity and ignore
         // replacement refs before reading the base tree. HARNESS_FSCK=false/0
@@ -1331,7 +1603,7 @@ public class WorkspaceManager {
         if (supervisorIndex == null || guardedTree == null) {
             throw new IOException("No guarded tree is staged");
         }
-        String base = baseCommitOrHead();
+        String base = diffBase();
         String changed = new String(
             runGitBytes(
                 MAX_GUARDED_BLOB_BYTES,
@@ -2311,6 +2583,17 @@ public class WorkspaceManager {
             return baseCommit;
         }
         return runGitCommand("rev-parse", "HEAD");
+    }
+
+    /**
+     * The base for the publishing guard and the diff summary. After a conflict
+     * merge the fix-only diff is against the merged base head; otherwise it is
+     * the reviewed SHA.
+     */
+    private String diffBase() throws IOException {
+        return mergeParent != null && !mergeParent.isBlank()
+            ? mergeParent
+            : baseCommitOrHead();
     }
 
     private String remoteBranchSha(String remote, String branchName) throws IOException {

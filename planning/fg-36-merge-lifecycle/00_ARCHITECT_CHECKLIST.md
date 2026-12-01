@@ -34,7 +34,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D2 | Fixer round for conflicts | fg-32 | Agent | fg-32 follow-up | open |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
 | D4 | Merge queue audit events | fg-41 | Observability | DONE/fg-41-harness-observability | open |
-| D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer merges the base and pushes the merge commit fast-forward; no provider update API needed | done |
+| D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer creates a real merge commit (first parent reviewed SHA, second parent base head) and pushes it fast-forward; no provider update API needed | done |
 | D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | fg-36c (retry the unchanged state instead of trusting the first re-read) | open |
 | D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | fg-36c or later (project members) | open |
 | D8 | Deterministic supervisor-side lockfile regeneration | fg-36b | Agent | fg-36b2b follow-up: the fixer is instructed to run the package manager; the supervisor does not run it itself | open |

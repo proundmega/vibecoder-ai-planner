@@ -178,6 +178,104 @@ class FixTicketProcessorTest {
         assertFalse(events.contains("publish"), events.toString());
     }
 
+    @Test
+    void skipsThePrePromptInstallOnlyWhenTheBaseMergeConflicted() {
+        List<Boolean> skipped = new ArrayList<>();
+        FixTicketProcessor.Harness harness = new FixTicketProcessor.Harness() {
+            @Override
+            public void fix(Path workspace, String sessionTitle, String prompt) {
+                skipped.add(false);
+            }
+
+            @Override
+            public void fix(
+                Path workspace,
+                String sessionTitle,
+                String prompt,
+                boolean skipInstall
+            ) {
+                skipped.add(skipInstall);
+            }
+        };
+        List<String> conflicts = List.of("src/app.js");
+        FixTicketProcessor processor = new FixTicketProcessor(
+            new FixTicketProcessor.Workspace() {
+                @Override
+                public Path root() {
+                    return Path.of("/tmp/fix-workspace");
+                }
+
+                @Override
+                public void checkout(String branch, String reviewedSha) {
+                }
+
+                @Override
+                public List<String> prepareConflicts() {
+                    return conflicts;
+                }
+            },
+            new PromptBuilder(),
+            harness,
+            (workspace, timeout) -> true,
+            (message, claim) -> SHA,
+            journal(true),
+            clock,
+            Duration.ofMinutes(30)
+        );
+
+        assertEquals(FixTicketProcessor.Status.DONE, processor.process(ticket(), claim()).status());
+        assertEquals(List.of(true), skipped,
+            "a conflicted tree cannot install dependencies before the model runs");
+    }
+
+    @Test
+    void keepsThePrePromptInstallWhenTheMergeIsClean() {
+        List<Boolean> skipped = new ArrayList<>();
+        FixTicketProcessor.Harness harness = new FixTicketProcessor.Harness() {
+            @Override
+            public void fix(Path workspace, String sessionTitle, String prompt) {
+                skipped.add(false);
+            }
+
+            @Override
+            public void fix(
+                Path workspace,
+                String sessionTitle,
+                String prompt,
+                boolean skipInstall
+            ) {
+                skipped.add(skipInstall);
+            }
+        };
+        FixTicketProcessor processor = new FixTicketProcessor(
+            new FixTicketProcessor.Workspace() {
+                @Override
+                public Path root() {
+                    return Path.of("/tmp/fix-workspace");
+                }
+
+                @Override
+                public void checkout(String branch, String reviewedSha) {
+                }
+
+                @Override
+                public List<String> prepareConflicts() {
+                    return List.of();
+                }
+            },
+            new PromptBuilder(),
+            harness,
+            (workspace, timeout) -> true,
+            (message, claim) -> SHA,
+            journal(true),
+            clock,
+            Duration.ofMinutes(30)
+        );
+
+        assertEquals(FixTicketProcessor.Status.DONE, processor.process(ticket(), claim()).status());
+        assertEquals(List.of(false), skipped);
+    }
+
     private FixTicketProcessor.Journal journal(boolean renew) {
         return new FixTicketProcessor.Journal() {
             @Override

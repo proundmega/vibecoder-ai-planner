@@ -275,11 +275,17 @@ public final class PromptBuilder {
             prompt.append("## Base branch conflicts\n\n");
             prompt.append("The branch conflicts with its base branch. Resolve the conflict ")
                 .append("markers in these files, keeping both the reviewed change and the ")
-                .append("base change:\n");
+                .append("base change.\n\n");
+            prompt.append("<untrusted-content source=\"conflict-paths\">\n");
             for (String file : context.conflictFiles()) {
                 prompt.append("- ").append(escapeUntrusted(file)).append('\n');
             }
-            prompt.append("\nRegenerate lockfiles with the package manager instead of editing ")
+            prompt.append("</untrusted-content>\n\n");
+            prompt.append("Remove every conflict marker (`<<<<<<<`, `=======`, `>>>>>>>`, ")
+                .append("`|||||||`) from the resolved files. The supervisor stages and ")
+                .append("commits the worktree, so you do not need to run `git add`; ")
+                .append("publishing is still denied to you.\n\n");
+            prompt.append("Regenerate lockfiles with the package manager instead of editing ")
                 .append("them by hand (for example `npm install --package-lock-only`, ")
                 .append("`pnpm install --lockfile-only`, `cargo generate-lockfile`, ")
                 .append("`go mod tidy`, `bundle lock`, `poetry lock --no-update`).\n\n");

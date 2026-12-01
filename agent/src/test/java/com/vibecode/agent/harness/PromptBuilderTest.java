@@ -205,8 +205,11 @@ class PromptBuilderTest {
         ));
 
         assertTrue(prompt.contains("## Base branch conflicts"));
+        assertTrue(prompt.contains("<untrusted-content source=\"conflict-paths\">"));
         assertTrue(prompt.contains("- src/app.js"));
         assertTrue(prompt.contains("- package-lock.json"));
+        assertTrue(prompt.contains("Remove every conflict marker"));
+        assertTrue(prompt.contains("you do not need to run `git add`"));
         assertTrue(prompt.contains("npm install --package-lock-only"));
         assertTrue(prompt.contains("go mod tidy"));
         assertTrue(prompt.contains("instead of editing them by hand"));

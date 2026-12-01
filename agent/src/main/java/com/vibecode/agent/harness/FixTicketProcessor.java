@@ -154,7 +154,11 @@ public final class FixTicketProcessor {
             if (expired(deadline)) {
                 return failRun(runId, "fix_timeout before prompting", elapsed(startedAt));
             }
-            harness.fix(workspace.root(), sessionTitle(ticket, claim), prompt);
+            // A conflicted tree is not installable (a conflicted lockfile makes
+            // npm ci fail before the model can regenerate it), so the pre-prompt
+            // install is skipped; verify() reinstalls after the resolution.
+            harness.fix(workspace.root(), sessionTitle(ticket, claim), prompt,
+                !conflictFiles.isEmpty());
             workspace.assertConflictsResolved();
 
             if (!journal.renew()) {
@@ -373,7 +377,11 @@ public final class FixTicketProcessor {
             return List.of();
         }
 
-        /** fg-36b2b: refuse to publish while conflict markers remain. */
+        /**
+         * fg-36b2b: refuse to verify or publish while a conflicted file still
+         * contains conflict markers. A resolved-but-unstaged worktree is fine:
+         * the supervisor stages the worktree itself.
+         */
         default void assertConflictsResolved() throws IOException {
         }
     }
@@ -381,6 +389,21 @@ public final class FixTicketProcessor {
     @FunctionalInterface
     public interface Harness {
         void fix(Path workspace, String sessionTitle, String prompt) throws IOException;
+
+        /**
+         * fg-36b2b: run the model on a workspace that may have an unresolved
+         * base merge. {@code skipInstall} suppresses the pre-prompt dependency
+         * install, which cannot succeed on a conflicted tree. The default keeps
+         * existing harnesses (and tests) source-compatible.
+         */
+        default void fix(
+            Path workspace,
+            String sessionTitle,
+            String prompt,
+            boolean skipInstall
+        ) throws IOException {
+            fix(workspace, sessionTitle, prompt);
+        }
     }
 
     @FunctionalInterface

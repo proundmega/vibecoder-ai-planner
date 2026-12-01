@@ -2415,6 +2415,18 @@ class WorkspaceManagerTest {
         return output.strip();
     }
 
+    private static int gitExit(Path directory, String... args) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add("git");
+        command.addAll(List.of(args));
+        Process process = new ProcessBuilder(command)
+            .directory(directory.toFile())
+            .redirectErrorStream(true)
+            .start();
+        process.getInputStream().readAllBytes();
+        return process.waitFor();
+    }
+
     private static void runGitWithIndex(Path directory, Path index, String... args) throws Exception {
         List<String> command = new ArrayList<>();
         command.add("git");
@@ -2677,6 +2689,135 @@ class WorkspaceManagerTest {
 
         assertEquals(List.of(), wm.mergeBaseForConflicts("main"));
         assertEquals(List.of(), wm.unmergedPaths());
+    }
+
+    private record ConflictRepo(Path bare, String fixHead, String baseHead) {
+    }
+
+    /**
+     * A fix branch that changed README.md on one side while the base both
+     * changed README.md and added 60 base-only files. That is enough for the
+     * default publishing guard (50 files) to reject a base-inclusive diff.
+     */
+    private ConflictRepo initWithConflictingBase(String name) throws Exception {
+        Path source = initRepo(name + "-source");
+        Path bare = initBare(name + ".git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+        String reviewed = gitOutput(source, "rev-parse", "HEAD");
+
+        Files.writeString(source.resolve("README.md"), "base side\n");
+        for (int i = 0; i < 60; i++) {
+            Files.writeString(source.resolve("base-" + i + ".txt"), "base " + i + "\n");
+        }
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "base change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        String baseHead = gitOutput(source, "rev-parse", "HEAD");
+
+        runGit(source, "checkout", "-B", "vibecode/fix", reviewed);
+        Files.writeString(source.resolve("README.md"), "fix side\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "fix change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+        String fixHead = gitOutput(source, "rev-parse", "HEAD");
+        return new ConflictRepo(bare, fixHead, baseHead);
+    }
+
+    @Test
+    void mergePublishIsARealMergeCommitAndGuardsOnlyTheFix() throws Exception {
+        ConflictRepo repo = initWithConflictingBase("merge-publish");
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-publish", false, null);
+        wm.cloneExistingBranch(repo.bare().toString(), "vibecode/fix", repo.fixHead());
+
+        assertEquals(List.of("README.md"), wm.mergeBaseForConflicts("main"));
+        assertTrue(wm.hasPendingMerge());
+
+        Files.writeString(wm.getRepoDir().resolve("README.md"), "resolved\n");
+        DiffSummary diff = wm.stageFreshDiff();
+        // The diff and the guard use the merged base head, so the 60 base-only
+        // files are not counted against the fixer.
+        assertEquals(List.of("README.md"),
+            diff.files().stream().map(DiffSummary.ChangedFile::path).toList());
+        assertDoesNotThrow(
+            () -> new PublishingGuard(List.of()).assertPublishable(diff));
+
+        String commit = wm.commitStaged("merge the base");
+        String[] parents = gitOutput(
+            wm.getRepoDir(), "rev-list", "--parents", "-n", "1", commit).split(" ");
+        assertEquals(3, parents.length, "a merge commit must have two parents");
+        assertEquals(repo.fixHead(), parents[1]);
+        assertEquals(repo.baseHead(), parents[2]);
+        assertEquals(0, gitExit(wm.getRepoDir(), "merge-base", "--is-ancestor",
+            repo.baseHead(), commit), "the base head must be an ancestor");
+        assertFalse(wm.hasPendingMerge(), "a published merge clears the state");
+    }
+
+    @Test
+    void conflictMarkersAreScannedInTheWorktreeNotTheIndex() throws Exception {
+        ConflictRepo repo = initWithConflictingBase("merge-markers");
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-markers", false, null);
+        wm.cloneExistingBranch(repo.bare().toString(), "vibecode/fix", repo.fixHead());
+        wm.mergeBaseForConflicts("main");
+
+        Path readme = wm.getRepoDir().resolve("README.md");
+        Files.writeString(readme, "resolved without staging\n");
+        assertEquals(List.of(), wm.conflictMarkerPaths(),
+            "an unstaged resolution is valid; the supervisor stages the worktree");
+
+        Files.writeString(readme,
+            "<<<<<<< HEAD\nfix side\n=======\nbase side\n>>>>>>> main\n");
+        runGit(wm.getRepoDir(), "add", "README.md");
+        assertEquals(List.of("README.md"), wm.conflictMarkerPaths(),
+            "a staged file that still contains a marker is not resolved");
+    }
+
+    @Test
+    void commitStagedRefusesAConflictMarkerInTheGuardedTree() throws Exception {
+        ConflictRepo repo = initWithConflictingBase("merge-refuse");
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-refuse", false, null);
+        wm.cloneExistingBranch(repo.bare().toString(), "vibecode/fix", repo.fixHead());
+        wm.mergeBaseForConflicts("main");
+        // Leave the markers from the merge in the worktree.
+        wm.stageFreshDiff();
+
+        IOException error = assertThrows(IOException.class,
+            () -> wm.commitStaged("merge the base"));
+
+        assertTrue(error.getMessage().contains("conflict_unresolved"), error.getMessage());
+        assertTrue(wm.hasPendingMerge(), "a refused commit keeps the merge state");
+    }
+
+    @Test
+    void aFailedMergeWithoutConflictsIsAborted() throws Exception {
+        Path source = initRepo("merge-fail-source");
+        Path bare = initBare("merge-fail.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+        runGit(source, "push", "origin", "HEAD:refs/heads/vibecode/fix");
+        String reviewed = gitOutput(source, "rev-parse", "HEAD");
+
+        Files.writeString(source.resolve("README.md"), "base side\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "base change");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "merge-fail", false, null);
+        wm.cloneExistingBranch(bare.toString(), "vibecode/fix", reviewed);
+        // A dirty file the base also changes makes git refuse the merge.
+        Files.writeString(wm.getRepoDir().resolve("README.md"), "local edit\n");
+
+        assertThrows(IOException.class, () -> wm.mergeBaseForConflicts("main"));
+        assertFalse(wm.hasPendingMerge(),
+            "a merge that failed without conflicts must not leave MERGE_HEAD");
+        assertEquals("local edit\n",
+            Files.readString(wm.getRepoDir().resolve("README.md")));
     }
 
     private FixRepo initWithFixBranch(String name) throws Exception {

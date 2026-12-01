@@ -614,7 +614,8 @@ public final class FixWorker {
                     return List.of();
                 }
                 try {
-                    List<String> conflicts = manager.mergeBaseForConflicts(baseBranch);
+                    List<String> conflicts = manager.mergeBaseForConflicts(
+                        baseBranch, remaining(deadline));
                     if (!conflicts.isEmpty()) {
                         log.info("The fix branch conflicts with {} in {} file(s); "
                             + "leaving the merge for the fixer to resolve",
@@ -633,10 +634,13 @@ public final class FixWorker {
 
             @Override
             public void assertConflictsResolved() throws IOException {
-                List<String> unresolved = manager.unmergedPaths();
+                // The worktree is authoritative, not the index: the supervisor
+                // stages the worktree when it publishes, so an unstaged
+                // resolution is valid. A leftover marker is not.
+                List<String> unresolved = manager.conflictMarkerPaths();
                 if (!unresolved.isEmpty()) {
                     throw new IOException("conflict_unresolved: " + unresolved.size()
-                        + " file(s) still have conflict markers: "
+                        + " file(s) still contain conflict markers: "
                         + String.join(", ", unresolved));
                 }
             }
@@ -655,35 +659,56 @@ public final class FixWorker {
         ResolvedProfile resolved,
         RepoProfile profile
     ) {
-        return (root, title, prompt) -> {
-            Environment environment = environments.create(
-                manager.getRepoDir(), manager.getCacheDir(), resolved);
-            reference[0] = environment;
-            List<String> install = installCommands(profile, manager.getRepoDir());
-            if (!install.isEmpty()) {
-                List<VerificationResult> results =
-                    environment.run(install, installTimeout(deadline, profile));
-                VerificationResult failure = firstFailure(results);
-                if (failure != null) {
-                    throw new IOException("dependency install failed: cmd="
-                        + shortDigest(failure.command())
-                        + " exited " + failure.exitCode()
-                        + (failure.timedOut() ? " timed out" : "")
-                        + " digest=" + shortDigest(failure.output()));
-                }
+        return new FixTicketProcessor.Harness() {
+            @Override
+            public void fix(Path root, String title, String prompt) throws IOException {
+                fix(root, title, prompt, false);
             }
-            Path tempDir = Files.createTempDirectory(
-                WorkspaceManager.FIX_HARNESS_TEMP_PREFIX);
-            try {
-                HarnessClient client = harnesses.create(tempDir, environment.bridge());
-                try {
-                    new HarnessPromptRunner("fix", "fixer returned no text", terminalTimeout(deadline))
-                        .run(client, root, title, prompt);
-                } finally {
-                    closeQuietly(client);
+
+            @Override
+            public void fix(
+                Path root,
+                String title,
+                String prompt,
+                boolean skipInstall
+            ) throws IOException {
+                Environment environment = environments.create(
+                    manager.getRepoDir(), manager.getCacheDir(), resolved);
+                reference[0] = environment;
+                if (skipInstall) {
+                    // A conflicted lockfile makes the install fail before the
+                    // model can regenerate it; verify() installs again after
+                    // the conflicts are resolved.
+                    log.info("Skipping the pre-fix dependency install: the "
+                        + "workspace has an unresolved base merge");
+                } else {
+                    List<String> install = installCommands(profile, manager.getRepoDir());
+                    if (!install.isEmpty()) {
+                        List<VerificationResult> results =
+                            environment.run(install, installTimeout(deadline, profile));
+                        VerificationResult failure = firstFailure(results);
+                        if (failure != null) {
+                            throw new IOException("dependency install failed: cmd="
+                                + shortDigest(failure.command())
+                                + " exited " + failure.exitCode()
+                                + (failure.timedOut() ? " timed out" : "")
+                                + " digest=" + shortDigest(failure.output()));
+                        }
+                    }
                 }
-            } finally {
-                deleteQuietly(tempDir);
+                Path tempDir = Files.createTempDirectory(
+                    WorkspaceManager.FIX_HARNESS_TEMP_PREFIX);
+                try {
+                    HarnessClient client = harnesses.create(tempDir, environment.bridge());
+                    try {
+                        new HarnessPromptRunner("fix", "fixer returned no text", terminalTimeout(deadline))
+                            .run(client, root, title, prompt);
+                    } finally {
+                        closeQuietly(client);
+                    }
+                } finally {
+                    deleteQuietly(tempDir);
+                }
             }
         };
     }
