@@ -82,7 +82,8 @@ describe('Forgejo/Gitea webhook contract', () => {
     expect(normalize(pullRequestPayload({ action: 'reopened' }))).toMatchObject({ state: 'open' });
     expect(normalize(pullRequestPayload({ action: 'edited', draft: true }))).toMatchObject({ state: 'draft' });
     expect(normalize(pullRequestPayload({ action: 'edited' }))).toMatchObject({ state: 'open' });
-    // Legacy servers used work_in_progress instead of draft.
+    // Older Gitea/Forgejo servers used work_in_progress before draft;
+    // Forgejo 9.0.3 sends draft only.
     expect(normalize(pullRequestPayload({
       action: 'edited', draft: false, work_in_progress: true,
     }))).toMatchObject({ state: 'draft' });
@@ -218,6 +219,16 @@ describe('Forgejo/Gitea webhook contract', () => {
     };
     expect(forgejoProvider.normalizeWebhookEvent(commentReviewHeaders, payload))
       .toMatchObject({ state: 'review', reviewDecision: 'commented' });
+
+    // The event header alone decides when the type is empty and review.type
+    // is absent; removing the header fallback must fail this case.
+    const headerOnly = { ...payload };
+    delete headerOnly.review;
+    expect(forgejoProvider.normalizeWebhookEvent({
+      ...headers,
+      'x-forgejo-event': 'pull_request_comment',
+      'x-forgejo-event-type': '',
+    }, headerOnly)).toMatchObject({ state: 'review', reviewDecision: 'commented' });
   });
 
   it('accepts Gitea headers, a missing full_name and ignores other events', () => {
