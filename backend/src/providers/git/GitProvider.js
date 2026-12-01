@@ -7,9 +7,8 @@ const { ValidationError } = require('../../errors/HttpError');
  * Provider-neutral Git contract. A provider instance exposes the same
  * operations regardless of host: parseRepoUrl, validateRepoAccess,
  * validateCredential, getFileContent, createBranch, deleteBranch,
- * listBranches, createReviewRequest, listReviewRequests and getReviewDiff.
- * Providers without review requests (local bare/SSH) return null from
- * createReviewRequest and publish branch + SHA instead.
+ * listBranches, createReviewRequest, listReviewRequests, getReviewDiff, and
+ * (where supported) getReviewChecks/mergeReview.
  *
  * Webhook ingestion is optional: `supportsWebhooks` requires both
  * `verifyWebhook(headers, rawBody, secret)` and
@@ -24,6 +23,8 @@ function capabilities(id, label, options = {}) {
     authModes = ['pat'],
     branchUpdate = false,
     webhooks = true,
+    checks = false,
+    merge = false,
   } = options;
   return Object.freeze({
     id,
@@ -38,6 +39,11 @@ function capabilities(id, label, options = {}) {
     // without rewriting history. GitLab's rebase API rewrites the source
     // branch, so GitLab branch updates use the agent path (fg-36b2).
     supportsBranchUpdate: branchUpdate,
+    // fg-36c: required checks and review merge. Only providers with a native
+    // checks/merge API opt in; a provider without them fails closed in the
+    // merge gate instead of merging without evidence.
+    supportsChecks: checks,
+    supportsMerge: merge,
   });
 }
 
@@ -46,6 +52,8 @@ const PROVIDERS = Object.freeze({
     installations: true,
     authModes: ['app', 'pat'],
     branchUpdate: true,
+    checks: true,
+    merge: true,
   }),
   forgejo: capabilities('forgejo', 'Forgejo', { requiresBase: true, authModes: ['pat', 'project_token'] }),
   gitea: capabilities('gitea', 'Gitea', { requiresBase: true, authModes: ['pat', 'project_token'] }),

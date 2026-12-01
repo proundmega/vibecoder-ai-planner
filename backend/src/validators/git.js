@@ -70,6 +70,13 @@ const updateBranchSchema = Joi.object({
   expectedHeadSha: headSha.optional(),
 });
 
+// fg-36c1: a human merge pins the approved head and may select the method.
+const mergeReviewSchema = Joi.object({
+  provider: provider.optional(),
+  method: Joi.string().lowercase().valid('squash', 'merge', 'rebase').optional(),
+  expectedHeadSha: headSha.optional(),
+});
+
 // fg-36b2: a repo-relative conflicting path. The report is rendered into a
 // fix request, so it must stay inside the repository and cannot smuggle
 // instructions: normalise separators first (the classifier does the same),
@@ -120,6 +127,7 @@ module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
   updateBranchSchema,
+  mergeReviewSchema,
   conflictReportSchema,
   idPathParam,
   providerPathParam,

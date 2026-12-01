@@ -449,6 +449,85 @@ export class GitService {
         });
     }
     /**
+     * Read the checks attached to the review head
+     * Returns the provider's check runs and legacy commit statuses normalized to `success`/`pending`/`failure`, plus the aggregate `state` (`success`, `pending`, `failure`, `none` or `unsupported`). A provider without a checks API is `unsupported`; the merge gate then fails closed when `MERGE_REQUIRE_CHECKS` is on.
+     *
+     * @param ticketId
+     * @param provider
+     * @returns any Normalized check state
+     * @throws ApiError
+     */
+    public static getGitReviewChecks(
+        ticketId: NumericId,
+        provider?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{ticketId}/review/checks',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'provider': provider,
+            },
+            errors: {
+                400: `No review request is linked to the ticket`,
+                404: `Project or ticket not found`,
+            },
+        });
+    }
+    /**
+     * Merge an approved review
+     * Merges the ticket's review request after human approval. The ticket must be in `human_approval`, the review must be open, and its head must equal the approved `reviewed_sha`. Required checks (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked under a per-project merge lock. `method` defaults to `MERGE_METHOD` (`squash`). The merge is audited and the ticket moves to `done`.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Merge result
+     * @throws ApiError
+     */
+    public static postGitReviewMerge(
+        ticketId: NumericId,
+        requestBody?: {
+            method?: 'squash' | 'merge' | 'rebase';
+            /**
+             * Full approved head SHA
+             */
+            expectedHeadSha?: string;
+            provider?: string;
+        },
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            merged?: boolean;
+            alreadyMerged?: boolean;
+            method?: string;
+            reviewNumber?: number;
+            headSha?: string | null;
+            mergeCommitSha?: string | null;
+            checks?: Record<string, any>;
+            auditRecorded?: boolean;
+            ticketPhase?: string;
+            warning?: string | null;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/merge',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `The ticket has no review request or the body is invalid`,
+                403: `Only the project owner or a super admin can merge`,
+                409: `Wrong phase, moved head, required checks not green, or the review is not open/mergeable
+                `,
+                502: `The provider failed the merge (rate limit or 5xx)`,
+            },
+        });
+    }
+    /**
      * Read the ticket review diff
      * @returns any Review files
      * @throws ApiError

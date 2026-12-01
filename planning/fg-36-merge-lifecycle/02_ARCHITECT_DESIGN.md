@@ -62,6 +62,16 @@ Use one shared `BaseBranchResolver` for PR creation, branch updates and post-mer
 - Merge method configurable; default squash for agent PRs if the project uses it.
 - One merge at a time per repo; re-run post-merge verification before releasing the queue.
 
+> **fg-36c1 implementation note:** the first slice uses the process-level
+> `MERGE_REQUIRE_CHECKS`/`MERGE_REQUIRED_CHECKS`/`MERGE_METHOD` settings and a
+> per-project advisory lock (stricter than per-repo). Per-project
+> `checks_required` and the priority per-repo queue are D11/D9.
+>
+> The audit's `approval` evidence distinguishes the `human_approval`
+> phase-history row (which may be an automated fix escalation) from the actual
+> approver: the merge endpoint is human-only and records the authenticated
+> caller as `mergeActorId`; the phase row is recorded as `phaseHistory`.
+
 ## Post-merge verification and rollback
 
 - Run a configured smoke suite against the base branch (or a deploy preview).

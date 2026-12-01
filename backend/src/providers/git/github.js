@@ -151,6 +151,16 @@ class GitHubGitProvider {
     return this.provider.updateReviewBranch(projectRepo, reviewNumber, options);
   }
 
+  async getReviewChecks(projectRepo, reviewNumber) {
+    if (typeof this.provider.getReviewChecks !== 'function') return null;
+    return this.provider.getReviewChecks(projectRepo, reviewNumber);
+  }
+
+  async mergeReview(projectRepo, reviewNumber, options) {
+    if (typeof this.provider.mergeReview !== 'function') return null;
+    return this.provider.mergeReview(projectRepo, reviewNumber, options);
+  }
+
   async getReviewDiff(projectRepo, reviewNumber) {
     return this.provider.getPRDiff(projectRepo, reviewNumber);
   }

@@ -5,6 +5,7 @@ const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
+const MergeService = require('../services/MergeService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -424,6 +425,47 @@ async function getReviewDiff(req, res, next) {
   }
 }
 
+async function getReviewChecks(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read review checks',
+      { nodeGrant: true }
+    );
+    const result = await MergeService.checks(projectId, req.params.ticketId, {
+      provider: requestedProvider(req),
+    });
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function mergeReview(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can merge a review');
+    }
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can merge a review'
+    );
+    const result = await MergeService.merge(projectId, req.params.ticketId, {
+      method: req.body?.method,
+      expectedHeadSha: req.body?.expectedHeadSha,
+      provider: requestedProvider(req),
+      actorId: req.user?.userId ?? req.user?.id ?? null,
+    });
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   listProviders,
   connectRepo,
@@ -444,4 +486,6 @@ module.exports = {
   getReviewMergeability,
   updateReviewBranch,
   reportReviewConflict,
+  getReviewChecks,
+  mergeReview,
 };

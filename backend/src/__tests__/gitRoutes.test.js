@@ -49,6 +49,10 @@ jest.mock('../services/BranchUpdateService', () => ({
 jest.mock('../services/ConflictHandoffService', () => ({
   report: jest.fn(),
 }));
+jest.mock('../services/MergeService', () => ({
+  checks: jest.fn(),
+  merge: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -61,6 +65,7 @@ const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
+const MergeService = require('../services/MergeService');
 const { ReviewUpdateError, ConflictError } = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
@@ -479,6 +484,87 @@ describe('Generic Git routes', () => {
     expect(res.statusCode).toBe(502);
     expect(res.body.error.code).toBe('REVIEW_UPDATE_FAILED');
     expect(res.body.error.details).toMatchObject({ retryable: true });
+  });
+
+  it('serves the review checks for the owner', async () => {
+    MergeService.checks.mockResolvedValue({
+      ticketId: 42,
+      state: 'success',
+      checks: [{ name: 'test', state: 'success' }],
+    });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/42/review/checks?provider=github'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.state).toBe('success');
+    expect(MergeService.checks).toHaveBeenCalledWith(
+      1, '42', { provider: 'github' });
+  });
+
+  it('lets a granted pool node read review checks', async () => {
+    mockGrantedPoolNode();
+    MergeService.checks.mockResolvedValue({ ticketId: 42, state: 'pending' });
+
+    const res = await request(app)
+      .get('/api/v1/git/42/review/checks')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.state).toBe('pending');
+  });
+
+  it('merges an approved review for the owner', async () => {
+    MergeService.merge.mockResolvedValue({
+      merged: true,
+      method: 'squash',
+      mergeCommitSha: 'c'.repeat(40),
+      ticketPhase: 'done',
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({ method: 'squash', expectedHeadSha: 'a'.repeat(40) }));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ merged: true, ticketPhase: 'done' });
+    expect(MergeService.merge).toHaveBeenCalledWith(1, '42', {
+      method: 'squash',
+      expectedHeadSha: 'a'.repeat(40),
+      provider: null,
+      actorId: 'user-1',
+    });
+  });
+
+  it('rejects an agent merge attempt', async () => {
+    const res = await request(app)
+      .post('/api/v1/git/42/review/merge')
+      .set('X-API-Key', 'test-agent-key')
+      .send({});
+
+    expect([401, 403]).toContain(res.statusCode);
+    expect(MergeService.merge).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid merge method', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({ method: 'octopus' }));
+
+    expect(res.statusCode).toBe(400);
+    expect(MergeService.merge).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-owner merge', async () => {
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({}));
+
+    expect(res.statusCode).toBe(403);
+    expect(MergeService.merge).not.toHaveBeenCalled();
   });
 
   it('classifies a reported conflict for the owner', async () => {

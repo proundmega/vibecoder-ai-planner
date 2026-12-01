@@ -6,6 +6,7 @@ const {
   ConflictError,
   ReviewConflictError,
   ReviewUpdateError,
+  ValidationError,
 } = require('../../errors/HttpError');
 
 const CONFLICT_MESSAGE = /merge conflict|cannot be merged/i;
@@ -42,6 +43,99 @@ function classifyUpdateError(error) {
   }
   return new ReviewUpdateError(
     `GitHub could not update the review branch`
+      + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
+    {
+      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      providerStatus: status || null,
+    }
+  );
+}
+
+/**
+ * fg-36c (FR5/FR7): normalize check runs, commit statuses and merge failures.
+ *
+ * A check run that has not completed is pending; an unknown conclusion fails
+ * closed. Commit statuses are the legacy `success`/`pending`/`failure`/`error`
+ * set. The caller decides which names are required; a missing required check
+ * is the caller's failure, not a provider one.
+ */
+const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+// GitHub treats neutral/skipped as passing for a required check, so they do
+// not block a merge; a real failure or a pending run does.
+const FAILING_CONCLUSIONS = new Set([
+  'failure', 'timed_out', 'cancelled', 'action_required',
+  'startup_failure', 'stale',
+]);
+const MERGE_REFUSED = /not mergeable|merge conflict|cannot be merged|head branch.*modified|base branch.*modified|sha.*does not match|workflow.*pending|required status/i;
+
+function normalizeCheckRun(run) {
+  if (!run) return null;
+  let state;
+  if (run.status !== 'completed') {
+    state = 'pending';
+  } else if (PASSING_CONCLUSIONS.has(run.conclusion)) {
+    state = 'success';
+  } else if (FAILING_CONCLUSIONS.has(run.conclusion)) {
+    state = 'failure';
+  } else {
+    state = 'failure';
+  }
+  return {
+    name: run.name || (run.app && run.app.name) || `check-${run.id}`,
+    source: 'check_run',
+    state,
+    status: run.status || null,
+    conclusion: run.conclusion || null,
+    url: run.details_url || run.html_url || null,
+  };
+}
+
+function normalizeCommitStatus(status) {
+  if (!status) return null;
+  const raw = String(status.state || '').toLowerCase();
+  const state = raw === 'success' ? 'success' : raw === 'pending' ? 'pending' : 'failure';
+  return {
+    name: status.context || status.description || 'status',
+    source: 'status',
+    state,
+    status: raw,
+    conclusion: raw,
+    url: status.target_url || null,
+  };
+}
+
+function aggregateCheckState(checks) {
+  if (!checks.length) return 'none';
+  if (checks.some(check => check.state === 'failure')) return 'failure';
+  if (checks.some(check => check.state === 'pending')) return 'pending';
+  return 'success';
+}
+
+function classifyMergeError(error) {
+  if (error instanceof ConflictError) return error;
+  const status = error && (error.status || error.statusCode);
+  const text = updateErrorText(error);
+  if ((status === 405 || status === 409 || status === 422)
+      && (!text || MERGE_REFUSED.test(text))) {
+    return new ConflictError(
+      `GitHub could not merge the review: ${text.trim() || 'not mergeable'}`);
+  }
+  return new ReviewUpdateError(
+    `GitHub could not merge the review`
+      + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
+    {
+      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      providerStatus: status || null,
+    }
+  );
+}
+
+function classifyChecksError(error) {
+  if (error && error.statusCode) return error;
+  const status = error && (error.status || error.statusCode);
+  const text = updateErrorText(error);
+  return new ReviewUpdateError(
+    `GitHub could not read review checks`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
       retryable: status === 429 || (typeof status === 'number' && status >= 500),
@@ -114,7 +208,115 @@ class GitHubProvider {
       baseSha: data.base?.sha || null,
       mergeable: typeof data.mergeable === 'boolean' ? data.mergeable : null,
       mergeableState: data.mergeable_state || null,
+      merged: typeof data.merged === 'boolean' ? data.merged : null,
+      mergeCommitSha: data.merge_commit_sha || null,
     };
+  }
+
+  /**
+   * fg-36c (FR5): read the checks attached to the review head.
+   *
+   * Check runs and legacy commit statuses are both returned, normalized to
+   * `success`/`pending`/`failure`. Pagination is bounded; a repository with
+   * more than 1000 entries is refused rather than silently truncated.
+   */
+  async getReviewChecks(projectRepo, reviewNumber) {
+    try {
+      const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+      const { data: pull } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.get({
+          owner: parsed.owner,
+          repo: parsed.repo,
+          pull_number: reviewNumber,
+        }));
+      const headSha = pull && pull.head && pull.head.sha;
+      if (!headSha) {
+        throw new ValidationError('The review request has no head SHA');
+      }
+
+      const checkRuns = await this._listAll(
+        params => this.api.octokit.checks.listForRef(params),
+        'check_runs',
+        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
+      );
+      const statuses = await this._listAll(
+        params => this.api.octokit.repos.getCombinedStatusForRef(params),
+        'statuses',
+        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
+      );
+
+      const checks = [
+        ...checkRuns.map(normalizeCheckRun).filter(Boolean),
+        ...statuses.map(normalizeCommitStatus).filter(Boolean),
+      ];
+      return {
+        headSha,
+        state: aggregateCheckState(checks),
+        checks,
+        total: checks.length,
+      };
+    } catch (error) {
+      throw classifyChecksError(error);
+    }
+  }
+
+  /**
+   * fg-36c (FR7): merge the review request through GitHub.
+   *
+   * `expectedHeadSha` is sent as the provider's `sha` pin, so a head that
+   * moved after the approval is refused atomically. A 405/409/422 is a
+   * conflict (not mergeable, moved head, required check pending); a 5xx or
+   * rate limit stays a retryable 502.
+   */
+  async mergeReview(projectRepo, reviewNumber, {
+    method = 'squash',
+    expectedHeadSha = null,
+    commitTitle = null,
+    commitMessage = null,
+  } = {}) {
+    const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+    const params = {
+      owner: parsed.owner,
+      repo: parsed.repo,
+      pull_number: reviewNumber,
+      merge_method: method,
+    };
+    if (expectedHeadSha) params.sha = expectedHeadSha;
+    if (commitTitle) params.commit_title = commitTitle;
+    if (commitMessage) params.commit_message = commitMessage;
+
+    try {
+      const { data } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.merge(params));
+      if (!data || data.merged !== true) {
+        throw new ConflictError(
+          (data && data.message) || 'GitHub refused the merge');
+      }
+      return {
+        merged: true,
+        sha: data.sha || null,
+        message: data.message || null,
+        method,
+      };
+    } catch (error) {
+      throw classifyMergeError(error);
+    }
+  }
+
+  async _listAll(request, key, params) {
+    const all = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const { data } = await this.api.retryWithBackoff(() =>
+        request({ ...params, per_page: 100, page }));
+      const items = data && Array.isArray(data[key]) ? data[key] : [];
+      all.push(...items);
+      if (items.length < 100) break;
+      if (page === 10 && items.length === 100) {
+        throw new ValidationError(
+          `GitHub returned 1000 or more ${key}; refusing to truncate`);
+      }
+    }
+    return all;
   }
 
   /**
