@@ -1,6 +1,8 @@
 package com.vibecode.agent.harness;
 
 import com.vibecode.agent.model.Ticket;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -8,6 +10,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Supervises one fix run (fg-32c2c3b3, FR5/FR6/FR7).
@@ -23,6 +28,8 @@ import java.util.List;
  * tested without a workspace, a model or a backend.</p>
  */
 public final class FixTicketProcessor {
+
+    private static final Logger log = LoggerFactory.getLogger(FixTicketProcessor.class);
 
     private final Workspace workspace;
     private final Harness harness;
@@ -111,6 +118,10 @@ public final class FixTicketProcessor {
         String runId = null;
         boolean published = false;
         String headSha = null;
+        // Keep the claim alive while this process is working (clone, model
+        // session, verification, publish). A crash stops the beat, so a
+        // shorter FIX_LEASE_SECONDS still only shortens crash recovery.
+        LeaseHeartbeat heartbeat = startHeartbeat(journal, journal.heartbeatInterval());
         try {
             // A claim can expire between claimFix and the first step.
             if (!journal.renew()) {
@@ -177,7 +188,47 @@ public final class FixTicketProcessor {
                         + (finishError == null ? "" : "; " + finishError));
             }
             return failRun(runId, "fix run failed: " + safe(error), elapsed(startedAt));
+        } finally {
+            heartbeat.close();
         }
+    }
+
+    /**
+     * Start the claim heartbeat. It runs until {@link LeaseHeartbeat#close()}
+     * so clone, the model session, verification and publishing all renew the
+     * lease; a crashed process stops it and the claim becomes reclaimable after
+     * the configured lease.
+     */
+    static LeaseHeartbeat startHeartbeat(Journal journal, Duration interval) {
+        Duration safe = interval == null || interval.isZero() || interval.isNegative()
+            ? Duration.ofSeconds(60)
+            : interval;
+        long delay = Math.max(1L, safe.toMillis());
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "fix-lease-heartbeat");
+            thread.setDaemon(true);
+            return thread;
+        });
+        scheduler.scheduleWithFixedDelay(() -> {
+            try {
+                if (!journal.renew()) {
+                    log.warn("Fix lease heartbeat was rejected; the run will stop "
+                        + "before publishing");
+                }
+            } catch (IOException | RuntimeException error) {
+                log.warn("Fix lease heartbeat failed: {}", error.getMessage());
+            }
+        }, delay, delay, TimeUnit.MILLISECONDS);
+        return () -> {
+            scheduler.shutdownNow();
+            try {
+                if (!scheduler.awaitTermination(2, TimeUnit.SECONDS)) {
+                    log.warn("Fix lease heartbeat did not stop within two seconds");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        };
     }
 
     /**
@@ -341,6 +392,15 @@ public final class FixTicketProcessor {
     public interface Journal {
         boolean renew() throws IOException;
 
+        /**
+         * How often the processor renews the claim while a phase runs. The fix
+         * worker uses max(15s, lease/3) so a shorter lease still cannot expire
+         * between the phase-boundary renewals.
+         */
+        default Duration heartbeatInterval() {
+            return Duration.ofSeconds(60);
+        }
+
         String startRun(FixClaim claim) throws IOException;
 
         /**
@@ -349,5 +409,12 @@ public final class FixTicketProcessor {
          */
         void finishRun(String runId, boolean succeeded, String error, String headSha)
             throws IOException;
+    }
+
+    /** Stops the background claim heartbeat started for one attempt. */
+    @FunctionalInterface
+    interface LeaseHeartbeat extends AutoCloseable {
+        @Override
+        void close();
     }
 }

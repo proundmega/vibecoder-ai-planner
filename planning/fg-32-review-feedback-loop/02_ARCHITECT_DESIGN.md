@@ -288,10 +288,14 @@ like a build run; the fixer-only allowance covers only the PR/head guard.
   +10 min of publish headroom, the derived claim lease. `FIX_LEASE_SECONDS` can
   shorten that lease (fg-32-d8) so a crashed fixer recovers sooner, but never
   extend it. The deadline is checked before clone/session/verify and ignored
-  once the `publishing` checkpoint exists. Renewal happens before each long
-  phase.
+  once the `publishing` checkpoint exists. A background heartbeat renews the
+  claim every `max(15s, lease/3)` for the whole attempt (clone, session,
+  verification, publish), and the phase boundaries renew explicitly; the
+  heartbeat stops when the attempt ends, so a crash still releases the claim
+  after the configured lease.
 - A crashed fixer holds its request until the lease expires (40 min at the
-  default, or the shorter `FIX_LEASE_SECONDS` value).
+  default, or the shorter `FIX_LEASE_SECONDS` value); a live fixer keeps
+  renewing even when the model session runs longer than the lease.
 - `AgentApp` constructs `FixTicketProcessor implements TicketWorker` when the
   flag is set; it drains at most one due request per cycle. A supervisor
   poison pill (`AGENT_RUNTIME_STOP_FILE`) may stop a stuck fixer once its
@@ -311,7 +315,7 @@ Add these to `AgentConfig` and to the existing `backend/src/services/PoolManager
 | `FIX_MAX_ROUNDS` | `2` | fix rounds after round 0 |
 | `FIX_MAX_ATTEMPTS` | `3` | fixer attempts per request before escalation |
 | `FIX_MAX_DURATION_MINUTES` | `30` | fix budget (floor 1, cap 60). The agent's lease is budget + 10 min (capped 24 h) unless the shorter `FIX_LEASE_SECONDS` override is set. `FIX_LEASE_TTL_SECONDS` remains a backend-only fallback when no lease is sent. |
-| `FIX_LEASE_SECONDS` | derived | optional shorter agent claim lease (60..budget + 10 min, fg-32-d8); it only shortens crash recovery, never the publish window |
+| `FIX_LEASE_SECONDS` | derived | optional shorter agent claim lease (60..budget + 10 min, fg-32-d8); the attempt heartbeat keeps it live, so it only shortens crash recovery, never the working window |
 
 Mirror them in `agent/.env.example` and the README agent env table, and document that `FIX_LOOP_MODE` is dispatch-only while `FIX_WORKER_ENABLED` selects the fix worker. `FIX_LEASE_TTL_SECONDS` stays a **backend-only fallback** for `FixQueueService` when a caller omits the lease; the agent always sends the derived value (budget + 10 min) or the shorter `FIX_LEASE_SECONDS` override.
 
