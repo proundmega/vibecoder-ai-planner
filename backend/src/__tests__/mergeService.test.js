@@ -38,12 +38,21 @@ function setup({
   reviewRow = review(),
   checks = { headSha: HEAD, state: 'success', checks: [{ name: 'test', state: 'success' }] },
   mergeResult = { merged: true, sha: MERGED, method: 'squash' },
+  phaseHistory = {
+    id: 'ph-1',
+    actor_type: 'user',
+    actor_id: 'user-2',
+    created_at: '2026-12-01T10:00:00.000Z',
+  },
   config = {},
 } = {}) {
   const client = {
     query: jest.fn(async (sql) => {
       if (/FROM tickets/.test(sql)) {
         return { rows: ticketRow ? [ticketRow] : [] };
+      }
+      if (/FROM ticket_phases/.test(sql)) {
+        return { rows: phaseHistory ? [phaseHistory] : [] };
       }
       return { rows: [] };
     }),
@@ -147,6 +156,10 @@ describe('MergeService (fg-36c1)', () => {
         approval: expect.objectContaining({
           phase: 'human_approval',
           reviewedSha: HEAD,
+          phaseHistoryId: 'ph-1',
+          actorType: 'user',
+          actorId: 'user-2',
+          approvedAt: '2026-12-01T10:00:00.000Z',
         }),
       }),
     }));
