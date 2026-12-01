@@ -17,6 +17,46 @@ const { tokenRequestSchema } = require('../validators/github');
 
 /**
  * @openapi
+ * /git/webhooks/{projectId}/{provider}:
+ *   post:
+ *     tags: [Git]
+ *     summary: Receive a signed provider webhook
+ *     description: >
+ *       Verifies the provider signature over the raw body, binds the payload
+ *       repository to the connected `(project, provider)` row, matches the
+ *       ticket by PR URL or branch, and applies only `tickets.pr_state`.
+ *       Delivery ids are idempotent. Review events are audit-only until the
+ *       phase C fix handoff. Unauthenticated by design: signature plus
+ *       repository binding is the authorization boundary.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Applied, ignored or duplicate delivery
+ *       400:
+ *         description: Invalid JSON after a valid signature
+ *       401:
+ *         description: Unsupported provider, missing secret or invalid signature
+ *       404:
+ *         description: Webhooks disabled or no connected repository
+ *       413:
+ *         description: Body over the 1 MiB limit
+ */
+router.post(
+  '/webhooks/:projectId/:provider',
+  validatePathParams({ projectId: idPathParam }),
+  gitController.receiveWebhook
+);
+
+/**
+ * @openapi
  * /git/providers:
  *   get:
  *     tags: [Git]

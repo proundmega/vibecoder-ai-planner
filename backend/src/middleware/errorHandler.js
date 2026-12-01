@@ -57,6 +57,16 @@ function errorHandler(err, req, res, _next) {
         ...(err.details ? { details: err.details } : {}),
       },
     };
+  } else if (err.type === 'entity.too.large'
+      || err.statusCode === 413 || err.status === 413) {
+    statusCode = 413;
+    body = {
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request body exceeds the webhook limit',
+      },
+    };
   } else if (err.name === 'JsonWebTokenError') {
     statusCode = 401;
     body = {
