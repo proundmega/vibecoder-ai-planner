@@ -10,6 +10,7 @@ const GitProjectService = require('../services/GitProjectService');
 const { BranchUpdateService } = require('../services/BranchUpdateService');
 const {
   ReviewConflictError,
+  ReviewUpdateError,
   ConflictError,
   ValidationError,
 } = require('../errors/HttpError');
@@ -119,6 +120,47 @@ describe('BranchUpdateService (fg-36b)', () => {
     await expect(service.update(1, 42))
       .rejects.toThrow(ValidationError);
     expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('reports a provider without a safe update as unsupported', async () => {
+    MergeabilityService.check.mockResolvedValue(
+      merge({ provider: 'gitlab', state: 'behind' }));
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: false,
+      state: 'unsupported',
+      previousState: 'behind',
+      retryable: false,
+    });
+    expect(result.message).toMatch(/rewriting history/);
+    expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
+  });
+
+  it('marks an async update with an unchanged state as retryable', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'behind' }));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'behind',
+      previousState: 'behind',
+      retryable: true,
+    });
+  });
+
+  it('does not label a provider failure as a conflict', async () => {
+    MergeabilityService.check.mockResolvedValue(merge({ state: 'behind' }));
+    GitProjectService.updateReviewBranch.mockRejectedValue(
+      new ReviewUpdateError('rate limited', { retryable: true }));
+
+    await expect(service.update(1, 42))
+      .rejects.toBeInstanceOf(ReviewUpdateError);
   });
 
   it('marks an unknown post-update state as retryable', async () => {

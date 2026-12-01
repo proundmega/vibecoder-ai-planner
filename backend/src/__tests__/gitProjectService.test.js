@@ -28,7 +28,10 @@ const { encrypt, decrypt } = require('../utils/crypto');
 const gitProviders = require('../providers/git');
 const { GitHubProvider } = require('../providers/github');
 const { GitHubGitProvider } = require('../providers/git/github');
-const { ReviewConflictError } = require('../errors/HttpError');
+const {
+  ReviewConflictError,
+  ReviewUpdateError,
+} = require('../errors/HttpError');
 
 function fakeProvider(overrides = {}) {
   return {
@@ -138,6 +141,65 @@ describe('GitHubProvider review head', () => {
     await expect(provider.updateReviewBranch(
       { repoUrl: 'https://github.com/owner/repo' }, 9))
       .rejects.toBeInstanceOf(ReviewConflictError);
+  });
+
+  it('does not turn a non-conflict update failure into a conflict', async () => {
+    const provider = new GitHubProvider('token');
+    const rateLimited = Object.assign(new Error('API rate limit exceeded'), {
+      status: 429,
+    });
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: {
+        pulls: { updateBranch: jest.fn().mockRejectedValue(rateLimited) },
+      },
+    };
+
+    const failure = await provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' }, 9)
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(ReviewUpdateError);
+    expect(failure).not.toBeInstanceOf(ReviewConflictError);
+    expect(failure.retryable).toBe(true);
+    expect(failure.statusCode).toBe(502);
+  });
+
+  it('does not misread a refused update as a conflict', async () => {
+    const provider = new GitHubProvider('token');
+    const refused = Object.assign(new Error('Update is not allowed for this pull request'), {
+      status: 422,
+    });
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: {
+        pulls: { updateBranch: jest.fn().mockRejectedValue(refused) },
+      },
+    };
+
+    const failure = await provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' }, 9)
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(ReviewUpdateError);
+    expect(failure.retryable).toBe(false);
+  });
+
+  it('forwards a review branch update through the wrapper', async () => {
+    const wrapper = new GitHubGitProvider('token');
+    wrapper.provider = {
+      updateReviewBranch: jest.fn().mockResolvedValue({ updated: true }),
+    };
+
+    await expect(wrapper.updateReviewBranch(
+      { repoUrl: 'owner/repo' }, 9, { expectedHeadSha: 'a'.repeat(40) }))
+      .resolves.toEqual({ updated: true });
+    expect(wrapper.provider.updateReviewBranch).toHaveBeenCalledWith(
+      { repoUrl: 'owner/repo' }, 9, { expectedHeadSha: 'a'.repeat(40) });
+
+    wrapper.provider = {};
+    await expect(wrapper.updateReviewBranch({ repoUrl: 'owner/repo' }, 9))
+      .resolves.toBeNull();
   });
 
   it('forwards the provider-neutral review head and handles a null provider result', async () => {

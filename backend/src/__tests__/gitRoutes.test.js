@@ -57,6 +57,7 @@ const AgentNodeService = require('../services/AgentNodeService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
+const { ReviewUpdateError } = require('../errors/HttpError');
 const PermissionService = require('../services/PermissionService');
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
@@ -461,6 +462,18 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data.state).toBe('conflict');
+  });
+
+  it('returns 502 when the provider update fails', async () => {
+    BranchUpdateService.update.mockRejectedValue(
+      new ReviewUpdateError('rate limited', { retryable: true }));
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({}));
+
+    expect(res.statusCode).toBe(502);
+    expect(res.body.error.code).toBe('REVIEW_UPDATE_FAILED');
   });
 
   it('rejects a non-owner branch update', async () => {

@@ -2,7 +2,43 @@ const { GitHubAPI } = require('./api');
 const { validatePAT, validateRepoAccess, parseRepoUrl } = require('./auth');
 const { createTicketBranch, deleteTicketBranch, listTicketBranches } = require('./branch');
 const { createTicketPR, listTicketPRs } = require('./pr');
-const { ReviewConflictError } = require('../../errors/HttpError');
+const {
+  ReviewConflictError,
+  ReviewUpdateError,
+} = require('../../errors/HttpError');
+
+const CONFLICT_MESSAGE = /merge conflict|cannot be merged|not mergeable/i;
+
+function updateErrorText(error) {
+  const data = error && error.response ? error.response.data : null;
+  const parts = [
+    error && error.message,
+    typeof data === 'string' ? data : data && data.message,
+    ...(data && Array.isArray(data.errors)
+      ? data.errors.map((entry) => (
+        typeof entry === 'string' ? entry : entry && entry.message))
+      : []),
+  ];
+  return parts.filter(Boolean).join(' ');
+}
+
+/**
+ * fg-36b: an explicit conflict is the only provider failure that means
+ * "the branches conflict". Everything else keeps its own meaning.
+ */
+function classifyUpdateError(error) {
+  const status = error && (error.status || error.statusCode);
+  const text = updateErrorText(error);
+  if ((status === 409 || status === 422) && CONFLICT_MESSAGE.test(text)) {
+    return new ReviewConflictError(
+      `GitHub could not update the review branch: ${text.trim()}`);
+  }
+  return new ReviewUpdateError(
+    `GitHub could not update the review branch`
+      + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
+    { retryable: status === 429 || (typeof status === 'number' && status >= 500) }
+  );
+}
 
 class GitHubProvider {
   constructor(token) {
@@ -73,8 +109,9 @@ class GitHubProvider {
 
   /**
    * fg-36b: merge the base branch into the PR head (GitHub's "Update branch").
-   * The expected head SHA pins the reviewed commit; a conflict is surfaced as
-   * a structured ReviewConflictError.
+   * The expected head SHA pins the reviewed commit. Only an explicit merge
+   * conflict becomes a ReviewConflictError; a rate limit, a 5xx or a refused
+   * update is a ReviewUpdateError so it is never misreported as a conflict.
    */
   async updateReviewBranch(projectRepo, reviewNumber, { expectedHeadSha = null } = {}) {
     const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
@@ -89,12 +126,7 @@ class GitHubProvider {
         this.api.octokit.pulls.updateBranch(params));
       return { updated: true, message: data?.message || null };
     } catch (error) {
-      const status = error?.status || error?.statusCode;
-      if (status === 409 || status === 422) {
-        throw new ReviewConflictError(
-          `GitHub could not update the review branch: ${error.message}`);
-      }
-      throw error;
+      throw classifyUpdateError(error);
     }
   }
 

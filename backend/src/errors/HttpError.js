@@ -52,6 +52,18 @@ class ReviewConflictError extends ConflictError {
   }
 }
 
+/**
+ * fg-36b: the provider update failed for a reason that is not a conflict
+ * (rate limit, 5xx, a head that moved, an update the provider refuses). It is
+ * a 502 so a rate-limited update is never reported as a conflict.
+ */
+class ReviewUpdateError extends AppError {
+  constructor(message = 'The review branch could not be updated', { retryable = false } = {}) {
+    super(message, 502, 'REVIEW_UPDATE_FAILED');
+    this.retryable = retryable;
+  }
+}
+
 class DependencyConflictError extends ConflictError {
   constructor(message = 'Dependencies are not done', details = null) {
     super(message);
@@ -124,6 +136,7 @@ module.exports = {
   UnauthorizedError,
   ConflictError,
   ReviewConflictError,
+  ReviewUpdateError,
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,

@@ -308,7 +308,7 @@ export class GitService {
     }
     /**
      * Update a review branch with its base
-     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable.
+     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable. A provider that cannot update without rewriting history (GitLab) returns `state=unsupported` and the agent updates the branch locally. A successful update whose mergeability is still the old state (GitHub's async computation) is retryable.
      *
      * @param ticketId
      * @param requestBody
@@ -347,8 +347,9 @@ export class GitService {
             body: requestBody,
             mediaType: 'application/json',
             errors: {
-                400: `The provider does not support branch updates`,
+                400: `The review is not updatable (a local repository has no review request)`,
                 409: `The review head moved; refresh and retry`,
+                502: `The provider refused or failed the update (rate limit, 5xx, not allowed)`,
             },
         });
     }

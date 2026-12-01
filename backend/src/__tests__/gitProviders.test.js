@@ -21,7 +21,6 @@ const {
 } = require('../providers/git/GitProvider');
 const git = require('../providers/git');
 const { GitHubProvider } = require('../providers/github');
-const { ReviewConflictError } = require('../errors/HttpError');
 
 describe('Git provider contract', () => {
   it('lists providers and their capabilities', () => {
@@ -1045,70 +1044,16 @@ describe('GitLab provider', () => {
     }
   });
 
-  it('updates the review branch through a repository merge', async () => {
-    const original = global.fetch;
-    const fetchMock = jest.fn()
-      .mockResolvedValueOnce(response(200, {
-        iid: 7,
-        source_branch: 'vibecode/ticket-1-change',
-        sha: 'a'.repeat(40),
-        web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
-        state: 'opened',
-        target_branch: 'main',
-        diff_refs: { base_sha: 'b'.repeat(40) },
-        has_conflicts: false,
-        detailed_merge_status: 'need_rebase',
-      }))
-      .mockResolvedValueOnce(response(201, {
-        id: 'c'.repeat(40),
-        message: 'merged',
-      }));
-    global.fetch = fetchMock;
-    try {
-      const result = await provider().updateReviewBranch(
-        { repoUrl: 'group/sub/repo', defaultBranch: 'main' },
-        7,
-        { expectedHeadSha: 'a'.repeat(40) }
-      );
-
-      expect(result).toEqual({
-        updated: true,
-        message: 'merged',
-        headSha: 'c'.repeat(40),
-      });
-      const [url, options] = fetchMock.mock.calls[1];
-      expect(url).toContain('/repository/merges');
-      expect(JSON.parse(options.body)).toEqual({
-        source_branch: 'main',
-        target_branch: 'vibecode/ticket-1-change',
-        message: "Merge branch 'main' into vibecode/ticket-1-change",
-      });
-    } finally {
-      global.fetch = original;
-    }
+  it('reports whether a provider can update a review branch', () => {
+    expect(getCapabilities('github').supportsBranchUpdate).toBe(true);
+    expect(getCapabilities('gitlab').supportsBranchUpdate).toBe(false);
+    expect(getCapabilities('forgejo').supportsBranchUpdate).toBe(false);
   });
 
-  it('maps a GitLab update conflict', async () => {
-    const original = global.fetch;
-    global.fetch = jest.fn()
-      .mockResolvedValueOnce(response(200, {
-        iid: 7,
-        source_branch: 'vibecode/ticket-1-change',
-        sha: 'a'.repeat(40),
-        web_url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
-        state: 'opened',
-        target_branch: 'main',
-        has_conflicts: true,
-        detailed_merge_status: 'conflict',
-      }))
-      .mockResolvedValueOnce(response(409, { message: 'conflict' }));
-    try {
-      await expect(provider().updateReviewBranch(
-        { repoUrl: 'group/sub/repo', defaultBranch: 'main' }, 7))
-        .rejects.toBeInstanceOf(ReviewConflictError);
-    } finally {
-      global.fetch = original;
-    }
+  it('fails GitLab updates closed instead of calling an invented endpoint', () => {
+    const gitlab = provider();
+
+    expect(typeof gitlab.updateReviewBranch).toBe('undefined');
   });
 
   it('lists open merge requests for vibecode branches only', async () => {
