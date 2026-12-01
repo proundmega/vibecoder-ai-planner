@@ -259,6 +259,11 @@ class MergeService {
     if (checks.some(check => check.state === 'pending')) {
       return { required: true, state: 'pending', reason: 'check_pending', checks };
     }
+    // Only `success` is green. A provider that reports an unexpected state
+    // must not slip through the "no failure, no pending" path.
+    if (checks.some(check => check.state !== 'success')) {
+      return failure('check_unknown');
+    }
     return { required: true, state: 'success', checks };
   }
 

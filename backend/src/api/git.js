@@ -747,14 +747,17 @@ router.get(
  *     tags: [Git]
  *     summary: Merge an approved review
  *     description: >
- *       Merges the ticket's review request after human approval. The ticket
- *       must be in `human_approval`, the review must be open, and its head
- *       must equal the approved `reviewed_sha`. Required checks
- *       (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a
+ *       Enqueues the ticket's review request and makes one processing pass.
+ *       The ticket must be in `human_approval`, the review must be open (or
+ *       already merged, which reconciles it), and its head must equal the
+ *       approved `reviewed_sha`. The project merge policy
+ *       (`merge_require_checks`/`merge_checks_required`) must be green; a
  *       provider without a checks API fails closed. `expectedHeadSha` pins the
- *       head and is re-checked under a per-project merge lock. `method`
- *       defaults to `MERGE_METHOD` (`squash`). The merge is audited and the
- *       ticket moves to `done`.
+ *       head and is re-checked before the provider call. `method` overrides
+ *       the project `merge_method` (`squash` by default). One merge runs per
+ *       project at a time; if another entry is active the request returns
+ *       `202` with the queued entry. The merge is audited and the ticket moves
+ *       to `done`.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -769,11 +772,16 @@ router.get(
  *               method: { type: string, enum: [squash, merge, rebase] }
  *               expectedHeadSha: { type: string, description: Full approved head SHA }
  *               provider: { type: string }
+ *               priority:
+ *                 type: integer
+ *                 minimum: -1000
+ *                 maximum: 1000
+ *                 description: Queue priority; higher is processed first
  *     security:
  *       - BearerAuth: []
  *     responses:
  *       200:
- *         description: Merge result
+ *         description: Merge result (or the reconciled terminal queue entry)
  *         content:
  *           application/json:
  *             schema:
@@ -793,6 +801,20 @@ router.get(
  *                     auditRecorded: { type: boolean }
  *                     ticketPhase: { type: string }
  *                     warning: { type: string, nullable: true }
+ *                     queueEntry: { type: object, description: The merge queue row }
+ *       202:
+ *         description: Queued behind the project's active merge
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     queued: { type: boolean }
+ *                     entry: { type: object, description: The queued merge row }
  *       400:
  *         description: The ticket has no review request or the body is invalid
  *       403:

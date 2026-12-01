@@ -1099,6 +1099,30 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('fails closed on an unrecognized or canceling pipeline', async () => {
+    const original = global.fetch;
+    try {
+      const states = {
+        canceling: 'pending',
+        waiting_for_callback: 'pending',
+        some_future_status: 'failure',
+      };
+      for (const [status, expected] of Object.entries(states)) {
+        global.fetch = jest.fn().mockResolvedValue(response(200, {
+          iid: 8,
+          sha: 'c'.repeat(40),
+          head_pipeline: { status },
+        }));
+        const result = await provider().getReviewChecks(
+          { repoUrl: 'group/sub/repo' }, 8);
+        expect(result.checks[0].state).toBe(expected);
+        expect(result.state).not.toBe('success');
+      }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('reports no checks for an MR without a pipeline', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, {

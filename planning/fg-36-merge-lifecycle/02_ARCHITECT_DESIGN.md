@@ -79,10 +79,20 @@ Use one shared `BaseBranchResolver` for PR creation, branch updates and post-mer
 > distinguishes the `human_approval` phase-history row (which may be an
 > automated fix escalation) from the actual approver (`mergeActorId`).
 >
-> GitHub checks are paginated and deduplicated by name with the **newest**
-> item winning (a check run wins over a status); GitLab exposes its head
-> pipeline as `pipeline` (`manual` = pending, `skipped` = success). No
-> reported checks fails closed unless the project disables the gate.
+> GitHub checks are paginated and deduplicated by name with the **newest
+> attempt** winning: check runs are keyed on `started_at` (a newer re-run that
+> is still in progress must beat an older run that completed later) and
+> statuses on `updated_at`; a check run wins over a status. GitLab exposes its
+> head pipeline as `pipeline` (`manual`/`canceling`/`waiting_for_callback` =
+> pending, `skipped` = success), and any unrecognized status fails closed. The
+> evaluator only accepts `success`; an unexpected check state is
+> `check_unknown`/failure. No reported checks fails closed unless the project
+> disables the gate.
+>
+> An already-merged review (GitHub `merged=true`, GitLab `state=merged`) is
+> reported as `merged`, not `unknown`. The queue passes it through to
+> `MergeService`, which still enforces the approved head before reconciling the
+> ticket, so a merge done outside the gate is not blocked forever.
 
 ## Post-merge verification and rollback
 

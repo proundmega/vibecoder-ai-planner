@@ -367,6 +367,22 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
+  it('fails closed on an unrecognized check state', async () => {
+    const { service, git } = setup({
+      checks: {
+        headSha: HEAD,
+        state: 'success',
+        checks: [{ name: 'pipeline', state: 'unknown' }],
+      },
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'check_unknown', state: 'failure' },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
   it('fails closed when no checks are reported', async () => {
     const { service, git } = setup({
       checks: { headSha: HEAD, state: 'none', checks: [] },

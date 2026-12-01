@@ -484,7 +484,18 @@ async function mergeReview(req, res, next) {
       send(res, { queued: true, entry: result.entry }, 202);
       return;
     }
-    send(res, { ...result.merge, queueEntry: result.entry });
+    // A replayed request returns the terminal queue row without re-running the
+    // merge; shape it like a merge result so the client sees what happened.
+    const merge = result.merge || (result.entry?.status === 'merged' ? {
+      merged: true,
+      alreadyMerged: true,
+      method: result.entry.mergeMethod || null,
+      reviewNumber: result.entry.prNumber ?? null,
+      headSha: result.entry.headSha || null,
+      mergeCommitSha: result.entry.mergeCommitSha || null,
+      checks: result.entry.checks || null,
+    } : {});
+    send(res, { ...merge, queueEntry: result.entry });
   } catch (error) {
     next(error);
   }

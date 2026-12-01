@@ -353,7 +353,11 @@ class MergeQueueService {
           { expectedHeadSha: entry.headSha, headSha: review.headSha }
         );
       }
-      if (!MERGEABLE_STATES.has(review.state)) {
+      // `merged` is not a mergeable state, but it must reach MergeService:
+      // that service owns the reconciliation of a review merged outside the
+      // gate (subject to the approved head). Blocking it here would leave the
+      // ticket stuck forever.
+      if (review.state !== 'merged' && !MERGEABLE_STATES.has(review.state)) {
         throw new MergeBlockedError(
           `The review is ${review.state} and cannot be merged`,
           {
@@ -485,7 +489,7 @@ class MergeQueueService {
     if (entry.errorCode === 'MERGE_BLOCKED') {
       return new MergeBlockedError(
         entry.error || 'The review cannot be merged',
-        { ...details, state: 'failed' });
+        { ...details, state: 'failed', retryable: entry.retryable === true });
     }
     if (entry.errorCode === 'CONFLICT') {
       const error = new ConflictError(

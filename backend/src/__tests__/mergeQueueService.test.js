@@ -459,9 +459,57 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.anything()
       );
     });
+
+    it('passes an already-merged review to MergeService for reconciliation', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings({ merge_require_checks: false }),
+        updated: entryRow({
+          status: 'merged',
+          merge_commit_sha: OTHER,
+          merged_at: '2026-12-01T10:05:00Z',
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(
+        review({ state: 'merged', merged: true }));
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        alreadyMerged: true,
+        mergeCommitSha: OTHER,
+        checks: { required: false, state: 'skipped', checks: [] },
+      });
+
+      const result = await service.processNext(1);
+
+      // A review merged outside the gate is not "blocked": MergeService owns
+      // the approved-head guard and the ticket reconciliation.
+      expect(service.merge.merge).toHaveBeenCalledWith(
+        1, 42, expect.objectContaining({
+          expectedHeadSha: HEAD,
+          provider: 'github',
+        }));
+      expect(result.error).toBeUndefined();
+      expect(result.merge).toMatchObject({ merged: true, alreadyMerged: true });
+    });
   });
 
   describe('failure evidence (fg-36c review)', () => {
+    it('keeps the retryable flag on a blocked entry', () => {
+      const service = fakeService();
+      const error = service.errorFor({
+        errorCode: 'MERGE_BLOCKED',
+        error: 'The review is unknown and cannot be merged',
+        retryable: true,
+        checks: null,
+      });
+
+      expect(error).toMatchObject({
+        code: 'MERGE_BLOCKED',
+        details: { retryable: true },
+      });
+    });
+
     it('keeps the current row when a failed update loses the merge lease', async () => {
       const service = fakeService();
       pool.query.mockImplementation(async (sql) => {

@@ -586,6 +586,35 @@ describe('Generic Git routes', () => {
     });
   });
 
+  it('returns a merge-shaped result for an idempotent replay', async () => {
+    MergeQueueService.request.mockResolvedValue({
+      queued: false,
+      entry: {
+        id: 'queue-1',
+        status: 'merged',
+        prNumber: 7,
+        headSha: 'a'.repeat(40),
+        mergeMethod: 'squash',
+        mergeCommitSha: 'c'.repeat(40),
+        checks: { required: true, state: 'success' },
+      },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({}));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({
+      merged: true,
+      alreadyMerged: true,
+      method: 'squash',
+      reviewNumber: 7,
+      mergeCommitSha: 'c'.repeat(40),
+      queueEntry: { id: 'queue-1', status: 'merged' },
+    });
+  });
+
   it('rejects an agent merge attempt', async () => {
     const res = await request(app)
       .post('/api/v1/git/42/review/merge')

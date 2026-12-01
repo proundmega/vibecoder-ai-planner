@@ -112,9 +112,15 @@ function timeValue(value) {
 
 /**
  * GitHub returns both lists newest first. Keep the newest item per name using
- * its timestamp; when a timestamp is missing, keep the first (the API order is
- * the fallback). Check runs are merged after statuses so a check run still
- * wins over a status with the same name.
+ * its attempt timestamp; when a timestamp is missing, keep the first (the API
+ * order is the fallback). Check runs are merged after statuses so a check run
+ * still wins over a status with the same name.
+ *
+ * A check run is keyed on when it *started*, not when it completed: a re-run
+ * that is still in progress started after the older run finished, so
+ * `completed_at || started_at` would let the older success hide the newest
+ * pending attempt. Statuses are overwritten in place, so their update time is
+ * the right key.
  */
 function keepNewest(map, name, entry, timestamp) {
   const key = String(name).toLowerCase();
@@ -142,7 +148,7 @@ function dedupeChecks(checkRuns, statuses) {
     const normalized = normalizeCheckRun(run);
     if (!normalized) continue;
     keepNewest(runsByName, normalized.name, normalized,
-      timeValue(run.completed_at || run.started_at || run.created_at));
+      timeValue(run.started_at || run.created_at || run.completed_at));
   }
   const byName = new Map();
   for (const [key, value] of statusesByName) byName.set(key, value.entry);

@@ -249,10 +249,16 @@ function pipelineState(status) {
     case 'created':
     case 'preparing':
     case 'waiting_for_resource':
+    case 'waiting_for_callback':
     case 'scheduled':
+    // Cancellation is in flight but the pipeline has not stopped yet.
+    case 'canceling':
+    case 'cancelling':
       return 'pending';
     default:
-      return 'unknown';
+      // An unrecognized status is not evidence of a green pipeline: fail
+      // closed rather than let the merge gate treat it as success.
+      return 'failure';
   }
 }
 

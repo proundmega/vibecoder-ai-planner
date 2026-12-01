@@ -175,6 +175,56 @@ describe('GitHub review checks (fg-36c1)', () => {
     });
   });
 
+  it.each([
+    ['completed first', [
+      {
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-12-01T11:00:00Z',
+        completed_at: '2026-12-01T12:05:00Z',
+      },
+      {
+        name: 'build',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-12-01T12:03:00Z',
+        completed_at: null,
+      },
+    ]],
+    ['pending first', [
+      {
+        name: 'build',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-12-01T12:03:00Z',
+        completed_at: null,
+      },
+      {
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-12-01T11:00:00Z',
+        completed_at: '2026-12-01T12:05:00Z',
+      },
+    ]],
+  ])('keeps a newer in-progress run over an older completed one (%s)', async (_, checkRuns) => {
+    const provider = providerWith(octokitFor({ checkRuns }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    // The newest attempt started at 12:03 and is still running; the older run
+    // completed at 12:05. Keying on completed_at would hide the pending re-run
+    // behind the older success and let the gate pass.
+    expect(result.total).toBe(1);
+    expect(result.state).toBe('pending');
+    expect(result.checks[0]).toMatchObject({
+      name: 'build',
+      state: 'pending',
+      source: 'check_run',
+    });
+  });
+
   it('keeps the first duplicate when timestamps are missing', async () => {
     const provider = providerWith(octokitFor({
       checkRuns: [
