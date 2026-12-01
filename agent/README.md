@@ -327,6 +327,7 @@ settings.
 | `HARNESS_DOOM_LOOP_CONTINUES` | Human continues allowed before the run aborts | `3` |
 | `FIX_WORKER_ENABLED` | Let a worker runtime also drain the fix queue (requires `SANDBOX_MODE=docker`) | `false` |
 | `FIX_MAX_DURATION_MINUTES` | Fix-session budget; the fix lease is budget + 10 minutes | `30` |
+| `FIX_LEASE_SECONDS` | Optional shorter fix claim lease (60..budget + 10 min) so a crashed fixer recovers sooner | derived |
 | `AGENT_PROJECT_ID` / `PROJECT_ID` | Optional project hint; backend grants are authoritative (`AGENT_PROJECT_ID` is supervisor-set from the runtime declaration) | _(none)_ |
 | `AGENT_RUNTIME_CONCURRENCY` | Runtime concurrency set by the supervisor | `1` |
 | `AGENT_RUNTIME_STOP_FILE` | Drain marker path set by the supervisor | _(supervisor)_ |

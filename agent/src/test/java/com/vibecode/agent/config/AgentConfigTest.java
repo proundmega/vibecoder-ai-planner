@@ -125,6 +125,18 @@ class AgentConfigTest {
     }
 
     @Test
+    void anExplicitLeaseCanOnlyShortenTheDerivedLease() {
+        assertEquals(2_400, AgentConfig.fixLeaseSeconds(30, null));
+        assertEquals(600, AgentConfig.fixLeaseSeconds(30, 600));
+        assertEquals(60, AgentConfig.fixLeaseSeconds(1, 60));
+        assertEquals(86_400, AgentConfig.fixLeaseSeconds(10_000, 86_400));
+        assertThrows(IllegalStateException.class,
+            () -> AgentConfig.fixLeaseSeconds(30, 59));
+        assertThrows(IllegalStateException.class,
+            () -> AgentConfig.fixLeaseSeconds(30, 2_401));
+    }
+
+    @Test
     void fixWorkerSettingsAreClampedToTheirFloors() {
         assertEquals(60, AgentConfig.boundedInt(0, 60, 86_400));
         assertEquals(60, AgentConfig.boundedInt(-5, 60, 86_400));
