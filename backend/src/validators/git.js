@@ -78,7 +78,10 @@ const updateBranchSchema = Joi.object({
 const conflictPath = Joi.string().trim().min(1).max(400)
   .custom((value, helpers) => {
     const normalized = value.replace(/\\/g, '/');
-    if (/[\u0000-\u001f\u007f]/.test(normalized)) {
+    // C0/C1 controls, the Unicode line/paragraph separators, and the bidi
+    // embedding/override/isolate controls. Any of them can hide a path
+    // boundary or start a new line in the fixer prompt.
+    if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(normalized)) {
       return helpers.error('any.invalid');
     }
     if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {

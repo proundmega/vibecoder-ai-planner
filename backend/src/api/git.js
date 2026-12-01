@@ -562,7 +562,7 @@ router.post(
  *                   type: object
  *                   properties:
  *                     state: { type: string, enum: [lockfile, source, unknown] }
- *                     action: { type: string, enum: [regenerate, fixer, escalate, manual] }
+ *                     action: { type: string, enum: [regenerate, fixer, escalate] }
  *                     headSha: { type: string, nullable: true }
  *                     baseSha: { type: string, nullable: true }
  *                     mergeState: { type: string, nullable: true }

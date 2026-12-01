@@ -421,7 +421,7 @@ export class GitService {
         success?: boolean;
         data?: {
             state?: 'lockfile' | 'source' | 'unknown';
-            action?: 'regenerate' | 'fixer' | 'escalate' | 'manual';
+            action?: 'regenerate' | 'fixer' | 'escalate';
             headSha?: string | null;
             baseSha?: string | null;
             mergeState?: string | null;

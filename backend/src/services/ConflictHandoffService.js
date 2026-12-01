@@ -28,8 +28,16 @@ const ACTIONS = Object.freeze({
   REGENERATE: 'regenerate',
   FIXER: 'fixer',
   ESCALATE: 'escalate',
-  MANUAL: 'manual',
 });
+
+// Anything that can start a line or hide a path boundary is rendered inert
+// before it reaches the fixer prompt. The route already rejects these; this
+// keeps an internal caller from bypassing that boundary.
+const UNSAFE_RENDER = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+function renderPath(path) {
+  return String(path).replace(UNSAFE_RENDER, '?');
+}
 
 function sameSha(left, right) {
   if (left == null || right == null) return true;
@@ -41,12 +49,12 @@ function conflictFeedback({ sources, lockfiles, headSha }) {
     `The review branch conflicts with the base branch`
       + `${headSha ? ` at ${headSha}` : ''}.`,
     'Merge the base and resolve these files, keeping the reviewed change:',
-    ...sources.map((path) => `- ${path}`),
+    ...sources.map((path) => `- ${renderPath(path)}`),
   ];
   if (lockfiles.length > 0) {
     lines.push(
       'Regenerate these lockfiles from their manifest instead of editing them:',
-      ...lockfiles.map((path) => `- ${path}`)
+      ...lockfiles.map((path) => `- ${renderPath(path)}`)
     );
   }
   const text = lines.join('\n');
@@ -101,17 +109,23 @@ class ConflictHandoffService {
       return { ...context, action: ACTIONS.REGENERATE };
     }
     if (state === ConflictClassifier.STATES.UNKNOWN) {
-      return {
-        ...context,
-        action: ACTIONS.MANUAL,
-        reason: 'no_conflict_files',
-      };
+      throw new ValidationError('At least one conflicting file is required');
+    }
+
+    if (source !== 'reviewer' && source !== 'human') {
+      throw new ValidationError('source must be reviewer or human');
     }
 
     // A reviewer hand-off is a fix request like any other: it must name the
     // completed review it belongs to, or the round cap, no-progress rule and
-    // idempotency would be bypassed.
+    // idempotency would be bypassed. A human report stays a manual request
+    // (never capped, the fg-32 rule); an attempt there would silently turn it
+    // into a reviewer-sourced one.
     let pin = null;
+    if (attemptId && source !== 'reviewer') {
+      throw new ValidationError(
+        'attemptId is only valid for a reviewer conflict report');
+    }
     if (attemptId) {
       pin = await this.fixRequests.resolveAttemptPin(ticketId, attemptId, {
         allowApproved: true,
