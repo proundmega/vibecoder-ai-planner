@@ -116,7 +116,7 @@ class FixRequestService {
     // Resolve the branch/SHA (including any provider lookup) before opening
     // the transaction, so no pool client or ticket lock is held across
     // provider latency/retries.
-    const preResolved = await this.preResolve(id, input);
+    const preResolved = await this.preResolve(id, input, options);
     if (preResolved.existing) {
       return { request: preResolved.existing, created: false };
     }
@@ -127,7 +127,7 @@ class FixRequestService {
       }));
   }
 
-  async preResolve(ticketId, input = {}) {
+  async preResolve(ticketId, input = {}, options = {}) {
     const id = positiveId(ticketId, 'ticketId');
     const attemptId = input.attemptId == null || input.attemptId === ''
       ? null
@@ -163,7 +163,7 @@ class FixRequestService {
     }
 
     const resolved = attemptId
-      ? await this.resolveFromAttempt(pool, id, attemptId)
+      ? await this.resolveFromAttempt(pool, id, attemptId, options)
       : await this.resolveManual(pool, ticket);
     if (attemptId) {
       const noProgress = await FixNoProgressService.reviewerNoProgress(pool, id, {
@@ -228,7 +228,8 @@ class FixRequestService {
     // a request would invert against a concurrent claim on a review ticket.
     let resolvedAttempt = null;
     if (attemptId) {
-      resolvedAttempt = await this.resolveFromAttempt(client, id, attemptId);
+      resolvedAttempt = await this.resolveFromAttempt(
+        client, id, attemptId, options);
       // FR10: a re-review at the fixer's base SHA or an unchanged critical
       // finding set means another round cannot make progress.
       const noProgress = await FixNoProgressService.reviewerNoProgress(client, id, {
@@ -280,7 +281,7 @@ class FixRequestService {
 
     const resolved = resolvedAttempt
       || (attemptId
-        ? await this.resolveFromAttempt(client, id, attemptId)
+        ? await this.resolveFromAttempt(client, id, attemptId, options)
         : await this.resolveManual(client, ticket));
     if (ticket.status !== 'review') {
       throw new ConflictError('Ticket must be in review before a fix request');
@@ -465,7 +466,22 @@ class FixRequestService {
     };
   }
 
-  async resolveFromAttempt(client, ticketId, attemptId) {
+  /**
+   * fg-36b2: the reviewed SHA and round an attempt pins, without creating
+   * anything. A merge conflict can be found after an approving review too, so
+   * the conflict path may allow an `approve` verdict; `request_changes` stays
+   * the default for the reviewer path.
+   */
+  async resolveAttemptPin(ticketId, attemptId, { allowApproved = false } = {}) {
+    return this.resolveFromAttempt(
+      pool,
+      positiveId(ticketId, 'ticketId'),
+      uuid(attemptId, 'attemptId'),
+      { allowApproved }
+    );
+  }
+
+  async resolveFromAttempt(client, ticketId, attemptId, { allowApproved = false } = {}) {
     const attemptResult = await client.query(
       'SELECT * FROM ticket_review_attempts WHERE id = $1',
       [attemptId]
@@ -477,7 +493,8 @@ class FixRequestService {
     if (attempt.status !== 'completed') {
       throw new ConflictError('Review attempt is not completed');
     }
-    if (attempt.verdict !== 'request_changes') {
+    if (attempt.verdict !== 'request_changes'
+        && !(allowApproved && attempt.verdict === 'approve')) {
       throw new ConflictError('Review attempt did not request changes');
     }
     return {

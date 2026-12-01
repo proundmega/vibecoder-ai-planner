@@ -14,9 +14,12 @@ const {
  * The agent is the only component that can enumerate conflicts, because that
  * needs a real merge; the backend owns the routing. A lockfile-only conflict
  * asks the agent to regenerate and retry (no fix round). A source conflict
- * becomes a fix request through the existing fg-32 path, so the round cap,
- * dispatch mode, lease, escalation and no-progress rules all apply unchanged.
- * The report is pinned to the head the agent merged; a moved head is a retry.
+ * goes through the same fix-request path as `request_changes`, anchored to the
+ * completed review attempt, so the round cap, no-progress rule, escalation,
+ * dispatch mode, lease and per-attempt idempotency all apply unchanged.
+ *
+ * The report is pinned: the attempt (and, when known, the provider head) must
+ * agree with the head the agent merged. A moved head is a retry.
  */
 
 const MAX_FEEDBACK = 4000;
@@ -33,12 +36,20 @@ function sameSha(left, right) {
   return String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
 }
 
-function conflictFeedback(sources, headSha) {
-  const header = `The review branch conflicts with the base branch`
-    + `${headSha ? ` at ${headSha}` : ''}.\n`
-    + 'Merge the base and resolve these files, keeping the reviewed change:\n';
-  const lines = sources.map((path) => `- ${path}`).join('\n');
-  const text = `${header}${lines}`;
+function conflictFeedback({ sources, lockfiles, headSha }) {
+  const lines = [
+    `The review branch conflicts with the base branch`
+      + `${headSha ? ` at ${headSha}` : ''}.`,
+    'Merge the base and resolve these files, keeping the reviewed change:',
+    ...sources.map((path) => `- ${path}`),
+  ];
+  if (lockfiles.length > 0) {
+    lines.push(
+      'Regenerate these lockfiles from their manifest instead of editing them:',
+      ...lockfiles.map((path) => `- ${path}`)
+    );
+  }
+  const text = lines.join('\n');
   return text.length > MAX_FEEDBACK ? `${text.slice(0, MAX_FEEDBACK - 3)}...` : text;
 }
 
@@ -52,11 +63,15 @@ class ConflictHandoffService {
   /**
    * @param {string|number} ticketId
    * @param {object} input {@code headSha} (the merged commit), {@code files}
-   * (repo-relative conflicting paths) and {@code provider}.
+   * (repo-relative conflicting paths), {@code attemptId} (the completed
+   * review, required for an automatic hand-off), {@code source}
+   * (`reviewer` for an agent, `human` for a person) and {@code provider}.
    */
   async report(projectId, ticketId, {
     headSha = null,
     files = [],
+    attemptId = null,
+    source = 'reviewer',
     provider = null,
     actorId = null,
   } = {}) {
@@ -71,8 +86,8 @@ class ConflictHandoffService {
     if (reportedHead && !sameSha(reportedHead, merge.headSha)) {
       throw new ConflictError('The review head moved; refresh and retry');
     }
-    const head = reportedHead || merge.headSha || null;
     const { state, lockfiles, sources } = ConflictClassifier.classify(files);
+    const head = reportedHead || merge.headSha || null;
     const context = {
       state,
       headSha: head,
@@ -92,29 +107,51 @@ class ConflictHandoffService {
         reason: 'no_conflict_files',
       };
     }
-    if (!head) {
+
+    // A reviewer hand-off is a fix request like any other: it must name the
+    // completed review it belongs to, or the round cap, no-progress rule and
+    // idempotency would be bypassed.
+    let pin = null;
+    if (attemptId) {
+      pin = await this.fixRequests.resolveAttemptPin(ticketId, attemptId, {
+        allowApproved: true,
+      });
+      if (reportedHead && !sameSha(reportedHead, pin.reviewedSha)) {
+        throw new ConflictError(
+          'The reported head does not match the reviewed attempt; refresh and retry');
+      }
+      if (merge.headSha && !sameSha(pin.reviewedSha, merge.headSha)) {
+        throw new ConflictError(
+          'The review head moved after the attempt; run a new review');
+      }
+    } else if (source === 'reviewer') {
+      throw new ValidationError(
+        'attemptId is required for an automatic conflict hand-off');
+    }
+    const pinnedHead = pin ? pin.reviewedSha : head;
+    if (!pinnedHead) {
       // The provider has not published a head yet (GitHub computes it
       // asynchronously); a retry is safe because the report is idempotent.
       throw new ConflictError('The review head is not available yet; retry');
     }
 
-    // The hand-off is automatic dispatch, so FIX_LOOP_MODE=off|manual refuses
-    // it exactly like a reviewer's request_changes (fg-32c2b).
-    await this.dispatch.assertCanCreate(ticketId, 'reviewer');
+    await this.dispatch.assertCanCreate(ticketId, source);
 
     const result = await this.fixRequests.createOrEnsure(
       ticketId,
-      { feedback: conflictFeedback(sources, head) },
+      { attemptId, feedback: conflictFeedback(context) },
       {
         actorId,
+        allowApproved: true,
         phaseMetadata: {
-          conflict: { headSha: head, files: sources.length },
+          conflict: { headSha: pinnedHead, files: sources.length },
         },
       }
     );
     if (result.escalated) {
       return {
         ...context,
+        headSha: pinnedHead,
         action: ACTIONS.ESCALATE,
         reason: result.reason || null,
         round: result.round == null ? null : result.round,
@@ -122,7 +159,9 @@ class ConflictHandoffService {
     }
     return {
       ...context,
+      headSha: pinnedHead,
       action: ACTIONS.FIXER,
+      round: pin ? pin.round : null,
       created: result.created === true,
       request: result.request || null,
     };

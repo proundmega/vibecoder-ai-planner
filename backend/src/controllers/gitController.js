@@ -396,6 +396,10 @@ async function reportReviewConflict(req, res, next) {
       {
         headSha: req.body?.headSha,
         files: req.body?.files,
+        attemptId: req.body?.attemptId,
+        // Only a node acts as the reviewer; a person keeps the human source,
+        // so FIX_LOOP_MODE=manual still accepts their report.
+        source: req.agent ? 'reviewer' : 'human',
         provider: requestedProvider(req),
         actorId: req.runtime?.id ?? req.agent?.id
           ?? req.user?.userId ?? req.user?.id ?? null,
