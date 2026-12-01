@@ -1,4 +1,5 @@
 const { MergeService } = require('../services/MergeService');
+const HarnessAuditService = require('../services/HarnessAuditService');
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -20,6 +21,7 @@ function ticket(overrides = {}) {
 function review(overrides = {}) {
   return {
     number: 28,
+    url: 'https://github.com/acme/gtd/pull/28',
     state: 'open',
     merged: false,
     mergeCommitSha: null,
@@ -53,7 +55,7 @@ function setup({
     getReviewChecks: jest.fn().mockResolvedValue(checks),
     mergeReview: jest.fn().mockResolvedValue(mergeResult),
   };
-  const events = { record: jest.fn().mockResolvedValue({ event: {}, duplicate: false }) };
+  const events = { recordMerge: jest.fn().mockResolvedValue({ event: {} }) };
   const phase = { transition: jest.fn().mockResolvedValue({ toPhase: 'done' }) };
   const log = { warn: jest.fn() };
   const service = new MergeService({
@@ -72,6 +74,35 @@ function setup({
 }
 
 describe('MergeService (fg-36c1)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('records through the real HarnessAuditService by default', async () => {
+    const { client, git, phase } = setup();
+    const spy = jest.spyOn(HarnessAuditService, 'recordMerge')
+      .mockResolvedValue({ event: {} });
+    const service = new MergeService({
+      pool: { connect: jest.fn().mockResolvedValue(client) },
+      git,
+      phase,
+      config: { MERGE_REQUIRE_CHECKS: 'true', MERGE_METHOD: 'squash' },
+      log: { warn: jest.fn() },
+    });
+
+    const result = await service.merge(PROJECT_ID, TICKET_ID, { actorId: 'user-1' });
+
+    expect(result.auditRecorded).toBe(true);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      actorType: 'human',
+      actorId: 'user-1',
+      dedupeKey: `merge:${PROJECT_ID}:28:${MERGED}`,
+      payload: expect.objectContaining({ mergeCommitSha: MERGED }),
+    }));
+  });
+
   it('merges an approved review, audits it and moves the ticket to done', async () => {
     const { service, client, git, events, phase } = setup();
 
@@ -100,17 +131,29 @@ describe('MergeService (fg-36c1)', () => {
       expectedHeadSha: HEAD,
       provider: null,
     });
-    expect(events.record).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'audit.merge',
+    expect(events.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
       projectId: PROJECT_ID,
       ticketId: TICKET_ID,
+      actorType: 'human',
+      actorId: 'user-1',
+      beforeSha: BASE,
+      afterSha: MERGED,
+      prUrl: 'https://github.com/acme/gtd/pull/28',
+      dedupeKey: `merge:${PROJECT_ID}:28:${MERGED}`,
       payload: expect.objectContaining({
         prNumber: 28,
         headSha: HEAD,
         mergeCommitSha: MERGED,
-        actorId: 'user-1',
+        approval: expect.objectContaining({
+          phase: 'human_approval',
+          reviewedSha: HEAD,
+        }),
       }),
     }));
+    expect(client.query).toHaveBeenCalledWith(
+      "UPDATE tickets SET pr_state = 'merged', updated_at = NOW() WHERE id = $1",
+      [TICKET_ID]
+    );
     expect(phase.transition).toHaveBeenCalledWith(
       TICKET_ID,
       'done',
@@ -151,7 +194,7 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
-  it('refuses a review that is still open but already merged', async () => {
+  it('reconciles an already-merged review at the approved head', async () => {
     const { service, git, phase } = setup({
       reviewRow: review({ merged: true, mergeCommitSha: MERGED }),
     });
@@ -167,11 +210,87 @@ describe('MergeService (fg-36c1)', () => {
     expect(phase.transition).toHaveBeenCalled();
   });
 
+  it('refuses an already-merged review at a never-approved head', async () => {
+    const { service, git, phase, events } = setup({
+      reviewRow: review({
+        merged: true,
+        mergeCommitSha: MERGED,
+        headSha: 'd'.repeat(40),
+      }),
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { approvedHeadSha: HEAD, currentHeadSha: 'd'.repeat(40) },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+    expect(phase.transition).not.toHaveBeenCalled();
+    expect(events.recordMerge).not.toHaveBeenCalled();
+  });
+
+  it('refuses an already-merged review with a different expected head pin', async () => {
+    const { service, phase } = setup({
+      reviewRow: review({ merged: true, mergeCommitSha: MERGED }),
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID, {
+      expectedHeadSha: 'e'.repeat(40),
+    })).rejects.toMatchObject({ statusCode: 409 });
+    expect(phase.transition).not.toHaveBeenCalled();
+  });
+
   it('refuses a closed, unmerged review', async () => {
     const { service, git } = setup({ reviewRow: review({ state: 'closed' }) });
 
     await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
       statusCode: 409,
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
+  it('refuses a provider review that is not the ticket PR', async () => {
+    const { service, git, phase, events } = setup({
+      ticketRow: ticket({
+        pr_url: 'https://gitlab.com/acme/gtd/-/merge_requests/28',
+      }),
+      reviewRow: review({ provider: 'github' }),
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID, {
+      provider: 'github',
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'review_pr_mismatch' },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+    expect(phase.transition).not.toHaveBeenCalled();
+    expect(events.recordMerge).not.toHaveBeenCalled();
+  });
+
+  it('refuses a review the provider reports as not mergeable', async () => {
+    const { service, git } = setup({
+      reviewRow: review({ mergeable: false, mergeableState: 'blocked' }),
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: {
+        reason: 'not_mergeable',
+        mergeable: false,
+        mergeableState: 'blocked',
+      },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
+  it('refuses a dirty review state before calling the provider', async () => {
+    const { service, git } = setup({
+      reviewRow: review({ mergeable: true, mergeableState: 'dirty' }),
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'not_mergeable', mergeableState: 'dirty' },
     });
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
@@ -300,14 +419,14 @@ describe('MergeService (fg-36c1)', () => {
 
   it('still reports the merge when the audit event fails', async () => {
     const { service, events } = setup();
-    events.record.mockRejectedValue(new Error('event store down'));
+    events.recordMerge.mockRejectedValue(new Error('event store down'));
 
     const result = await service.merge(PROJECT_ID, TICKET_ID);
 
     expect(result.merged).toBe(true);
     expect(result.auditRecorded).toBe(false);
     expect(result.warning).toContain('audit not recorded');
-    expect(events.record).toHaveBeenCalledTimes(3);
+    expect(events.recordMerge).toHaveBeenCalledTimes(3);
   });
 
   it('still reports the merge when the ticket transition fails', async () => {
@@ -327,7 +446,7 @@ describe('MergeService (fg-36c1)', () => {
 
     await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toThrow('provider down');
     expect(client.query).toHaveBeenCalledWith('ROLLBACK');
-    expect(events.record).not.toHaveBeenCalled();
+    expect(events.recordMerge).not.toHaveBeenCalled();
   });
 
   it('exposes an unsupported checks view without throwing', async () => {

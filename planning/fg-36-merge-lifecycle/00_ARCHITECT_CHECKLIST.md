@@ -40,3 +40,4 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D8 | Deterministic supervisor-side lockfile regeneration | fg-36b | Agent | fg-36b2b follow-up: the fixer is instructed to run the package manager; the supervisor does not run it itself | open |
 | D9 | Priority merge queue for concurrent pending merges (fg-36c1 serializes with a per-project advisory lock) | fg-36c1 | Reliability | fg-36c2 | open |
 | D10 | Post-merge smoke verification, rollback/revert and owner notification | fg-36c1 | Reliability | fg-36c3 | open |
+| D11 | Per-project required-check configuration (`projects.checks_required`) instead of the process-level `MERGE_REQUIRED_CHECKS` | fg-36c1 | Reliability | fg-36c2 or later | open |

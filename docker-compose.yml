@@ -99,6 +99,11 @@ services:
       - FIX_MAX_ATTEMPTS=${FIX_MAX_ATTEMPTS:-3}
       - FIX_MAX_ROUNDS=${FIX_MAX_ROUNDS:-2}
       - FIX_LOOP_MODE=${FIX_LOOP_MODE:-off}
+      # fg-36c1: human merge gate (checks, method); the dashboard merges through
+      # the API container, so the knobs must be passed explicitly.
+      - MERGE_REQUIRE_CHECKS=${MERGE_REQUIRE_CHECKS:-true}
+      - MERGE_REQUIRED_CHECKS=${MERGE_REQUIRED_CHECKS:-}
+      - MERGE_METHOD=${MERGE_METHOD:-squash}
       - SANDBOX_MODE=${SANDBOX_MODE:-host}
       - SANDBOX_IMAGE=${SANDBOX_IMAGE:-vibecode-agent-sandbox:latest}
       - REPO_PROFILE_STACK_IMAGES=${REPO_PROFILE_STACK_IMAGES:-}

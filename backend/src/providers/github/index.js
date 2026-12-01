@@ -60,6 +60,8 @@ function classifyUpdateError(error) {
  * is the caller's failure, not a provider one.
  */
 const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+// GitHub treats neutral/skipped as passing for a required check, so they do
+// not block a merge; a real failure or a pending run does.
 const FAILING_CONCLUSIONS = new Set([
   'failure', 'timed_out', 'cancelled', 'action_required',
   'startup_failure', 'stale',
