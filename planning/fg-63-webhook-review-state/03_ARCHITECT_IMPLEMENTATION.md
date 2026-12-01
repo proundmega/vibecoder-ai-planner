@@ -21,13 +21,13 @@ and notifications.
 | B1a | Contract + GitHub/GitLab verification/normalization and fixtures | 5 | ~400 | GitHub/GitLab signatures and draft mapping are unit-tested |
 | B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~312 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
 | B2a | Delivery-service core: resolve/verify/parse/normalize, delivery audit/idempotency, `supportsWebhookIngestion` gate | 2 | ~399 | Signed deliveries are verified and audited; route and ticket application next |
-| B2b | Raw-body mount, receiver route/controller, repository/ticket binding, `pr_state` ordering, env validation | 7 | ~340 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
+| B2b | Raw-body mount, receiver route/controller, repository/ticket binding, `pr_state` ordering, env validation | 8 | ~400 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | B2c | Deferred B2a cases: undecryptable/unknown, delivery-id fallback, `_finish`/second-read DB failures, 401 no-row assertions, GitLab path, stale-received (D11) and env docs | 4 | ~120 | Hardening and docs after the receiver/binding |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
 B2 was split after the full receiver (service, route, binding and tests)
 crossed 400 lines: B2a is the service core, B2b the HTTP route plus repository/ticket binding
-and B2c the deferred hardening/docs. This keeps B2a at 2/~399, B2b at 7/~340 and B2c at 4/~120.
+and B2c the deferred hardening/docs. This keeps B2a at 2/~399, B2b at 8/~400 and B2c at 4/~120.
 The cases moved out of B2a are the undecryptable-secret/unknown-provider assertions, the
 delivery-id fallback, DB `_finish`/second-read failures, 401 no-row assertions, the GitLab service
 path, stale-received behavior (D11) and the env docs. FR6 stays open until phase C;
@@ -130,3 +130,4 @@ documented.
 | 2026-12-01 | `0970e02a` | Backend unit 187 suites / 2450 tests; lint 0 errors (test-only change; integration/contract unchanged from `776f2ff0`) | B1b nits: isolate the event-header review fallback, and align the unsupported-event audit rule and the older-server `work_in_progress` wording. |
 | 2026-12-01 | `d011eb4e` | Backend unit 187 suites / 2456 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B2a: delivery-service core verifies the provider signature over the raw body, parses only after verification, normalizes, audits every accepted delivery idempotently, records invalid JSON as `failed`, unsupported events as `ignored`, and gates on `supportsWebhookIngestion`; env docs added. HTTP route and ticket binding are B2b. |
 | 2026-12-01 | `38cfd1c8` | Backend unit 187 suites / 2457 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B2a review fixes: dedupe in-flight `received` deliveries, retry only `failed`, lower-case `NODE_ENV`, and keep the blocking duplicate/env tests in a 2-file/399-line lane; the non-blocking rejection/DB/GitLab/fallback/stale-received cases and env docs move to B2c. |
+| 2026-12-01 | `50128bfc` | Backend unit 189 suites / 2510 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B2b: raw-body mount before `express.json`, public receiver route/controller, repository binding, URL/unique-branch ticket matching, event-time ordering, `pr_state` application, review audit and `GIT_WEBHOOKS_ENABLED`/`GIT_WEBHOOK_BASE_URL` validation. |
