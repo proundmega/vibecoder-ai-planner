@@ -204,13 +204,19 @@ function optionalAttempt(value) {
  * a failed fix run that finished before this claim covers the lost-response or
  * restart case where the call never committed (fg-32-d20). The current attempt's
  * run finishes after the claim, so it is excluded by the claim timestamp.
+ *
+ * A run only proves a *lost* attempt when its attempt number is above the
+ * recorded `attempts` (the lost call never incremented the count). A run at or
+ * below `attempts` was already covered by `last_error`, which can be newer
+ * (for example when that attempt's `finishRun` failed but `fix/fail` landed),
+ * so the recorded error must win.
  */
 async function previousFailureReason(client, ticketId, request) {
   if (request.updated_at == null) {
     return request.last_error ?? null;
   }
   const { rows } = await client.query(
-    `SELECT error
+    `SELECT attempt, error
        FROM harness_runs
       WHERE ticket_id = $1
         AND purpose = 'fix'
@@ -223,8 +229,11 @@ async function previousFailureReason(client, ticketId, request) {
       LIMIT 1`,
     [ticketId, request.id, request.updated_at]
   );
-  const runError = rows[0] ? rows[0].error : null;
-  return runError || request.last_error || null;
+  const run = rows[0];
+  if (run && Number(run.attempt) > Number(request.attempts || 0)) {
+    return run.error || request.last_error || null;
+  }
+  return request.last_error || (run ? run.error : null);
 }
 
 function leaseValue(value) {

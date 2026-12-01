@@ -683,7 +683,7 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
         last_error: null,
         updated_at: claimedAt,
       }),
-      runs: [{ error: reason }],
+      runs: [{ attempt: 1, error: reason }],
     });
     useClient(client);
     const service = new FixQueueService();
@@ -702,6 +702,41 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
     });
     const runQuery = calls.find(call => call.sql.includes('FROM harness_runs'));
     expect(runQuery.params).toEqual([TICKET_ID, REQUEST_ID, claimedAt]);
+  });
+
+  it('prefers a newer recorded error over an older failed run', async () => {
+    process.env.FIX_MAX_ATTEMPTS = '5';
+    const previous = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=aaaaaaaaaaaaaaaa';
+    const current = 'fix run failed: verification failed: command npm test '
+      + 'exited 1 digest=bbbbbbbbbbbbbbbb';
+    const { client } = failClient({
+      request: requestRow({
+        state: 'fixing',
+        claimed_by: RUNTIME_ID,
+        attempts: 2,
+        lease_live: true,
+        last_error: current,
+        updated_at: '2026-11-30T10:00:00Z',
+      }),
+      // Attempt 1's run is older than attempt 2's recorded failure.
+      runs: [{ attempt: 1, error: previous }],
+    });
+    useClient(client);
+    const service = new FixQueueService();
+
+    const result = await service.fail(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      requestId: REQUEST_ID,
+      error: current,
+    });
+
+    expect(result).toMatchObject({
+      attempts: 3,
+      requeued: false,
+      escalated: true,
+      noProgress: 'verification_unchanged',
+    });
   });
 
   it('requeues when the verification failure changed', async () => {
