@@ -58,7 +58,15 @@ function setup({
     }),
     release: jest.fn(),
   };
-  const pool = { connect: jest.fn().mockResolvedValue(client) };
+  const pool = {
+    connect: jest.fn().mockResolvedValue(client),
+    query: jest.fn(async (sql) => {
+      if (/FROM tickets/.test(sql)) {
+        return { rows: ticketRow ? [{ pr_url: ticketRow.pr_url }] : [] };
+      }
+      return { rows: [] };
+    }),
+  };
   const git = {
     getReviewRequest: jest.fn().mockResolvedValue(reviewRow),
     getReviewChecks: jest.fn().mockResolvedValue(checks),
@@ -156,10 +164,13 @@ describe('MergeService (fg-36c1)', () => {
         approval: expect.objectContaining({
           phase: 'human_approval',
           reviewedSha: HEAD,
-          phaseHistoryId: 'ph-1',
-          actorType: 'user',
-          actorId: 'user-2',
-          approvedAt: '2026-12-01T10:00:00.000Z',
+          phaseHistory: {
+            id: 'ph-1',
+            actorType: 'user',
+            actorId: 'user-2',
+            at: '2026-12-01T10:00:00.000Z',
+          },
+          mergeActorId: 'user-1',
         }),
       }),
     }));
@@ -278,6 +289,22 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
     expect(phase.transition).not.toHaveBeenCalled();
     expect(events.recordMerge).not.toHaveBeenCalled();
+  });
+
+  it('refuses a checks view for another repository PR', async () => {
+    const { service } = setup({
+      ticketRow: ticket({
+        pr_url: 'https://gitlab.com/acme/gtd/-/merge_requests/28',
+      }),
+      reviewRow: review({ provider: 'github' }),
+    });
+
+    await expect(service.checks(PROJECT_ID, TICKET_ID, {
+      provider: 'github',
+    })).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'review_pr_mismatch' },
+    });
   });
 
   it('refuses a review the provider reports as not mergeable', async () => {

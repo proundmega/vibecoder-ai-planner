@@ -128,14 +128,40 @@ class MergeService {
     }
   }
 
+  async ticketPrUrl(ticketId) {
+    const result = await this.pool.query(
+      'SELECT pr_url FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+      [ticketId]
+    );
+    if (result.rows.length === 0) throw new NotFoundError('Ticket not found');
+    return result.rows[0].pr_url || null;
+  }
+
   /**
    * Read-only check view. A provider without a checks API is `unsupported`
    * instead of an error so the caller can show why a merge is blocked.
    */
   async checks(projectId, ticketId, { provider = null } = {}) {
+    const prUrl = await this.ticketPrUrl(ticketId);
+    if (!prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
     const review = await this.git.getReviewRequest(projectId, ticketId, { provider });
     if (!review) {
       throw new ValidationError('No review request is linked to this ticket');
+    }
+    // The same binding as the merge path: a provider override must not show
+    // another repository's same-numbered PR.
+    if (!sameReviewUrl(review.url, prUrl)) {
+      const error = new ConflictError(
+        'The selected provider review does not match the ticket PR');
+      error.details = {
+        reason: 'review_pr_mismatch',
+        expectedPrUrl: prUrl,
+        reviewUrl: review.url || null,
+        provider: review.provider || provider || null,
+      };
+      throw error;
     }
     const caps = this.capabilities(review.provider || provider);
     if (!caps || !caps.supportsChecks) {
@@ -403,10 +429,16 @@ class MergeService {
       approval = {
         phase: 'human_approval',
         reviewedSha: ticket.reviewed_sha,
-        phaseHistoryId: approvalRow ? approvalRow.id : null,
-        actorType: approvalRow ? approvalRow.actor_type : null,
-        actorId: approvalRow ? approvalRow.actor_id : null,
-        approvedAt: approvalRow ? approvalRow.created_at : null,
+        // The phase-history row records how the ticket entered
+        // human_approval; it may be an automated fix escalation. The actual
+        // human approval is the authenticated merge caller (`mergeActorId`).
+        phaseHistory: approvalRow ? {
+          id: approvalRow.id,
+          actorType: approvalRow.actor_type,
+          actorId: approvalRow.actor_id,
+          at: approvalRow.created_at,
+        } : null,
+        mergeActorId: actorId == null ? null : String(actorId),
       };
 
       if (review.merged === true || review.state === 'merged') {

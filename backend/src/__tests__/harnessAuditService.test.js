@@ -82,6 +82,26 @@ describe('HarnessAuditService', () => {
     );
   });
 
+  it('derives a stable event id from the dedupe key', async () => {
+    await HarnessAuditService.record({
+      type: 'audit.merge',
+      projectId: 7,
+      dedupeKey: 'merge:7:1:abc',
+      payload: {},
+    });
+    await HarnessAuditService.record({
+      type: 'audit.merge',
+      projectId: 7,
+      dedupeKey: 'merge:7:1:abc',
+      payload: {},
+    });
+
+    const ids = HarnessEventService.emit.mock.calls.map((call) => call[0].eventId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it('records publish evidence with a stable dedupe key', async () => {
     await HarnessAuditService.recordPublish({
       runId: RUN_ID,

@@ -77,16 +77,16 @@ One row per requirement from `01`. A requirement with no row is not done.
 | FR7 | Backend | `mergeService.test.js`, `githubMergeChecks.test.js` | `MERGE_METHOD`/request method resolution (squash/merge/rebase; invalid is a 400); the provider merge call carries the method and head pin; 405/409 becomes a 409 and a 5xx stays a retryable 502. | `npm test -- mergeService.test.js githubMergeChecks.test.js` |
 | FR8 | Backend | deferred (fg-36c3) | Post-merge smoke verification is not implemented in c1; the merge currently transitions to `done` after the audited merge. D10 tracks the verifier/incident path. | — |
 | FR9 | Backend | deferred (fg-36c3) | Rollback/revert and owner notification are not implemented in c1; D10 tracks them. | — |
-| FR10 | Backend | `mergeService.test.js`, `gitRoutes.test.js` | Human-approval phase gate; the audit is written through `HarnessAuditService.recordMerge` with a stable dedupe key and records the ticket/PR, base/head SHA, checks, method, merge SHA, actor and the approval evidence (phase-history id/actor/time); the ticket cache becomes `pr_state='merged'` and moves to `done`; an audit failure still returns the merge with a warning; only a human owner/super-admin can call the route. | `npm test -- mergeService.test.js gitRoutes.test.js` |
+| FR10 | Backend | `mergeService.test.js`, `gitRoutes.test.js` | Human-approval phase gate; the audit is written through `HarnessAuditService.recordMerge` with a stable dedupe key and a deterministic event id (the existing `ON CONFLICT (event_id)` makes the dedupe atomic), recording the ticket/PR, base/head SHA, checks, method, merge SHA, merging human and the `human_approval` phase-history evidence; the ticket cache becomes `pr_state='merged'` and moves to `done`; an audit failure still returns the merge with a warning; only a human owner/super-admin can call the route. | `npm test -- mergeService.test.js gitRoutes.test.js` |
 
 ## Review checklist
 
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] Migration has a rollback and is registered in `apply.js`
-- [ ] API contract matches `02`; OpenAPI/types regenerated if it changed
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `04` (if present) matches what was actually built
+- [x] Every `FR*`/`NFR*` has a passing row in the matrix — FR1-FR7 and FR10 are mapped; FR8/FR9 are explicitly deferred to fg-36c3.
+- [x] Error paths and edge cases are covered, not only the happy path — moved/already-merged heads, provider/PR mismatch, not-mergeable states, unavailable/pending/failed checks, unsupported providers, audit/transition failure and provider errors are covered.
+- [x] Migration has a rollback and is registered in `apply.js` — n/a for fg-36c1 (no migration; the audit uses the existing `harness_events`). Earlier fg-36 slices' migrations have rollbacks.
+- [x] API contract matches `02`; OpenAPI/types regenerated if it changed — the spec and generated `GitService` are committed.
+- [x] No secret, `.env`, `Jenkinsfile`, or unrelated file touched — source/docs/config only; audit payloads are redacted by the event service.
+- [x] `04` (if present) matches what was actually built — no `04` was created; `02` is the contract.
 
 ## Results
 
