@@ -1,0 +1,192 @@
+const { GitHubProvider } = require('../providers/github');
+
+const HEAD = 'a'.repeat(40);
+const MERGED = 'c'.repeat(40);
+const REPO = { repoUrl: 'https://github.com/acme/gtd' };
+
+function providerWith(octokit) {
+  const provider = new GitHubProvider('test-token');
+  provider.api.retryWithBackoff = fn => fn();
+  provider.api.octokit = octokit;
+  return provider;
+}
+
+function octokitFor({
+  pull = {},
+  checkRuns = [],
+  statuses = [],
+  merge = null,
+} = {}) {
+  return {
+    pulls: {
+      get: jest.fn().mockResolvedValue({
+        data: {
+          number: 7,
+          html_url: 'https://github.com/acme/gtd/pull/7',
+          state: 'open',
+          head: { ref: 'vibecode/ticket-1', sha: HEAD },
+          base: { ref: 'main', sha: 'b'.repeat(40) },
+          mergeable: true,
+          mergeable_state: 'clean',
+          ...pull,
+        },
+      }),
+      merge: jest.fn().mockResolvedValue({
+        data: { merged: true, sha: MERGED, message: 'Pull Request successfully merged' },
+      }),
+    },
+    checks: {
+      listForRef: jest.fn().mockResolvedValue({ data: { check_runs: checkRuns } }),
+    },
+    repos: {
+      getCombinedStatusForRef: jest.fn().mockResolvedValue({
+        data: { statuses },
+      }),
+    },
+    ...(merge ? { merge } : {}),
+  };
+}
+
+describe('GitHub review checks (fg-36c1)', () => {
+  it('normalizes check runs and commit statuses', async () => {
+    const octokit = octokitFor({
+      checkRuns: [
+        { name: 'unit', status: 'completed', conclusion: 'success', details_url: 'u' },
+        { name: 'neutral', status: 'completed', conclusion: 'neutral' },
+        { name: 'build', status: 'in_progress', conclusion: null },
+        { name: 'lint', status: 'completed', conclusion: 'failure' },
+      ],
+      statuses: [
+        { context: 'legacy', state: 'success', target_url: 's' },
+        { context: 'style', state: 'pending' },
+        { context: 'deploy', state: 'error' },
+      ],
+    });
+    const provider = providerWith(octokit);
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.headSha).toBe(HEAD);
+    expect(result.state).toBe('failure');
+    expect(result.total).toBe(7);
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'unit', source: 'check_run', state: 'success' }),
+      expect.objectContaining({ name: 'neutral', source: 'check_run', state: 'success' }),
+      expect.objectContaining({ name: 'build', source: 'check_run', state: 'pending' }),
+      expect.objectContaining({ name: 'lint', source: 'check_run', state: 'failure' }),
+      expect.objectContaining({ name: 'legacy', source: 'status', state: 'success' }),
+      expect.objectContaining({ name: 'style', source: 'status', state: 'pending' }),
+      expect.objectContaining({ name: 'deploy', source: 'status', state: 'failure' }),
+    ]));
+    expect(octokit.checks.listForRef).toHaveBeenCalledWith(expect.objectContaining({
+      owner: 'acme', repo: 'gtd', ref: HEAD, per_page: 100, page: 1,
+    }));
+  });
+
+  it('fails closed on an unknown check conclusion', async () => {
+    const provider = providerWith(octokitFor({
+      checkRuns: [{ name: 'odd', status: 'completed', conclusion: 'mystery' }],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.state).toBe('failure');
+  });
+
+  it('returns none when the head has no checks', async () => {
+    const provider = providerWith(octokitFor());
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result).toMatchObject({ state: 'none', total: 0, checks: [] });
+  });
+
+  it('refuses a review without a head SHA', async () => {
+    const octokit = octokitFor({ pull: { head: {}, base: {} } });
+    const provider = providerWith(octokit);
+
+    await expect(provider.getReviewChecks(REPO, 7)).rejects.toMatchObject({
+      statusCode: 400,
+    });
+  });
+});
+
+describe('GitHub review merge (fg-36c1)', () => {
+  it('merges with the selected method and pins the head', async () => {
+    const octokit = octokitFor();
+    const provider = providerWith(octokit);
+
+    const result = await provider.mergeReview(REPO, 7, {
+      method: 'rebase',
+      expectedHeadSha: HEAD,
+    });
+
+    expect(result).toEqual({
+      merged: true,
+      sha: MERGED,
+      message: 'Pull Request successfully merged',
+      method: 'rebase',
+    });
+    expect(octokit.pulls.merge).toHaveBeenCalledWith({
+      owner: 'acme',
+      repo: 'gtd',
+      pull_number: 7,
+      merge_method: 'rebase',
+      sha: HEAD,
+    });
+  });
+
+  it('maps a 405 not-mergeable response to a conflict', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('Pull Request is not mergeable'),
+      { status: 405 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('maps a moved head 409 to a conflict', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('Head branch was modified. Review and retry the merge.'),
+      { status: 409 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('keeps a provider 5xx retryable', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('Server Error'),
+      { status: 502 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: true, providerStatus: 502 },
+    });
+  });
+
+  it('reports the merge evidence on the review request', async () => {
+    const provider = providerWith(octokitFor({
+      pull: { merged: true, merge_commit_sha: MERGED, state: 'closed' },
+    }));
+
+    const review = await provider.getReviewRequest(REPO, 7);
+
+    expect(review).toMatchObject({
+      merged: true,
+      mergeCommitSha: MERGED,
+      headSha: HEAD,
+    });
+  });
+});

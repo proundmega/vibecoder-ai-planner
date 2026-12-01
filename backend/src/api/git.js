@@ -10,7 +10,7 @@ const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
   connectRepoSchema, reviewRequestSchema, updateBranchSchema,
-  conflictReportSchema, idPathParam, providerPathParam,
+  mergeReviewSchema, conflictReportSchema, idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
 
@@ -588,6 +588,120 @@ router.post(
   requireTicketGrant('worker', 'reviewer'),
   validate(conflictReportSchema),
   gitController.reportReviewConflict
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/checks:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the checks attached to the review head
+ *     description: >
+ *       Returns the provider's check runs and legacy commit statuses
+ *       normalized to `success`/`pending`/`failure`, plus the aggregate
+ *       `state` (`success`, `pending`, `failure`, `none` or `unsupported`).
+ *       A provider without a checks API is `unsupported`; the merge gate then
+ *       fails closed when `MERGE_REQUIRE_CHECKS` is on.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: provider
+ *         schema: { type: string }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Normalized check state
+ *       400:
+ *         description: No review request is linked to the ticket
+ *       404:
+ *         description: Project or ticket not found
+ */
+router.get(
+  '/:ticketId/review/checks',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  gitController.getReviewChecks
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/merge:
+ *   post:
+ *     tags: [Git]
+ *     summary: Merge an approved review
+ *     description: >
+ *       Merges the ticket's review request after human approval. The ticket
+ *       must be in `human_approval`, the review must be open, and its head
+ *       must equal the approved `reviewed_sha`. Required checks
+ *       (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a
+ *       provider without a checks API fails closed. `expectedHeadSha` pins the
+ *       head and is re-checked under a per-project merge lock. `method`
+ *       defaults to `MERGE_METHOD` (`squash`). The merge is audited and the
+ *       ticket moves to `done`.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               method: { type: string, enum: [squash, merge, rebase] }
+ *               expectedHeadSha: { type: string, description: Full approved head SHA }
+ *               provider: { type: string }
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Merge result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     merged: { type: boolean }
+ *                     alreadyMerged: { type: boolean }
+ *                     method: { type: string }
+ *                     reviewNumber: { type: integer }
+ *                     headSha: { type: string, nullable: true }
+ *                     mergeCommitSha: { type: string, nullable: true }
+ *                     checks: { type: object }
+ *                     auditRecorded: { type: boolean }
+ *                     ticketPhase: { type: string }
+ *                     warning: { type: string, nullable: true }
+ *       400:
+ *         description: The ticket has no review request or the body is invalid
+ *       403:
+ *         description: Only the project owner or a super admin can merge
+ *       409:
+ *         description: >
+ *           Wrong phase, moved head, required checks not green, or the review
+ *           is not open/mergeable
+ *       502:
+ *         description: The provider failed the merge (rate limit or 5xx)
+ */
+router.post(
+  '/:ticketId/review/merge',
+  verifyToken,
+  validatePathParams({ ticketId: idPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  validate(mergeReviewSchema),
+  gitController.mergeReview
 );
 
 /**

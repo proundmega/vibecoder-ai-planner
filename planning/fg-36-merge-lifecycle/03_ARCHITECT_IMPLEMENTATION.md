@@ -9,14 +9,15 @@
 - [x] Detect mergeable/conflict state before review and publish (fg-36a2: provider state + normalized `GET /git/:ticketId/review/mergeability`; the reviewer/fixer/merge gates consume it in fg-36b/c)
 - [x] Add an update-branch path and a re-verification step (fg-36b1: provider merge with a pinned head and mergeability re-read; the normal review run re-verifies. GitLab fails closed because its rebase API rewrites history (D5); the local rebase for agent-owned branches and the conflict hand-off remain in fg-36b2)
 - [x] Decide who resolves conflicts (human, fixer, dedicated integrator) — fg-36b2a: lockfile-only conflicts regenerate, source conflicts dispatch the existing fixer, a capped round escalates; fg-36b2b: the fixer merges the base locally, resolves the markers with both sides in its workspace, and refuses to publish an unresolved merge
-- [ ] Define CI check requirements and merge queue ordering
-- [ ] Add post-merge verification and rollback/incident handling
-- [ ] Add a merge audit trail and human approval gate
-- [ ] Add conflict/dirty/CI-failure tests
+- [x] Define CI check requirements and serialize merges with a per-project advisory lock and a head re-check (fg-36c1)
+- [ ] Add a priority merge queue for concurrent pending merges (fg-36c2, D9)
+- [ ] Add post-merge verification and rollback/incident handling (fg-36c3, D10)
+- [x] Add a merge audit trail and human approval gate (fg-36c1)
+- [x] Add conflict/dirty/CI-failure tests (conflict/dirty in fg-36b1/b2; the CI gate and failure paths in fg-36c1)
 
 ## Per-file changes
 
-To be filled in when implementation starts.
+Main files; earlier slices' files are recorded in the Results rows.
 
 | File | Action | Change |
 |---|---|---|
@@ -45,6 +46,14 @@ To be filled in when implementation starts.
 | `agent/.../harness/FixTicketProcessor.java` | edit | merge before the prompt, unresolved-merge refusal before verification |
 | `agent/.../harness/PromptBuilder.java` | edit | conflict section with both sides and lockfile regeneration hints |
 | `agent/.../harness/FixWorker.java` | edit | base-branch resolution and the merge/assert adapter |
+| `backend/src/providers/git/GitProvider.js` | edit | `supportsChecks`/`supportsMerge` capability flags (GitHub only) |
+| `backend/src/providers/github/index.js` | edit | `getReviewChecks` (check runs + statuses, bounded pagination), `mergeReview` (method + head pin), `merged`/`mergeCommitSha` on the review |
+| `backend/src/providers/git/github.js` | edit | provider-neutral checks/merge wrappers |
+| `backend/src/services/GitProjectService.js` | edit | `getReviewChecks`/`mergeReview` delegation with the ticket's review number |
+| `backend/src/services/MergeService.js` | add | human-approval gate, approved-head pin, check evaluation, per-project advisory lock, merge, `audit.merge` event, done transition |
+| `backend/src/api/git.js`, `backend/src/controllers/gitController.js`, `backend/src/validators/git.js` | add | `GET /git/:ticketId/review/checks`, `POST /git/:ticketId/review/merge` |
+| `backend/src/__tests__/mergeService.test.js`, `githubMergeChecks.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js` | add/edit | gate/audit/lock unit coverage, provider normalization/merge/error coverage, route auth/validation |
+| `.env.example` | edit | `MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`, `MERGE_METHOD` |
 | tests | add | resolver units, project validator/service, git route, real-PG resolution, agent fallback, mergeability normalization/provider/route, branch update service/provider/route, conflict classifier/hand-off/route |
 
 ## Dependencies
@@ -61,12 +70,12 @@ One row per requirement from `01`. A requirement with no row is not done.
 | FR2 | Backend | `mergeabilityService.test.js`, `gitRoutes.test.js`, `gitProjectService.test.js`, `gitProviders.test.js` | GitHub/GitLab state mapping, boolean fallback, unsupported providers, ticket-scoped route/auth | `npm test -- mergeabilityService.test.js gitRoutes.test.js gitProjectService.test.js gitProviders.test.js` |
 | FR3 | Backend | `branchUpdateService.test.js`, `gitProjectService.test.js`, `gitProviders.test.js`, `gitRoutes.test.js` | Update decision, pinned expected head, GitHub provider merge, GitLab fail-closed (`state=unsupported`), conflict vs 502 classification with `details.retryable`, moved head 409, route auth | `npm test -- branchUpdateService.test.js gitProjectService.test.js gitProviders.test.js gitRoutes.test.js` |
 | FR4 | Backend + agent | `conflictClassifier.test.js`, `conflictHandoffService.test.js`, `gitRoutes.test.js`, `integration/conflictHandoff.integration.test.js`, `WorkspaceManagerTest`, `FixTicketProcessorTest`, `PromptBuilderTest` | Lockfile vs source classification, regenerate decision, attempt-anchored fixer hand-off (cap/no-progress/escalation are the fg-32 rules, unit-tested there; this slice adds real-PG cap, pin, idempotency and source coverage), source-aware dispatch, unsafe path rejection (C0/C1, Unicode separators, bidi controls), route auth; worktree marker scan (unstaged resolution passes, staged marker fails), real two-parent merge commit with the base head as ancestor, fix-only guard/diff base, pre-prompt install skipped on conflicts | `npm test -- conflictClassifier.test.js conflictHandoffService.test.js gitRoutes.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/conflictHandoff.integration.test.js`; `mvn -o -Dtest=WorkspaceManagerTest,FixTicketProcessorTest,PromptBuilderTest test` |
-| FR5 | | | | |
-| FR6 | | | | |
-| FR7 | | | | |
-| FR8 | | | | |
-| FR9 | | | | |
-| FR10 | | | | |
+| FR5 | Backend | `mergeService.test.js`, `githubMergeChecks.test.js`, `gitRoutes.test.js` | Check runs and commit statuses normalized (an unknown conclusion fails closed); explicit `MERGE_REQUIRED_CHECKS` names must exist and be green; empty/absent checks fail closed; `MERGE_REQUIRE_CHECKS=false` opts out; a provider without a checks API is blocked; route auth/validation. | `npm test -- mergeService.test.js githubMergeChecks.test.js gitRoutes.test.js` |
+| FR6 | Backend | `mergeService.test.js` | The per-project advisory lock is taken and the review/head are re-read under it; a moved head is a 409; the provider merge is pinned to the approved SHA. A priority queue for concurrent requests is deferred (D9). | `npm test -- mergeService.test.js` |
+| FR7 | Backend | `mergeService.test.js`, `githubMergeChecks.test.js` | `MERGE_METHOD`/request method resolution (squash/merge/rebase; invalid is a 400); the provider merge call carries the method and head pin; 405/409 becomes a 409 and a 5xx stays a retryable 502. | `npm test -- mergeService.test.js githubMergeChecks.test.js` |
+| FR8 | Backend | deferred (fg-36c3) | Post-merge smoke verification is not implemented in c1; the merge currently transitions to `done` after the audited merge. D10 tracks the verifier/incident path. | — |
+| FR9 | Backend | deferred (fg-36c3) | Rollback/revert and owner notification are not implemented in c1; D10 tracks them. | — |
+| FR10 | Backend | `mergeService.test.js`, `gitRoutes.test.js` | Human-approval phase gate; `audit.merge` records project/ticket/PR, base/head SHA, checks, method, merge SHA and actor; the ticket moves to `done`; an audit failure still returns the merge with a warning; only a human owner/super-admin can call the route. | `npm test -- mergeService.test.js gitRoutes.test.js` |
 
 ## Review checklist
 

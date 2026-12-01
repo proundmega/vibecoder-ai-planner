@@ -1,0 +1,406 @@
+const crypto = require('crypto');
+const { pool } = require('../db');
+const GitProjectService = require('./GitProjectService');
+const HarnessEventService = require('./HarnessEventService');
+const PhaseService = require('./PhaseService');
+const { getCapabilities } = require('../providers/git/GitProvider');
+const logger = require('../utils/logger');
+const {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+} = require('../errors/HttpError');
+
+/**
+ * fg-36c1 (FR5/FR6/FR7/FR10): merge a review after human approval.
+ *
+ * The gate requires:
+ * - the ticket is in `human_approval`;
+ * - the review is open and its head is the approved `reviewed_sha`;
+ * - the configured checks are green (fail closed when the provider cannot
+ *   report checks);
+ * - the caller pins the same head (a moved head is a 409).
+ *
+ * Merges are serialized per project with a transaction-scoped advisory lock,
+ * and the head is re-read under that lock. `MERGE_METHOD` selects
+ * squash/merge/rebase (a request may override it). The audit event records the
+ * base/head SHA, checks and merge commit before the ticket moves to `done`.
+ *
+ * The priority merge queue and post-merge verification/rollback are later
+ * slices; this one keeps the synchronous human merge safe and auditable.
+ */
+
+const MERGE_METHODS = Object.freeze(['squash', 'merge', 'rebase']);
+const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+
+function short(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function sameSha(left, right) {
+  return short(left) !== null
+    && short(right) !== null
+    && short(left).toLowerCase() === short(right).toLowerCase();
+}
+
+function normalizeSha(value, field = 'head SHA') {
+  const sha = short(value);
+  if (!sha || !SHA_RE.test(sha)) {
+    throw new ValidationError(`A full ${field} is required`);
+  }
+  return sha.toLowerCase();
+}
+
+function truthyEnv(value, defaultValue) {
+  if (value === undefined || value === null || value === '') return defaultValue;
+  return !/^(false|0|no|off)$/i.test(String(value).trim());
+}
+
+class MergeService {
+  constructor({
+    pool: db = pool,
+    git = GitProjectService,
+    events = HarnessEventService,
+    phase = PhaseService,
+    config = process.env,
+    log = logger,
+  } = {}) {
+    this.pool = db;
+    this.git = git;
+    this.events = events;
+    this.phase = phase;
+    this.config = config;
+    this.log = log;
+  }
+
+  requireChecks() {
+    return truthyEnv(this.config.MERGE_REQUIRE_CHECKS, true);
+  }
+
+  requiredChecks() {
+    return String(this.config.MERGE_REQUIRED_CHECKS || '')
+      .split(',')
+      .map(name => name.trim())
+      .filter(Boolean);
+  }
+
+  resolveMethod(method) {
+    const value = String(method || this.config.MERGE_METHOD || 'squash')
+      .trim()
+      .toLowerCase();
+    if (!MERGE_METHODS.includes(value)) {
+      throw new ValidationError(
+        `merge method must be one of: ${MERGE_METHODS.join(', ')}`);
+    }
+    return value;
+  }
+
+  capabilities(providerId) {
+    if (!providerId) return null;
+    try {
+      return getCapabilities(providerId);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Read-only check view. A provider without a checks API is `unsupported`
+   * instead of an error so the caller can show why a merge is blocked.
+   */
+  async checks(projectId, ticketId, { provider = null } = {}) {
+    const review = await this.git.getReviewRequest(projectId, ticketId, { provider });
+    if (!review) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const caps = this.capabilities(review.provider || provider);
+    if (!caps || !caps.supportsChecks) {
+      return {
+        ticketId,
+        reviewNumber: review.number,
+        provider: review.provider || provider || null,
+        state: 'unsupported',
+        required: this.requireChecks(),
+        requiredChecks: this.requiredChecks(),
+        checks: [],
+        headSha: review.headSha || null,
+      };
+    }
+    const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
+    return {
+      ...result,
+      ticketId,
+      reviewNumber: review.number,
+      provider: review.provider || provider || null,
+      required: this.requireChecks(),
+      requiredChecks: this.requiredChecks(),
+    };
+  }
+
+  /**
+   * Evaluate the provider checks against `MERGE_REQUIRED_CHECKS`.
+   *
+   * With an explicit list every named check must be present and `success`.
+   * Without a list every reported check must be `success` and at least one
+   * must exist; an empty result fails closed. That is deliberate: a project
+   * without CI must set `MERGE_REQUIRE_CHECKS=false` explicitly.
+   */
+  evaluateChecks(result) {
+    const checks = Array.isArray(result && result.checks) ? result.checks : [];
+    const required = this.requiredChecks();
+    const failure = (reason, names = []) => ({
+      required: true,
+      state: 'failure',
+      reason,
+      missing: names,
+      checks,
+    });
+
+    if (required.length > 0) {
+      const missing = required.filter(name => (
+        !checks.some(check => check.name === name)
+      ));
+      const failing = required.filter(name => (
+        checks
+          .filter(check => check.name === name)
+          .some(check => check.state !== 'success')
+      ));
+      if (missing.length > 0 || failing.length > 0) {
+        const reason = missing.length > 0 ? 'required_check_missing' : 'required_check_failed';
+        return failure(reason, [...new Set([...missing, ...failing])]);
+      }
+      return { required: true, state: 'success', checks };
+    }
+
+    if (checks.length === 0) return failure('no_checks_reported');
+    if (checks.some(check => check.state === 'failure')) {
+      return failure('check_failed');
+    }
+    if (checks.some(check => check.state === 'pending')) {
+      return { required: true, state: 'pending', reason: 'check_pending', checks };
+    }
+    return { required: true, state: 'success', checks };
+  }
+
+  async gateChecks(projectId, ticketId, { provider, review }) {
+    if (!this.requireChecks()) {
+      return { required: false, state: 'skipped', checks: [] };
+    }
+    const caps = this.capabilities(review.provider || provider);
+    if (!caps || !caps.supportsChecks) {
+      const error = new ConflictError(
+        'The Git provider cannot report required checks; merge is blocked');
+      error.details = { reason: 'checks_unsupported' };
+      throw error;
+    }
+    const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
+    const evaluated = this.evaluateChecks(result);
+    if (evaluated.state !== 'success') {
+      const error = new ConflictError(
+        `Required checks are not green (${evaluated.state})`);
+      error.details = {
+        reason: evaluated.reason || 'checks_not_green',
+        state: evaluated.state,
+        missing: evaluated.missing || [],
+      };
+      throw error;
+    }
+    return evaluated;
+  }
+
+  async recordAudit({
+    projectId, ticketId, review, checks, method, merged, actorId, alreadyMerged = false,
+  }) {
+    if (!this.events || typeof this.events.record !== 'function') {
+      return { recorded: false, error: 'event service unavailable' };
+    }
+    try {
+      await this.events.record({
+        eventId: crypto.randomUUID(),
+        traceId: crypto.randomUUID(),
+        type: 'audit.merge',
+        version: 1,
+        projectId,
+        ticketId,
+        payload: {
+          projectId,
+          ticketId,
+          prNumber: review.number,
+          provider: review.provider || null,
+          baseBranch: review.baseBranch || null,
+          baseSha: review.baseSha || null,
+          headSha: review.headSha || null,
+          method,
+          alreadyMerged,
+          checks: {
+            required: checks.required,
+            state: checks.state,
+            names: (checks.checks || []).map(check => check.name),
+          },
+          mergeCommitSha: merged.sha || null,
+          actorId: actorId == null ? null : String(actorId),
+        },
+      });
+      return { recorded: true };
+    } catch (error) {
+      this.log.warn(`Merge audit event failed for ticket ${ticketId}: ${error.message}`);
+      return { recorded: false, error: error.message };
+    }
+  }
+
+  async merge(projectId, ticketId, {
+    method = null,
+    expectedHeadSha = null,
+    provider = null,
+    actorId = null,
+  } = {}) {
+    const mergeMethod = this.resolveMethod(method);
+    const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
+
+    const client = await this.pool.connect();
+    let committed = false;
+    let review;
+    let checks;
+    let merged;
+    let alreadyMerged = false;
+    try {
+      await client.query('BEGIN');
+      // One merge at a time per project. The lock is released on COMMIT or
+      // ROLLBACK, so a failed merge cannot strand the queue.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `merge:${projectId}`,
+      ]);
+
+      const ticketResult = await client.query(
+        'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        [ticketId]
+      );
+      const ticket = ticketResult.rows[0];
+      if (!ticket) throw new NotFoundError('Ticket not found');
+      if (ticket.phase !== 'human_approval') {
+        const error = new ConflictError(
+          `Ticket must be in human_approval before merging (is ${ticket.phase})`);
+        error.details = { phase: ticket.phase };
+        throw error;
+      }
+      if (!ticket.pr_url) {
+        throw new ValidationError('No review request is linked to this ticket');
+      }
+      if (!ticket.reviewed_sha) {
+        throw new ConflictError('The ticket has no approved review SHA');
+      }
+
+      review = await this.git.getReviewRequest(projectId, ticketId, { provider });
+      if (!review) {
+        throw new ValidationError('No review request is linked to this ticket');
+      }
+      const headSha = normalizeSha(review.headSha);
+
+      if (review.merged === true || review.state === 'merged') {
+        alreadyMerged = true;
+        merged = {
+          merged: true,
+          sha: review.mergeCommitSha || null,
+          method: mergeMethod,
+        };
+        checks = { required: false, state: 'skipped', checks: [] };
+      } else {
+        if (review.state !== 'open') {
+          throw new ConflictError(`The review request is ${review.state}, not open`);
+        }
+        if (!sameSha(ticket.reviewed_sha, headSha)) {
+          const error = new ConflictError(
+            'The review head moved since approval; re-review before merging');
+          error.details = {
+            approvedHeadSha: ticket.reviewed_sha,
+            currentHeadSha: headSha,
+          };
+          throw error;
+        }
+        if (pinnedHead && !sameSha(pinnedHead, headSha)) {
+          const error = new ConflictError(
+            'expectedHeadSha does not match the current review head');
+          error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
+          throw error;
+        }
+
+        checks = await this.gateChecks(projectId, ticketId, { provider, review });
+        merged = await this.git.mergeReview(projectId, ticketId, {
+          method: mergeMethod,
+          expectedHeadSha: headSha,
+          provider,
+        });
+      }
+
+      await client.query('COMMIT');
+      committed = true;
+    } catch (error) {
+      if (!committed) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          this.log.warn(`Merge rollback failed: ${rollbackError.message}`);
+        }
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    const audit = await this.recordAudit({
+      projectId,
+      ticketId,
+      review,
+      checks,
+      method: mergeMethod,
+      merged,
+      actorId,
+      alreadyMerged,
+    });
+
+    let ticketPhase = null;
+    let phaseError = null;
+    try {
+      const transition = await this.phase.transition(
+        ticketId,
+        'done',
+        'human',
+        actorId,
+        {
+          mergeCommitSha: merged.sha || null,
+          reviewNumber: review.number,
+          mergeMethod,
+          alreadyMerged,
+        }
+      );
+      ticketPhase = transition && transition.toPhase ? transition.toPhase : 'done';
+    } catch (error) {
+      phaseError = error.message;
+      this.log.warn(
+        `Merge succeeded but ticket ${ticketId} could not move to done: ${error.message}`);
+    }
+
+    return {
+      merged: true,
+      alreadyMerged,
+      method: mergeMethod,
+      reviewNumber: review.number,
+      provider: review.provider || provider || null,
+      headSha: review.headSha || null,
+      mergeCommitSha: merged.sha || null,
+      checks: {
+        required: checks.required,
+        state: checks.state,
+        names: (checks.checks || []).map(check => check.name),
+      },
+      auditRecorded: audit.recorded,
+      ticketPhase: ticketPhase || 'human_approval',
+      warning: phaseError || (audit.recorded ? null : `audit not recorded: ${audit.error}`),
+    };
+  }
+}
+
+const service = new MergeService();
+module.exports = service;
+module.exports.MergeService = MergeService;
+module.exports.MERGE_METHODS = MERGE_METHODS;

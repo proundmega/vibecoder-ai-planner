@@ -77,6 +77,8 @@ describe('GitHubProvider review head', () => {
       baseSha: 'c'.repeat(40),
       mergeable: true,
       mergeableState: 'clean',
+      merged: null,
+      mergeCommitSha: null,
     });
     expect(get).toHaveBeenCalledWith({
       owner: 'owner',

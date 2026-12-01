@@ -502,6 +502,79 @@ class GitProjectService {
   }
 
   /**
+   * fg-36c (FR5): read the checks attached to the ticket's review head.
+   * A provider without a checks API returns null and the caller fails closed.
+   */
+  async getReviewChecks(projectId, ticketId, { repo = null, provider = null } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const ticket = await this._ticketForProject(ticketId, projectId);
+    if (!ticket.prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const reviewNumber = this._extractReviewNumber(ticket.prUrl);
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.getReviewChecks === 'function'
+          ? providerInstance.getReviewChecks(connected, reviewNumber)
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support review checks');
+    }
+    return {
+      ...result,
+      reviewNumber,
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
+   * fg-36c (FR7): merge the ticket's review request. The provider call is
+   * pinned to `expectedHeadSha`; an unsupported provider returns null and the
+   * merge gate refuses before any state changes.
+   */
+  async mergeReview(projectId, ticketId, {
+    repo = null,
+    provider = null,
+    method = 'squash',
+    expectedHeadSha = null,
+    commitTitle = null,
+    commitMessage = null,
+  } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const ticket = await this._ticketForProject(ticketId, projectId);
+    if (!ticket.prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const reviewNumber = this._extractReviewNumber(ticket.prUrl);
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.mergeReview === 'function'
+          ? providerInstance.mergeReview(connected, reviewNumber, {
+            method,
+            expectedHeadSha,
+            commitTitle,
+            commitMessage,
+          })
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support review merges');
+    }
+    return {
+      ...result,
+      reviewNumber,
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
    * fg-36b: merge the base branch into the ticket's review branch without
    * force. The provider pins the current head when `expectedHeadSha` is set.
    */
