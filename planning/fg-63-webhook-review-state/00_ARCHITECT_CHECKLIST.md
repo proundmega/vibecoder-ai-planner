@@ -6,7 +6,7 @@ priority: "P2"
 effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
-updated: "2026-11-30"
+updated: "2026-12-01"
 pr: null
 branch: "feat/fg-63-forgejo-webhooks"
 depends_on: ["fg-57", "fg-32"]
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `ae2dce91`; C next | ☐ |
-| Verification results | `03` → Results (B1b: 185/2418 unit, 26/218 integration, contract 39; real Forgejo 9.0.3 webhook smoke) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`; B2 next | ☐ |
+| Verification results | `03` → Results (B1b: 187/2450 unit, 27/225 integration, contract 39; real Forgejo 9.0.3 webhook smoke) | ☑ |
 
 ## Deferred register (canonical)
 

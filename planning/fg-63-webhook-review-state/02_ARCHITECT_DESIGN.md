@@ -163,8 +163,8 @@ normalizeWebhookEvent(headers, payload) -> {
 If a provider does not implement the methods, the receiver returns 401
 (`WEBHOOK_UNSUPPORTED`) rather than trusting the payload. The receiver gates on
 `supportsWebhookIngestion` (the flag **and** both methods), not
-`supportsWebhooks` alone: Forgejo/Gitea advertise the flag before B1b adds their
-methods, so the flag by itself would trust an unimplemented provider. `local`
+`supportsWebhooks` alone: a provider can advertise the flag while a method is
+missing or still unimplemented, so the flag by itself would trust it. `local`
 rejects webhooks entirely.
 
 `reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. Forgejo 9.0.3 sends an **empty** top-level `commit_id` even when the review stores one, and omits `review.commit_id`; an empty value is treated as missing, so the receiver falls back to `tickets.reviewed_sha` and never to `headSha`. A missing value makes the handoff `ignored` (`missing_review_head`).
@@ -186,11 +186,13 @@ residual replay risk.
 | GitHub `pull_request` `closed` without merge | `closed` | `pr_state='closed'` + notification |
 | GitHub `pull_request_review` `submitted` with `changes_requested` | `review` | fix handoff + notification |
 | GitHub `pull_request_review` `submitted` with `approved`/`commented` | `review` | audit only; `pr_state` unchanged |
-| Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync`, `draft=false` | `open` | `pr_state='open'` |
+| Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync` on an open PR, `draft=false` | `open` | `pr_state='open'` |
 | Same events/edits with `pull_request.draft`/`work_in_progress=true` (including an `edited` draft toggle) | `draft` | `pr_state='draft'` |
+| Forgejo/Gitea `edited`/`synchronized` with `pull_request.state='closed'` or `merged=true` | ignored | never regress a terminal state (NFR2) |
 | Forgejo/Gitea `pull_request` `closed` (`merged` flag) | `merged`/`closed` | `pr_state` + notification |
+| Forgejo/Gitea `issue_comment` with event type `pull_request_comment` (PR conversation comment) | ignored | not a review; no delivery/audit row |
 | Forgejo/Gitea `X-Forgejo-Event: pull_request_rejected` (event type `pull_request_review_rejected`) or `review.type` rejected | `review` | fix handoff + notification (phase C smoke, D9) |
-| Forgejo/Gitea `pull_request_approved` / `pull_request_comment` (event types `pull_request_review_approved`/`_comment`) or `review.type` approved/comment | `review` | audit only; `pr_state` unchanged |
+| Forgejo/Gitea `X-Forgejo-Event: pull_request_approved` / `pull_request_comment` (event types `pull_request_review_approved`/`_comment`) or `review.type` approved/comment | `review` | audit only; `pr_state` unchanged |
 | GitLab `Merge Request Hook` `open`/`update`/`reopen`, `draft`/`work_in_progress` false | `open` | `pr_state='open'` |
 | Same actions with `object_attributes.draft`/`work_in_progress` true | `draft` | `pr_state='draft'` |
 | GitLab `Merge Request Hook` `merge` | `merged` | `pr_state='merged'` + notification |
