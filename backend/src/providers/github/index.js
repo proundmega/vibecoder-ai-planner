@@ -128,6 +128,20 @@ function classifyMergeError(error) {
   );
 }
 
+function classifyChecksError(error) {
+  if (error && error.statusCode) return error;
+  const status = error && (error.status || error.statusCode);
+  const text = updateErrorText(error);
+  return new ReviewUpdateError(
+    `GitHub could not read review checks`
+      + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
+    {
+      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      providerStatus: status || null,
+    }
+  );
+}
+
 class GitHubProvider {
   constructor(token) {
     this.token = token;
@@ -205,39 +219,43 @@ class GitHubProvider {
    * more than 1000 entries is refused rather than silently truncated.
    */
   async getReviewChecks(projectRepo, reviewNumber) {
-    const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
-    const { data: pull } = await this.api.retryWithBackoff(() =>
-      this.api.octokit.pulls.get({
-        owner: parsed.owner,
-        repo: parsed.repo,
-        pull_number: reviewNumber,
-      }));
-    const headSha = pull && pull.head && pull.head.sha;
-    if (!headSha) {
-      throw new ValidationError('The review request has no head SHA');
+    try {
+      const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+      const { data: pull } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.get({
+          owner: parsed.owner,
+          repo: parsed.repo,
+          pull_number: reviewNumber,
+        }));
+      const headSha = pull && pull.head && pull.head.sha;
+      if (!headSha) {
+        throw new ValidationError('The review request has no head SHA');
+      }
+
+      const checkRuns = await this._listAll(
+        params => this.api.octokit.checks.listForRef(params),
+        'check_runs',
+        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
+      );
+      const statuses = await this._listAll(
+        params => this.api.octokit.repos.getCombinedStatusForRef(params),
+        'statuses',
+        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
+      );
+
+      const checks = [
+        ...checkRuns.map(normalizeCheckRun).filter(Boolean),
+        ...statuses.map(normalizeCommitStatus).filter(Boolean),
+      ];
+      return {
+        headSha,
+        state: aggregateCheckState(checks),
+        checks,
+        total: checks.length,
+      };
+    } catch (error) {
+      throw classifyChecksError(error);
     }
-
-    const checkRuns = await this._listAll(
-      params => this.api.octokit.checks.listForRef(params),
-      'check_runs',
-      { owner: parsed.owner, repo: parsed.repo, ref: headSha },
-    );
-    const statuses = await this._listAll(
-      params => this.api.octokit.repos.getCombinedStatusForRef(params),
-      'statuses',
-      { owner: parsed.owner, repo: parsed.repo, ref: headSha },
-    );
-
-    const checks = [
-      ...checkRuns.map(normalizeCheckRun).filter(Boolean),
-      ...statuses.map(normalizeCommitStatus).filter(Boolean),
-    ];
-    return {
-      headSha,
-      state: aggregateCheckState(checks),
-      checks,
-      total: checks.length,
-    };
   }
 
   /**

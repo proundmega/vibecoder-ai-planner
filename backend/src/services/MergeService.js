@@ -127,13 +127,22 @@ class MergeService {
       };
     }
     const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
+    const required = this.requireChecks();
+    const gate = required
+      ? this.evaluateChecks(result)
+      : { required: false, state: 'skipped', checks: result.checks };
     return {
       ...result,
       ticketId,
       reviewNumber: review.number,
       provider: review.provider || provider || null,
-      required: this.requireChecks(),
+      required,
       requiredChecks: this.requiredChecks(),
+      gate: {
+        state: gate.state,
+        reason: gate.reason || null,
+        missing: gate.missing || [],
+      },
     };
   }
 

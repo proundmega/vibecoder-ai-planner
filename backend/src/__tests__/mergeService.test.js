@@ -341,4 +341,23 @@ describe('MergeService (fg-36c1)', () => {
       checks: [],
     });
   });
+
+  it('reports the gate result for configured checks', async () => {
+    const { service } = setup({
+      config: { MERGE_REQUIRED_CHECKS: 'lint' },
+      checks: {
+        headSha: HEAD,
+        state: 'success',
+        checks: [{ name: 'test', state: 'success' }],
+      },
+    });
+
+    const result = await service.checks(PROJECT_ID, TICKET_ID);
+
+    expect(result.gate).toEqual({
+      state: 'failure',
+      reason: 'required_check_missing',
+      missing: ['lint'],
+    });
+  });
 });

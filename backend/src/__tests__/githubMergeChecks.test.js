@@ -109,6 +109,20 @@ describe('GitHub review checks (fg-36c1)', () => {
       statusCode: 400,
     });
   });
+
+  it('keeps a checks API 5xx retryable', async () => {
+    const octokit = octokitFor();
+    octokit.checks.listForRef.mockRejectedValueOnce(Object.assign(
+      new Error('Server Error'),
+      { status: 503 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.getReviewChecks(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: true, providerStatus: 503 },
+    });
+  });
 });
 
 describe('GitHub review merge (fg-36c1)', () => {
