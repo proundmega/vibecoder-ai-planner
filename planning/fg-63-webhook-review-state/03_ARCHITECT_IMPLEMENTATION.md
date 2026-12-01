@@ -15,7 +15,7 @@ verification; B2 adds the receiver; C adds the fix handoff and notifications.
 | Phase | Scope | Files | Est. lines | Exit |
 |---|---|---|---|---|
 | A1 | Migration 069, secret storage/service and migration/service tests | 6 | ~285 | Secret service stores/reads metadata for two providers; no HTTP routes yet |
-| A2 | `:provider` rotate/read routes, controller/validator, route tests, OpenAPI spec | 5 | ~250 | Owner rotates/reads metadata over HTTP; no receiver yet |
+| A2 | `:provider` rotate/read routes, controller/validator, route and per-provider service tests, OpenAPI spec | 6 | ~395 | Owner rotates/reads metadata over HTTP; no receiver yet |
 | B1a | Contract + GitHub/GitLab verification/normalization and fixtures | 4 | ~250 | GitHub/GitLab signatures and draft mapping are unit-tested |
 | B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~200 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
 | B2 | Raw-body mount, receiver route/controller, delivery service, `GIT_WEBHOOKS_ENABLED`/`GIT_WEBHOOK_BASE_URL` env docs | 8 | ~380 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
@@ -36,12 +36,12 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | `backend/src/services/GitProjectService.js` | MODIFY | A1 | `rotateWebhookSecret`, `getWebhookInfo` for an explicit provider, URL derivation |
 | `backend/src/controllers/gitController.js` | MODIFY | A2/B2 | Secret/read handlers and the receiver handler |
 | `backend/src/api/git.js` | MODIFY | A2/B2 | Owner `/:provider` routes plus the public receiver route |
-| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/B2/C | Service coverage: secret rotation/read, idempotency, binding, state, handoff, notifications |
+| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/A2/B2/C | Service coverage: secret rotation/read, per-provider storage, idempotency, binding, state, handoff, notifications |
 | `backend/src/providers/git/GitProvider.js` | MODIFY | B1a | Document/validate the optional webhook methods and capability flag |
 | `backend/src/providers/git/github.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft flag, `review.commit_id`) |
 | `backend/src/providers/git/forgejo.js` | MODIFY | B1b | `verifyWebhook`, `normalizeWebhookEvent` (Gitea/Forgejo event names, draft/edit, `review.type`) |
 | `backend/src/providers/git/gitlab.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft/work-in-progress, last commit) |
-| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2 | Secret/read route coverage: owner, member, non-owner super admin, two providers |
+| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2 | Secret/read route coverage: owner, member, project admin, non-owner super admin, two providers |
 | `backend/src/validators/git.js` | MODIFY | A2 | `:provider` path validation |
 | `backend/src/api/openapi-generated.json` | MODIFY | A2 | Regenerate the tracked spec for the two routes |
 | `backend/src/__tests__/gitWebhookProviders.test.js` | CREATE | B1a | GitHub/GitLab fixtures/signatures/draft opens-syncs |
