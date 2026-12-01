@@ -581,6 +581,9 @@ class MergeService {
         required: checks.required,
         state: checks.state,
         names: (checks.checks || []).map(check => check.name),
+        // The normalized evidence (name/source/state/url) so the merge queue
+        // records what was green, not only the summary names.
+        evidence: checks.checks || [],
       },
       auditRecorded: audit.recorded,
       ticketPhase: ticketPhase || 'human_approval',

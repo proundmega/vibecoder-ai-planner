@@ -335,6 +335,35 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
+  it('returns the normalized check evidence on a successful merge', async () => {
+    const { service } = setup({
+      checks: {
+        headSha: HEAD,
+        state: 'success',
+        checks: [{
+          name: 'test',
+          source: 'check_run',
+          state: 'success',
+          url: 'https://ci/1',
+        }],
+      },
+    });
+
+    const result = await service.merge(PROJECT_ID, TICKET_ID);
+
+    expect(result.checks).toEqual({
+      required: true,
+      state: 'success',
+      names: ['test'],
+      evidence: [{
+        name: 'test',
+        source: 'check_run',
+        state: 'success',
+        url: 'https://ci/1',
+      }],
+    });
+  });
+
   it('fails closed when a reported check failed', async () => {
     const { service, git } = setup({
       checks: {

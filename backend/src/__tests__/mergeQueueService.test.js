@@ -336,6 +336,12 @@ describe('MergeQueueService (fg-36c)', () => {
         required: true,
         state: 'success',
         names: ['build'],
+        evidence: [{
+          name: 'build',
+          source: 'check_run',
+          state: 'success',
+          url: null,
+        }],
       };
       service.merge.merge.mockResolvedValue({
         merged: true,
