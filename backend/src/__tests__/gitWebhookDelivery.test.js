@@ -201,6 +201,33 @@ describe('GitWebhookDeliveryService (fg-63 B2)', () => {
     })).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
   });
 
+  it('rejects an unknown provider as unsupported', async () => {
+    const { service, providers } = setup();
+    providers.normalizeProviderId.mockImplementation(() => {
+      throw new Error('unsupported');
+    });
+
+    await expect(service.receive({
+      projectId: 1,
+      provider: 'unknown',
+      headers: headers(),
+      rawBody: body(),
+    })).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
+  });
+
+  it('returns 404 when webhooks are disabled', async () => {
+    const { service } = setup({
+      config: { GIT_WEBHOOKS_ENABLED: 'false' },
+    });
+
+    await expect(service.receive({
+      projectId: 1,
+      provider: 'github',
+      headers: headers(),
+      rawBody: body(),
+    })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('rejects a repository without a secret', async () => {
     const { service } = setup({
       repo: { ...REPO, webhook_secret_encrypted: null },
