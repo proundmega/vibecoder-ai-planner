@@ -52,9 +52,9 @@ first repo.
 fg-32 is done (#104; slice PRs #241-#311; dogfooded 2026-12-01 on gtd#28). fg-31 remains pending; its reviewer-agent integration is deferred, so the pilot uses human review.
 
 **Dependency guard:** do not start an optional row until its `Depends on`
-entries are satisfied. fg-32 is done, so fg-31 (fix dispatch/rounds) and
-fg-36/fg-37 can proceed; fg-31 itself remains pending. None of these are pilot
-work.
+entries are satisfied. fg-32 is done, so fg-31 can proceed (it depends on
+fg-32's fix dispatch/rounds) and fg-36/fg-37 can proceed; fg-31 itself remains
+pending. None of these are pilot work.
 
 ## Suggested Implementation Order
 

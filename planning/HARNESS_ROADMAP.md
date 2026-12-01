@@ -70,7 +70,7 @@ specified there.
 
 ### Phase B - Review loop
 6. **fg-31** reviewer harness (plan merged in #103; implementation pending)
-7. **fg-32** review feedback loop (plan merged in #104; implementation pending)
+7. **fg-32** review feedback loop (merged #104; slice PRs #241-#311; dogfooded 2026-12-01)
 8. **fg-36** merge lifecycle and conflict handling
 
 ### Review-quality follow-ups (after fg-31/fg-32)
