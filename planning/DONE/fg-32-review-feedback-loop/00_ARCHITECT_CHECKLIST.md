@@ -1,12 +1,12 @@
 ---
 id: "fg-32"
 title: "Review Feedback Loop / Fixer Agent"
-status: planned
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-10-31"
-updated: "2026-11-03"
+updated: "2026-12-01"
 pr: null
 branch: null
 depends_on: ["fg-31", "fg-30", "fg-33", "fg-54"]
@@ -20,17 +20,18 @@ depends_on: ["fg-31", "fg-30", "fg-33", "fg-54"]
 **Revised:** 2026-11-02 (addresses PR #104 design review)
 **Revised:** 2026-11-03 (fg-33 fixer-run integration: FR13, run lifecycle, identity rule)
 
-> Plan merged in #104. Implementation is pending; the original checklist is
-> kept in `03` for execution. The follow-up added by this PR is D6 (the fg-33
-> publish-evidence guard allow path, now specified as FR13).
+> Phase 1 is implemented and dogfooded (2026-12-01). The delivered scope,
+> per-file changes and FR1-FR13 verification matrix live in `03`. D18/D19 remain
+> blocked on the fg-31 review-attempt writer, D5 is the fg-31 caller, and
+> D1-D3/D7 are cross-suite / UI follow-ups.
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #104 | ☑ |
-| Implementation merged | pending | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Implementation merged | fg-32 slice PRs #241-#311 (queue, fixer, rounds, escalation, evidence, leases, fingerprints) | ☑ |
+| Verification results | 2026-12-01 pilot dogfood on gtd#28 (review -> fix -> review -> human_approval); backend 2440 at `ad3219d2`; fg-32 real-PG 32/32; agent 1306 (212 fg-32 subset re-run) | ☑ |
 
 **Related code:** `ReviewProcessor`, `HarnessTicketProcessor`, `WorkspaceManager`, `PhaseService`, `CodeReview.vue`, `PhaseReview.vue`
 
@@ -50,7 +51,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D1 | Fix/review cost dashboard | bp-04 | Observability / Billing | TBD (new follow-up) | open |
 | D2 | Ship fix/review events to log aggregation | bp-106 | Observability | TBD (new follow-up) | open |
 | D3 | E2E coverage for the fix loop UI | bp-99-frontend-testing | Testing | TBD (new follow-up) | open |
-| D4 | Human question loop for ambiguous findings | fg-30 | Agent / UX | fg-30 Phase 2 | open |
+| D4 | Human question loop for ambiguous findings | fg-30 | Agent / UX | fg-55 | done (fg-55 human question loop) |
 | D5 | Reviewer harness with structured findings and GitHub reviews | fg-31 | Agent / Review | TBD (planned in fg-31 Phase 1) | open |
 | D6 | fg-33's publish-evidence `startRun` guard blocks fixer runs on an existing PR; add an explicit fixer-only allow path validated against the claimed fix request, branch and `reviewed_sha` (FR13) | fg-33 | Reliability / Integration | fg-32 (this ticket) | done (fg-33 startRun; `harnessRunService.test.js` "authorises a fix run from the matching claim and skips the PR guard") |
 | D7 | Email notifications for fix requests and escalations (no existing email-notification ticket; bp-71 is account lockout) | new | UX | TBD | open |

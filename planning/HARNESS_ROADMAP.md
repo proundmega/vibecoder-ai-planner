@@ -13,7 +13,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 |---|---|---|---|---|
 | fg-30 | `fg-30-autonomous-coding-harness` | Phase 1 merged (#102); Phase 2 merged (#195); Phases 3-4 planned | OpenCode build harness, human loop, autonomy, hardening | bp-120/bp-121 |
 | fg-31 | `fg-31-automatic-review-harness` | Plan merged (#103); implementation pending | Read-only reviewer harness, structured findings, GitHub reviews | fg-30 Phase 1 + Phase 2, fg-32 |
-| fg-32 | `fg-32-review-feedback-loop` | Plan merged (#104); implementation pending | Reviewer -> fixer loop, same branch, rounds, escalation | fg-31 |
+| fg-32 | `DONE/fg-32-review-feedback-loop` | Done — merged (#104; slice PRs #241-#311); dogfooded 2026-12-01; D18/D19 await fg-31 | Reviewer -> fixer loop, same branch, rounds, escalation | fg-31 |
 | fg-33 | `DONE/fg-33-durable-harness-execution` | Merged (#110) | Run/checkpoint/lease model, crash recovery, idempotent publish | fg-30 Phase 1 |
 | bt-60 | `DONE/bt-60-durable-harness-e2e-tests` | Done — Phase A #198; Phase B #207; master staging rerun (PR #24); cleanup verified 2026-11-24 (integration-test reset; GTD staging project 2 (outside bt-60) collateral); D15 credential revocation open | Full harness e2e: real backend HTTP + Postgres, node runtime contract, disposable staging run | fg-33 (merged) |
 | fg-34 | `fg-34-harness-sandbox` | Slices 1-2 merged (#126, #127); slices 3a-3d merged (#128, #129, #130, #132); D20 merged (#138) | Sandbox isolation, limits, egress, secretless execution, read/grep and guarded edit/write isolation; D13 (real-Docker CI) merged (#140); D14 (freeze-and-verify sweep) merged (#139); D21-D23 merged (#144); D19 merged (#153); D9/D10 merged (#154, #155); D8 deployment wiring merged (#156); D16 opt-in implementation merged (#151); D28 merged (#157); D30 merged (#158); D27 runtime merged (#160) with fg-39 profile plumbing merged (#161); D12, D24, D25, D26 remain; D29 merged (#162) | fg-30 Phase 1 |
@@ -70,7 +70,7 @@ specified there.
 
 ### Phase B - Review loop
 6. **fg-31** reviewer harness (plan merged in #103; implementation pending)
-7. **fg-32** review feedback loop (plan merged in #104; implementation pending)
+7. **fg-32** review feedback loop (merged #104; slice PRs #241-#311; dogfooded 2026-12-01)
 8. **fg-36** merge lifecycle and conflict handling
 
 ### Review-quality follow-ups (after fg-31/fg-32)
