@@ -93,7 +93,9 @@ CREATE INDEX IF NOT EXISTS idx_git_webhook_deliveries_ticket
 
 No raw payload, headers, signature, reviewer identity or email is stored.
 `payload_sha256` is a diagnostic correlation hash only. A duplicate delivery
-returns the original outcome and adds no row.
+returns the original outcome and adds no row; a stored `received` delivery is
+treated as a duplicate (the first request may still be in flight), while a
+`failed` delivery is retried.
 
 ### Notifications
 
@@ -350,9 +352,12 @@ the only status/phase change a webhook may cause.
 ## Rollout and rollback
 
 1. Migration 069 is additive; run it before deploying the receiver.
-2. `GIT_WEBHOOKS_ENABLED` (default `true` in development, explicit in
-   production) disables the receiver with 404 without a migration rollback.
-   `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is request-derived.
+2. `GIT_WEBHOOKS_ENABLED` disables the receiver with 404 without a migration
+   rollback. It defaults on only when `NODE_ENV` is not `production`
+   (case-insensitive); production deployments must set `NODE_ENV=production`
+   or the flag explicitly, including the production-style Compose file that
+   defaults `NODE_ENV=development`. `GIT_WEBHOOK_BASE_URL` is optional; when
+   unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
 4. Polling stays enabled as the fallback; the receiver does not disable it.
