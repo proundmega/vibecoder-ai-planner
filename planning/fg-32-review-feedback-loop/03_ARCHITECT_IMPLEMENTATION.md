@@ -5,7 +5,7 @@
 
 ## Plan (original; plan merged in #104; implementation pending)
 
-> Implementation is pending. This is the work breakdown from the design phase; D6 in `00` remains open.
+> Implementation is pending. This is the work breakdown from the design phase; D6 in `00` is closed by the fg-33 `startRun` fixer allow-path. See the Deferred register in `00` for the current state.
 
 - [ ] Implement the decided fix state: `review -> in_progress` + `review_state` (no new phase)
 - [ ] Use the fg-31 `ticket_review_attempts` + `ticket_review_findings` schema; do not fork it
@@ -103,3 +103,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 2026-11-29 | `babf2d6d` | backend 2279; fixQueue integration 23/23; agent 1295 (10 skipped) | Review nit: a separate `installs` array is normalized before `commands` with an `install` phase, so a `{installs:[fail], commands:[pass]}` attempt keeps the install failure. Unit coverage added. |
 | 2026-11-29 | `43f70d97` | backend 2314; fixQueue integration 24/24; agent 1301 (10 skipped) | `fix/fail` accepts the attempt the worker started. A stale retry against a queued request or a same-runtime re-claim returns `alreadyRecorded`/`stale_attempt` without spending the new attempt; older callers that omit it keep the previous 4xx behavior only while the request is queued/unowned (a same-runtime re-claim can still consume the new attempt in a mixed-version fleet). The worker sends and retains the attempt for deferred retries; unit, real-PG reclaim/queued-retry and agent API/pending tests cover it. This closes D17. |
 | 2026-11-30 | `f37522b1` | backend 2317; fixQueue integration 25/25; agent 1301 (10 skipped) | Review nits: ownership is checked before the stale no-op, so another runtime's claim stays a 403 and does not leak `last_error`/feedback; a queued lost-response retry is pinned by a unit and real-PG test; an attempt ahead of the recorded count is a 400; deferred-retry agent tests assert the same attempt; the generated frontend client and the mixed-version wording are refreshed. |
+| 2026-11-30 | `12acf293` | agent 1303 (10 skipped); no backend change | D16: a setup failure after `claimFix` (workspace/sandbox preparation) now calls `fix/fail` instead of holding the claim until the lease expires, and a sandbox-open `IOException`/cache-preparation failure is pinned as the existing `FAILED` → requeue path. The attempt is not refunded, so a persistently broken sandbox escalates at the round cap instead of looping. D6 is closed as already implemented by the fg-33 `startRun` fixer allow-path and its test. |
