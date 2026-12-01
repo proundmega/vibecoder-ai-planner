@@ -250,7 +250,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-60** | `DONE/fg-60-git-provider-pagination` | P2 | fg-57 | **Merged (#287)** — Bounded pagination for Forgejo/Gitea and GitLab branch/review listings, including Forgejo page-2 duplicate-review reuse. |
 | **fg-61** | `DONE/fg-61-forgejo-file-content` | P2 | fg-57 | **Merged (#290)** — Forgejo/Gitea `getFileContent` for repo-profile detection: base64 contents read, ref default, safe path encoding, null for missing/directories. |
 | **fg-62** | `DONE/fg-62-git-permission-ui` | P2 | fg-57 | **Merged (#294)** — Project Git settings gate: owner/super-admin reads and controls; members and non-owner project admins get an explicit permission notice. |
-| **fg-63** | `fg-63-webhook-review-state` | P2 | fg-57, fg-32 | **In progress** — A1 (migration 069, secret storage/service), A2 (`:provider` rotate/read routes), B1a (GitHub/GitLab verification) and B1b (Forgejo/Gitea events) are implemented; the receiver and fix handoff are next. |
+| **fg-63** | `fg-63-webhook-review-state` | P2 | fg-57, fg-32 | **In progress** — A1 (migration 069, secret storage/service), A2 (`:provider` rotate/read routes), B1a (GitHub/GitLab verification), B1b (Forgejo/Gitea events) and B2a (delivery-service verification/audit) are implemented; the receiver route/binding (B2b) and fix handoff are next. |
 
 ## Other (pa-*)
 
