@@ -225,6 +225,13 @@ class FixWorkerTest {
     }
 
     @Test
+    void heartbeatIntervalFollowsTheLease() {
+        assertEquals(Duration.ofSeconds(800), FixWorker.heartbeatInterval(2_400));
+        assertEquals(Duration.ofSeconds(20), FixWorker.heartbeatInterval(60));
+        assertEquals(Duration.ofSeconds(15), FixWorker.heartbeatInterval(30));
+    }
+
+    @Test
     void doesNothingWhenTheFixWorkerIsDisabled() throws Exception {
         when(config.isFixWorkerEnabled()).thenReturn(false);
 

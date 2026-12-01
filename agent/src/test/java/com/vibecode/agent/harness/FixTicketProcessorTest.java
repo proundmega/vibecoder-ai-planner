@@ -12,6 +12,10 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -122,6 +126,61 @@ class FixTicketProcessorTest {
             "renew", "startRun", "checkout feat/fix " + SHA, "fix",
             "renew", "verify", "renew", "publish", "finishRun run-1 true null " + SHA
         ), events);
+    }
+
+    @Test
+    void renewsTheClaimWhileTheSessionOutlivesTheLease() throws Exception {
+        AtomicInteger renewals = new AtomicInteger();
+        AtomicBoolean inSession = new AtomicBoolean();
+        CountDownLatch beats = new CountDownLatch(2);
+        FixTicketProcessor.Journal journal = new FixTicketProcessor.Journal() {
+            @Override
+            public boolean renew() {
+                renewals.incrementAndGet();
+                if (inSession.get()) {
+                    beats.countDown();
+                }
+                return true;
+            }
+
+            @Override
+            public Duration heartbeatInterval() {
+                return Duration.ofMillis(25);
+            }
+
+            @Override
+            public String startRun(FixTicketProcessor.FixClaim claim) {
+                return "run-1";
+            }
+
+            @Override
+            public void finishRun(String runId, boolean succeeded, String error, String headSha) {
+            }
+        };
+
+        FixTicketProcessor.Outcome outcome = processor(
+            (workspace, title, prompt) -> {
+                inSession.set(true);
+                try {
+                    assertTrue(beats.await(2, TimeUnit.SECONDS),
+                        "the session should receive lease heartbeats");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted while waiting for heartbeats", interrupted);
+                }
+            },
+            (workspace, timeout) -> true,
+            (message, claim) -> SHA,
+            journal,
+            Duration.ofMinutes(30)
+        ).process(ticket(), claim());
+
+        assertEquals(FixTicketProcessor.Status.DONE, outcome.status());
+        assertTrue(renewals.get() >= 3,
+            "expected the pre-start renew, two heartbeats and the post-session renew");
+        int afterReturn = renewals.get();
+        Thread.sleep(100);
+        assertEquals(afterReturn, renewals.get(), "the heartbeat stops with the attempt");
     }
 
     @Test

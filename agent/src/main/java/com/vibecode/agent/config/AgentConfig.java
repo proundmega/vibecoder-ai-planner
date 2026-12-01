@@ -72,6 +72,7 @@ public class AgentConfig {
     private final int maxTicketsPerCycle;
     private final boolean fixWorkerEnabled;
     private final int fixMaxDurationMinutes;
+    private final int fixLeaseSeconds;
     private final String repoCloneDir;
     private final String githubToken;
     private final String githubAuthMode;
@@ -142,6 +143,11 @@ public class AgentConfig {
         // expire before the publish step of a fix that uses its whole budget.
         this.fixMaxDurationMinutes = boundedInt(
             getIntEnv("FIX_MAX_DURATION_MINUTES", 30), 1, 60);
+        // fg-32-d8: an optional shorter lease speeds up crash recovery. It can
+        // never exceed the derived budget + publish headroom, because the lease
+        // must stay live through the publish step.
+        this.fixLeaseSeconds = fixLeaseSeconds(
+            this.fixMaxDurationMinutes, optionalIntEnv("FIX_LEASE_SECONDS"));
         this.repoCloneDir = getEnv("REPO_CLONE_DIR", "/tmp/repos");
         this.harnessConfig = HarnessConfig.fromEnvironment();
         this.sandboxConfig = SandboxConfig.fromEnvironment();
@@ -401,11 +407,29 @@ public class AgentConfig {
 
     /** Claim lease: the fix budget plus ten minutes of publish headroom. */
     public int getFixLeaseSeconds() {
-        return fixLeaseSeconds(fixMaxDurationMinutes);
+        return fixLeaseSeconds;
     }
 
     static int fixLeaseSeconds(int budgetMinutes) {
-        return Math.min(86_400, (budgetMinutes + 10) * 60);
+        return fixLeaseSeconds(budgetMinutes, null);
+    }
+
+    /**
+     * Resolve the claim lease. An explicit {@code FIX_LEASE_SECONDS} override
+     * may only shorten the derived budget + 10 min lease (fg-32-d8), so a
+     * shorter crash-recovery window cannot cut off a fix that uses its budget.
+     */
+    static int fixLeaseSeconds(int budgetMinutes, Integer overrideSeconds) {
+        int derived = Math.min(86_400, (budgetMinutes + 10) * 60);
+        if (overrideSeconds == null) {
+            return derived;
+        }
+        if (overrideSeconds < 60 || overrideSeconds > derived) {
+            throw new IllegalStateException(
+                "FIX_LEASE_SECONDS must be between 60 and " + derived
+                    + " (the budget + 10 min); got " + overrideSeconds);
+        }
+        return overrideSeconds;
     }
     public String getRepoCloneDir() { return repoCloneDir; }
     public String getGitHubToken() { return githubToken; }
@@ -479,6 +503,20 @@ public class AgentConfig {
             return Integer.parseInt(value);
         } catch (NumberFormatException e) {
             return defaultValue;
+        }
+    }
+
+    /** An optional integer env value; a present but malformed value fails fast. */
+    private static Integer optionalIntEnv(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                name + " must be an integer (got '" + value + "')");
         }
     }
 

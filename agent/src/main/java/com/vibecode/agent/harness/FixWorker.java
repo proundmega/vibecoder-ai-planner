@@ -746,6 +746,11 @@ public final class FixWorker {
         }
     }
 
+    /** Renew at a third of the lease, never slower than every 15 seconds. */
+    static Duration heartbeatInterval(int leaseSeconds) {
+        return Duration.ofSeconds(Math.max(15, leaseSeconds / 3));
+    }
+
     private FixTicketProcessor.Journal journal(
         WorkspaceManager workspace,
         long ticketId,
@@ -757,6 +762,11 @@ public final class FixWorker {
             @Override
             public boolean renew() throws IOException {
                 return api.renewFix(ticketId, config.getFixLeaseSeconds());
+            }
+
+            @Override
+            public Duration heartbeatInterval() {
+                return FixWorker.heartbeatInterval(config.getFixLeaseSeconds());
             }
 
             @Override
