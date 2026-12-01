@@ -12,6 +12,7 @@ const pullRequest = {
   draft: false,
   work_in_progress: false,
   merged: false,
+  state: 'open',
   updated_at: '2026-11-30T12:00:00Z',
   head: { ref: 'vibecode/ticket-1', sha: 'head-sha' },
   base: { ref: 'main' },
@@ -81,10 +82,29 @@ describe('Forgejo/Gitea webhook contract', () => {
     expect(normalize(pullRequestPayload({ action: 'reopened' }))).toMatchObject({ state: 'open' });
     expect(normalize(pullRequestPayload({ action: 'edited', draft: true }))).toMatchObject({ state: 'draft' });
     expect(normalize(pullRequestPayload({ action: 'edited' }))).toMatchObject({ state: 'open' });
+    // Legacy servers used work_in_progress instead of draft.
+    expect(normalize(pullRequestPayload({
+      action: 'edited', draft: false, work_in_progress: true,
+    }))).toMatchObject({ state: 'draft' });
     expect(normalize(pullRequestPayload({ action: 'synchronized', draft: true }))).toMatchObject({ state: 'draft' });
     expect(normalize(pullRequestPayload({ action: 'closed', merged: true }))).toMatchObject({ state: 'merged' });
     expect(normalize(pullRequestPayload({ action: 'closed' }))).toMatchObject({ state: 'closed' });
     expect(normalize(pullRequestPayload({ action: 'pinned' }))).toBeNull();
+  });
+
+  it('ignores edits and syncs on a closed or merged pull request', () => {
+    const normalize = payload => forgejoProvider.normalizeWebhookEvent(headers, payload);
+    expect(normalize(pullRequestPayload({ action: 'edited', state: 'closed' }))).toBeNull();
+    expect(normalize(pullRequestPayload({
+      action: 'edited', state: 'closed', merged: true,
+    }))).toBeNull();
+    expect(normalize(pullRequestPayload({
+      action: 'synchronized', state: 'closed',
+    }))).toBeNull();
+    // The explicit closed action still reports the terminal state.
+    expect(normalize(pullRequestPayload({
+      action: 'closed', state: 'closed', merged: true,
+    }))).toMatchObject({ state: 'merged' });
   });
 
   it('maps a pull_request_sync event or event-type to open or draft', () => {
@@ -160,12 +180,53 @@ describe('Forgejo/Gitea webhook contract', () => {
       .toMatchObject({ reviewDecision: 'approved' });
   });
 
+  it('ignores PR conversation comments sent as issue_comment', () => {
+    // Forgejo 9.0.3: a conversation comment is X-Forgejo-Event: issue_comment
+    // with X-Forgejo-Event-Type: pull_request_comment.
+    const commentHeaders = {
+      ...headers,
+      'x-forgejo-event': 'issue_comment',
+      'x-forgejo-event-type': 'pull_request_comment',
+    };
+    const comment = {
+      action: 'created',
+      issue: { number: 5, pull_request: { merged: false } },
+      comment: { body: 'nice' },
+      repository,
+    };
+    expect(forgejoProvider.normalizeWebhookEvent(commentHeaders, comment)).toBeNull();
+    expect(forgejoProvider.normalizeWebhookEvent({
+      ...commentHeaders, 'x-forgejo-event-type': '',
+    }, comment)).toBeNull();
+  });
+
+  it('accepts a comment-only review from the pull_request_comment event header', () => {
+    // X-Forgejo-Event: pull_request_comment is a review with no verdict; the
+    // pull_request_comment event type is the conversation comment above.
+    const commentReviewHeaders = {
+      ...headers,
+      'x-forgejo-event': 'pull_request_comment',
+      'x-forgejo-event-type': 'pull_request_review_comment',
+    };
+    const payload = {
+      action: 'reviewed',
+      number: 5,
+      commit_id: 'reviewed-sha',
+      review: { type: 'pull_request_review_comment', content: 'nit' },
+      pull_request: { ...pullRequest },
+      repository,
+    };
+    expect(forgejoProvider.normalizeWebhookEvent(commentReviewHeaders, payload))
+      .toMatchObject({ state: 'review', reviewDecision: 'commented' });
+  });
+
   it('accepts Gitea headers, a missing full_name and ignores other events', () => {
     const giteaHeaders = {
       'x-gitea-event': 'pull_request',
       'x-gitea-delivery': 'gitea-1',
     };
     const payload = pullRequestPayload();
+    payload.repository = { ...repository };
     delete payload.repository.full_name;
     expect(giteaProvider.normalizeWebhookEvent(giteaHeaders, payload)).toMatchObject({
       repository: 'team/app', deliveryId: 'gitea-1',

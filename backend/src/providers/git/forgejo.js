@@ -9,12 +9,17 @@ const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const PR_OPEN_ACTIONS = new Set([
   'opened', 'reopened', 'edited', 'synchronized', 'synchronize',
 ]);
-const REVIEW_EVENT_DECISIONS = Object.freeze({
+const REVIEW_TYPE_DECISIONS = Object.freeze({
   pull_request_review_approved: 'approved',
   pull_request_review_rejected: 'changes_requested',
   pull_request_review_comment: 'commented',
-  // Forgejo 9.0.3 sends these as X-Forgejo-Event and the review_* form as
-  // X-Forgejo-Event-Type; accept either header on its own.
+});
+// X-Forgejo-Event uses coarser names than X-Forgejo-Event-Type. A
+// pull_request_comment event is a comment-only review, but the same value as
+// an event type belongs to issue_comment (a PR conversation comment), which
+// must not be recorded as a review.
+const REVIEW_EVENT_DECISIONS = Object.freeze({
+  ...REVIEW_TYPE_DECISIONS,
   pull_request_approved: 'approved',
   pull_request_rejected: 'changes_requested',
   pull_request_comment: 'commented',
@@ -58,15 +63,20 @@ function isDraft(pullRequest) {
 function pullRequestState(sync, action, pullRequest) {
   if (!pullRequest) return null;
   if (action === 'closed') return pullRequest.merged ? 'merged' : 'closed';
+  // An edit after close/merge must not reopen the PR state.
+  const state = String(pullRequest.state || '').toLowerCase();
+  if (pullRequest.merged || state === 'closed') return null;
   if (sync || PR_OPEN_ACTIONS.has(action)) {
     return isDraft(pullRequest) ? 'draft' : 'open';
   }
   return null;
 }
 
-/** X-…-Event-Type first; fall back to review.type/state for older servers. */
-function reviewDecision(eventType, review) {
-  const direct = REVIEW_EVENT_DECISIONS[eventType] || REVIEW_EVENT_DECISIONS[review && review.type];
+/** Event type first; fall back to review.type/state for older servers. */
+function reviewDecision(eventType, review, eventHeader) {
+  const direct = REVIEW_TYPE_DECISIONS[eventType]
+    || REVIEW_TYPE_DECISIONS[review && review.type]
+    || REVIEW_EVENT_DECISIONS[eventHeader];
   if (direct) return direct;
   const type = String((review && review.type) || '').toLowerCase();
   if (type.includes('approved')) return 'approved';
@@ -604,6 +614,10 @@ class ForgejoGitProvider {
     const eventType = String(this._webhookHeader(headers, 'event-type') || '').toLowerCase();
     const deliveryId = this._webhookHeader(headers, 'delivery');
 
+    // PR conversation comments arrive as issue_comment with the
+    // pull_request_comment event type; they are not reviews.
+    if (event === 'issue_comment') return null;
+
     if (event === 'pull_request' || event === 'pull_request_sync') {
       const sync = event === 'pull_request_sync' || eventType === 'pull_request_sync';
       const state = pullRequestState(sync, payload.action, payload.pull_request);
@@ -620,12 +634,11 @@ class ForgejoGitProvider {
       };
     }
 
-    const isReview = event.includes('review') || Boolean(REVIEW_EVENT_DECISIONS[eventType])
+    const isReview = event.includes('review') || Boolean(REVIEW_TYPE_DECISIONS[eventType])
       || Boolean(REVIEW_EVENT_DECISIONS[event]);
     if (!isReview) return null;
     const review = payload.review || {};
-    const decision = reviewDecision(eventType, review)
-      || reviewDecision(event, review);
+    const decision = reviewDecision(eventType, review, event);
     if (!decision) return null;
     const fields = pullRequestFields(payload);
     return {
