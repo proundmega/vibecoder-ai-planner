@@ -41,7 +41,7 @@ GitWebhookService.receive(projectId, provider, headers, rawBody)
   7 apply pr_state; on changes-requested build a branchResolution and call fg-32
   8 notify; update delivery outcome
         ▼
-JSON response (200 applied/ignored/duplicate, 400/401/413/500)
+JSON response (200 applied/ignored/duplicate; an in-flight duplicate reports outcome `received` with `duplicate: true`; 400/401/413/500)
 ```
 
 The handler makes no provider calls and opens no long transaction around
@@ -354,10 +354,10 @@ the only status/phase change a webhook may cause.
 1. Migration 069 is additive; run it before deploying the receiver.
 2. `GIT_WEBHOOKS_ENABLED` disables the receiver with 404 without a migration
    rollback. It defaults on only when `NODE_ENV` is not `production`
-   (case-insensitive); production deployments must set `NODE_ENV=production`
-   or the flag explicitly, including the production-style Compose file that
-   defaults `NODE_ENV=development`. `GIT_WEBHOOK_BASE_URL` is optional; when
-   unset the URL is request-derived.
+   (case-insensitive). On development-mode deployments, including the
+   production-style Compose file that defaults `NODE_ENV=development`, set
+   `GIT_WEBHOOKS_ENABLED=false` to disable it or `true` to opt in explicitly.
+   `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
 4. Polling stays enabled as the fallback; the receiver does not disable it.
