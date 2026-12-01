@@ -8,7 +8,7 @@ const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
 const { mergeQueueQuerySchema } = require('../validators/git');
-const GitWebhookDeliveryService = require('../services/GitWebhookDeliveryService');
+const GitWebhookService = require('../services/GitWebhookService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -562,29 +562,13 @@ async function processMergeQueue(req, res, next) {
 
 async function receiveWebhook(req, res, next) {
   try {
-    const result = await GitWebhookDeliveryService.receive({
-      projectId: req.params.projectId,
-      provider: req.params.provider,
-      headers: req.headers,
-      rawBody: req.body,
-    });
-    if (result.httpStatus >= 400) {
-      return res.status(result.httpStatus).json({
-        success: false,
-        error: {
-          code: result.errorCode === 'invalid_json' ? 'INVALID_PAYLOAD' : 'WEBHOOK_REJECTED',
-          message: result.errorCode === 'invalid_json'
-            ? 'Invalid JSON webhook payload'
-            : 'Webhook delivery was rejected',
-        },
-      });
-    }
-    return send(res, {
-      outcome: result.outcome,
-      ticketId: result.ticketId ?? null,
-      reviewNumber: result.reviewNumber ?? null,
-      errorCode: result.errorCode ?? null,
-    }, result.httpStatus);
+    const result = await GitWebhookService.receiveAndBind(
+      req.params.projectId,
+      req.params.provider,
+      req.headers,
+      req.body
+    );
+    return send(res, result);
   } catch (error) {
     return next(error);
   }

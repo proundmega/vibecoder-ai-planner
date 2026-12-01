@@ -1,15 +1,15 @@
 const request = require('supertest');
 
-jest.mock('../services/GitWebhookDeliveryService', () => ({
-  receive: jest.fn(),
+jest.mock('../services/GitWebhookService', () => ({
+  receiveAndBind: jest.fn(),
 }));
 jest.mock('../utils/logger', () => ({
   info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(),
 }));
 
 const app = require('../index');
-const GitWebhookDeliveryService = require('../services/GitWebhookDeliveryService');
-const { UnauthorizedError } = require('../errors/HttpError');
+const GitWebhookService = require('../services/GitWebhookService');
+const { AppError, UnauthorizedError } = require('../errors/HttpError');
 
 function post(body = { action: 'opened' }) {
   return request(app)
@@ -20,35 +20,43 @@ function post(body = { action: 'opened' }) {
     .send(body);
 }
 
-describe('fg-63 B2 webhook receiver route', () => {
+describe('fg-63 B2b webhook receiver route', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    GitWebhookDeliveryService.receive.mockResolvedValue({
-      httpStatus: 200,
+    GitWebhookService.receiveAndBind.mockResolvedValue({
+      provider: 'github',
+      event: 'pull_request',
+      action: 'opened',
       outcome: 'applied',
-      ticketId: 42,
+      duplicate: false,
+      deliveryId: 'delivery-1',
       reviewNumber: 42,
-      errorCode: null,
+      ticketId: 42,
+      state: 'open',
     });
   });
 
-  it('passes the raw body to the delivery service', async () => {
+  it('passes the raw body and path parameters to the binding service', async () => {
     const res = await post();
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.data).toMatchObject({ outcome: 'applied', ticketId: 42 });
-    const input = GitWebhookDeliveryService.receive.mock.calls[0][0];
-    expect(input.projectId).toBe('1');
-    expect(input.provider).toBe('github');
-    expect(Buffer.isBuffer(input.rawBody)).toBe(true);
-    expect(input.headers['x-github-event']).toBe('pull_request');
+    expect(res.body.data).toMatchObject({
+      outcome: 'applied',
+      ticketId: 42,
+      state: 'open',
+    });
+    const [projectId, provider, headers, rawBody] = GitWebhookService.receiveAndBind.mock.calls[0];
+    expect(projectId).toBe('1');
+    expect(provider).toBe('github');
+    expect(headers['x-github-event']).toBe('pull_request');
+    expect(Buffer.isBuffer(rawBody)).toBe(true);
   });
 
   it('returns 200 for ignored and duplicate outcomes', async () => {
-    GitWebhookDeliveryService.receive.mockResolvedValue({
-      httpStatus: 200,
+    GitWebhookService.receiveAndBind.mockResolvedValue({
       outcome: 'ignored',
-      errorCode: 'repository_mismatch',
+      duplicate: false,
+      reason: 'repository_mismatch',
     });
 
     const res = await post();
@@ -56,32 +64,41 @@ describe('fg-63 B2 webhook receiver route', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toMatchObject({
       outcome: 'ignored',
-      errorCode: 'repository_mismatch',
+      reason: 'repository_mismatch',
     });
   });
 
   it('returns 400 for invalid JSON recorded by the service', async () => {
-    GitWebhookDeliveryService.receive.mockResolvedValue({
-      httpStatus: 400,
-      outcome: 'failed',
-      errorCode: 'invalid_json',
-    });
+    GitWebhookService.receiveAndBind.mockRejectedValue(
+      new AppError('Invalid webhook payload', 400, 'INVALID_JSON')
+    );
 
     const res = await post();
 
     expect(res.statusCode).toBe(400);
-    expect(res.body.error.code).toBe('INVALID_PAYLOAD');
+    expect(res.body.error.code).toBe('INVALID_JSON');
   });
 
   it('surfaces an invalid signature as 401', async () => {
     const error = new UnauthorizedError('Invalid webhook signature');
-    error.code = 'INVALID_SIGNATURE';
-    GitWebhookDeliveryService.receive.mockRejectedValue(error);
+    error.code = 'WEBHOOK_UNAUTHORIZED';
+    GitWebhookService.receiveAndBind.mockRejectedValue(error);
 
     const res = await post();
 
     expect(res.statusCode).toBe(401);
-    expect(res.body.error.code).toBe('INVALID_SIGNATURE');
+    expect(res.body.error.code).toBe('WEBHOOK_UNAUTHORIZED');
+  });
+
+  it('surfaces a processing failure as 500', async () => {
+    GitWebhookService.receiveAndBind.mockRejectedValue(
+      new AppError('Webhook delivery could not be applied', 500, 'WEBHOOK_FAILED')
+    );
+
+    const res = await post();
+
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('WEBHOOK_FAILED');
   });
 
   it('rejects an oversized body before the service', async () => {
@@ -91,7 +108,8 @@ describe('fg-63 B2 webhook receiver route', () => {
       .send({ payload: 'x'.repeat(1024 * 1024 + 10) });
 
     expect(res.statusCode).toBe(413);
-    expect(GitWebhookDeliveryService.receive).not.toHaveBeenCalled();
+    expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(GitWebhookService.receiveAndBind).not.toHaveBeenCalled();
   });
 
   it('rejects a malformed project id', async () => {
@@ -100,6 +118,6 @@ describe('fg-63 B2 webhook receiver route', () => {
       .send({});
 
     expect(res.statusCode).toBe(400);
-    expect(GitWebhookDeliveryService.receive).not.toHaveBeenCalled();
+    expect(GitWebhookService.receiveAndBind).not.toHaveBeenCalled();
   });
 });

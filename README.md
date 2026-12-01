@@ -130,6 +130,9 @@ Required for `docker compose --env-file .env.local up`:
 | `GITHUB_APP_INSTALLATION_ID` | Single-tenant/dev installation fallback | _(none)_ |
 | `GITHUB_TOKEN_TTL_SECONDS` | Client-side cap for installation tokens (60–3600) | `3600` |
 | `ALLOW_PAT` | Enables the stored-PAT fallback in `pat` mode | `false` |
+| `GIT_WEBHOOKS_ENABLED` | Signed Git webhook receiver (`true`/`false`; blank = on outside production) | _(auto)_ |
+| `GIT_WEBHOOK_BASE_URL` | Public receiver base URL used in rotate/read responses | _(request host)_ |
+| `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` | Age before an unprocessed `received` delivery is retried | `300` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |
 | `METRICS_TOKEN` | Auth token for `/metrics` endpoint | _(none = no auth)_ |

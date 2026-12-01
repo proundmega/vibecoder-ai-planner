@@ -64,7 +64,7 @@ function errorHandler(err, req, res, _next) {
       success: false,
       error: {
         code: 'PAYLOAD_TOO_LARGE',
-        message: 'Request body exceeds the webhook limit',
+        message: 'Request body exceeds the size limit',
       },
     };
   } else if (err.name === 'JsonWebTokenError') {

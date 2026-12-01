@@ -5,17 +5,46 @@ const { runMigrationFile } = require('./migrationSupport');
 
 const MIGRATION = path.join(__dirname, '../../migrations/069_git_webhooks.sql');
 const ROLLBACK = path.join(__dirname, '../../migrations/069_git_webhooks_rollback.sql');
+const TICKET_LOOKUP = path.join(__dirname, '../../migrations/071_git_webhook_ticket_lookup.sql');
+const TICKET_LOOKUP_ROLLBACK = path.join(
+  __dirname, '../../migrations/071_git_webhook_ticket_lookup_rollback.sql'
+);
 
 function clientPool(client) {
   return { query: (...args) => client.query(...args) };
 }
 
 describe('Migration 069 git webhooks (real DB)', () => {
-  test('registers 069 after 068', () => {
+  test('registers 069 after 068 and 071 after 069', () => {
     const names = SQL_FILES.map(file => path.basename(file));
     expect(names.indexOf('069_git_webhooks.sql')).toBeGreaterThan(
       names.indexOf('067_repo_profile_events.sql')
     );
+    expect(names.indexOf('071_git_webhook_ticket_lookup.sql')).toBeGreaterThan(
+      names.indexOf('069_git_webhooks.sql')
+    );
+  });
+
+  test('adds and rolls back the indexed ticket PR lookup', async () => {
+    await global.withTransaction(async (client) => {
+      const db = clientPool(client);
+      await runMigrationFile(TICKET_LOOKUP, db);
+
+      const index = await client.query(
+        `SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'public' AND indexname = 'idx_tickets_project_pr_url_key'`
+      );
+      expect(index.rows).toHaveLength(1);
+      expect(index.rows[0].indexdef).toContain('pr_url');
+      expect(index.rows[0].indexdef).toContain('deleted_at IS NULL');
+
+      await runMigrationFile(TICKET_LOOKUP_ROLLBACK, db);
+      const after = await client.query(
+        `SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'public' AND indexname = 'idx_tickets_project_pr_url_key'`
+      );
+      expect(after.rows).toEqual([]);
+    });
   });
 
   test('applies the schema, enforces delivery uniqueness and rolls back non-destructively', async () => {

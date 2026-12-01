@@ -26,7 +26,10 @@ const optionalEnvVars = {
   LOG_AGGREGATION_URL: { type: 'string', default: '' },
   LOG_AGGREGATION_API_KEY: { type: 'string', default: '' },
   LOG_AGGREGATION_SOURCE: { type: 'string', default: 'vibecode-api' },
+  GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300 },
 };
+
+const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
 
 function validateEnv() {
   const missing = [];
@@ -64,6 +67,37 @@ function validateEnv() {
       } else {
         process.env[key] = String(num);
       }
+    }
+  }
+
+  // fg-63: blank means "enabled outside production"; an explicit value must be
+  // a recognizable flag, otherwise the receiver fails closed at runtime but the
+  // operator should see the typo at startup.
+  if (process.env.GIT_WEBHOOKS_ENABLED !== undefined
+      && String(process.env.GIT_WEBHOOKS_ENABLED).trim() !== '') {
+    const normalized = String(process.env.GIT_WEBHOOKS_ENABLED).trim().toLowerCase();
+    if (!WEBHOOK_FLAGS.has(normalized)) {
+      invalid.push({
+        key: 'GIT_WEBHOOKS_ENABLED',
+        value: process.env.GIT_WEBHOOKS_ENABLED,
+        expected: 'one of [true, false]',
+      });
+    } else {
+      process.env.GIT_WEBHOOKS_ENABLED = normalized;
+    }
+  }
+
+  if (process.env.GIT_WEBHOOK_BASE_URL !== undefined
+      && String(process.env.GIT_WEBHOOK_BASE_URL).trim() !== '') {
+    try {
+      const url = new URL(String(process.env.GIT_WEBHOOK_BASE_URL).trim());
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('scheme');
+    } catch {
+      invalid.push({
+        key: 'GIT_WEBHOOK_BASE_URL',
+        value: process.env.GIT_WEBHOOK_BASE_URL,
+        expected: 'an absolute http(s) URL',
+      });
     }
   }
 

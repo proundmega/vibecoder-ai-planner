@@ -7,6 +7,8 @@ const logger = require('../utils/logger');
 
 const ENABLED = new Set(['true', '1', 'yes', 'on']);
 const DISABLED = new Set(['false', '0', 'no', 'off']);
+const TERMINAL_STATES = new Set(['open', 'draft', 'merged', 'closed']);
+const DEFAULT_RECEIVED_STALE_SECONDS = 300;
 
 function parseEnabled(value, nodeEnv) {
   if (value === undefined || value === null || String(value).trim() === '') {
@@ -20,6 +22,18 @@ function parseEnabled(value, nodeEnv) {
 
 const webhooksEnabled = () => parseEnabled(process.env.GIT_WEBHOOKS_ENABLED, process.env.NODE_ENV);
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+
+function receivedStaleMs() {
+  const raw = process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_RECEIVED_STALE_SECONDS * 1000;
+  }
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return DEFAULT_RECEIVED_STALE_SECONDS * 1000;
+  }
+  return seconds * 1000;
+}
 
 function bodyBuffer(rawBody) {
   if (Buffer.isBuffer(rawBody)) return rawBody;
@@ -54,11 +68,204 @@ function payloadAction(payload) {
   return attributes && typeof attributes.action === 'string' ? attributes.action : null;
 }
 
+function eventDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Path part of an http(s), ssh://, git:// or scp-like Git URL. */
+function urlPath(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  if (/^git@[^:]+:/i.test(raw)) return raw.slice(raw.indexOf(':') + 1);
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:', 'ssh:', 'git:'].includes(url.protocol)) return null;
+    return url.pathname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Provider payloads carry an owner/repo (or group/sub/repo) identity while the
+ * connected row stores a clone URL, possibly below a self-hosted base path.
+ * Strip the configured base path, the `.git` suffix and slashes before
+ * comparing. The result is provider-agnostic.
+ */
+function canonicalRepoIdentity(repoUrl, baseUrl = null) {
+  // The payload carries a bare owner/repo (or group/sub/repo) identity; the
+  // connected row carries a URL. Accept both.
+  let path = urlPath(repoUrl);
+  if (path === null) path = String(repoUrl || '').trim();
+  if (!path) return null;
+  const basePath = baseUrl ? urlPath(baseUrl) : null;
+  const cleanBase = basePath ? basePath.replace(/\/+$/, '') : '';
+  if (cleanBase) {
+    if (path === cleanBase) path = '';
+    else if (path.startsWith(`${cleanBase}/`)) path = path.slice(cleanBase.length);
+  }
+  const identity = String(path)
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase();
+  return identity || null;
+}
+
+/**
+ * Ticket PR URLs may differ by trailing slash or query/fragment. Keep the
+ * scheme/host/path so a URL never matches across providers or repositories.
+ * The SQL lookup uses the same normal form.
+ */
+function normalizeUrlKey(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    const path = url.pathname.replace(/\/+$/, '');
+    if (!path) return null;
+    return `${url.protocol}//${url.host}${path}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+const PR_URL_KEY_SQL = "lower(rtrim(btrim(split_part(split_part(pr_url, '?', 1), '#', 1)), '/'))";
+
 const unsupported = () => new AppError('Webhook provider is not supported', 401, 'WEBHOOK_UNSUPPORTED');
 const unauthorized = () => new AppError('Webhook is not configured for this repository', 401, 'WEBHOOK_UNAUTHORIZED');
+const failed = message => new AppError(message, 500, 'WEBHOOK_FAILED');
 
 class GitWebhookService {
+  /**
+   * Phase B2a audit path: verify, parse, normalize and record the delivery.
+   * Kept separate from the binding path so the delivery core can be exercised
+   * (and audited) without a ticket.
+   */
   async receive(projectId, providerParam, headers, rawBody) {
+    const ingested = await this._ingest(projectId, providerParam, headers, rawBody);
+    if (ingested.duplicate) return this._response(ingested.row, ingested.providerId, true);
+
+    if (!ingested.parsed) {
+      await this._finish(ingested.row.id, 'failed', { errorCode: 'invalid_json' });
+      throw new AppError('Invalid webhook payload', 400, 'INVALID_JSON');
+    }
+
+    if (!ingested.normalized) {
+      const finished = await this._finish(ingested.row.id, 'ignored', {
+        errorCode: 'unsupported_event',
+        eventAt: ingested.eventAt,
+      });
+      logger.info('Git webhook ignored', {
+        provider: ingested.providerId,
+        event: ingested.event,
+        action: ingested.action,
+        outcome: 'ignored',
+        reason: 'unsupported_event',
+        deliveryId: ingested.row.delivery_id,
+      });
+      return this._response(finished, ingested.providerId, false);
+    }
+
+    const finished = await this._finish(ingested.row.id, 'ignored', {
+      errorCode: 'ticket_binding_pending',
+      reviewNumber: ingested.normalized.number ?? null,
+      eventAt: ingested.eventAt,
+    });
+    logger.info('Git webhook ignored', {
+      provider: ingested.providerId,
+      event: ingested.event,
+      action: ingested.action,
+      outcome: 'ignored',
+      reason: 'ticket_binding_pending',
+      deliveryId: ingested.row.delivery_id,
+    });
+    return this._response(
+      finished, ingested.providerId, false, ingested.event, ingested.action
+    );
+  }
+
+  /**
+   * Phase B2b path used by the HTTP receiver: the B2a core plus repository
+   * binding, ticket lookup and `tickets.pr_state` application.
+   */
+  async receiveAndBind(projectId, providerParam, headers, rawBody) {
+    const ingested = await this._ingest(projectId, providerParam, headers, rawBody);
+    if (ingested.duplicate) return this._response(ingested.row, ingested.providerId, true);
+
+    if (!ingested.parsed) {
+      await this._finish(ingested.row.id, 'failed', { errorCode: 'invalid_json' });
+      throw new AppError('Invalid webhook payload', 400, 'INVALID_JSON');
+    }
+
+    const {
+      repo, providerId, row, normalized, event, action, eventAt,
+    } = ingested;
+
+    if (!normalized) {
+      const finished = await this._finish(row.id, 'ignored', {
+        errorCode: 'unsupported_event',
+        eventAt,
+      });
+      return this._response(finished, providerId, false, event, action);
+    }
+
+    const expected = canonicalRepoIdentity(repo.repo_url, repo.provider_base_url);
+    const actual = canonicalRepoIdentity(normalized.repository);
+    if (!expected || !actual || expected !== actual) {
+      const finished = await this._finish(row.id, 'ignored', {
+        errorCode: 'repository_mismatch',
+        reviewNumber: normalized.number ?? null,
+        eventAt,
+      });
+      return this._response(finished, providerId, false, event, action);
+    }
+
+    const match = await this.findTicket(projectId, normalized);
+    if (!match.ticket) {
+      const finished = await this._finish(row.id, 'ignored', {
+        errorCode: match.reason || 'ticket_not_found',
+        reviewNumber: normalized.number ?? null,
+        eventAt,
+      });
+      return this._response(finished, providerId, false, event, action);
+    }
+
+    const ticket = match.ticket;
+
+    // Phase C owns the changes-requested fix handoff and notifications. Until
+    // then a review is recorded against the ticket but changes nothing else.
+    if (normalized.state === 'review') {
+      const errorCode = normalized.reviewDecision === 'changes_requested'
+        ? 'fix_handoff_pending'
+        : 'review_audit_only';
+      const finished = await this._finish(row.id, 'ignored', {
+        errorCode,
+        ticketId: ticket.id,
+        reviewNumber: normalized.number ?? null,
+        eventAt,
+      });
+      return this._response(finished, providerId, false, event, action);
+    }
+
+    if (!TERMINAL_STATES.has(normalized.state)) {
+      const finished = await this._finish(row.id, 'ignored', {
+        errorCode: 'unsupported_state',
+        ticketId: ticket.id,
+        reviewNumber: normalized.number ?? null,
+        eventAt,
+      });
+      return this._response(finished, providerId, false, event, action);
+    }
+
+    return this._applyState({
+      repo, row, ticket, event: normalized, eventAt, providerId,
+    });
+  }
+
+  async _ingest(projectId, providerParam, headers, rawBody) {
     if (!webhooksEnabled()) {
       throw new AppError('Webhook ingestion is disabled', 404, 'WEBHOOKS_DISABLED');
     }
@@ -69,15 +276,18 @@ class GitWebhookService {
       throw unsupported();
     }
     if (!gitProviders.getCapabilities(providerId).supportsWebhooks) throw unsupported();
+
     const body = bodyBuffer(rawBody);
     const repo = await this._resolveRepo(projectId, providerId);
     if (!repo || !repo.webhook_secret_encrypted) throw unauthorized();
+
     const provider = gitProviders.registry.get(providerId, {
       baseUrl: repo.provider_base_url || null,
       authMode: repo.auth_mode || 'pat',
       credential: null,
     });
     if (!gitProviders.supportsWebhookIngestion(provider)) throw unsupported();
+
     let secret;
     try {
       secret = decrypt(repo.webhook_secret_encrypted);
@@ -85,41 +295,64 @@ class GitWebhookService {
       throw unauthorized();
     }
     if (!provider.verifyWebhook(headers, body, secret)) throw unauthorized();
+
     const fallback = sha256(body);
+    const rawEvent = eventHeader(headers) || 'unknown';
+
     let payload;
     try {
       payload = JSON.parse(body.toString('utf8'));
     } catch {
-      const failed = await this._insert(repo, providerId, deliveryHeader(headers) || fallback, {
-        event: eventHeader(headers) || 'unknown', action: null, eventAt: null, payloadSha256: fallback,
-      });
-      if (failed.duplicate && failed.row.outcome !== 'failed') {
-        return this._response(failed.row, providerId, true);
-      }
-      await this._finish(failed.row.id, 'failed', 'invalid_json');
-      throw new AppError('Invalid webhook payload', 400, 'INVALID_JSON');
+      const inserted = await this._insertOrRetry(
+        repo,
+        providerId,
+        deliveryHeader(headers) || fallback,
+        {
+          event: rawEvent,
+          action: null,
+          eventAt: null,
+          reviewNumber: null,
+          payloadSha256: fallback,
+        }
+      );
+      return {
+        repo,
+        providerId,
+        ...inserted,
+        parsed: false,
+        normalized: null,
+        event: rawEvent,
+        action: null,
+        eventAt: null,
+      };
     }
+
     const normalized = provider.normalizeWebhookEvent(headers, payload);
-    const event = normalized?.event || eventHeader(headers) || 'unknown';
+    const event = normalized?.event || rawEvent;
     const action = normalized?.action || payloadAction(payload);
-    const inserted = await this._insert(repo, providerId,
-      normalized?.deliveryId || deliveryHeader(headers) || fallback, {
+    const eventAt = eventDate(normalized?.eventAt) || new Date();
+    const inserted = await this._insertOrRetry(
+      repo,
+      providerId,
+      normalized?.deliveryId || deliveryHeader(headers) || fallback,
+      {
         event,
         action,
-        eventAt: normalized?.eventAt || null,
+        eventAt,
         reviewNumber: normalized?.number ?? null,
         payloadSha256: fallback,
-      });
-    if (inserted.duplicate && inserted.row.outcome !== 'failed') {
-      return this._response(inserted.row, providerId, true);
-    }
-    const reason = normalized ? 'ticket_binding_pending' : 'unsupported_event';
-    const finished = await this._finish(inserted.row.id, 'ignored', reason);
-    logger.info('Git webhook ignored', {
-      provider: providerId, event, action, outcome: 'ignored', reason,
-      deliveryId: inserted.row.delivery_id,
-    });
-    return this._response(finished, providerId, false, event, action);
+      }
+    );
+    return {
+      repo,
+      providerId,
+      ...inserted,
+      parsed: true,
+      normalized,
+      event,
+      action,
+      eventAt,
+    };
   }
 
   async _resolveRepo(projectId, providerId) {
@@ -133,8 +366,13 @@ class GitWebhookService {
     return result.rows[0] || null;
   }
 
-  async _insert(repo, providerId, deliveryId, {
-    event, action, eventAt, reviewNumber = null, payloadSha256,
+  /**
+   * Insert one delivery row. A duplicate returns the stored row unless it is a
+   * failed row or an abandoned `received` row (a crash left the delivery
+   * unprocessed); those are retried so a retry can complete the state change.
+   */
+  async _insertOrRetry(repo, providerId, deliveryId, {
+    event, action, eventAt, reviewNumber, payloadSha256,
   }) {
     let inserted;
     try {
@@ -148,9 +386,10 @@ class GitWebhookService {
           reviewNumber, eventAt, payloadSha256]
       );
     } catch {
-      throw new AppError('Webhook delivery could not be recorded', 500, 'WEBHOOK_FAILED');
+      throw failed('Webhook delivery could not be recorded');
     }
     if (inserted.rows[0]) return { row: inserted.rows[0], duplicate: false };
+
     let existing;
     try {
       existing = await pool.query(
@@ -158,30 +397,207 @@ class GitWebhookService {
         [repo.id, deliveryId]
       );
     } catch {
-      throw new AppError('Webhook delivery could not be read', 500, 'WEBHOOK_FAILED');
+      throw failed('Webhook delivery could not be read');
     }
-    if (!existing.rows[0]) {
-      throw new AppError('Webhook delivery could not be recorded', 500, 'WEBHOOK_FAILED');
-    }
-    return { row: existing.rows[0], duplicate: true };
-  }
+    const row = existing.rows[0];
+    if (!row) throw failed('Webhook delivery could not be recorded');
+    if (!this._retryable(row)) return { row, duplicate: true };
 
-  async _finish(deliveryId, outcome, errorCode) {
-    let result;
+    let reset;
     try {
-      result = await pool.query(
-        `UPDATE git_webhook_deliveries SET outcome = $2, error_code = $3,
-                processed_at = NOW() WHERE id = $1 RETURNING *`,
-        [deliveryId, outcome, errorCode]
+      reset = await pool.query(
+        `UPDATE git_webhook_deliveries
+            SET outcome = $2, error_code = $3, processed_at = NULL
+          WHERE id = $1 AND outcome = $4
+          RETURNING *`,
+        [row.id, 'received', null, row.outcome]
       );
     } catch {
-      throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
+      throw failed('Webhook delivery could not be updated');
     }
-    if (!result.rows[0]) throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
+    if (!reset.rows[0]) {
+      const current = await this._readDelivery(repo.id, deliveryId);
+      return { row: current || row, duplicate: true };
+    }
+    return { row: reset.rows[0], duplicate: false };
+  }
+
+  _retryable(row) {
+    if (!row) return false;
+    if (row.outcome === 'failed') return true;
+    if (row.outcome !== 'received') return false;
+    const receivedAt = new Date(row.received_at || 0).getTime();
+    return Number.isFinite(receivedAt) && Date.now() - receivedAt > receivedStaleMs();
+  }
+
+  async _readDelivery(repoId, deliveryId) {
+    try {
+      const result = await pool.query(
+        'SELECT * FROM git_webhook_deliveries WHERE repo_id = $1 AND delivery_id = $2',
+        [repoId, deliveryId]
+      );
+      return result.rows[0] || null;
+    } catch {
+      throw failed('Webhook delivery could not be read');
+    }
+  }
+
+  async findTicket(projectId, event) {
+    if (event.url) {
+      const key = normalizeUrlKey(event.url);
+      if (!key) return { reason: 'ticket_not_found' };
+      const rows = await this._queryTickets(
+        `SELECT id, status, phase, pr_state, pr_url, branch_name
+           FROM tickets
+          WHERE project_id = $1 AND deleted_at IS NULL AND pr_url IS NOT NULL
+            AND ${PR_URL_KEY_SQL} = $2`,
+        [projectId, key]
+      );
+      if (rows.length === 1) return { ticket: rows[0] };
+      if (rows.length > 1) return { reason: 'ticket_ambiguous' };
+      // A payload URL is authoritative: never fall back to a branch here, or a
+      // webhook from another provider/repository could bind by branch name.
+      return { reason: 'ticket_pr_mismatch' };
+    }
+
+    if (event.headBranch) {
+      const rows = await this._queryTickets(
+        `SELECT id, status, phase, pr_state, pr_url, branch_name
+           FROM tickets
+          WHERE project_id = $1 AND deleted_at IS NULL AND branch_name = $2
+            AND (pr_url IS NULL OR btrim(pr_url) = '')`,
+        [projectId, event.headBranch]
+      );
+      if (rows.length === 1) return { ticket: rows[0] };
+      if (rows.length > 1) return { reason: 'ticket_ambiguous' };
+    }
+    return { reason: 'ticket_not_found' };
+  }
+
+  async _queryTickets(sql, params) {
+    try {
+      const result = await pool.query(sql, params);
+      return result.rows;
+    } catch {
+      throw failed('Webhook ticket lookup failed');
+    }
+  }
+
+  /**
+   * The stale check, ticket update and delivery finish run in one transaction
+   * with a ticket row lock, so two concurrent deliveries cannot both observe
+   * "no prior applied row" and let the older one win.
+   */
+  async _applyState({
+    repo, row, ticket, event, eventAt, providerId,
+  }) {
+    let client;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw failed('Webhook delivery could not be applied');
+    }
+
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query(
+        'SELECT id FROM tickets WHERE id = $1 AND project_id = $2 FOR UPDATE',
+        [ticket.id, repo.project_id]
+      );
+      if (!locked.rows[0]) {
+        const finished = await this._finishOn(client, row.id, 'ignored', {
+          errorCode: 'ticket_not_found',
+          eventAt,
+        });
+        await client.query('COMMIT');
+        return this._response(finished, providerId, false, row.event, row.action);
+      }
+
+      const previous = await client.query(
+        `SELECT COALESCE(event_at, received_at) AS at
+           FROM git_webhook_deliveries
+          WHERE repo_id = $1 AND ticket_id = $2 AND outcome = 'applied' AND id <> $3
+          ORDER BY COALESCE(event_at, received_at) DESC, id DESC
+          LIMIT 1`,
+        [repo.id, ticket.id, row.id]
+      );
+      if (previous.rows[0]) {
+        const previousAt = new Date(previous.rows[0].at).getTime();
+        if (Number.isFinite(previousAt) && eventAt.getTime() < previousAt) {
+          const finished = await this._finishOn(client, row.id, 'ignored', {
+            errorCode: 'stale_event',
+            ticketId: ticket.id,
+            reviewNumber: event.number ?? null,
+            eventAt,
+          });
+          await client.query('COMMIT');
+          return this._response(finished, providerId, false, row.event, row.action);
+        }
+      }
+
+      await client.query(
+        'UPDATE tickets SET pr_state = $1, updated_at = NOW() WHERE id = $2 AND project_id = $3',
+        [event.state, ticket.id, repo.project_id]
+      );
+      const finished = await this._finishOn(client, row.id, 'applied', {
+        ticketId: ticket.id,
+        reviewNumber: event.number ?? null,
+        eventAt,
+      });
+      await client.query('COMMIT');
+      return this._response(
+        finished, providerId, false, row.event, row.action, { state: event.state }
+      );
+    } catch {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // The connection is already unusable; the received row is retryable
+        // after GIT_WEBHOOK_RECEIVED_STALE_SECONDS.
+      }
+      try {
+        await this._finish(row.id, 'failed', {
+          errorCode: 'processing_error',
+          eventAt,
+          reviewNumber: event.number ?? null,
+        });
+      } catch {
+        // Keep the received row for stale recovery.
+      }
+      throw failed('Webhook delivery could not be applied');
+    } finally {
+      if (client) client.release();
+    }
+  }
+
+  async _finish(deliveryId, outcome, options = {}) {
+    try {
+      return await this._finishOn(pool, deliveryId, outcome, options);
+    } catch (error) {
+      if (error && error.code === 'WEBHOOK_FAILED') throw error;
+      throw failed('Webhook delivery could not be updated');
+    }
+  }
+
+  async _finishOn(runner, deliveryId, outcome, {
+    errorCode = null, ticketId = null, reviewNumber = null, eventAt = null,
+  } = {}) {
+    const result = await runner.query(
+      `UPDATE git_webhook_deliveries
+          SET outcome = $2, error_code = $3,
+              ticket_id = COALESCE($4, ticket_id),
+              review_number = COALESCE($5, review_number),
+              event_at = COALESCE($6, event_at),
+              processed_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [deliveryId, outcome, errorCode, ticketId, reviewNumber, eventAt]
+    );
+    if (!result.rows[0]) throw failed('Webhook delivery could not be updated');
     return result.rows[0];
   }
 
-  _response(row, providerId, duplicate, event = row.event, action = row.action) {
+  _response(row, providerId, duplicate, event = row.event, action = row.action, extra = {}) {
     return {
       provider: providerId,
       event,
@@ -190,7 +606,9 @@ class GitWebhookService {
       duplicate,
       deliveryId: row.delivery_id,
       reviewNumber: row.review_number ?? null,
+      ticketId: row.ticket_id ?? null,
       ...(row.error_code ? { reason: row.error_code } : {}),
+      ...extra,
     };
   }
 }
@@ -198,3 +616,6 @@ class GitWebhookService {
 module.exports = new GitWebhookService();
 module.exports.GitWebhookService = GitWebhookService;
 module.exports.parseEnabled = parseEnabled;
+module.exports.canonicalRepoIdentity = canonicalRepoIdentity;
+module.exports.normalizeUrlKey = normalizeUrlKey;
+module.exports.receivedStaleMs = receivedStaleMs;
