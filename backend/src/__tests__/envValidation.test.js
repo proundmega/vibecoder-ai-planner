@@ -176,6 +176,15 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(formatted).toContain('Missing required environment variables');
       expect(formatted).toContain('Invalid environment variable values');
     });
+    it('accepts the Git webhook flag and URL', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      process.env.GIT_WEBHOOKS_ENABLED = 'TRUE';
+      process.env.GIT_WEBHOOK_BASE_URL = 'https://hooks.example.com';
+      expect(validateEnv().valid).toBe(true);
+    });
+
   });
 
   describe('exports', () => {

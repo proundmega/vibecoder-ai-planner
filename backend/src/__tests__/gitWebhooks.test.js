@@ -201,7 +201,19 @@ function storedDelivery(overrides = {}) {
   };
 }
 
-function mockDb({ repo = repoRow(), existing = null } = {}) {
+function ticketRow(overrides = {}) {
+  return {
+    id: 42, status: 'review', phase: 'review',
+    pr_url: 'https://git.example.test/team/app/pulls/5',
+    branch_name: 'vibecode/ticket-1', reviewed_sha: 'reviewed-sha', review_round: 2,
+    ...overrides,
+  };
+}
+
+function mockDb({
+  repo = repoRow(), existing = null, tickets = [ticketRow()],
+  branchTickets = [], lastApplied = null, ticketUpdateRows = [{ id: 42 }],
+} = {}) {
   const deliveries = new Map();
   if (existing) deliveries.set(existing.delivery_id, { ...existing });
   const calls = [];
@@ -222,11 +234,17 @@ function mockDb({ repo = repoRow(), existing = null } = {}) {
       const row = deliveries.get(params[1]);
       return { rows: row ? [row] : [] };
     }
+    if (sql.includes('FROM tickets') && sql.includes('pr_url IS NOT NULL')) return { rows: tickets };
+    if (sql.includes('FROM tickets') && sql.includes('branch_name = $2')) return { rows: branchTickets };
+    if (sql.includes("outcome = 'applied'")) return { rows: lastApplied ? [lastApplied] : [] };
+    if (sql.includes('UPDATE tickets')) return { rows: ticketUpdateRows };
     if (sql.includes('UPDATE git_webhook_deliveries')) {
       const row = [...deliveries.values()].find(item => item.id === params[0]);
       if (!row) return { rows: [] };
       row.outcome = params[1];
       row.error_code = params[2];
+      if (params[3] != null) row.ticket_id = params[3];
+      if (params[4] != null) row.review_number = params[4];
       return { rows: [{ ...row }] };
     }
     throw new Error(`unexpected SQL: ${sql}`);
@@ -246,22 +264,19 @@ describe('fg-63 webhook receiver transport', () => {
     delete process.env.GIT_WEBHOOKS_ENABLED;
   });
 
-  it('FR2/FR8: verifies and audits a normalized delivery without applying it', async () => {
-    const { deliveries } = mockDb();
+  it('FR5: applies an open PR state to the URL-matched ticket', async () => {
+    const { calls, deliveries } = mockDb();
     const body = bodyFor();
 
     const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
 
     expect(result).toMatchObject({
-      provider: 'forgejo',
-      event: 'pull_request',
-      action: 'opened',
-      outcome: 'ignored',
-      reason: 'ticket_binding_pending',
-      reviewNumber: 5,
+      provider: 'forgejo', event: 'pull_request', action: 'opened',
+      outcome: 'applied', ticketId: 42, duplicate: false,
     });
-    expect(deliveries.size).toBe(1);
-    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'ignored', error_code: 'ticket_binding_pending' });
+    const update = calls.find(call => call.sql.includes('UPDATE tickets'));
+    expect(update.params).toEqual(['open', 42, '1']);
+    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'applied', ticket_id: 42 });
   });
 
   it('FR3: duplicates return the stored outcome; only failed rows retry', async () => {
@@ -273,8 +288,8 @@ describe('fg-63 webhook receiver transport', () => {
 
     const failed = mockDb({ existing: storedDelivery({ outcome: 'failed', error_code: 'invalid_json' }) });
     const retried = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
-    expect(retried).toMatchObject({ duplicate: false, outcome: 'ignored' });
-    expect(failed.deliveries.get('delivery-1').outcome).toBe('ignored');
+    expect(retried).toMatchObject({ duplicate: false, outcome: 'applied' });
+    expect(failed.deliveries.get('delivery-1').outcome).toBe('applied');
 
     const ignored = mockDb({ existing: storedDelivery({ outcome: 'ignored' }) });
     const duplicate = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
@@ -308,6 +323,76 @@ describe('fg-63 webhook receiver transport', () => {
     const result = await GitWebhookService.receive('1', 'forgejo', headers, body);
 
     expect(result).toMatchObject({ outcome: 'ignored', reason: 'unsupported_event' });
+  });
+
+  it('FR4: ignores a payload for another repository', async () => {
+    const { calls } = mockDb();
+    const body = bodyFor({ repository: { full_name: 'other/app' } });
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({ outcome: 'ignored', reason: 'repository_mismatch' });
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
+  });
+
+  it('FR4: matches by branch and ignores an ambiguous branch', async () => {
+    const payload = JSON.parse(bodyFor());
+    delete payload.pull_request.html_url;
+    const body = JSON.stringify(payload);
+
+    mockDb({ branchTickets: [ticketRow()] });
+    const applied = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    expect(applied).toMatchObject({ outcome: 'applied', ticketId: 42 });
+
+    mockDb({ branchTickets: [ticketRow(), ticketRow({ id: 43 })] });
+    const ambiguous = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+    expect(ambiguous).toMatchObject({ outcome: 'ignored', reason: 'ambiguous_ticket' });
+  });
+
+  it('NFR2: ignores an older non-terminal event', async () => {
+    const { calls } = mockDb({
+      lastApplied: {
+        event_at: new Date('2026-12-01T13:00:00Z'),
+        received_at: new Date('2026-12-01T13:00:01Z'),
+      },
+    });
+    const body = bodyFor();
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({ outcome: 'ignored', reason: 'stale_event' });
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
+  });
+
+  it('FR5: applies a merged terminal event', async () => {
+    const { calls } = mockDb();
+    const payload = JSON.parse(bodyFor());
+    payload.action = 'closed';
+    payload.pull_request.merged = true;
+    payload.pull_request.state = 'closed';
+    const body = JSON.stringify(payload);
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', ticketId: 42 });
+    const update = calls.find(call => call.sql.includes('UPDATE tickets'));
+    expect(update.params[0]).toBe('merged');
+  });
+
+  it('FR6/B2b: audits a review without changing pr_state', async () => {
+    const { calls } = mockDb();
+    const payload = JSON.parse(bodyFor());
+    payload.action = 'reviewed';
+    payload.commit_id = 'reviewed-sha';
+    payload.review = { type: 'pull_request_review_rejected', content: 'needs work' };
+    const body = JSON.stringify(payload);
+    const headers = headersFor(body, 'pull_request_rejected');
+    headers['x-forgejo-event-type'] = 'pull_request_review_rejected';
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headers, body);
+
+    expect(result).toMatchObject({ outcome: 'ignored', reason: 'handoff_pending', ticketId: 42 });
+    expect(calls.some(call => call.sql.includes('UPDATE tickets'))).toBe(false);
   });
 
   it('FR2/NFR3: rejects wrong signatures, missing/undecryptable secrets, disabled receiver and unsupported providers', async () => {

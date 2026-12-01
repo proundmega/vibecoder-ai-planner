@@ -67,6 +67,31 @@ function validateEnv() {
     }
   }
 
+  // fg-63: the receiver flag accepts the same booleans as the service parser.
+  const webhookFlag = process.env.GIT_WEBHOOKS_ENABLED;
+  if (webhookFlag && !/^(true|false|1|0|yes|no|on|off)$/i.test(webhookFlag)) {
+    invalid.push({
+      key: 'GIT_WEBHOOKS_ENABLED',
+      value: webhookFlag,
+      expected: 'a boolean (true/false)',
+    });
+  }
+
+  // fg-63: the webhook URL is optional; when set it must be an http(s) origin.
+  const webhookBaseUrl = process.env.GIT_WEBHOOK_BASE_URL;
+  if (webhookBaseUrl) {
+    try {
+      const parsed = new URL(webhookBaseUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('unsupported protocol');
+    } catch {
+      invalid.push({
+        key: 'GIT_WEBHOOK_BASE_URL',
+        value: webhookBaseUrl,
+        expected: 'an http(s) URL',
+      });
+    }
+  }
+
   // JWT_SECRET must be at least 32 characters
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
     invalid.push({

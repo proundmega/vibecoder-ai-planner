@@ -39,6 +39,8 @@ jest.mock('../utils/logger', () => ({
 const app = require('../index');
 const { pool } = require('../db');
 const GitProjectService = require('../services/GitProjectService');
+const GitWebhookService = require('../services/GitWebhookService');
+const { AppError } = require('../errors/HttpError');
 const Project = require('../models/project');
 
 const originalBaseUrl = process.env.GIT_WEBHOOK_BASE_URL;
@@ -185,5 +187,54 @@ describe('fg-63 webhook secret routes', () => {
     await auth(request(app).post('/api/v1/git/1/repo/github/webhook/secret'));
 
     expect(spy.mock.calls.map(call => call[1])).toEqual(['forgejo', 'github']);
+  });
+});
+
+describe('fg-63 webhook receiver route', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('FR2: captures the raw body and accepts an unauthenticated delivery', async () => {
+    const receive = jest.spyOn(GitWebhookService, 'receive').mockResolvedValue({
+      provider: 'forgejo', event: 'pull_request', action: 'opened', outcome: 'applied',
+    });
+    const raw = JSON.stringify({ action: 'opened', repository: { full_name: 'team/app' } });
+
+    const res = await request(app)
+      .post('/api/v1/git/webhooks/1/forgejo')
+      .set('Content-Type', 'application/json')
+      .send(raw);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ outcome: 'applied' });
+    const [projectId, provider, headers, body] = receive.mock.calls[0];
+    expect(projectId).toBe('1');
+    expect(provider).toBe('forgejo');
+    expect(headers['content-type']).toMatch(/application\/json/);
+    expect(Buffer.isBuffer(body)).toBe(true);
+    expect(body.toString('utf8')).toBe(raw);
+  });
+
+  it('FR2: rejects a body over the 1 MiB cap before the service', async () => {
+    const receive = jest.spyOn(GitWebhookService, 'receive');
+    const res = await request(app)
+      .post('/api/v1/git/webhooks/1/forgejo')
+      .set('Content-Type', 'application/json')
+      .send('x'.repeat(1024 * 1024 + 1));
+
+    expect(res.statusCode).toBe(413);
+    expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(receive).not.toHaveBeenCalled();
+  });
+
+  it('FR2: propagates a verification failure', async () => {
+    jest.spyOn(GitWebhookService, 'receive')
+      .mockRejectedValue(new AppError('Webhook is not configured', 401, 'WEBHOOK_UNAUTHORIZED'));
+    const res = await request(app)
+      .post('/api/v1/git/webhooks/1/forgejo')
+      .set('Content-Type', 'application/json')
+      .send('{}');
+
+    expect(res.statusCode).toBe(401);
+    expect(res.body.error.code).toBe('WEBHOOK_UNAUTHORIZED');
   });
 });

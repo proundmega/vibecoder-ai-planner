@@ -28,6 +28,27 @@ router.get('/providers', verifyToken, gitController.listProviders);
 
 /**
  * @openapi
+ * /git/webhooks/{projectId}/{provider}:
+ *   post:
+ *     tags: [Git]
+ *     summary: Receive a provider webhook
+ *     description: Public receiver authenticated by the provider signature over the raw body; records, deduplicates and applies `pr_state`.
+ *     security: []
+ *     parameters:
+ *       - { in: path, name: projectId, required: true, schema: { $ref: '#/components/schemas/NumericId' } }
+ *       - { in: path, name: provider, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Applied, ignored or duplicate delivery }
+ *       400: { description: Invalid JSON after a valid signature }
+ *       401: { description: Missing/unsupported provider, secret or invalid signature }
+ *       404: { description: Webhook ingestion is disabled }
+ *       413: { description: Body exceeds the 1 MiB cap }
+ */
+router.post('/webhooks/:projectId/:provider',
+  validatePathParams({ projectId: idPathParam }), gitController.receiveWebhook);
+
+/**
+ * @openapi
  * /git/{projectId}/repos:
  *   get:
  *     tags: [Git]

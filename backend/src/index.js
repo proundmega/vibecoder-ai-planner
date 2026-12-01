@@ -6,6 +6,7 @@ const cors = require('./middleware/cors');
 
 const logger = require('./utils/logger');
 const { gracefulShutdown } = require('./utils/shutdown');
+const { AppError } = require('./errors/HttpError');
 
 logger.info('Starting Vibecode API...');
 
@@ -45,6 +46,21 @@ app.use(helmet({
   },
 }));
 app.use(cors(allowedOrigins));
+
+// fg-63: verify the provider signature over the exact bytes. Mount the raw
+// parser for this path before the global JSON parser; the versioned router
+// handles the request after this middleware.
+const rawWebhookBody = express.raw({ type: '*/*', limit: '1mb' });
+app.post('/api/v1/git/webhooks/:projectId/:provider', (req, res, next) => {
+  rawWebhookBody(req, res, (error) => {
+    if (!error) return next();
+    if (error.type === 'entity.too.large') {
+      return next(new AppError('Webhook payload too large', 413, 'PAYLOAD_TOO_LARGE'));
+    }
+    return next(error);
+  });
+});
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

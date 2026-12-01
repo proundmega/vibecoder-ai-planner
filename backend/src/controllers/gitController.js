@@ -1,6 +1,7 @@
 const Project = require('../models/project');
 const Ticket = require('../models/ticket');
 const GitProjectService = require('../services/GitProjectService');
+const GitWebhookService = require('../services/GitWebhookService');
 const BaseBranchResolver = require('../services/BaseBranchResolver');
 const MergeabilityService = require('../services/MergeabilityService');
 const BranchUpdateService = require('../services/BranchUpdateService');
@@ -147,6 +148,25 @@ async function getWebhookInfo(req, res, next) {
       projectId,
       req.params.provider,
       { baseUrl: webhookBaseUrl(req) }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * fg-63: the public provider receiver. Authentication is the provider
+ * signature over the raw body, not a bearer token; the service resolves the
+ * exact `(project, provider)` row and binds the payload repository.
+ */
+async function receiveWebhook(req, res, next) {
+  try {
+    const result = await GitWebhookService.receive(
+      req.params.projectId,
+      req.params.provider,
+      req.headers,
+      req.body
     );
     send(res, result);
   } catch (error) {
@@ -473,6 +493,7 @@ module.exports = {
   getRepoStatus,
   rotateWebhookSecret,
   getWebhookInfo,
+  receiveWebhook,
   listRepos,
   getRepoForAgent,
   getBaseBranch,
