@@ -58,9 +58,15 @@ class ReviewConflictError extends ConflictError {
  * a 502 so a rate-limited update is never reported as a conflict.
  */
 class ReviewUpdateError extends AppError {
-  constructor(message = 'The review branch could not be updated', { retryable = false } = {}) {
+  constructor(message = 'The review branch could not be updated', {
+    retryable = false,
+    providerStatus = null,
+  } = {}) {
     super(message, 502, 'REVIEW_UPDATE_FAILED');
     this.retryable = retryable;
+    // `details` is the only field the error handler serializes; a client must
+    // be able to see whether the update is worth retrying.
+    this.details = { retryable, providerStatus };
   }
 }
 

@@ -29,6 +29,7 @@ const gitProviders = require('../providers/git');
 const { GitHubProvider } = require('../providers/github');
 const { GitHubGitProvider } = require('../providers/git/github');
 const {
+  ConflictError,
   ReviewConflictError,
   ReviewUpdateError,
 } = require('../errors/HttpError');
@@ -163,11 +164,54 @@ describe('GitHubProvider review head', () => {
     expect(failure).not.toBeInstanceOf(ReviewConflictError);
     expect(failure.retryable).toBe(true);
     expect(failure.statusCode).toBe(502);
+    expect(failure.details).toEqual({ retryable: true, providerStatus: 429 });
   });
 
   it('does not misread a refused update as a conflict', async () => {
     const provider = new GitHubProvider('token');
     const refused = Object.assign(new Error('Update is not allowed for this pull request'), {
+      status: 422,
+    });
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: {
+        pulls: { updateBranch: jest.fn().mockRejectedValue(refused) },
+      },
+    };
+
+    const failure = await provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' }, 9)
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(ReviewUpdateError);
+    expect(failure.retryable).toBe(false);
+  });
+
+  it('keeps a moved head a 409 instead of a 502', async () => {
+    const provider = new GitHubProvider('token');
+    const moved = Object.assign(
+      new Error('Head branch was modified. Review and try the merge again.'),
+      { status: 422 }
+    );
+    provider.api = {
+      retryWithBackoff: (fn) => fn(),
+      octokit: {
+        pulls: { updateBranch: jest.fn().mockRejectedValue(moved) },
+      },
+    };
+
+    const failure = await provider.updateReviewBranch(
+      { repoUrl: 'https://github.com/owner/repo' }, 9)
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(ConflictError);
+    expect(failure).not.toBeInstanceOf(ReviewConflictError);
+    expect(failure.statusCode).toBe(409);
+  });
+
+  it('does not treat a bare "not mergeable" refusal as a conflict', async () => {
+    const provider = new GitHubProvider('token');
+    const refused = Object.assign(new Error('Pull request is not mergeable'), {
       status: 422,
     });
     provider.api = {

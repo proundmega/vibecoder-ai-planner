@@ -3,11 +3,13 @@ const { validatePAT, validateRepoAccess, parseRepoUrl } = require('./auth');
 const { createTicketBranch, deleteTicketBranch, listTicketBranches } = require('./branch');
 const { createTicketPR, listTicketPRs } = require('./pr');
 const {
+  ConflictError,
   ReviewConflictError,
   ReviewUpdateError,
 } = require('../../errors/HttpError');
 
-const CONFLICT_MESSAGE = /merge conflict|cannot be merged|not mergeable/i;
+const CONFLICT_MESSAGE = /merge conflict|cannot be merged/i;
+const MOVED_HEAD_MESSAGE = /head branch (?:was |has been )?modified|expected_head_sha/i;
 
 function updateErrorText(error) {
   const data = error && error.response ? error.response.data : null;
@@ -24,7 +26,9 @@ function updateErrorText(error) {
 
 /**
  * fg-36b: an explicit conflict is the only provider failure that means
- * "the branches conflict". Everything else keeps its own meaning.
+ * "the branches conflict". A head that moved between the pre-check and the
+ * provider call is the same 409 the pre-check returns. Everything else keeps
+ * its own meaning.
  */
 function classifyUpdateError(error) {
   const status = error && (error.status || error.statusCode);
@@ -33,10 +37,16 @@ function classifyUpdateError(error) {
     return new ReviewConflictError(
       `GitHub could not update the review branch: ${text.trim()}`);
   }
+  if ((status === 409 || status === 422) && MOVED_HEAD_MESSAGE.test(text)) {
+    return new ConflictError('The review head moved; refresh and retry');
+  }
   return new ReviewUpdateError(
     `GitHub could not update the review branch`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
-    { retryable: status === 429 || (typeof status === 'number' && status >= 500) }
+    {
+      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      providerStatus: status || null,
+    }
   );
 }
 

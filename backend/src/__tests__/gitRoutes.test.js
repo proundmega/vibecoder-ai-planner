@@ -474,6 +474,7 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(502);
     expect(res.body.error.code).toBe('REVIEW_UPDATE_FAILED');
+    expect(res.body.error.details).toMatchObject({ retryable: true });
   });
 
   it('rejects a non-owner branch update', async () => {
