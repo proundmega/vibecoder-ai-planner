@@ -7,7 +7,6 @@ const logger = require('../utils/logger');
 
 const ENABLED = new Set(['true', '1', 'yes', 'on']);
 const DISABLED = new Set(['false', '0', 'no', 'off']);
-
 function parseEnabled(value, nodeEnv) {
   if (value === undefined || value === null || String(value).trim() === '') {
     return String(nodeEnv || '').toLowerCase() !== 'production';
@@ -17,7 +16,6 @@ function parseEnabled(value, nodeEnv) {
   if (DISABLED.has(normalized)) return false;
   return false;
 }
-
 const webhooksEnabled = () => parseEnabled(process.env.GIT_WEBHOOKS_ENABLED, process.env.NODE_ENV);
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -26,7 +24,6 @@ function bodyBuffer(rawBody) {
   if (typeof rawBody === 'string') return Buffer.from(rawBody, 'utf8');
   return Buffer.from(rawBody === undefined || rawBody === null ? '' : JSON.stringify(rawBody), 'utf8');
 }
-
 function headerValue(headers, names) {
   if (!headers || typeof headers !== 'object') return null;
   const keys = Object.keys(headers);
@@ -39,7 +36,6 @@ function headerValue(headers, names) {
   }
   return null;
 }
-
 const eventHeader = headers => headerValue(headers, [
   'x-github-event', 'x-gitlab-event', 'x-forgejo-event', 'x-gitea-event',
 ]);
@@ -53,10 +49,8 @@ function payloadAction(payload) {
   const attributes = payload.object_attributes;
   return attributes && typeof attributes.action === 'string' ? attributes.action : null;
 }
-
 const unsupported = () => new AppError('Webhook provider is not supported', 401, 'WEBHOOK_UNSUPPORTED');
 const unauthorized = () => new AppError('Webhook is not configured for this repository', 401, 'WEBHOOK_UNAUTHORIZED');
-
 class GitWebhookService {
   async receive(projectId, providerParam, headers, rawBody) {
     if (!webhooksEnabled()) {
@@ -174,9 +168,7 @@ class GitWebhookService {
     } catch {
       throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
     }
-    if (!result.rows[0]) {
-      throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
-    }
+    if (!result.rows[0]) throw new AppError('Webhook delivery could not be updated', 500, 'WEBHOOK_FAILED');
     return result.rows[0];
   }
   _response(row, providerId, duplicate, event = row.event, action = row.action) {

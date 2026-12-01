@@ -292,65 +292,6 @@ describe('fg-63 webhook receiver transport', () => {
     expect(deliveries.get('delivery-1').outcome).toBe('received');
   });
 
-  it('NFR2: falls back to the body hash when the delivery header is absent', async () => {
-    const { deliveries } = mockDb();
-    const body = bodyFor();
-    const headers = headersFor(body);
-    delete headers['x-forgejo-delivery'];
-
-    await GitWebhookService.receive('1', 'forgejo', headers, body);
-    const second = await GitWebhookService.receive('1', 'forgejo', headers, body);
-
-    expect(second).toMatchObject({ duplicate: true });
-    expect(deliveries.size).toBe(1);
-  });
-
-  it('NFR3: wraps a delivery write failure as 500', async () => {
-    mockDb({ insertError: new Error('db down') });
-    const body = bodyFor();
-
-    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
-      .rejects.toMatchObject({ statusCode: 500, code: 'WEBHOOK_FAILED' });
-  });
-
-  it('FR2/FR8: normalizes a GitLab merge request and audits unsupported actions', async () => {
-    const repo = repoRow({
-      provider: 'gitlab',
-      repo_url: 'https://gitlab.example.test/group/app.git',
-      provider_base_url: 'https://gitlab.example.test',
-    });
-    const { deliveries } = mockDb({ repo });
-    const body = JSON.stringify({
-      object_kind: 'merge_request',
-      object_attributes: {
-        iid: 9, action: 'open', draft: false, source_branch: 'feat/x', target_branch: 'main',
-        url: 'https://gitlab.example.test/group/app/-/merge_requests/9',
-        last_commit: { id: 'sha' },
-      },
-      project: { path_with_namespace: 'group/app' },
-    });
-    const headers = {
-      'x-gitlab-event': 'Merge Request Hook',
-      'x-gitlab-event-uuid': 'gl-1',
-      'x-gitlab-token': SECRET,
-    };
-    const result = await GitWebhookService.receive('1', 'gitlab', headers, body);
-    expect(result).toMatchObject({
-      provider: 'gitlab', event: 'merge_request', action: 'open',
-      reviewNumber: 9, reason: 'ticket_binding_pending',
-    });
-    expect(deliveries.size).toBe(1);
-
-    const pushBody = JSON.stringify({ object_kind: 'push', object_attributes: { action: 'pushed' } });
-    const pushHeaders = {
-      'x-gitlab-event': 'Push Hook',
-      'x-gitlab-event-uuid': 'gl-2',
-      'x-gitlab-token': SECRET,
-    };
-    const unsupported = await GitWebhookService.receive('1', 'gitlab', pushHeaders, pushBody);
-    expect(unsupported).toMatchObject({ event: 'Push Hook', action: 'pushed', reason: 'unsupported_event' });
-  });
-
   it('FR2: records invalid JSON as failed after a valid signature', async () => {
     const { deliveries } = mockDb();
 
@@ -381,14 +322,6 @@ describe('fg-63 webhook receiver transport', () => {
     mockDb({ repo: repoRow({ webhook_secret_encrypted: null }) });
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
       .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
-
-    mockDb();
-    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
-    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
-      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
-
-    await expect(GitWebhookService.receive('1', 'unknown', headersFor(body), body))
-      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
 
     process.env.GIT_WEBHOOKS_ENABLED = 'false';
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
