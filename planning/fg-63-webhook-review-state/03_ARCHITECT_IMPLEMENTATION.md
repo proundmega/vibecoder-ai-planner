@@ -7,10 +7,12 @@
 
 ## Work order
 
-Five implementation lanes, each within the repo's 8-file/400-line review
+Eight implementation lanes, each within the repo's 8-file/400-line review
 budget. The planning suite itself is documentation; the cap applies to these
 code lanes. Phase A1/A2 can merge without exposing the receiver; B1a/B1b add
-verification; B2 adds the receiver; C adds the fix handoff and notifications.
+verification; B2a adds the delivery-service core, B2b the HTTP route plus
+ticket application and B2c the deferred hardening/docs; C adds the fix handoff
+and notifications.
 
 | Phase | Scope | Files | Est. lines | Exit |
 |---|---|---|---|---|
@@ -18,13 +20,18 @@ verification; B2 adds the receiver; C adds the fix handoff and notifications.
 | A2 | `:provider` rotate/read routes, controller/validator, route and per-provider service tests, OpenAPI spec | 6 | ~395 | Owner rotates/reads metadata over HTTP; no receiver yet |
 | B1a | Contract + GitHub/GitLab verification/normalization and fixtures | 5 | ~400 | GitHub/GitLab signatures and draft mapping are unit-tested |
 | B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~312 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
-| B2 | Raw-body mount, receiver route/controller, delivery service (`supportsWebhookIngestion` gate), `GIT_WEBHOOKS_ENABLED`/`GIT_WEBHOOK_BASE_URL` env docs | 8 | ~380 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
+| B2a | Delivery-service core: resolve/verify/parse/normalize, delivery audit/idempotency, `supportsWebhookIngestion` gate | 2 | ~399 | Signed deliveries are verified and audited; route and ticket application next |
+| B2b | Raw-body mount, receiver route/controller, repository/ticket binding, `pr_state` ordering, env validation | 7 | ~340 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
+| B2c | Deferred B2a cases: undecryptable/unknown, delivery-id fallback, `_finish`/second-read DB failures, 401 no-row assertions, GitLab path, stale-received (D11) and env docs | 4 | ~120 | Hardening and docs after the receiver/binding |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
-If B2's estimate crosses 400 lines during implementation, split it at the
-delivery-service boundary (idempotency/binding vs route/raw-body) before
-opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
-`pr_state` path and audit only.
+B2 was split after the full receiver (service, route, binding and tests)
+crossed 400 lines: B2a is the service core, B2b the HTTP route plus repository/ticket binding
+and B2c the deferred hardening/docs. This keeps B2a at 2/~399, B2b at 7/~340 and B2c at 4/~120.
+The cases moved out of B2a are the undecryptable-secret/unknown-provider assertions, the
+delivery-id fallback, DB `_finish`/second-read failures, 401 no-row assertions, the GitLab service
+path, stale-received behavior (D11) and the env docs. FR6 stays open until phase C;
+A1/A2/B1a/B1b/B2a/B2b/B2c ship the `pr_state` path and audit only.
 
 ## Per-file changes
 
@@ -34,23 +41,23 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | `backend/src/migrations/069_git_webhooks_rollback.sql` | CREATE | A1 | Drop the table/columns; keep the extended notification check |
 | `backend/src/migrations/apply.js` | MODIFY | A1 | Register 069 |
 | `backend/src/services/GitProjectService.js` | MODIFY | A1/B1a | `rotateWebhookSecret`, `getWebhookInfo`; A1 URL derivation, B1a `supportsWebhooks` gate |
-| `backend/src/controllers/gitController.js` | MODIFY | A2/B2 | Secret/read handlers and the receiver handler |
-| `backend/src/api/git.js` | MODIFY | A2/B2 | Owner `/:provider` routes plus the public receiver route |
-| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/A2/B2/C | Service coverage: secret rotation/read, per-provider storage, idempotency, binding, state, handoff, notifications |
+| `backend/src/controllers/gitController.js` | MODIFY | A2/B2b | Secret/read handlers and the receiver handler |
+| `backend/src/api/git.js` | MODIFY | A2/B2b | Owner `/:provider` routes plus the public receiver route |
+| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/A2/B2a/B2b/C | Service coverage: secret rotation/read, per-provider storage, verification/audit/idempotency, binding, state, handoff, notifications |
 | `backend/src/providers/git/GitProvider.js` | MODIFY | B1a | Document/validate the optional webhook methods and capability flag |
 | `backend/src/providers/git/github.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft flag, `review.commit_id`) |
 | `backend/src/providers/git/forgejo.js` | MODIFY | B1b | `verifyWebhook`, `normalizeWebhookEvent` (Gitea/Forgejo event names, draft/edit, `review.type`) |
 | `backend/src/providers/git/gitlab.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft/work-in-progress, last commit) |
-| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2 | Secret/read route coverage: owner, member, project admin, non-owner super admin, two providers |
+| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2/B2b | Secret/read route coverage plus the raw-body receiver route |
 | `backend/src/validators/git.js` | MODIFY | A2 | `:provider` path validation |
 | `backend/src/api/openapi-generated.json` | MODIFY | A2 | Regenerate the tracked spec for the two routes |
 | `backend/src/__tests__/gitWebhookProviders.test.js` | CREATE | B1a | GitHub/GitLab fixtures/signatures/draft opens-syncs |
 | `backend/src/__tests__/gitWebhookForgejo.test.js` | CREATE | B1b | Forgejo/Gitea fixtures: `pull_request_sync`, `edited` draft, `review_rejected`, top-level `commit_id`/`review.type` |
-| `backend/src/index.js` | MODIFY | B2 | `express.raw` mount for `/api/v1/git/webhooks` before `express.json` |
-| `backend/src/services/GitWebhookService.js` | CREATE | B2/C | Resolve/verify/dedupe/match/apply, then the C handoff |
-| `.env.example` | MODIFY | B2 | `GIT_WEBHOOKS_ENABLED`, `GIT_WEBHOOK_BASE_URL` |
-| `README.md` | MODIFY | B2 | Backend env table entries |
-| `backend/src/utils/envValidation.js` | MODIFY | B2 | Validate the boolean and URL env values |
+| `backend/src/index.js` | MODIFY | B2b | `express.raw` mount for `/api/v1/git/webhooks` before `express.json` |
+| `backend/src/services/GitWebhookService.js` | CREATE | B2a/B2b/C | B2a resolve/verify/parse/normalize/audit; B2b binding/state; C handoff |
+| `.env.example` | MODIFY | B2c | `GIT_WEBHOOKS_ENABLED`, `GIT_WEBHOOK_BASE_URL` |
+| `README.md` | MODIFY | B2c | Backend env table entries |
+| `backend/src/utils/envValidation.js` | MODIFY | B2b | Validate `GIT_WEBHOOKS_ENABLED` and `GIT_WEBHOOK_BASE_URL` |
 | `backend/src/services/NotificationService.js` | MODIFY | C | `git_review` type and `createForGitEvent` |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | CREATE | A1/C | Real-DB apply: columns/table/unique, git_review row, rollback keeps row/check |
 
@@ -59,16 +66,16 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend route/service | `backend/src/__tests__/gitWebhooks.test.js`, `gitWebhookRoutes.test.js` | service stores/reads one provider; owner rotates/reads over HTTP; member and non-owner project admin refused; GitHub + Forgejo secrets independent; secret absent from GET | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/gitWebhookRoutes.test.js` |
-| FR2 | Backend route/provider | `backend/src/__tests__/gitWebhookProviders.test.js`, `gitWebhookForgejo.test.js`, `gitWebhooks.test.js` | valid GitHub/Forgejo/GitLab signatures pass; missing/wrong signature 401; unsupported/local 401; invalid JSON 400 `failed`; >1 MiB 413 | `cd backend && npx jest src/__tests__/gitWebhookProviders.test.js src/__tests__/gitWebhookForgejo.test.js src/__tests__/gitWebhooks.test.js` |
-| FR3 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | duplicate delivery no second row/write; `failed` row reprocesses; error 500 | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
+| FR2 | Backend route/provider | `backend/src/__tests__/gitWebhookProviders.test.js`, `gitWebhookForgejo.test.js`, `gitWebhooks.test.js` | valid GitHub/Forgejo/GitLab signatures pass; missing/wrong signature 401; unsupported/local 401; invalid JSON 400 `failed`; >1 MiB 413; undecryptable secret/unknown provider/GitLab service path are B2c-owned | `cd backend && npx jest src/__tests__/gitWebhookProviders.test.js src/__tests__/gitWebhookForgejo.test.js src/__tests__/gitWebhooks.test.js` |
+| FR3 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | `received`/`ignored` duplicate returns the stored outcome with no second row/write; `failed` row reprocesses; DB error 500 is B2c-owned | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR4 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | other repository/project ignored; two providers cannot cross-match; ambiguous branch ignored; URL/branch match applies | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR5 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | `pr_state` open/draft/close/merge mapping; status/phase/review_state unchanged; separate from the changes-requested handoff | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR6 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | changes-requested calls the fix services under manual/auto; `off` no request; approval/comment no request; review commit used when the PR head advanced; handoff makes no provider call; notification failure rolls back and retry succeeds; status/phase/review_state change only here | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR7 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | merge/close/changes-requested create one project-audience `git_review` notification with no secret/payload; ignored handoffs still notify once and assert `payload.reason`; no state/fix write | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | FR8 | Backend/migration | `backend/src/__tests__/integration/gitWebhookMigration.test.js`, `gitWebhooks.test.js` | real-DB apply: delivery fields/outcomes, no raw-body column, unique `(repo_id, delivery_id)`; rollback drops table/columns while keeping the `git_review` row/check | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
 | NFR1 | Backend route | `backend/src/__tests__/gitWebhooks.test.js` | 1 MiB+ body 413 before parse; bad signature never parses/applies; constant-time helper used; malformed JSON only after verification | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
-| NFR2 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | older non-terminal ignored; newer terminal merge/close wins; duplicate id idempotent; body-hash fallback | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
-| NFR3 | Backend unit | `backend/src/__tests__/gitWebhooks.test.js` | no provider fetch on either path; missing/undecryptable secret 401; DB failure 500 without partial writes | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
+| NFR2 | Backend service | `backend/src/__tests__/gitWebhooks.test.js` | older non-terminal ignored; newer terminal merge/close wins; duplicate id idempotent (including in-flight `received`); body-hash fallback is B2c-owned | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
+| NFR3 | Backend unit | `backend/src/__tests__/gitWebhooks.test.js` | no provider fetch on either path; missing secret 401; undecryptable secret and DB `_finish`/second-read failures are B2c-owned | `cd backend && npx jest src/__tests__/gitWebhooks.test.js` |
 | NFR4 | Backend unit | `backend/src/__tests__/gitWebhooks.test.js`, `gitWebhookProviders.test.js`, `gitWebhookForgejo.test.js` | secret/signature/raw body absent from logs, errors, notifications and rows | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/gitWebhookProviders.test.js src/__tests__/gitWebhookForgejo.test.js` |
 
 ## Verification commands
@@ -101,6 +108,7 @@ Forgejo smoke. The full backend suite runs at the end of every phase.
 | 7 | reviewer | B1a blocking: the PR conflicted with master in `GitProvider.js` (#308 added `branchUpdate`/`supportsBranchUpdate` while this PR added `webhooks`/`supportsWebhooks`), and the B1a independent review was not recorded. Non-blocking: GitHub tests lacked `reopened`, `ready_for_review` and non-draft `synchronize`; GitLab lacked the legacy `work_in_progress` case and the `merge_request.last_commit.id` fallback (an empty `object_attributes.last_commit` object did not fall back); the gate test covered both methods missing but not one; `00` still named the A2 branch; the B1a estimate still said 4/~250; the `GitProjectService` gate change was listed only under A1; Forgejo/Gitea advertise `supportsWebhooks` before B1b adds their methods, so the receiver must gate on `supportsWebhookIngestion`. | 1. Rebased onto `a0d7b83a`, keeping `branchUpdate = false`/`supportsBranchUpdate` and `webhooks = true`/`supportsWebhooks` (GitHub keeps `branchUpdate: true`, local keeps `webhooks: false`); `git merge-tree` against `origin/master` is clean and the full suite reran. 2. This round records the B1a review. 3. Added the missing GitHub/GitLab cases, the `work_in_progress` flag, the `merge_request.last_commit.id` fallback (and fixed the empty-object fallback), and single-method gate cases. 4. `00` now names the B1a branch and commit, the work-order row says 5/~400, and the service row is A1/B1a. 5. `02` and the B2 row state that ingestion gates on `supportsWebhookIngestion`, not the flag alone. | this PR (#312) |
 | 8 | reviewer | B1b blocking: (1) an `issue_comment` with event type `pull_request_comment` (a normal PR conversation comment) normalized as a commented review with null PR identity, polluting delivery/audit; (2) an `edited` event on a closed/merged PR normalized to `open`, which would regress a terminal `pr_state` under the B2 ordering rule (NFR2). Non-blocking: the `work_in_progress` branch was untested, the real `X-Forgejo-Event: pull_request_comment` review path was untested, the last test mutated the shared `repository` fixture, `00` said "C next", the `03` Results table had a blank line and no EOF newline, `02` still said "before B1b adds their methods", and the `00` date was stale. | 1. `issue_comment` returns null before review handling, and `pull_request_comment` is accepted only from the event header (comment-only review), not the event type; added conversation-comment and comment-review tests. 2. `pullRequestState` returns null for open/sync actions when `state='closed'` or `merged`; added closed/merged edit and sync tests, and the explicit `closed` action still reports the terminal state. 3. Covered `work_in_progress=true`, cloned the repository fixture, and refreshed the `00`/`02`/`03` rows and dates. | this PR (#314) |
 | 9 | reviewer | Non-blocking: (1) the `REVIEW_EVENT_DECISIONS[eventHeader]` fallback was not isolated because the comment-review test also set the event type and `review.type`, so removing the fallback would still pass; (2) `02` said a conversation comment writes "no delivery/audit row" while FR8 requires every accepted delivery to be auditable, leaving B2 without one rule; (3) the "legacy" `work_in_progress` wording needed to say it applies to older Gitea/Forgejo servers because 9.0.3 only sends `draft`. | 1. Added a case with `X-Forgejo-Event: pull_request_comment`, an empty event type and no `review.type`, so the header fallback is the only source. 2. FR8 and `02` now record a signature-valid unsupported event as `ignored` with `error_code='unsupported_event'`; only a bad signature or oversized body writes no row, and invalid JSON records `failed`. 3. Qualified the `work_in_progress` rows and the test comment as older Gitea/Forgejo (and GitLab) servers before `draft`. | this PR (#314) |
+| 10 | reviewer | B2a blocking: (1) a duplicate `received` delivery was reprocessed and could be overwritten, breaking the at-most-once contract; only `failed` may retry; (2) `.env.example` set `GIT_WEBHOOKS_ENABLED=true` despite the production opt-in claim, and `parseEnabled` compared `NODE_ENV` case-sensitively. Non-blocking: missing tests for an undecryptable secret, failed retry, DB 500, unknown provider, delivery-id fallback and the GitLab path; `00` still named the B1b branch; the dropped env validation had no owner; the real Forgejo smoke was attributed to B2a; missing trailing newline. | 1. Duplicates return the stored outcome unless it is `failed`; added received/failed/invalid-JSON duplicate tests. 2. Commented the example flag, documented the development-mode Compose caveat, and lower-cased `NODE_ENV`; added case tests. 3. Kept the blocking duplicate/env tests and moved the non-blocking rejection, DB, GitLab, fallback and stale-received cases to B2c so B2a stays at 2/399; moved the env docs there too, restored normal service spacing, assigned env validation to B2b, fixed the branch/smoke attribution and the trailing newline. | this PR (#320) |
 
 Non-blocking review items are addressed in `01`/`02`: malformed-body behaviour
 is one rule (400 + `failed`, no ticket), conflict classification is explicit,
@@ -120,3 +128,5 @@ documented.
 | 2026-12-01 | `2a015c84` | Backend unit 185 suites / 2418 tests; integration 26 suites / 218 tests (1 skipped); contract 39; lint 0 errors; real Forgejo 9.0.3 webhook smoke | B1b: Forgejo/Gitea signature verification and normalization for open/draft/edit/sync/merge/close and rejected/approved/comment reviews. Real 9.0.3 payloads confirmed `X-Forgejo-Event: pull_request_rejected`/`pull_request_approved`, event types, `pull_request` + `edited` draft, `pull_request` + `event-type: pull_request_sync`, and an empty top-level `commit_id` on reviews (receiver falls back to `tickets.reviewed_sha`). |
 | 2026-12-01 | `776f2ff0` | Backend unit 187 suites / 2450 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B1b review fixes: ignore `issue_comment` conversation comments, keep comment-only reviews on the `pull_request_comment` event header, and never reopen a closed/merged PR from a late edit/sync. |
 | 2026-12-01 | `0970e02a` | Backend unit 187 suites / 2450 tests; lint 0 errors (test-only change; integration/contract unchanged from `776f2ff0`) | B1b nits: isolate the event-header review fallback, and align the unsupported-event audit rule and the older-server `work_in_progress` wording. |
+| 2026-12-01 | `d011eb4e` | Backend unit 187 suites / 2456 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B2a: delivery-service core verifies the provider signature over the raw body, parses only after verification, normalizes, audits every accepted delivery idempotently, records invalid JSON as `failed`, unsupported events as `ignored`, and gates on `supportsWebhookIngestion`; env docs added. HTTP route and ticket binding are B2b. |
+| 2026-12-01 | `38cfd1c8` | Backend unit 187 suites / 2457 tests; integration 27 suites / 225 tests (1 skipped); contract 39; lint 0 errors | B2a review fixes: dedupe in-flight `received` deliveries, retry only `failed`, lower-case `NODE_ENV`, and keep the blocking duplicate/env tests in a 2-file/399-line lane; the non-blocking rejection/DB/GitLab/fallback/stale-received cases and env docs move to B2c. |

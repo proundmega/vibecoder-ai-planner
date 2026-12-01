@@ -41,7 +41,7 @@ GitWebhookService.receive(projectId, provider, headers, rawBody)
   7 apply pr_state; on changes-requested build a branchResolution and call fg-32
   8 notify; update delivery outcome
         ▼
-JSON response (200 applied/ignored/duplicate, 400/401/413/500)
+JSON response (200 applied/ignored/duplicate; an in-flight duplicate reports outcome `received` with `duplicate: true`; 400/401/413/500)
 ```
 
 The handler makes no provider calls and opens no long transaction around
@@ -93,7 +93,9 @@ CREATE INDEX IF NOT EXISTS idx_git_webhook_deliveries_ticket
 
 No raw payload, headers, signature, reviewer identity or email is stored.
 `payload_sha256` is a diagnostic correlation hash only. A duplicate delivery
-returns the original outcome and adds no row.
+returns the original outcome and adds no row; a stored `received` delivery is
+treated as a duplicate (the first request may still be in flight), while a
+`failed` delivery is retried.
 
 ### Notifications
 
@@ -350,8 +352,11 @@ the only status/phase change a webhook may cause.
 ## Rollout and rollback
 
 1. Migration 069 is additive; run it before deploying the receiver.
-2. `GIT_WEBHOOKS_ENABLED` (default `true` in development, explicit in
-   production) disables the receiver with 404 without a migration rollback.
+2. `GIT_WEBHOOKS_ENABLED` disables the receiver with 404 without a migration
+   rollback. It defaults on only when `NODE_ENV` is not `production`
+   (case-insensitive). On development-mode deployments, including the
+   production-style Compose file that defaults `NODE_ENV=development`, set
+   `GIT_WEBHOOKS_ENABLED=false` to disable it or `true` to opt in explicitly.
    `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
