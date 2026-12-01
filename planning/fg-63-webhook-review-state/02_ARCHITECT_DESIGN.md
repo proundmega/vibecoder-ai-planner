@@ -125,7 +125,10 @@ The service gains `createForGitEvent`. Payload carries
 - A2 derives the fallback URL with `req.protocol`/`req.get('host')` under the
   configured `TRUST_PROXY` policy (the same policy as the rest of the API);
   `GIT_WEBHOOK_BASE_URL` wins when set. Do not trust arbitrary
-  `X-Forwarded-*` headers without that policy.
+  `X-Forwarded-*` headers without that policy. The fallback reads only
+  `req.get('host')`, never `X-Forwarded-Host`, so production deployments
+  behind a proxy that rewrites only `X-Forwarded-Host` must set
+  `GIT_WEBHOOK_BASE_URL` or the URL can point at an internal host.
 - The receiver path also carries `:provider`, so it resolves the exact row and
   never falls back to `getRepo`'s newest-active default. Unknown/`local`
   provider returns 401.

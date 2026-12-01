@@ -74,6 +74,41 @@ describe('fg-63 webhook secret service', () => {
     expect(result).not.toHaveProperty('secret');
   });
 
+  it('FR1: keeps each provider secret in its own row', async () => {
+    const stored = new Map();
+    pool.query.mockImplementation(async (sql, params) => {
+      if (sql.includes('UPDATE project_repos')) {
+        const [, provider, encrypted] = params;
+        const row = {
+          provider,
+          webhook_secret_encrypted: encrypted,
+          webhook_secret_created_at: new Date('2026-11-29T10:00:00Z'),
+        };
+        stored.set(provider, row);
+        return { rows: [row] };
+      }
+      if (sql.includes('SELECT provider, webhook_secret_encrypted')) {
+        const [, provider] = params;
+        return { rows: stored.has(provider) ? [stored.get(provider)] : [] };
+      }
+      return { rows: [] };
+    });
+
+    const forgejo = await GitProjectService.rotateWebhookSecret(1, 'forgejo', {
+      baseUrl: 'https://api.example.com',
+    });
+    const github = await GitProjectService.rotateWebhookSecret(1, 'github', {
+      baseUrl: 'https://api.example.com',
+    });
+
+    expect(forgejo.secret).not.toBe(github.secret);
+    expect(stored.get('forgejo').webhook_secret_encrypted).toBe(`enc:${forgejo.secret}`);
+    expect(stored.get('github').webhook_secret_encrypted).toBe(`enc:${github.secret}`);
+
+    expect((await GitProjectService.getWebhookInfo(1, 'forgejo')).configured).toBe(true);
+    expect((await GitProjectService.getWebhookInfo(1, 'github')).configured).toBe(true);
+  });
+
   it('FR1: falls back to GIT_WEBHOOK_BASE_URL and trims trailing slashes', async () => {
     process.env.GIT_WEBHOOK_BASE_URL = 'https://hooks.example.com/';
     pool.query.mockResolvedValue({

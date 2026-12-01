@@ -8,7 +8,9 @@ const {
 const { requireAnyPermission } = require('../middleware/permissions');
 const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
-const { connectRepoSchema, reviewRequestSchema, idPathParam } = require('../validators/git');
+const {
+  connectRepoSchema, reviewRequestSchema, idPathParam, providerPathParam,
+} = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
 
 /**
@@ -231,6 +233,58 @@ router.delete(
   validatePathParams({ projectId: idPathParam }),
   requireAnyPermission('PROJECT_MANAGE_MEMBERS'),
   gitController.disconnectRepo
+);
+
+/**
+ * @openapi
+ * /git/{projectId}/repo/{provider}/webhook:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read webhook configuration for one connected provider
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Configured flag, receiver URL and creation time (never the secret)
+ */
+router.get(
+  '/:projectId/repo/:provider/webhook',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam, provider: providerPathParam }),
+  gitController.getWebhookInfo
+);
+
+/**
+ * @openapi
+ * /git/{projectId}/repo/{provider}/webhook/secret:
+ *   post:
+ *     tags: [Git]
+ *     summary: Rotate the webhook secret for one connected provider
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: New secret and receiver URL (the secret is returned once)
+ */
+router.post(
+  '/:projectId/repo/:provider/webhook/secret',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam, provider: providerPathParam }),
+  gitController.rotateWebhookSecret
 );
 
 /**

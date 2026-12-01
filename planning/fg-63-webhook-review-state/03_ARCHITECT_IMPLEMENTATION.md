@@ -15,10 +15,10 @@ verification; B2 adds the receiver; C adds the fix handoff and notifications.
 | Phase | Scope | Files | Est. lines | Exit |
 |---|---|---|---|---|
 | A1 | Migration 069, secret storage/service and migration/service tests | 6 | ~285 | Secret service stores/reads metadata for two providers; no HTTP routes yet |
-| A2 | `:provider` rotate/read routes, controller/validator, route tests, OpenAPI spec | 5 | ~250 | Owner rotates/reads metadata over HTTP; no receiver yet |
+| A2 | `:provider` rotate/read routes, controller/validator, route and per-provider service tests, OpenAPI spec | 6 | ~395 | Owner rotates/reads metadata over HTTP; no receiver yet |
 | B1a | Contract + GitHub/GitLab verification/normalization and fixtures | 4 | ~250 | GitHub/GitLab signatures and draft mapping are unit-tested |
 | B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~200 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
-| B2 | Raw-body mount, receiver route/controller, delivery service, env docs | 8 | ~380 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
+| B2 | Raw-body mount, receiver route/controller, delivery service, `GIT_WEBHOOKS_ENABLED`/`GIT_WEBHOOK_BASE_URL` env docs | 8 | ~380 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
 If B2's estimate crosses 400 lines during implementation, split it at the
@@ -36,12 +36,12 @@ opening the PR. FR6 stays open until phase C; A1/A2/B1a/B1b/B2 ship the
 | `backend/src/services/GitProjectService.js` | MODIFY | A1 | `rotateWebhookSecret`, `getWebhookInfo` for an explicit provider, URL derivation |
 | `backend/src/controllers/gitController.js` | MODIFY | A2/B2 | Secret/read handlers and the receiver handler |
 | `backend/src/api/git.js` | MODIFY | A2/B2 | Owner `/:provider` routes plus the public receiver route |
-| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/B2/C | Service coverage: secret rotation/read, idempotency, binding, state, handoff, notifications |
+| `backend/src/__tests__/gitWebhooks.test.js` | CREATE | A1/A2/B2/C | Service coverage: secret rotation/read, per-provider storage, idempotency, binding, state, handoff, notifications |
 | `backend/src/providers/git/GitProvider.js` | MODIFY | B1a | Document/validate the optional webhook methods and capability flag |
 | `backend/src/providers/git/github.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft flag, `review.commit_id`) |
 | `backend/src/providers/git/forgejo.js` | MODIFY | B1b | `verifyWebhook`, `normalizeWebhookEvent` (Gitea/Forgejo event names, draft/edit, `review.type`) |
 | `backend/src/providers/git/gitlab.js` | MODIFY | B1a | `verifyWebhook`, `normalizeWebhookEvent` (draft/work-in-progress, last commit) |
-| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2 | Secret/read route coverage: owner, member, non-owner super admin, two providers |
+| `backend/src/__tests__/gitWebhookRoutes.test.js` | CREATE | A2 | Secret/read route coverage: owner, member, project admin, non-owner super admin, two providers |
 | `backend/src/validators/git.js` | MODIFY | A2 | `:provider` path validation |
 | `backend/src/api/openapi-generated.json` | MODIFY | A2 | Regenerate the tracked spec for the two routes |
 | `backend/src/__tests__/gitWebhookProviders.test.js` | CREATE | B1a | GitHub/GitLab fixtures/signatures/draft opens-syncs |
@@ -97,6 +97,7 @@ Forgejo smoke. The full backend suite runs at the end of every phase.
 | 3 | reviewer | Blocking process: decisions 1–6 were marked confirmed without an explicit operator answer; the docs-only lane exemption (decision 6) needs the operator’s actual answer. Non-blocking: notification reason payload was undefined; PR line count was stale. | 1. The operator answered all six decisions through the session questionnaire; the exact selections are quoted in `00` → Operator answer record, and decision 6 records the docs-only exemption. 2. `reason` added to the notification payload and the FR7 test asserts it. 3. The PR body line count is refreshed to the final diff. | this PR (#299) |
 | 4 | reviewer | Blocking process: the plan claimed explicit answers without quoting them, so the decisions were not auditable. Non-blocking: FR7’s notification wording omitted `reason`. | 1. `00` now quotes the operator’s six selections in the Operator answer record and the Answer column. 2. FR7 now names `reason` alongside provider, URL and state/action. | this PR (#299) |
 | 5 | reviewer | A1 blocking: the migration test only read SQL text instead of applying/rolling back on a real database; the A1 review was not recorded. Non-blocking: phase labels still said A; `getWebhookInfo` project asymmetry; A2 URL derivation must use the trusted-proxy policy. | 1. Replaced the text test with a real-PG integration test that applies 069, asserts the columns/table/unique constraint, inserts a `git_review` row, runs the rollback and asserts the row/check survive while the table/columns are gone. 2. This round records the A1 review. 3. Migration/apply rows now say A1. 4. The asymmetry and trusted-proxy rule are documented in `02`. | this PR (#303) |
+| 6 | reviewer | A2 blocking: the A2 independent review was not recorded; `gitWebhookRoutes.test.js` asserted a request-derived `http://` base URL, so the suite failed when the supported `GIT_WEBHOOK_BASE_URL=https://hooks.example.com` was set. Non-blocking: `00` still said "A1 `4ad8a21b`; A2 next" with the A1 branch/date; the two-provider test mocked one secret for both providers and never tested a non-owner project admin; the unused `encrypt` import made the "31 pre-existing warnings" note wrong; the tracked frontend client is behind the spec; `.env.example`/`README` still need `GIT_WEBHOOK_BASE_URL`, and the fallback reads only `Host`, not `X-Forwarded-Host`. | 1. This round records the A2 review. 2. The route test now clears and restores `GIT_WEBHOOK_BASE_URL` in `beforeEach`/`afterEach` and adds a case asserting the configured value wins; the full suite passes both with and without the env. 3. `00` now points at A2 `9d258629`, the A2 branch and 2026-11-30. 4. Added a service-level test with a stateful store keyed by provider plus the `project_admin` case in the refusal test, so the matrix claim is substantiated without a real DB. 5. Removed the import. 6. Recorded the client refresh as D10 (unused until D2; keeps the lane under the cap). 7. The B2 row names both env vars and `02` states that production must set `GIT_WEBHOOK_BASE_URL` because the fallback ignores `X-Forwarded-Host`. | this PR (#306) |
 
 Non-blocking review items are addressed in `01`/`02`: malformed-body behaviour
 is one rule (400 + `failed`, no ticket), conflict classification is explicit,
@@ -110,4 +111,5 @@ documented.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `4ad8a21b` | Backend unit 180 suites / 2306 tests; integration 26 suites / 214 tests (1 skipped); lint 0 errors | A1: migration 069, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
+| 2026-11-29 | `a7cd99f` | Backend unit 180 suites / 2306 tests; integration 26 suites / 214 tests (1 skipped); lint 0 errors | A1: migration 069, encrypted per-provider secret service, service tests and a real-DB migration/rollback test pass. A2 routes are next. |
+| 2026-11-30 | `9d258629` | Backend unit 182 suites / 2374 tests; integration 26 suites / 218 tests (1 skipped); contract 39 | A2: `:provider` rotate/read routes, owner/super-admin gate, hermetic base-URL tests, service-level per-provider storage, member/project-admin refusal, regenerated OpenAPI spec. |
