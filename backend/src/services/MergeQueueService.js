@@ -20,7 +20,7 @@ const { ConflictError } = require('../errors/HttpError');
 const DEFAULTS = Object.freeze({
   intervalSeconds: 30,
   retrySeconds: 60,
-  maxAttempts: 5,
+  maxAttempts: 10,
   staleSeconds: 600,
 });
 
@@ -49,7 +49,10 @@ class MergeQueueService {
   }
 
   enabled() {
-    return truthyEnv(this.config.MERGE_QUEUE_ENABLED, false);
+    // An enabled queue with a zero interval would accept merges and never
+    // drain them; treat that as disabled so the route merges synchronously.
+    return truthyEnv(this.config.MERGE_QUEUE_ENABLED, false)
+      && this.intervalMs() > 0;
   }
 
   intervalMs() {
@@ -112,7 +115,22 @@ class MergeQueueService {
       [ticketId]
     );
     if (existing.rows[0]) {
-      return { created: false, entry: existing.rows[0] };
+      const active = existing.rows[0];
+      const samePin = active.head_sha === inspection.headSha
+        && Number(active.pr_number) === Number(inspection.review.number);
+      if (samePin || active.status === 'merging') {
+        return { created: false, entry: active };
+      }
+      // A newer approval (different head/PR) supersedes a still-queued entry;
+      // the old row stays as terminal history.
+      await this.pool.query(
+        `UPDATE merge_queue
+            SET status = 'failed',
+                error = 'superseded by a newer approval',
+                started_at = NULL
+          WHERE id = $1`,
+        [active.id]
+      );
     }
 
     const requestedBy = actorId !== null && actorId !== undefined && actorId !== ''

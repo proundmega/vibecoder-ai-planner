@@ -73,7 +73,17 @@ describe('MergeQueueService (fg-36c2)', () => {
     const { service } = setup();
     expect(service.enabled()).toBe(false);
     expect(service.intervalMs()).toBe(30000);
-    expect(service.maxAttempts()).toBe(5);
+    expect(service.maxAttempts()).toBe(10);
+  });
+
+  it('treats a zero interval as a disabled queue', () => {
+    const { service } = setup({
+      config: {
+        MERGE_QUEUE_ENABLED: 'true',
+        MERGE_QUEUE_INTERVAL_SECONDS: '0',
+      },
+    });
+    expect(service.enabled()).toBe(false);
   });
 
   it('enqueues a preflighted entry with the pinned head', async () => {
@@ -109,6 +119,24 @@ describe('MergeQueueService (fg-36c2)', () => {
 
     expect(result).toMatchObject({ created: false, entry: expect.objectContaining({ id: ENTRY_ID }) });
     expect(pool.query.mock.calls.some(([sql]) => /INSERT INTO merge_queue/.test(sql))).toBe(false);
+  });
+
+  it('supersedes a queued entry when the approved head moved', async () => {
+    const { service, pool } = setup();
+    const old = entry({ head_sha: 'd'.repeat(40) });
+    pool.query
+      .mockResolvedValueOnce({ rows: [old] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [entry()] });
+
+    const result = await service.enqueue(PROJECT_ID, TICKET_ID);
+
+    expect(result.created).toBe(true);
+    const supersede = pool.query.mock.calls[1];
+    expect(supersede[0]).toContain("status = 'failed'");
+    expect(supersede[0]).toContain('superseded by a newer approval');
+    expect(supersede[1]).toEqual([old.id]);
+    expect(pool.query.mock.calls[2][0]).toContain('INSERT INTO merge_queue');
   });
 
   it('claims the highest-priority due entry and merges it', async () => {
