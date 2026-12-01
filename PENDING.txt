@@ -26,7 +26,7 @@ PR-ready notification or a question. Work this order; it is the canonical queue.
 | 4 | **fg-44** — agent storage lifecycle | Merged (#209 foundation, #212 supervisor lifecycle) | Runtime-scoped workspaces, cleanup, watermarks. Exit: unattended runs do not fill the host. |
 | 5 | **bt-60** — durable-harness e2e | Done — Phase A #198; Phase B drills #207; master staging rerun (run `98d6f814`, PR #24); cleanup verified 2026-11-24 (reset coincided with an integration-test run against the shared `vibecode` URL; GTD staging project 2 (outside bt-60) collateral); D7/D8/D13/D14/D15 deferred | Run the disposable staging path and failure drills. Exit: one clean end-to-end run with evidence. |
 | 6 | **fg-31** — automatic review harness | Plan merged (#103) | Optional. Only if you stop reviewing PRs yourself. |
-| 7 | **fg-36** — merge lifecycle | In review (#313, #315, #318; c1 merge gate) | Optional. Only if the agent should update/merge branches. |
+| 7 | **fg-36** — merge lifecycle | In review (#313, #315, #318, #321; c1 merge gate, c2 queue) | Optional. Only if the agent should update/merge branches. |
 | 8 | **fg-37** — agent evaluation harness | Planned | Later: evaluation. |
 | 9 | **fg-52** — spec review and auto-merge | Plan merged (#136); implementation pending | Later: policy-gated auto-approve/auto-merge. |
 | 10 | **fg-40** — multi-agent orchestration | Planned | Later: multi-agent. |

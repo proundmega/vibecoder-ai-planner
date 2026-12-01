@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
 updated: "2026-12-01"
-pr: 318
-branch: "feat/fg-36c1-merge-gate"
+pr: 321
+branch: "feat/fg-36c2-merge-queue"
 depends_on: ["fg-30", "fg-31", "fg-32"]
 ---
 
