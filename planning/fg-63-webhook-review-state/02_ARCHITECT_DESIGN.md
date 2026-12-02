@@ -203,6 +203,11 @@ residual replay risk.
 | GitLab `Merge Request Hook` `close` | `closed` | `pr_state='closed'` + notification |
 | GitLab `Merge Request Hook` `approved`/`unapproved` | `review` | audit; `unapproved` is a comment, not a fix request |
 
+The GitHub and GitLab terminal-edit rows are the target behaviour: **B2b-fix**
+adds the guards. At this commit both providers still normalize `synchronize`/
+`ready_for_review` (GitHub) and `update` (GitLab) on a closed or merged PR to
+`open`; Forgejo/Gitea already guard it (B1b).
+
 State precedence is `merged > closed > draft > open` for a single payload.
 Unknown events/actions are `ignored`, never guessed. A signature-valid event
 that normalizes to `null` is recorded as `ignored` with
@@ -359,13 +364,14 @@ the only status/phase change a webhook may cause.
 1. Migration 069 is additive; run it before deploying the receiver.
 2. `GIT_WEBHOOKS_ENABLED` disables the receiver with 404 without a migration
    rollback. It defaults on only when `NODE_ENV` is not `production`
-   (case-insensitive). Compose passes both `GIT_WEBHOOKS_ENABLED` and
-   `GIT_WEBHOOK_BASE_URL` from the env file, so a development-mode deployment
-   (including the production-style Compose file that defaults
-   `NODE_ENV=development`) can set `GIT_WEBHOOKS_ENABLED=false` to disable it or
-   `true` to opt in explicitly, and a `NODE_ENV=production` deployment can opt in
-   the same way. `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is
-   request-derived.
+   (case-insensitive). **At this commit the Compose API service does not forward
+   either webhook variable**: B2b-fix adds `GIT_WEBHOOKS_ENABLED` and
+   `GIT_WEBHOOK_BASE_URL` to its environment list (empty falls back to the
+   `NODE_ENV` default). Until B2b-fix lands, both variables only take effect when
+   the API runs outside Compose with them in its environment; in Compose the
+   development default still enables the receiver and neither the rollback flag
+   nor the public base URL can be set. `GIT_WEBHOOK_BASE_URL` is optional; when
+   unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
 4. Polling stays enabled as the fallback; the receiver does not disable it.
