@@ -186,6 +186,7 @@ residual replay risk.
 | GitHub `pull_request` `converted_to_draft` | `draft` | `pr_state='draft'` |
 | GitHub `pull_request` `closed` with `merged=true` | `merged` | `pr_state='merged'` + notification |
 | GitHub `pull_request` `closed` without merge | `closed` | `pr_state='closed'` + notification |
+| GitHub `synchronize`/`ready_for_review`/`converted_to_draft` with `pull_request.state='closed'` (or `merged=true`) | ignored | never regress a terminal state (NFR2) |
 | GitHub `pull_request_review` `submitted` with `changes_requested` | `review` | fix handoff + notification |
 | GitHub `pull_request_review` `submitted` with `approved`/`commented` | `review` | audit only; `pr_state` unchanged |
 | Forgejo/Gitea `pull_request` `opened`/`reopened`/`edited`/`synchronized` or `pull_request_sync` on an open PR, `draft=false` | `open` | `pr_state='open'` |
@@ -198,6 +199,7 @@ residual replay risk.
 | GitLab `Merge Request Hook` `open`/`update`/`reopen`, `draft` false (or `work_in_progress` false on older GitLab servers) | `open` | `pr_state='open'` |
 | Same actions with `object_attributes.draft` (or `work_in_progress` on older GitLab servers) true | `draft` | `pr_state='draft'` |
 | GitLab `Merge Request Hook` `merge` | `merged` | `pr_state='merged'` + notification |
+| GitLab `Merge Request Hook` `update`/`open`/`reopen` with `object_attributes.state='closed'`/`'merged'` (a title/label edit after close) | ignored | never regress a terminal state (NFR2) |
 | GitLab `Merge Request Hook` `close` | `closed` | `pr_state='closed'` + notification |
 | GitLab `Merge Request Hook` `approved`/`unapproved` | `review` | audit; `unapproved` is a comment, not a fix request |
 
@@ -354,10 +356,13 @@ the only status/phase change a webhook may cause.
 1. Migration 069 is additive; run it before deploying the receiver.
 2. `GIT_WEBHOOKS_ENABLED` disables the receiver with 404 without a migration
    rollback. It defaults on only when `NODE_ENV` is not `production`
-   (case-insensitive). On development-mode deployments, including the
-   production-style Compose file that defaults `NODE_ENV=development`, set
-   `GIT_WEBHOOKS_ENABLED=false` to disable it or `true` to opt in explicitly.
-   `GIT_WEBHOOK_BASE_URL` is optional; when unset the URL is request-derived.
+   (case-insensitive). Compose forwards `GIT_WEBHOOKS_ENABLED`,
+   `GIT_WEBHOOK_BASE_URL` and `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` to the API,
+   so a development-mode deployment (including the production-style Compose file
+   that defaults `NODE_ENV=development`) can set `GIT_WEBHOOKS_ENABLED=false` to
+   disable it or `true` to opt in explicitly, and the public base URL and stale
+   threshold are configurable per environment. `GIT_WEBHOOK_BASE_URL` is
+   optional; when unset the URL is request-derived.
 3. Owners rotate a secret and configure the provider webhook manually in phase
    1; the UI is D2.
 4. Polling stays enabled as the fallback; the receiver does not disable it.

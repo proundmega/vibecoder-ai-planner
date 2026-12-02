@@ -14,6 +14,7 @@ const REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const HTTPS_ONLY = 'GitLab connections require an HTTPS clone URL; SSH push is not supported';
 const MERGE_REQUEST_EVENT = 'merge request hook';
 const OPEN_ACTIONS = new Set(['open', 'update', 'reopen']);
+const TERMINAL_STATES = new Set(['closed', 'merged']);
 
 function webhookRepositoryName(payload) {
   const project = payload && payload.project;
@@ -24,13 +25,16 @@ function webhookRepositoryName(payload) {
 /**
  * GitLab signals drafts with either `draft` or the legacy `work_in_progress`.
  * `update` covers a draft toggle, so it maps to draft only when that flag is
- * set; otherwise it keeps the review open.
+ * set; otherwise it keeps the review open. A title/label edit delivered after
+ * close or merge reports `state='closed'`/`'merged'` and must not reopen it.
  */
 function mergeRequestState(action, attributes) {
   if (!attributes) return null;
   if (action === 'merge') return 'merged';
   if (action === 'close') return 'closed';
   if (OPEN_ACTIONS.has(action)) {
+    const state = String(attributes.state || '').toLowerCase();
+    if (TERMINAL_STATES.has(state)) return null;
     return attributes.draft || attributes.work_in_progress ? 'draft' : 'open';
   }
   if (action === 'approved' || action === 'unapproved') return 'review';

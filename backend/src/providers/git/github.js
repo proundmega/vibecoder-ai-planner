@@ -19,6 +19,9 @@ function repositoryName(repository) {
 function pullRequestState(action, pullRequest) {
   if (!pullRequest) return null;
   if (action === 'closed') return pullRequest.merged ? 'merged' : 'closed';
+  // A sync/edit delivered after close must not reopen a terminal PR (NFR2).
+  const state = String(pullRequest.state || '').toLowerCase();
+  if (pullRequest.merged || state === 'closed') return null;
   if (action === 'converted_to_draft') return 'draft';
   if (PULL_REQUEST_ACTIONS.has(action)) return pullRequest.draft ? 'draft' : 'open';
   return null;
