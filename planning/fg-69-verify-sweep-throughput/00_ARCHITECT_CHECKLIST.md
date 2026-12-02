@@ -1,13 +1,13 @@
 ---
 id: "fg-69"
 title: "Drain Bounded Verification Batches per Sweep"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 349
 branch: "feat/fg-69-verify-sweep-batches"
 depends_on: ["fg-36"]
 ---
@@ -62,7 +62,7 @@ a bounded number of full batches per tick instead of one.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#349) | ☐ |
 | Implementation completed | `cf4ff5b9` | ☑ |
 | Verification results | `03` Results (backend 2704; real PG 276, 1 skipped; frontend 653) | ☑ |
 

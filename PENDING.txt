@@ -255,6 +255,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-65** | `fg-65-webhook-delivery-api` | P2 | fg-63 | **In review (#337, slices A+B; #340 merged into its branch)** — Owner delivery audit: bounded `listDeliveries` service with a `BIGSERIAL` cursor and audit fields only; the Git settings viewer (slice C, on `fg-64`) follows. |
 | **fg-67** | `DONE/fg-67-merge-revert-confirmation` | P1 | fg-36, fg-63 | **Merged (#338, `91c5b1c8`)** — reconcile active rollback incidents with the revert PR/MR: a merged revert closes the incident, a closed one reopens it for a new rollback; runs on the existing post-merge sweep. Renumbered from fg-64 in the closeout to avoid the webhook-settings collision. |
 | **fg-68** | `fg-68-merge-queue-reconciliation` | P1 | fg-36, fg-67 | **In review (#343)** — confirm an expired merge-queue attempt with the provider before failing it: record a real merge, fail an unmerged attempt, retry a read error; reconcile before claiming and on the background sweep. |
+| **fg-69** | `fg-69-verify-sweep-throughput` | P1 | fg-36 | **In review (#349)** — drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) so a backlog does not outlive the deadline. |
 
 ## Other (pa-*)
 
