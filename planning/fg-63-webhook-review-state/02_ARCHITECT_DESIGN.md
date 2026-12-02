@@ -151,6 +151,7 @@ normalizeWebhookEvent(headers, payload) -> {
   deliveryId, event, action, eventAt,
   repository, number, url, headBranch, headSha, baseBranch,
   reviewedSha,           // review.commit_id for review events; headSha for PR events
+  reviewBody,            // review.body (GitHub) / review.content|body (Forgejo/Gitea)
   state,                 // open|draft|closed|merged|review
   reviewDecision         // approved|changes_requested|commented|null
 } | null
@@ -170,6 +171,12 @@ missing or still unimplemented, so the flag by itself would trust it. `local`
 rejects webhooks entirely.
 
 `reviewedSha` is the commit the review applies to, not the current PR head: GitHub uses `review.commit_id`; Forgejo/Gitea use the top-level `commit_id` (with `review.type`); GitLab uses `object_attributes.last_commit.id` or `merge_request.last_commit.id`. Forgejo 9.0.3 sends an **empty** top-level `commit_id` even when the review stores one, and omits `review.commit_id`; an empty value is treated as missing, so the receiver falls back to `tickets.reviewed_sha` and never to `headSha`. A missing value makes the handoff `ignored` (`missing_review_head`).
+
+`reviewBody` is the provider review text (GitHub `review.body`, Forgejo/Gitea
+`review.content` or `review.body`). It is untrusted input: the handoff redacts it
+with `redactText`, bounds it to `MAX_REVIEW_FEEDBACK`, and passes it only in the
+fix request feedback/prompt alongside the review URL/number. It is never stored
+on the delivery row or in the notification payload.
 
 **Delivery-id fallback (A1):** if the provider header is absent, use
 `sha256(rawBody)` as the delivery id and `received_at` as `event_at`. Identical
