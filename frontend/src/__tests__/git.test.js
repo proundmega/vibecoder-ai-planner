@@ -233,4 +233,63 @@ describe('git API', () => {
     await expect(git.rotateWebhookSecret('42', 'forgejo'))
       .rejects.toThrow('Webhook secret response was invalid')
   })
+
+  it('lists webhook deliveries with the default limit and a cursor', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      provider: 'forgejo',
+      deliveries: [{
+        id: '12',
+        deliveryId: 'delivery-1',
+        event: 'pull_request',
+        action: 'opened',
+        outcome: 'applied',
+        ticketId: '42',
+        reviewNumber: null,
+        errorCode: null,
+        eventAt: null,
+        receivedAt: '2026-12-02T10:00:01.120Z',
+        processedAt: null,
+      }],
+      hasMore: true,
+    })
+
+    const page = await git.listWebhookDeliveries('42', 'forgejo', { before: '13' })
+
+    expect(get).toHaveBeenCalledWith(
+      '/api/v1/git/42/repo/forgejo/webhook/deliveries?limit=20&before=13',
+    )
+    expect(page).toMatchObject({ provider: 'forgejo', hasMore: true })
+    expect(page.deliveries[0]).toMatchObject({ id: '12', ticketId: '42', outcome: 'applied' })
+  })
+
+  it('normalizes a snake_case delivery page and defaults hasMore', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      provider: 'github',
+      deliveries: [{
+        id: '7',
+        delivery_id: 'gh-1',
+        event: 'pull_request',
+        outcome: 'failed',
+        ticket_id: null,
+        received_at: '2026-12-02T10:00:01.120Z',
+        processed_at: null,
+      }],
+      has_more: true,
+    })
+
+    const page = await git.listWebhookDeliveries('42', 'github', { limit: 5 })
+
+    expect(get).toHaveBeenCalledWith(
+      '/api/v1/git/42/repo/github/webhook/deliveries?limit=5',
+    )
+    expect(page.hasMore).toBe(true)
+    expect(page.deliveries[0]).toMatchObject({
+      id: '7',
+      deliveryId: 'gh-1',
+      ticketId: null,
+      receivedAt: '2026-12-02T10:00:01.120Z',
+    })
+  })
 })
