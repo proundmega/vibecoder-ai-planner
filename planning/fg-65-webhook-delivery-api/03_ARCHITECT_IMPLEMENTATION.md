@@ -10,7 +10,7 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 
 - **Slice A (this PR, #337):** `GitWebhookService.listDeliveries`, the audit
   mapper, the bounded cursor parser and the service unit tests.
-- **Slice B (this PR, #340, stacked on A):** controller, route, Joi query
+- **Slice B (#340, merged into this branch; both slices ship in #337):** controller, route, Joi query
   schema (reusing the bounded `idPathParam` cursor check), route unit tests,
   real-DB tests and the regenerated spec/client.
 - **Slice C (UI, `00` D4/D5):** the card list on top of `fg-64` (#334), the
@@ -80,6 +80,6 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `55f640ff` | Backend 196 suites / 2679 tests; lint 0 errors | Slice A: FR1–FR3/NFR1–NFR3 service-level cases pass, including the `9223372036854775807`/`9223372036854775808` cursor boundary; the route, real-DB and UI rows land with slices B/C. |
+| 2026-12-02 | `27012676` | Backend 196 suites / 2679 tests; lint 0 errors | Slice A: FR1–FR3/NFR1–NFR3 service-level cases pass, including the `9223372036854775807`/`9223372036854775808` cursor boundary; the route, real-DB and UI rows land with slices B/C. |
 | 2026-12-02 | `0fd1ec98` | Backend 196 suites / 2688 tests; lint 0 errors | Merged `origin/master` (#335/#336/#338). The card suite was temporarily renumbered to `fg-66` and later restored to `fg-64` after #341 renumbered the merge-revert suite to `fg-67`. Behavior unchanged. |
-| 2026-12-02 | `85ad04bc` | Backend 196 suites / 2695 tests; integration 31 suites / 274 tests (1 skipped); lint 0 errors | Slice B: the owner route, Joi query schema (bounded cursor), 403 with no delivery call, 400/404, real-DB ordering/cursor/project scoping and the regenerated spec/client for the live path. FR4 and the 200 schema/contract row remain slice C. |
+| 2026-12-02 | `183b4c20` | Backend 196 suites / 2702 tests; integration 31 suites / 276 tests (1 skipped); lint 0 errors | Slice B: the owner route, Joi query schema (bounded cursor), 403 with no delivery call, 400/404, real-DB ordering/cursor/project scoping and the regenerated spec/client for the live path. FR4 and the 200 schema/contract row remain slice C. |
