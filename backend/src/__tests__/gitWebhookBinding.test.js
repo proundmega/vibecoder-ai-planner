@@ -658,6 +658,41 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     });
   });
 
+  it('uses the ticket review round when no attempt matches the new review', async () => {
+    makeDb({
+      tickets: [{ ...TICKET, review_round: 2 }],
+    });
+    const body = reviewBody('changes_requested', { commitId: 'b'.repeat(40) });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'changes_requested' });
+    const options = FixRequestService.createOrEnsureWithClient.mock.calls[0][3];
+    expect(options.branchResolution.round).toBe(2);
+    expect(options.trustedBranchResolution).toBe(true);
+  });
+
+  it('keeps the current review when its attempt completed after the event time', async () => {
+    makeDb({
+      latestAttempt: {
+        reviewed_sha: 'b'.repeat(40),
+        round: 1,
+        completed_at: '2026-12-01T12:05:00Z',
+      },
+    });
+    const body = reviewBody('changes_requested', { commitId: 'b'.repeat(40) });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'changes_requested' });
+    const options = FixRequestService.createOrEnsureWithClient.mock.calls[0][3];
+    expect(options.branchResolution.round).toBe(1);
+  });
+
   it('ignores a changes-requested review without a review commit', async () => {
     const state = makeDb({
       tickets: [{ ...TICKET, reviewed_sha: null, branch_name: null }],

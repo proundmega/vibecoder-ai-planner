@@ -293,10 +293,12 @@ class FixRequestService {
 
     let branchResolution = options.branchResolution;
     if (branchResolution) {
-      // fg-63 phase C: a trusted provider review may be a newer round than the
-      // latest completed attempt. The webhook has already verified the review
-      // is on the current PR head and newer than any competing attempt, so the
-      // caller-supplied SHA/round are authoritative.
+      // fg-63 phase C trusted-caller option: a verified provider review may be
+      // a newer round than the latest completed attempt. Only
+      // GitWebhookService sets this, after checking that the review is on the
+      // current PR head and not older than a competing completed attempt; a
+      // user/HTTP caller must never supply it. The locked-branch check below
+      // still applies.
       if (!options.trustedBranchResolution) {
         if (resolved.reviewedSha != null
             && branchResolution.reviewedSha !== resolved.reviewedSha) {
