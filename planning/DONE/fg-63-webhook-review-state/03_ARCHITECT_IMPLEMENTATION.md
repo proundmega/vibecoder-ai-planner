@@ -8,14 +8,14 @@
 ## Work order
 
 Ten implementation lanes plus the manual D9 smoke, targeting the repo's
-8-file/400-line review budget.
-The planning suite itself is documentation; the cap applies to these code
-lanes. Phase A1/A2 can merge without exposing the receiver; B1a/B1b add
-verification; B2a adds the delivery-service core, B2b the HTTP route plus
-ticket application and B2c the deferred hardening/docs; C adds the fix handoff
-and notifications. B2b and C grew past the cap because the review-requested
+8-file/400-line review budget. The planning suite itself is documentation; the
+cap applies to these code lanes. Phase A1/A2 can merge without exposing the
+receiver; B1a/B1b add verification; B2a adds the delivery-service core, B2b the
+HTTP route plus ticket application, B2b-guard the terminal-edit/Compose guards,
+B2c the hardening, C the fix handoff and notifications, and D14 the notification
+bell. B2b and C grew past the cap because the review-requested
 transaction/ordering fix and the real-DB handoff/notification coverage are
-carried in the same slice; the remaining B2c hardening stays deferred (D13).
+carried in the same slice. All ten lanes merged; D9 records the live smoke.
 
 | Phase | Scope | Files | Est. lines | Exit |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ carried in the same slice; the remaining B2c hardening stays deferred (D13).
 | B2b | Raw-body mount, receiver route/controller, repository/ticket binding, transactional `pr_state` ordering, indexed PR lookup, stale-received recovery, env validation and composition tests | 13 | ~1100 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | B2b-guard | GitHub/GitLab terminal-edit guards, provider fixtures and a Compose-render regression test | 4 | ~120 | A post-close edit never regresses `pr_state`; the three webhook variables cannot silently stop reaching the API |
 | B2c | Delivery-id body-hash fallback, rejected-signature no-row, `_finish`/second-read DB failures and the GitLab service path, transactional finish failure (D13 follow-up) | 2 | 213 | The deferred B2a/B2b cases are covered without new production code |
-| C | Changes-requested handoff with review context, `git_review` notification type/service, newer-round handoff, unit + real-DB coverage, retry/ordering edges | 10 | ~1150 | Human verdict starts a fix only under policy; merge/close notify; live Forgejo smoke remains |
+| C | Changes-requested handoff with review context, `git_review` notification type/service, newer-round handoff, unit + real-DB coverage, retry/ordering edges | 10 | ~1150 | Human verdict starts a fix only under policy; merge/close notify; live Forgejo smoke is D9 |
 | D14 | Notification-bell `git_review` label, preview and review link; API type/validator alignment | 5 | ~120 | A `git_review` notification is readable and links to the review |
 | D9 | Live Forgejo 9.0.3 webhook smoke with a disposable container and scratch DB | 0 | 0 | Signed changes-requested review starts the fix and writes the `git_review` notification; polling unchanged |
 
@@ -246,3 +246,4 @@ documented.
 | 2026-12-02 | `52261510` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 630; contract 40; lint 0 errors | D14: the notification bell now renders `git_review` with a state-aware label, a preview containing state/reason/URL, and an http(s)-only review link opened in a new tab. The API type, validator and contract test include `git_review`. |
 | 2026-12-02 | `092596de` (tested backend tree; the later bell/docs commits do not touch `backend/src`) | Forgejo 9.0.3 live smoke 1/1; backend 194/2646; full integration 30 suites/260 tests (1 skipped); frontend 630; contract 40; lint 0 errors | D9: disposable `codeberg.org/forgejo/forgejo:9.0.3` (9.0.3+gitea-1.22.0), scratch DB/project/repo/ticket and a real changes-requested review. Forgejo initially dropped the delivery because the receiver host was outside `webhook.ALLOWED_HOST_LIST`; after allowing it, the signed webhook was applied (`pull_request_review`/`reviewed`), the ticket moved to `in_progress`/`changes_requested`, `reviewed_sha`/`fix_branch` were set, one human fix request carried the review body and URL, and the project `git_review` notification was written with `reason: null`. Reproduction commands are in §D9 live smoke reproduction; polling remains the unchanged fg-57 fallback. |
 | 2026-12-02 | `43a60f7f` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 634; contract 40; lint 0 errors | D14 review follow-up: added a table-driven regression test proving `javascript:`, `data:` and relative review URLs are never passed to `window.open` (the item is still marked read), and added the D9 reproduction commands/SQL including the Forgejo `webhook.ALLOWED_HOST_LIST` requirement. |
+| 2026-12-02 | `fd1a37c4` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 634; contract 40; live Forgejo 9.0.3 smoke 1/1; lint 0 errors | Suite closed: #333 merged and D14/D9 are done; D1–D8 remain deferred in the canonical register. |
