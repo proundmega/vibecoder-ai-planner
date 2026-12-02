@@ -47,7 +47,7 @@ needed evidence (`outcome`, `event`, `action`, `ticket_id`, `review_number`,
    with the documented fields and string ids; a second provider is not mixed in.
 2. `limit` defaults to 20, a value above 100 is rejected (400), `before`
    returns the next page, and `hasMore` is false on the last page.
-3. A member or non-owner project admin gets 403 and no query runs; a non-owner
+3. A member or non-owner project admin gets 403 and no delivery query runs; a non-owner
    super admin succeeds; an unknown provider is 400 and a provider without an
    active repository is 404.
 4. No response field contains the payload hash, body, secret or reviewer data.
@@ -69,8 +69,8 @@ needed evidence (`outcome`, `event`, `action`, `ticket_id`, `review_number`,
 | Area | Impact | Evidence / owner |
 |---|---|---|
 | Slice A (this PR) | Read-only `GitWebhookService.listDeliveries` with cursor/limit validation and unit tests; no route yet | `backend/src/services/GitWebhookService.js` |
-| Slice B | Owner-only `GET .../webhook/deliveries`, Joi query schema, route/controller, real-DB coverage, OpenAPI schema + regenerated spec/client | `backend/src/api/git.js`, `controllers/gitController.js`, `validators/git.js` |
-| Slice C (UI) | Client/validator contract and the card list; depends on `fg-64` (#334) for the card | `frontend/src/api/git.ts`, `WebhookSettingsCard.vue` |
+| Slice B | Owner-only `GET .../webhook/deliveries`, Joi query schema, route/controller, real-DB coverage and the regenerated spec/client for the live path | `backend/src/api/git.js`, `controllers/gitController.js`, `validators/git.js` |
+| Slice C (UI) | OpenAPI 200 schema + regeneration, hand-written client/validator, contract row and the card list; depends on `fg-64` (#334) for the card | `frontend/src/api/git.ts`, `WebhookSettingsCard.vue`, `openapi-spec.js` |
 | DB | Read-only query; no migration | migration 069 table and indexes |
 | Auth/permissions | Reuses the owner/super-admin project gate; no new permission | `gitController.requireProjectAccess` |
 | Rollback | Revert the slice; the table and receiver are unchanged | git revert |
