@@ -1,0 +1,149 @@
+const { pool } = require('../db');
+const logger = require('../utils/logger');
+const metrics = require('./GitWebhookDeliveryMetrics');
+
+const DEFAULT_RETENTION_DAYS = 90;
+const BATCH_SIZE = 1000;
+const MAX_BATCHES = 20;
+const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const DELETE_SQL = `
+  DELETE FROM git_webhook_deliveries
+   WHERE id IN (
+     SELECT id
+       FROM git_webhook_deliveries
+      WHERE received_at < $1
+      ORDER BY received_at, id
+      LIMIT $2
+   )
+`;
+
+const INVENTORY_SQL = `
+  SELECT
+    COUNT(*) FILTER (WHERE outcome = 'received')::int AS received,
+    COUNT(*) FILTER (WHERE outcome = 'applied')::int AS applied,
+    COUNT(*) FILTER (WHERE outcome = 'ignored')::int AS ignored,
+    COUNT(*) FILTER (WHERE outcome = 'failed')::int AS failed,
+    MIN(received_at) AS oldest
+  FROM git_webhook_deliveries
+`;
+
+function clampInt(value, fallback, min, max) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(parsed)));
+}
+
+function resolveRetentionDays(value) {
+  const raw = value === undefined || value === null || value === ''
+    ? process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS
+    : value;
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_RETENTION_DAYS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_RETENTION_DAYS;
+  return Math.floor(parsed);
+}
+
+class GitWebhookDeliveryRetentionService {
+  constructor({ db = pool, deliveryMetrics = metrics } = {}) {
+    this.db = db;
+    this.metrics = deliveryMetrics;
+  }
+
+  /**
+   * Delete deliveries older than the configured window in bounded batches,
+   * then refresh the retained inventory. The caller owns logging; a failed
+   * pass rejects after incrementing the failure counter.
+   */
+  async purgeExpired({
+    now = new Date(),
+    retentionDays,
+    batchSize = BATCH_SIZE,
+    maxBatches = MAX_BATCHES,
+  } = {}) {
+    const days = resolveRetentionDays(retentionDays);
+    const batch = clampInt(batchSize, BATCH_SIZE, 1, BATCH_SIZE);
+    const cap = clampInt(maxBatches, MAX_BATCHES, 1, MAX_BATCHES);
+    const at = now instanceof Date ? now : new Date(now);
+    if (Number.isNaN(at.getTime())) {
+      throw new TypeError('now must be a valid date');
+    }
+    const cutoff = days > 0 ? new Date(at.getTime() - days * DAY_MS) : null;
+
+    let deleted = 0;
+    let batches = 0;
+    let lastCount = 0;
+
+    try {
+      if (days > 0) {
+        while (batches < cap) {
+          const result = await this.db.query(DELETE_SQL, [cutoff, batch]);
+          const count = result.rowCount || 0;
+          deleted += count;
+          batches += 1;
+          lastCount = count;
+          // Record each committed batch so a later failure still reports the
+          // rows that were actually removed.
+          this.metrics.recordPurged(count);
+          if (count < batch) break;
+        }
+      }
+
+      const inventory = await this.db.query(INVENTORY_SQL);
+      const row = inventory.rows[0] || {};
+      this.metrics.recordRows({
+        received: row.received,
+        applied: row.applied,
+        ignored: row.ignored,
+        failed: row.failed,
+      });
+      this.metrics.recordOldest(row.oldest);
+      this.metrics.recordSuccess(at);
+
+      return {
+        disabled: days === 0,
+        retentionDays: days,
+        cutoff,
+        deleted,
+        batches,
+        capped: days > 0 && batches === cap && lastCount === batch,
+        oldest: row.oldest || null,
+      };
+    } catch (error) {
+      this.metrics.recordFailure();
+      throw error;
+    }
+  }
+}
+
+const instance = new GitWebhookDeliveryRetentionService();
+
+/**
+ * Start the retention loop. Runs once immediately, then on the interval.
+ * Returns a stop function so tests can clear the timer.
+ */
+function start({
+  intervalMs = RETENTION_INTERVAL_MS,
+  service = instance,
+  log = logger,
+} = {}) {
+  const tick = () => {
+    service.purgeExpired().catch((error) => {
+      log.error('Git webhook delivery retention failed:', error.message);
+    });
+  };
+  tick();
+  const interval = Math.max(1, Number(intervalMs) || RETENTION_INTERVAL_MS);
+  const timer = setInterval(tick, interval);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  return () => clearInterval(timer);
+}
+
+module.exports = instance;
+module.exports.GitWebhookDeliveryRetentionService = GitWebhookDeliveryRetentionService;
+module.exports.start = start;
+module.exports.DEFAULT_RETENTION_DAYS = DEFAULT_RETENTION_DAYS;
+module.exports.BATCH_SIZE = BATCH_SIZE;
+module.exports.MAX_BATCHES = MAX_BATCHES;
+module.exports.RETENTION_INTERVAL_MS = RETENTION_INTERVAL_MS;

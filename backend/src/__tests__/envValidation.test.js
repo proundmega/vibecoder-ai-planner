@@ -129,6 +129,26 @@ describe('BP-10: Environment Variable Validation', () => {
       }));
     });
 
+    it('should default and validate GIT_WEBHOOK_DELIVERY_RETENTION_DAYS', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
+
+      process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '0';
+      expect(validateEnv().valid).toBe(true);
+
+      process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '-1';
+      const result = validateEnv();
+      expect(result.valid).toBe(false);
+      expect(result.invalid).toContainEqual(expect.objectContaining({
+        key: 'GIT_WEBHOOK_DELIVERY_RETENTION_DAYS',
+      }));
+    });
+
     it('should accept valid LOG_LEVEL values', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';

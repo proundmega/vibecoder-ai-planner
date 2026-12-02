@@ -53,11 +53,13 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOKS_ENABLED: '',
       GIT_WEBHOOK_BASE_URL: '',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '',
     });
     if (!environment) return;
     expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
     expect(environment).toHaveProperty('GIT_WEBHOOK_BASE_URL');
     expect(environment).toHaveProperty('GIT_WEBHOOK_RECEIVED_STALE_SECONDS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_DAYS');
   });
 
   it('interpolates the rollout flag, base URL and stale threshold', () => {
@@ -65,10 +67,28 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOKS_ENABLED: 'false',
       GIT_WEBHOOK_BASE_URL: 'https://hooks.example.test',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '120',
+      GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '7',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
     expect(environment.GIT_WEBHOOK_BASE_URL).toBe('https://hooks.example.test');
     expect(environment.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('120');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('7');
+  });
+
+  it('preserves an explicit 0 retention window', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '0',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('0');
+  });
+
+  it('defaults the retention window to 90 when unset', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
   });
 });
