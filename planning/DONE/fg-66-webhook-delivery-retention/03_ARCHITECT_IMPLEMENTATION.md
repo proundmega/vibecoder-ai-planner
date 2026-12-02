@@ -17,7 +17,7 @@
    `gracefulShutdown`.
 5. **Tests** — unit (window, batching, cap, metrics, scheduler, failure,
    Compose forwarding), real-DB pruning and migration index; env validation.
-6. **Docs/indexes** — this suite and the `fg-63` D8 row; the fg-66 index row is added at closeout.
+6. **Docs/indexes** — this suite, the `fg-63` D8 row and the fg-66 index rows.
 
 Lane size: this is one coherent slice (migration, service, metrics, scheduler,
 env wiring, unit and real-DB tests). It exceeds the 8-file/400-line review
@@ -46,7 +46,7 @@ most of the diff.
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | T | Retention env default/zero/negative |
 | `planning/fg-66-webhook-delivery-retention/*` | CREATE | D | This suite |
 | `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D8 at fg-66 once merged |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | Point fg-63 D8 at fg-66; the fg-66 index row is added at closeout |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | Point fg-63 D8 at fg-66 and add the fg-66 index row |
 
 ## Verification matrix (canonical)
 
@@ -87,3 +87,4 @@ cd backend && npm run test:integration
 |---|---|---|---|
 | 2026-12-02 | `8f023cd5` | Backend 197 suites / 2717 unit; integration 32 suites + 1 skipped / 281 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR5/NFR1–NFR4 pass: 90-day default with `0` opt-out, strict cutoff, capped 1000×20 batches, inventory/purge/failure metrics, startup + 6h scheduler with a logged rejection, global pruning with ticket/notification safety, and 074 apply/rollback. |
 | 2026-12-02 | `836a15b8` | Backend 197 suites / 2720 unit; integration 32 suites + 1 skipped / 281 tests + 1 skipped; lint 0 errors; planning check pass | Review fix: `docker-compose.yml` forwards `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` (default 90, explicit 0 preserved), `.env.example`/README document it, and `gracefulShutdown` clears the retention timer. NFR3 is scoped to the deletion path, the NFR2 matrix is narrowed to the unit failure/next-tick evidence, the migration headers say 074, and the scheduler next-tick test is added. |
+| 2026-12-02 | `01ce1b39` | Docs-only closeout; implementation counts unchanged (backend 197/2720 unit; integration 32 suites/281 tests, 1 skipped; lint 0 errors; planning check pass) | Suite closed: #339 merged as `01ce1b39`; fg-66 moved to `DONE/`, `status: done`, index rows added, and the fg-63 D8 “in review” qualifier removed. fg-65 D1 was already reconciled. |

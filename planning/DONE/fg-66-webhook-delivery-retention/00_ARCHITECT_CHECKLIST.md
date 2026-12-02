@@ -1,7 +1,7 @@
 ---
 id: "fg-66"
 title: "Webhook Delivery Retention and Metrics"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Backend"
@@ -56,9 +56,10 @@ retained or whether the retention job is healthy. This ticket implements
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #339 (plan and implementation together) | ☐ |
-| Implementation merged | Not yet | ☐ |
+| Plan merged | #339 (plan and implementation together) | ☑ |
+| Implementation merged | `01ce1b39` (PR #339) | ☑ |
 | Verification results | `03` → Results (backend 197/2720 unit; integration 32 suites/281 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
+| Suite closed | #339, merged `01ce1b39`; D8 done and fg-65 D1 reconciled | ☑ |
 
 ## Deferred register (canonical)
 
