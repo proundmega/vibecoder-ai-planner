@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS merge_verifications (
 
 CREATE INDEX IF NOT EXISTS idx_merge_verifications_due
   ON merge_verifications (status, next_check_at) WHERE status = 'pending';
+-- The sweep also recovers a merged queue row that has no verification row.
+CREATE INDEX IF NOT EXISTS idx_merge_queue_merged_recent
+  ON merge_queue (merged_at DESC) WHERE status = 'merged';
 CREATE INDEX IF NOT EXISTS idx_merge_verifications_ticket
   ON merge_verifications (ticket_id, created_at DESC);
 

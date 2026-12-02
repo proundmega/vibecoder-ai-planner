@@ -103,7 +103,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 - [ ] Every `FR*`/`NFR*` has a passing row in the matrix — FR1-FR8/FR10 are mapped; FR9 is explicitly deferred to fg-36d2, so this suite-level item stays open.
 - [x] Error paths and edge cases are covered, not only the happy path — moved/already-merged heads, provider/PR mismatch, not-mergeable states, unavailable/pending/failed checks, unsupported providers, audit/transition failure and provider errors are covered.
-- [x] Migration has a rollback and is registered in `apply.js` — 070 (`projects` merge policy + `merge_queue`) has a rollback and is registered after 069.
+- [x] Migration has a rollback and is registered in `apply.js` — 070 (`projects` merge policy + `merge_queue`) and 072 (post-merge verification/incidents) each have a rollback; 071 is #323's webhook lookup and 072 is registered after it.
 - [x] API contract matches `02`; OpenAPI/types regenerated if it changed — the spec and generated `GitService` are committed.
 - [x] No secret, `.env`, `Jenkinsfile`, or unrelated file touched — source/docs/config only; audit payloads are redacted by the event service.
 - [x] `04` (if present) matches what was actually built — no `04` was created; `02` is the contract.

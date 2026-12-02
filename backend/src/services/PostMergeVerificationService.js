@@ -190,7 +190,7 @@ function incidentFromJoin(row) {
     status: row.incident_status,
     reason: row.incident_reason,
     severity: row.incident_severity,
-    checks: row.checks,
+    checks: row.incident_checks || null,
     rollback_url: row.incident_rollback_url,
     opened_at: row.incident_opened_at,
     updated_at: row.incident_opened_at,
@@ -234,6 +234,7 @@ class PostMergeVerificationService {
       `SELECT v.*,
               i.id AS incident_id, i.status AS incident_status,
               i.reason AS incident_reason, i.severity AS incident_severity,
+              i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
@@ -250,6 +251,7 @@ class PostMergeVerificationService {
       `SELECT v.*,
               i.id AS incident_id, i.status AS incident_status,
               i.reason AS incident_reason, i.severity AS incident_severity,
+              i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
@@ -446,39 +448,83 @@ class PostMergeVerificationService {
     error = null,
     actorId = null,
   }) {
-    const updated = await this.db.pool.query(
-      `UPDATE merge_verifications
-          SET status = $2, checks = $3::jsonb, error_code = $4, error = $5,
-              verified_at = NOW(), updated_at = NOW()
-        WHERE id = $1 AND status = 'pending'
-        RETURNING *`,
+    const failed = status === 'failed' || status === 'timeout';
+    const reason = failed
+      ? cleanText(
+        `${errorCode || 'VERIFY_FAILED'}: ${error || 'post-merge verification failed'}`
+      )
+      : null;
+    const severity = status === 'timeout' ? 'medium' : 'high';
+
+    // Update the terminal status and insert the incident in one statement.
+    // A transient incident failure rolls the status back, so the row stays
+    // pending and the sweep retries. Only the statement that wins the
+    // pending->terminal transition performs side effects; a concurrent loser
+    // returns the terminal row without a second notification.
+    const result = await this.db.pool.query(
+      `WITH updated AS (
+         UPDATE merge_verifications
+            SET status = $2, checks = $3::jsonb, error_code = $4, error = $5,
+                verified_at = NOW(), updated_at = NOW()
+          WHERE id = $1 AND status = 'pending'
+          RETURNING *
+       ), incident AS (
+         INSERT INTO merge_incidents
+           (project_id, ticket_id, merge_queue_id, verification_id, provider,
+            merge_commit_sha, status, reason, severity, checks)
+         SELECT project_id, ticket_id, merge_queue_id, id, provider,
+                merge_commit_sha, 'open', $6, $7, $8::jsonb
+           FROM updated
+          WHERE updated.status IN ('failed', 'timeout')
+         ON CONFLICT (verification_id) DO NOTHING
+         RETURNING *
+       )
+       SELECT updated.*,
+              incident.id AS incident_id,
+              incident.status AS incident_status,
+              incident.reason AS incident_reason,
+              incident.severity AS incident_severity,
+              incident.checks AS incident_checks,
+              incident.rollback_url AS incident_rollback_url,
+              incident.opened_at AS incident_opened_at
+         FROM updated
+         LEFT JOIN incident ON incident.verification_id = updated.id`,
       [
         row.id,
         status,
         gate ? JSON.stringify(gate) : null,
         errorCode,
         cleanText(error),
+        reason,
+        severity,
+        gate ? JSON.stringify(gate) : null,
       ]
     );
-    let finalRow = updated.rows[0];
+
+    const finalRow = result.rows[0];
     if (!finalRow) {
+      // Lost the transition: another run already finalized the row. Its
+      // winner owns the audit/notification side effects.
       const current = await this.db.pool.query(
         'SELECT * FROM merge_verifications WHERE id = $1', [row.id]);
-      finalRow = current.rows[0] || row;
+      if (!current.rows[0]) {
+        throw new NotFoundError('Merge verification not found');
+      }
+      return mapRow(current.rows[0], await this.incidentFor(row.id));
     }
 
+    const incident = finalRow.incident_id ? incidentFromJoin(finalRow) : null;
     if (status === 'passed') {
       await this.recordAudit(finalRow, status, null, actorId);
       return mapRow(finalRow);
     }
 
-    const incident = await this.openIncident(finalRow, {
-      errorCode,
-      error,
-      gate,
-    });
     await this.recordAudit(finalRow, status, incident, actorId);
-    await this.notify(finalRow, incident);
+    // incident_id is set only when this statement inserted the incident; a
+    // pre-existing incident was already notified by its creator.
+    if (finalRow.incident_id) {
+      await this.notify(finalRow, incident);
+    }
     return mapRow(finalRow, incident);
   }
 
@@ -488,33 +534,6 @@ class PostMergeVerificationService {
       [verificationId]
     );
     return rows[0] || null;
-  }
-
-  async openIncident(row, { errorCode = null, error = null, gate = null } = {}) {
-    const reason = cleanText(
-      `${errorCode || 'VERIFY_FAILED'}: ${error || 'post-merge verification failed'}`
-    );
-    const inserted = await this.db.pool.query(
-      `INSERT INTO merge_incidents
-         (project_id, ticket_id, merge_queue_id, verification_id, provider,
-          merge_commit_sha, status, reason, severity, checks)
-       VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8, $9::jsonb)
-       ON CONFLICT (verification_id) DO NOTHING
-       RETURNING *`,
-      [
-        row.project_id,
-        row.ticket_id,
-        row.merge_queue_id,
-        row.id,
-        row.provider,
-        row.merge_commit_sha,
-        reason,
-        row.status === 'timeout' ? 'medium' : 'high',
-        gate ? JSON.stringify(gate) : null,
-      ]
-    );
-    if (inserted.rows[0]) return inserted.rows[0];
-    return this.incidentFor(row.id);
   }
 
   async recordAudit(row, outcome, incident, actorId = null) {
@@ -555,8 +574,59 @@ class PostMergeVerificationService {
   }
 
   /**
-   * Run one verification pass for every due row (optionally one project).
-   * A per-row failure never aborts the sweep.
+   * Recover a merged queue row whose verification was never recorded (for
+   * example a transient failure between markMerged and the verification
+   * insert). Only enabled projects with a provider that can report commit
+   * checks and a recorded merge SHA are eligible; the one-day window keeps a
+   * newly enabled project from verifying old merges.
+   */
+  async reconcileMerged({ projectId = null, limit = DEFAULT_LIMIT } = {}) {
+    const { rows } = await this.db.pool.query(
+      `SELECT q.*
+         FROM merge_queue q
+         JOIN projects p ON p.id = q.project_id
+        WHERE q.status = 'merged'
+          AND p.post_merge_verify = TRUE
+          AND q.provider IN ('github', 'gitlab')
+          AND q.merge_commit_sha IS NOT NULL
+          AND q.merged_at > NOW() - INTERVAL '1 day'
+          AND ($1::bigint IS NULL OR q.project_id = $1)
+          AND NOT EXISTS (
+            SELECT 1 FROM merge_verifications v WHERE v.merge_queue_id = q.id
+          )
+        ORDER BY q.merged_at ASC
+        LIMIT $2`,
+      [projectId == null ? null : Number(projectId), clampLimit(limit)]
+    );
+    const verifications = [];
+    let errors = 0;
+    for (const entry of rows) {
+      try {
+        verifications.push(await this.start({
+          projectId: entry.project_id,
+          ticketId: entry.ticket_id,
+          mergeQueueId: entry.id,
+          provider: entry.provider,
+          mergeCommitSha: entry.merge_commit_sha,
+          baseBranch: entry.base_branch,
+        }));
+      } catch (error) {
+        errors += 1;
+        this.log.warn(
+          `Post-merge verification reconcile failed for queue ${entry.id}: ${error.message}`);
+      }
+    }
+    return {
+      reconciled: verifications.filter(value => value && value.id).length,
+      errors,
+      verifications,
+    };
+  }
+
+  /**
+   * Run one verification pass for every due row (optionally one project) and
+   * recover merged rows that have no verification row. A per-row failure
+   * never aborts the sweep.
    */
   async sweep({ projectId = null, limit = DEFAULT_LIMIT } = {}) {
     const { rows } = await this.db.pool.query(
@@ -578,7 +648,13 @@ class PostMergeVerificationService {
           `Post-merge verification sweep failed for ${row.id}: ${error.message}`);
       }
     }
-    return { processed: verifications.length, errors, verifications };
+    const recovered = await this.reconcileMerged({ projectId, limit });
+    return {
+      processed: verifications.length,
+      errors: errors + recovered.errors,
+      reconciled: recovered.reconciled,
+      verifications: [...verifications, ...recovered.verifications],
+    };
   }
 
   async verifyForTicket(projectId, ticketId, {

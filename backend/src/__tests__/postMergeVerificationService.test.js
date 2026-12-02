@@ -47,12 +47,18 @@ function fakeDb({
   verification = null,
   incident = null,
   mergedEntry = null,
+  unreconciled = [],
+  dueIds = null,
+  claimErrorFor = null,
 } = {}) {
   const state = {
     settings: projectSettings,
     verification: verification ? { ...verification } : null,
     incident: incident ? { ...incident } : null,
     mergedEntry,
+    unreconciled,
+    dueIds,
+    claimErrorFor,
   };
   const clone = row => (row ? { ...row } : row);
   const query = jest.fn(async (sql, params = []) => {
@@ -74,7 +80,53 @@ function fakeDb({
       });
       return { rows: [clone(state.verification)] };
     }
+    if (text.startsWith('WITH updated AS')) {
+      const row = state.verification;
+      if (!row || row.status !== 'pending') return { rows: [] };
+      row.status = params[1];
+      row.checks = params[2] ? JSON.parse(params[2]) : null;
+      row.error_code = params[3];
+      row.error = params[4];
+      row.verified_at = new Date().toISOString();
+      let inserted = false;
+      if (['failed', 'timeout'].includes(row.status) && !state.incident) {
+        state.incident = {
+          id: 'i1',
+          project_id: row.project_id,
+          ticket_id: row.ticket_id,
+          merge_queue_id: row.merge_queue_id,
+          verification_id: row.id,
+          provider: row.provider,
+          merge_commit_sha: row.merge_commit_sha,
+          status: 'open',
+          reason: params[5],
+          severity: params[6],
+          checks: params[7] ? JSON.parse(params[7]) : null,
+          rollback_url: null,
+          opened_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          closed_at: null,
+        };
+        inserted = true;
+      }
+      const incident = state.incident;
+      return {
+        rows: [{
+          ...row,
+          incident_id: inserted ? incident.id : null,
+          incident_status: inserted ? incident.status : null,
+          incident_reason: inserted ? incident.reason : null,
+          incident_severity: inserted ? incident.severity : null,
+          incident_checks: inserted ? incident.checks : null,
+          incident_rollback_url: inserted ? incident.rollback_url : null,
+          incident_opened_at: inserted ? incident.opened_at : null,
+        }],
+      };
+    }
     if (text.startsWith('UPDATE merge_verifications SET attempts')) {
+      if (state.claimErrorFor && params[0] === state.claimErrorFor) {
+        throw new Error('claim failed');
+      }
       const row = state.verification;
       if (!row || row.status !== 'pending') return { rows: [] };
       row.attempts += 1;
@@ -118,6 +170,7 @@ function fakeDb({
           incident_status: incidentRow ? incidentRow.status : null,
           incident_reason: incidentRow ? incidentRow.reason : null,
           incident_severity: incidentRow ? incidentRow.severity : null,
+          incident_checks: incidentRow ? incidentRow.checks : null,
           incident_rollback_url: incidentRow ? incidentRow.rollback_url : null,
           incident_opened_at: incidentRow ? incidentRow.opened_at : null,
         }],
@@ -149,7 +202,11 @@ function fakeDb({
     }
     if (text.startsWith('SELECT id FROM merge_verifications')) {
       const row = state.verification;
+      if (state.dueIds) return { rows: state.dueIds.map(id => ({ id })) };
       return { rows: row && row.status === 'pending' ? [{ id: row.id }] : [] };
+    }
+    if (text.includes('FROM merge_queue q')) {
+      return { rows: state.unreconciled };
     }
     if (text.startsWith('SELECT * FROM merge_queue')) {
       return { rows: state.mergedEntry ? [state.mergedEntry] : [] };
@@ -393,6 +450,27 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(state.incident).not.toBeNull();
   });
 
+  it('times out no evidence with VERIFY_NO_CHECKS and medium severity', async () => {
+    const { db, state } = fakeDb();
+    const { service } = fakeService({
+      db,
+      now: () => Date.now() + (2 * 60 * 60 * 1000),
+    });
+    service.git.getCommitChecks.mockResolvedValue({ state: 'none', checks: [] });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('timeout');
+    expect(result.errorCode).toBe('VERIFY_NO_CHECKS');
+    expect(state.incident).toMatchObject({ severity: 'medium' });
+    expect(state.incident.reason).toContain('VERIFY_NO_CHECKS');
+  });
+
   it('retries a provider error until the deadline', async () => {
     const { db, state } = fakeDb();
     const { service } = fakeService({ db });
@@ -477,6 +555,51 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(sweep.processed).toBe(1);
     expect(sweep.errors).toBe(0);
     expect(sweep.verifications[0].status).toBe('passed');
+  });
+
+  it('isolates a per-row sweep failure', async () => {
+    const { db } = fakeDb({
+      verification: verificationRow(),
+      dueIds: ['a', 'b'],
+      claimErrorFor: 'a',
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const sweep = await service.sweep({ projectId: PROJECT_ID });
+
+    expect(sweep.errors).toBe(1);
+    expect(sweep.processed).toBe(1);
+    expect(sweep.verifications[0].status).toBe('passed');
+  });
+
+  it('reconciles a merged row that has no verification row', async () => {
+    const entry = {
+      id: QUEUE_ID,
+      project_id: PROJECT_ID,
+      ticket_id: TICKET_ID,
+      provider: 'github',
+      merge_commit_sha: MERGE_SHA,
+      base_branch: 'main',
+      status: 'merged',
+    };
+    const { db } = fakeDb({ unreconciled: [entry] });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const sweep = await service.sweep({ projectId: PROJECT_ID });
+
+    expect(sweep.reconciled).toBe(1);
+    expect(sweep.verifications[0]).toMatchObject({
+      status: 'passed',
+      mergeCommitSha: MERGE_SHA,
+    });
   });
 
   it('verifies the latest merged queue entry for a ticket', async () => {

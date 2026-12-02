@@ -110,12 +110,18 @@ command or polling a deploy preview remains D13.
   returns `skipped` with a reason and writes no row.
 - **Evaluation:** a real failure or an unknown state fails immediately; a
   pending check, a missing required name or no evidence stays pending until
-  `deadline_at`; a green result passes. A timeout fails with `VERIFY_TIMEOUT`.
+  `deadline_at`; a green result passes. A timeout fails with `VERIFY_TIMEOUT`,
+  or `VERIFY_NO_CHECKS` when no evidence ever arrived.
 - **Incident:** one `merge_incidents` row per verification (unique
-  `verification_id`), severity `high`, with the merge SHA and check evidence.
+  `verification_id`), severity `high` for a failure and `medium` for a timeout,
+  with the merge SHA and check evidence. The terminal status and the incident
+  are written by one statement, so a transient incident failure leaves the row
+  pending for the sweep instead of a terminal row without an incident.
 - **Notification:** the project owner and members with `AGENT_READ` receive a
   `merge_verification_failed` notification, redacted/capped by
-  `NotificationService`.
+  `NotificationService`. Only the run that wins the pending->terminal
+  transition notifies, so concurrent verify/sweep calls produce one fan-out per
+  recipient.
 - **Audit:** a verification outcome is recorded as an `audit.merge` event with
   a `verification` payload and a dedupe key, so a sweep retry cannot duplicate
   it.
@@ -125,6 +131,9 @@ command or polling a deploy preview remains D13.
 
 `MERGE_VERIFY_INTERVAL_SECONDS` (default 300, `0` disables) drives the sweep;
 `MERGE_VERIFY_POLL_SECONDS` (default 15) is the minimum delay between attempts.
+The sweep also reconciles a merged queue row (last 24h, enabled project,
+commit-check provider, merge SHA) that has no verification row, recovering a
+transient failure between `markMerged` and the verification insert.
 
 ## Failure modes and recovery
 
