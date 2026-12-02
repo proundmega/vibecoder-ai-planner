@@ -172,6 +172,25 @@ async function getWebhookInfo(req, res, next) {
   }
 }
 
+async function listWebhookDeliveries(req, res, next) {
+  try {
+    const projectId = req.params.projectId;
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read webhook deliveries'
+    );
+    const result = await GitWebhookService.listDeliveries(
+      projectId,
+      req.params.provider,
+      { limit: req.query.limit, before: req.query.before ?? null }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listRepos(req, res, next) {
   try {
     const projectId = req.params.projectId;
@@ -681,6 +700,7 @@ module.exports = {
   getRepoStatus,
   rotateWebhookSecret,
   getWebhookInfo,
+  listWebhookDeliveries,
   listRepos,
   getRepoForAgent,
   getBaseBranch,

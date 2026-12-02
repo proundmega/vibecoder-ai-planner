@@ -844,4 +844,66 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
       reason: null,
     });
   });
+  test('lists deliveries newest first with a cursor and audit fields only', async () => {
+    await addRepo(ctx, 'github');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+    });
+
+    const opened = JSON.stringify(githubPayload({ action: 'opened' }));
+    await receive(ctx, 'github', opened, githubHeaders(opened, 'gh-list-1'));
+    const synced = JSON.stringify(githubPayload({ action: 'synchronize' }));
+    await receive(ctx, 'github', synced, githubHeaders(synced, 'gh-list-2'));
+
+    const page = await GitWebhookService.listDeliveries(ctx.projectId, 'github', { limit: 1 });
+
+    expect(page.provider).toBe('github');
+    expect(page.hasMore).toBe(true);
+    expect(page.deliveries).toHaveLength(1);
+    expect(page.deliveries[0]).toMatchObject({
+      deliveryId: 'gh-list-2',
+      event: 'pull_request',
+      outcome: 'applied',
+      ticketId: String(ticketId),
+    });
+    expect(page.deliveries[0]).not.toHaveProperty('payloadSha256');
+    expect(JSON.stringify(page)).not.toContain('payload_sha256');
+
+    const next = await GitWebhookService.listDeliveries(ctx.projectId, 'github', {
+      limit: 1,
+      before: page.deliveries[0].id,
+    });
+    expect(next.deliveries.map(row => row.deliveryId)).toEqual(['gh-list-1']);
+    expect(next.hasMore).toBe(false);
+  });
+
+  test('NFR2: scopes the listing to the project and its repository', async () => {
+    const other = await createProject();
+    try {
+      const otherRepo = await addRepo(other, 'github');
+      await global.db.query(
+        `INSERT INTO git_webhook_deliveries
+           (repo_id, project_id, provider, delivery_id, event, outcome, payload_sha256)
+         VALUES ($1, $2, 'github', 'other-1', 'pull_request', 'applied', $3)`,
+        [otherRepo, other.projectId, 'b'.repeat(64)]
+      );
+
+      const repoId = await addRepo(ctx, 'github');
+      await global.db.query(
+        `INSERT INTO git_webhook_deliveries
+           (repo_id, project_id, provider, delivery_id, event, outcome, payload_sha256)
+         VALUES ($1, $2, 'github', 'active-1', 'pull_request', 'applied', $3)`,
+        [repoId, ctx.projectId, 'a'.repeat(64)]
+      );
+
+      const page = await GitWebhookService.listDeliveries(ctx.projectId, 'github', { limit: 10 });
+      const otherPage = await GitWebhookService.listDeliveries(other.projectId, 'github', { limit: 10 });
+
+      expect(page.deliveries.map(row => row.deliveryId)).toEqual(['active-1']);
+      expect(otherPage.deliveries.map(row => row.deliveryId)).toEqual(['other-1']);
+    } finally {
+      await cleanup(other);
+    }
+  });
 });
