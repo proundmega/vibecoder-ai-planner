@@ -51,6 +51,7 @@ function fakeDb({
   unnotified = [],
   notificationExists = false,
   dueIds = null,
+  dueBatches = null,
   claimErrorFor = null,
 } = {}) {
   const state = {
@@ -62,6 +63,7 @@ function fakeDb({
     unnotified,
     notificationExists,
     dueIds,
+    dueBatches,
     claimErrorFor,
   };
   const clone = row => (row ? { ...row } : row);
@@ -217,6 +219,10 @@ function fakeDb({
     }
     if (text.startsWith('SELECT id FROM merge_verifications')) {
       const row = state.verification;
+      if (state.dueBatches) {
+        const batch = state.dueBatches.shift() || [];
+        return { rows: batch.map(id => ({ id })) };
+      }
       if (state.dueIds) return { rows: state.dueIds.map(id => ({ id })) };
       return { rows: row && row.status === 'pending' ? [{ id: row.id }] : [] };
     }
@@ -570,6 +576,55 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(sweep.processed).toBe(1);
     expect(sweep.errors).toBe(0);
     expect(sweep.verifications[0].status).toBe('passed');
+  });
+
+  it('drains bounded full batches per sweep', async () => {
+    const ids = prefix => Array.from({ length: 20 }, (_, index) => ({
+      id: `${prefix}${index}`,
+    })).map(row => row.id);
+    const { db } = fakeDb({
+      dueBatches: [ids('a'), ids('b'), ['c0', 'c1', 'c2', 'c3', 'c4']],
+    });
+    const { service } = fakeService({ db });
+    service.runOne = jest.fn().mockResolvedValue({ status: 'passed' });
+
+    const sweep = await service.sweep({
+      projectId: PROJECT_ID,
+      limit: 20,
+      maxBatches: 5,
+    });
+
+    expect(sweep.processed).toBe(45);
+    expect(sweep.batches).toBe(3);
+    expect(service.runOne).toHaveBeenCalledTimes(45);
+  });
+
+  it('caps the batch count and clamps a non-positive value', async () => {
+    const batch = Array.from({ length: 20 }, (_, index) => `v${index}`);
+    const { db } = fakeDb({
+      dueBatches: Array.from({ length: 25 }, () => batch),
+    });
+    const { service } = fakeService({ db });
+    service.runOne = jest.fn().mockResolvedValue({ status: 'passed' });
+
+    const capped = await service.sweep({
+      projectId: PROJECT_ID,
+      limit: 20,
+      maxBatches: 99,
+    });
+    expect(capped.batches).toBe(20);
+    expect(capped.processed).toBe(400);
+
+    const { db: zeroDb } = fakeDb({ dueBatches: [batch, batch] });
+    const zero = fakeService({ db: zeroDb });
+    zero.service.runOne = jest.fn().mockResolvedValue({ status: 'passed' });
+    const clamped = await zero.service.sweep({
+      projectId: PROJECT_ID,
+      limit: 20,
+      maxBatches: 0,
+    });
+    expect(clamped.batches).toBe(1);
+    expect(clamped.processed).toBe(20);
   });
 
   it('isolates a per-row sweep failure', async () => {
