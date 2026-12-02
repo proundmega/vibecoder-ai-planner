@@ -67,4 +67,5 @@ cd frontend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `6f9b7ec0` | Backend 2685; real PG 274 (1 skipped); frontend 636; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2 pass: a real merge is recorded with the provider SHA and verification starts, a `human_approval` ticket is finalized while `done` is row-only, a moved head/unmerged attempt fails with the right code, a provider read error is retried, expired rows are reclaimed with `SKIP LOCKED` (concurrent reconcilers record once), and a request/process pass reconciles before claiming. No migration, API or auth change. |
+| 2026-12-02 | `6f9b7ec0` (reviewed at `23b072ec`), merged as `a582c558` (#343) | Backend 2685; real PG 274 (1 skipped); frontend 636; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2 pass: a real merge is recorded with the provider SHA and verification starts, a `human_approval` ticket is finalized while `done` is row-only, a moved head/unmerged attempt fails with the right code, a provider read error is retried, expired rows are reclaimed with `SKIP LOCKED` (concurrent reconcilers record once), and a request/process pass reconciles before claiming. No migration, API or auth change. |
+| 2026-12-02 | #346 closeout | `node planning/check-planning.js`; docs only | Moved to `DONE/`, marked done and closed fg-36 D12. No behavior change. |
