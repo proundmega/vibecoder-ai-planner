@@ -149,20 +149,28 @@ async function toggle(): Promise<void> {
   }
 }
 
-async function openItem(item: NotificationItem): Promise<void> {
-  if (!item.read_at) {
-    try {
-      await markNotificationRead(item.id)
-      await refresh()
-    } catch {
-      // A failed mark-read must not block navigation.
-    }
+async function markRead(item: NotificationItem): Promise<void> {
+  if (item.read_at) return
+  try {
+    await markNotificationRead(item.id)
+    await refresh()
+  } catch {
+    // A failed mark-read must not block navigation.
   }
+}
+
+function openItem(item: NotificationItem): void {
+  // Open the review while the click's transient activation is still live.
+  // Awaiting mark-read/refresh first loses that activation and popup blockers
+  // can drop the tab (notably Safari or on a slow network).
   const href = reviewHref(item)
   if (href && typeof window !== 'undefined') {
     window.open(href, '_blank', 'noopener,noreferrer')
   }
   open.value = false
+  if (!item.read_at) {
+    void markRead(item)
+  }
 }
 
 function stopPolling(): void {

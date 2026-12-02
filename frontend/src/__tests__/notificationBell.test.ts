@@ -177,6 +177,41 @@ describe('NotificationBell (fg-55)', () => {
     expect(open).toHaveBeenCalledWith(reviewUrl, '_blank', 'noopener,noreferrer')
   })
 
+  it('opens the review before the deferred mark-read resolves', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const reviewUrl = 'https://git.example.test/team/app/pulls/5'
+    let resolveRead: ((value: unknown) => void) | undefined
+    api.markNotificationRead.mockImplementation(
+      () => new Promise((resolve) => {
+        resolveRead = resolve
+      }),
+    )
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '7',
+        user_id: '9',
+        type: 'git_review',
+        payload: { state: 'changes_requested', reviewUrl },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('.bell-item-button').trigger('click')
+
+    // The click must open the review before the mark-read promise settles;
+    // otherwise the transient activation is gone and a popup blocker may drop
+    // the tab.
+    expect(api.markNotificationRead).toHaveBeenCalledWith('7')
+    expect(open).toHaveBeenCalledWith(reviewUrl, '_blank', 'noopener,noreferrer')
+    if (!resolveRead) throw new Error('mark-read was not deferred')
+    resolveRead({ id: '7' })
+    await flushPromises()
+  })
+
   it.each([
     'javascript:alert(1)',
     'data:text/html,<script>alert(1)</script>',
