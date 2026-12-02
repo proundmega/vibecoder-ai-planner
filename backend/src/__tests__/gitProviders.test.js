@@ -1008,6 +1008,8 @@ describe('GitLab provider', () => {
         headSha: 'a'.repeat(40),
         url: 'https://gitlab.example.com/group/sub/repo/-/merge_requests/7',
         state: 'open',
+        merged: false,
+        mergeCommitSha: null,
         baseBranch: 'main',
         baseSha: 'b'.repeat(40),
         mergeable: true,
@@ -1120,6 +1122,150 @@ describe('GitLab provider', () => {
         expect(result.checks[0].state).toBe(expected);
         expect(result.state).not.toBe('success');
       }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('opens a revert MR from a fresh branch for a merged MR', async () => {
+    const original = global.fetch;
+    const mergeSha = 'c'.repeat(40);
+    const revertSha = 'd'.repeat(40);
+    const review = {
+      iid: 8,
+      source_branch: 'vibecode/ticket-1-a',
+      sha: 'a'.repeat(40),
+      state: 'merged',
+      merge_commit_sha: mergeSha,
+      target_branch: 'main',
+      web_url: 'https://gitlab/mr/8',
+    };
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, review))
+      .mockResolvedValueOnce(response(201, { name: 'branch' }))
+      .mockResolvedValueOnce(response(201, { id: revertSha }))
+      .mockResolvedValueOnce(response(201, {
+        iid: 9,
+        id: 1,
+        state: 'opened',
+        web_url: 'https://gitlab/mr/9',
+      }));
+    try {
+      const result = await provider().revertReview(
+        { repoUrl: 'group/sub/repo' }, 8, {
+          expectedMergeCommitSha: mergeSha,
+        });
+
+      expect(result).toMatchObject({
+        reverted: true,
+        number: 9,
+        url: 'https://gitlab/mr/9',
+        mergeCommitSha: mergeSha,
+        revertCommitSha: revertSha,
+        branch: `vibecode/revert-8-${mergeSha.slice(0, 7)}`,
+      });
+      const branchCall = global.fetch.mock.calls[1];
+      expect(branchCall[0]).toContain('/repository/branches');
+      expect(JSON.parse(branchCall[1].body)).toEqual({
+        branch: `vibecode/revert-8-${mergeSha.slice(0, 7)}`,
+        ref: 'main',
+      });
+      const revertCall = global.fetch.mock.calls[2];
+      expect(revertCall[0]).toContain(
+        `/repository/commits/${mergeSha}/revert`);
+      const mrCall = global.fetch.mock.calls[3];
+      expect(JSON.parse(mrCall[1].body)).toMatchObject({
+        source_branch: `vibecode/revert-8-${mergeSha.slice(0, 7)}`,
+        target_branch: 'main',
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('reverts a squash-merged MR using the squash commit', async () => {
+    const original = global.fetch;
+    const squashSha = 'e'.repeat(40);
+    const review = {
+      iid: 8,
+      source_branch: 'vibecode/ticket-1-a',
+      sha: 'a'.repeat(40),
+      state: 'merged',
+      merge_commit_sha: null,
+      squash_commit_sha: squashSha,
+      target_branch: 'main',
+      web_url: 'https://gitlab/mr/8',
+    };
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, review))
+      .mockResolvedValueOnce(response(201, { name: 'branch' }))
+      .mockResolvedValueOnce(response(201, { id: squashSha }))
+      .mockResolvedValueOnce(response(201, {
+        iid: 9,
+        id: 1,
+        state: 'opened',
+        web_url: 'https://gitlab/mr/9',
+      }));
+    try {
+      const result = await provider().revertReview(
+        { repoUrl: 'group/sub/repo' }, 8, {
+          expectedMergeCommitSha: squashSha,
+        });
+
+      expect(result).toMatchObject({
+        reverted: true,
+        number: 9,
+        mergeCommitSha: squashSha,
+        branch: `vibecode/revert-8-${squashSha.slice(0, 7)}`,
+      });
+      expect(global.fetch.mock.calls[2][0]).toContain(
+        `/repository/commits/${squashSha}/revert`);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('refuses to revert an unmerged MR', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, {
+      iid: 8,
+      source_branch: 'vibecode/ticket-1-a',
+      sha: 'a'.repeat(40),
+      state: 'opened',
+      merge_commit_sha: 'c'.repeat(40),
+      target_branch: 'main',
+    }));
+    try {
+      await expect(provider().revertReview(
+        { repoUrl: 'group/sub/repo' }, 8))
+        .rejects.toMatchObject({ statusCode: 409 });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('cleans up the revert branch when the revert conflicts', async () => {
+    const original = global.fetch;
+    const mergeSha = 'c'.repeat(40);
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, {
+        iid: 8,
+        source_branch: 'vibecode/ticket-1-a',
+        sha: 'a'.repeat(40),
+        state: 'merged',
+        merge_commit_sha: mergeSha,
+        target_branch: 'main',
+      }))
+      .mockResolvedValueOnce(response(201, { name: 'branch' }))
+      .mockResolvedValueOnce(response(409, { message: 'conflict' }))
+      .mockResolvedValueOnce(response(204, {}));
+    try {
+      await expect(provider().revertReview(
+        { repoUrl: 'group/sub/repo' }, 8))
+        .rejects.toMatchObject({ statusCode: 409 });
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+      expect(global.fetch.mock.calls[3][1].method).toBe('DELETE');
     } finally {
       global.fetch = original;
     }

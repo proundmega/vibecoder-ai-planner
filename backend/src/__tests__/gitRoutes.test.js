@@ -65,6 +65,9 @@ jest.mock('../services/PostMergeVerificationService', () => ({
   verifyForTicket: jest.fn(),
   sweep: jest.fn(),
 }));
+jest.mock('../services/PostMergeRollbackService', () => ({
+  rollback: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -80,6 +83,7 @@ const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
 const PostMergeVerificationService = require('../services/PostMergeVerificationService');
+const PostMergeRollbackService = require('../services/PostMergeRollbackService');
 const {
   ReviewUpdateError, ConflictError, MergeBlockedError,
 } = require('../errors/HttpError');
@@ -143,6 +147,10 @@ describe('Generic Git routes', () => {
       processed: 0,
       errors: 0,
       verifications: [],
+    });
+    PostMergeRollbackService.rollback.mockResolvedValue({
+      rollbackRequested: true,
+      incident: { id: '11111111-1111-4111-8111-111111111111' },
     });
   });
 
@@ -844,6 +852,50 @@ describe('Generic Git routes', () => {
         provider: 'github',
         actorId: 'user-1',
       });
+  });
+
+  it('opens a rollback for the owner', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/rollback')
+      .send({
+        incidentId: '11111111-1111-4111-8111-111111111111',
+        expectedMergeCommitSha: 'c'.repeat(40),
+        reason: 'bad merge',
+      }));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ rollbackRequested: true });
+    expect(PostMergeRollbackService.rollback).toHaveBeenCalledWith(1, '42', {
+      incidentId: '11111111-1111-4111-8111-111111111111',
+      expectedMergeCommitSha: 'c'.repeat(40),
+      reason: 'bad merge',
+      actorId: 'user-1',
+    });
+  });
+
+  it('rejects an agent or non-owner rollback request', async () => {
+    const agent = await request(app)
+      .post('/api/v1/git/42/review/rollback')
+      .set('X-API-Key', 'test-agent-key')
+      .send({});
+    expect([401, 403]).toContain(agent.statusCode);
+    expect(PostMergeRollbackService.rollback).not.toHaveBeenCalled();
+
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+    const other = await auth(request(app)
+      .post('/api/v1/git/42/review/rollback')
+      .send({}));
+    expect(other.statusCode).toBe(403);
+    expect(PostMergeRollbackService.rollback).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed rollback incident id', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/rollback')
+      .send({ incidentId: 'not-a-uuid' }));
+
+    expect(res.statusCode).toBe(400);
+    expect(PostMergeRollbackService.rollback).not.toHaveBeenCalled();
   });
 
   it('rejects an agent or non-owner verification request', async () => {

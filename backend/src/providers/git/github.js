@@ -171,6 +171,11 @@ class GitHubGitProvider {
     return this.provider.mergeReview(projectRepo, reviewNumber, options);
   }
 
+  async revertReview(projectRepo, reviewNumber, options) {
+    if (typeof this.provider.revertReview !== 'function') return null;
+    return this.provider.revertReview(projectRepo, reviewNumber, options);
+  }
+
   async getReviewDiff(projectRepo, reviewNumber) {
     return this.provider.getPRDiff(projectRepo, reviewNumber);
   }

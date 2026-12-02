@@ -79,6 +79,7 @@ describe('GitHubProvider review head', () => {
       mergeableState: 'clean',
       merged: null,
       mergeCommitSha: null,
+      nodeId: null,
     });
     expect(get).toHaveBeenCalledWith({
       owner: 'owner',

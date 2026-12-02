@@ -391,6 +391,89 @@ describe('GitHub review merge (fg-36c1)', () => {
     });
   });
 
+  it('opens a revert PR for a merged review and pins the merge commit', async () => {
+    const octokit = octokitFor({
+      pull: {
+        merged: true,
+        merge_commit_sha: MERGED,
+        node_id: 'PR_node_7',
+      },
+    });
+    octokit.graphql = jest.fn().mockResolvedValue({
+      revertPullRequest: {
+        revertPullRequest: {
+          number: 9,
+          url: 'https://github.com/acme/gtd/pull/9',
+          state: 'OPEN',
+          headRefOid: 'd'.repeat(40),
+        },
+      },
+    });
+    const provider = providerWith(octokit);
+
+    const result = await provider.revertReview(REPO, 7, {
+      expectedMergeCommitSha: MERGED,
+    });
+
+    expect(result).toMatchObject({
+      reverted: true,
+      url: 'https://github.com/acme/gtd/pull/9',
+      number: 9,
+      mergeCommitSha: MERGED,
+      revertCommitSha: 'd'.repeat(40),
+      state: 'OPEN',
+    });
+    expect(octokit.graphql).toHaveBeenCalledWith(
+      expect.stringContaining('revertPullRequest'),
+      { pullRequestId: 'PR_node_7' });
+  });
+
+  it('refuses to revert an unmerged review', async () => {
+    const octokit = octokitFor({ pull: { merged: false } });
+    const provider = providerWith(octokit);
+
+    await expect(provider.revertReview(REPO, 7))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(octokit.graphql || jest.fn()).not.toHaveBeenCalled();
+  });
+
+  it('refuses a moved merge commit before the revert mutation', async () => {
+    const octokit = octokitFor({
+      pull: { merged: true, merge_commit_sha: MERGED, node_id: 'PR_node_7' },
+    });
+    octokit.graphql = jest.fn();
+    const provider = providerWith(octokit);
+
+    await expect(provider.revertReview(REPO, 7, {
+      expectedMergeCommitSha: 'd'.repeat(40),
+    })).rejects.toMatchObject({ statusCode: 409 });
+    expect(octokit.graphql).not.toHaveBeenCalled();
+  });
+
+  it('maps a refused revert to a conflict', async () => {
+    const octokit = octokitFor({
+      pull: { merged: true, merge_commit_sha: MERGED, node_id: 'PR_node_7' },
+    });
+    octokit.graphql = jest.fn().mockRejectedValue(
+      Object.assign(new Error('could not revert'), { status: 422 }));
+    const provider = providerWith(octokit);
+
+    await expect(provider.revertReview(REPO, 7))
+      .rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('keeps a revert 5xx retryable', async () => {
+    const octokit = octokitFor({
+      pull: { merged: true, merge_commit_sha: MERGED, node_id: 'PR_node_7' },
+    });
+    octokit.graphql = jest.fn().mockRejectedValue(
+      Object.assign(new Error('server error'), { status: 503 }));
+    const provider = providerWith(octokit);
+
+    await expect(provider.revertReview(REPO, 7))
+      .rejects.toMatchObject({ statusCode: 502, details: { retryable: true } });
+  });
+
   it('reports the merge evidence on the review request', async () => {
     const provider = providerWith(octokitFor({
       pull: { merged: true, merge_commit_sha: MERGED, state: 'closed' },

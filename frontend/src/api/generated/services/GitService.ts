@@ -721,6 +721,42 @@ export class GitService {
         });
     }
     /**
+     * Open a revert PR/MR for a merged review
+     * fg-36d2: rolls back a merged change without rewriting history. GitHub opens a revert pull request; GitLab creates a `vibecode/revert-*` branch, reverts the merge commit and opens a merge request. The merge commit is pinned from the incident, the incident is claimed once, the ticket moves back to `in_progress`, the rollback is audited and the project audience is notified. A fresh concurrent request returns `inProgress`; a stale claim is retried after 15 minutes. Human owner/super-admin only.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Rollback request (or the already-requested incident)
+     * @throws ApiError
+     */
+    public static postGitReviewRollback(
+        ticketId: NumericId,
+        requestBody?: {
+            incidentId?: string;
+            /**
+             * Pinned merge commit
+             */
+            expectedMergeCommitSha?: string;
+            reason?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/rollback',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `The incident has no merge commit`,
+                403: `Only the project owner or a super admin can roll back a merge`,
+                404: `No merge incident to roll back`,
+                409: `Closed incident, moved merge commit or an unsupported provider`,
+            },
+        });
+    }
+    /**
      * Read the ticket review diff
      * @returns any Review files
      * @throws ApiError

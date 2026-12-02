@@ -1,8 +1,10 @@
 const {
   ValidationError,
+  ConflictError,
   MergeBlockedError,
   MergeHeadMovedError,
   MergeError,
+  ReviewUpdateError,
 } = require('../../errors/HttpError');
 const {
   getCapabilities, webhookHeader, verifySharedSecret,
@@ -308,6 +310,22 @@ function aggregateStates(checks) {
   return 'success';
 }
 
+function classifyGitlabRevert(status, text) {
+  const message = String(text || '').trim() || 'not revertible';
+  if (status == null) {
+    return new ReviewUpdateError(
+      `GitLab could not revert the merge: ${message}`,
+      { retryable: true });
+  }
+  if (status === 400 || status === 409 || status === 422) {
+    return new ConflictError(
+      `GitLab could not revert the merge: ${message}`);
+  }
+  return new ReviewUpdateError(
+    `GitLab could not revert the merge (HTTP ${status}): ${message}`,
+    { retryable: status === 429 || status >= 500, providerStatus: status });
+}
+
 function mergeErrorText(status, text) {
   let message = text;
   try {
@@ -577,11 +595,140 @@ class GitLabGitProvider {
       headSha: data.sha,
       url: data.web_url,
       state: reviewState(data.state),
+      merged: data.state === 'merged',
+      // A squash merge stores the merged commit in `squash_commit_sha`; mirror
+      // the merge path so the revert can pin the commit that actually landed.
+      mergeCommitSha: data.merge_commit_sha || data.squash_commit_sha || null,
       baseBranch: data.target_branch || null,
       baseSha: data.diff_refs?.base_sha || null,
       mergeable: data.has_conflicts == null ? null : !data.has_conflicts,
       mergeableState: data.detailed_merge_status || data.merge_status || null,
     };
+  }
+
+  /**
+   * fg-36d2 (FR9): open a revert MR for a merged merge request. GitLab's
+   * revert API commits to a target branch, so the revert is created on a
+   * fresh `vibecode/revert-*` branch and merged through a normal MR; the base
+   * branch is never rewritten or pushed directly.
+   */
+  async revertReview(projectRepo, reviewNumber, {
+    expectedMergeCommitSha = null,
+  } = {}) {
+    const review = await this.getReviewRequest(projectRepo, reviewNumber);
+    if (!review || review.state !== 'merged') {
+      throw new ConflictError('GitLab can only revert a merged merge request');
+    }
+    const mergeCommitSha = review.mergeCommitSha;
+    if (!mergeCommitSha) {
+      throw new ValidationError('GitLab did not return the merge commit SHA');
+    }
+    if (expectedMergeCommitSha
+        && String(expectedMergeCommitSha).toLowerCase()
+          !== String(mergeCommitSha).toLowerCase()) {
+      throw new ConflictError(
+        'The merge commit moved; refresh the incident and retry',
+        { expectedMergeCommitSha, mergeCommitSha });
+    }
+
+    const baseBranch = review.baseBranch || this._baseBranch(projectRepo);
+    const branch = `vibecode/revert-${reviewNumber}-${mergeCommitSha.slice(0, 7)}`;
+    const projectId = this._projectId(projectRepo);
+    let createdBranch = false;
+    try {
+      const branchResponse = await this.request(
+        'POST',
+        `/projects/${projectId}/repository/branches`,
+        { body: { branch, ref: baseBranch } }
+      );
+      if (branchResponse.response.ok) {
+        createdBranch = true;
+      } else if (![400, 409].includes(branchResponse.response.status)) {
+        throw classifyGitlabRevert(branchResponse.response.status, branchResponse.text);
+      } else {
+        const existing = await this._findReview(projectRepo, branch);
+        if (existing) {
+          return {
+            reverted: true,
+            url: existing.url,
+            number: existing.number,
+            mergeCommitSha,
+            revertCommitSha: null,
+            branch,
+            idempotent: true,
+          };
+        }
+        throw classifyGitlabRevert(
+          branchResponse.response.status, branchResponse.text);
+      }
+
+      const revertResponse = await this.request(
+        'POST',
+        `/projects/${projectId}/repository/commits/`
+          + `${encodeURIComponent(mergeCommitSha)}/revert`,
+        { body: { branch } }
+      );
+      if (!revertResponse.response.ok) {
+        throw classifyGitlabRevert(
+          revertResponse.response.status, revertResponse.text);
+      }
+      const revertCommit = JSON.parse(revertResponse.text);
+
+      const mrResponse = await this.request(
+        'POST',
+        `/projects/${projectId}/merge_requests`,
+        {
+          body: {
+            source_branch: branch,
+            target_branch: baseBranch,
+            title: `Revert merge request !${reviewNumber}`,
+            description: `Reverts the merge of !${reviewNumber} `
+              + `(${mergeCommitSha}).`,
+          },
+        }
+      );
+      if (!mrResponse.response.ok) {
+        if ([400, 409].includes(mrResponse.response.status)
+            && /already exists/i.test(mrResponse.text)) {
+          const existing = await this._findReview(projectRepo, branch);
+          if (existing) {
+            return {
+              reverted: true,
+              url: existing.url,
+              number: existing.number,
+              mergeCommitSha,
+              revertCommitSha: revertCommit.id || null,
+              branch,
+              idempotent: true,
+            };
+          }
+        }
+        throw classifyGitlabRevert(
+          mrResponse.response.status, mrResponse.text);
+      }
+      const mergeRequest = this._formatReview(JSON.parse(mrResponse.text));
+      return {
+        reverted: true,
+        url: mergeRequest.url,
+        number: mergeRequest.number,
+        mergeCommitSha,
+        revertCommitSha: revertCommit.id || null,
+        branch,
+      };
+    } catch (error) {
+      if (createdBranch) {
+        try {
+          await this.deleteBranch(projectRepo, branch);
+        } catch {
+          // Leave the branch for inspection if cleanup fails.
+        }
+      }
+      if (error instanceof ConflictError
+          || error instanceof ValidationError) {
+        throw error;
+      }
+      throw classifyGitlabRevert(null, error && error.message);
+    }
   }
 
   /**

@@ -80,6 +80,8 @@ function labelFor(item: NotificationItem): string {
       return 'Harness budget exceeded'
     case 'merge_verification_failed':
       return 'Post-merge verification failed'
+    case 'merge_rollback_requested':
+      return 'Merge rollback requested'
     case 'git_review':
       return gitReviewLabel(item.payload?.state)
     default:
@@ -97,6 +99,7 @@ function previewFor(item: NotificationItem): string {
     if (parts.length > 0) return parts.join(' · ')
   }
   return payload.preview
+    || payload.rollbackUrl
     || payload.reason
     || payload.error
     || payload.prUrl

@@ -140,6 +140,37 @@ an incident whose notification was lost. It processes at most `limit`
 (default 20) pending rows per interval; at a 300s interval against a 900s
 deadline that is a scale limit (D15).
 
+### Rollback (fg-36d2)
+
+- **Trigger:** `POST /git/:ticketId/review/rollback` from an open/acknowledged
+  incident (or a specific `incidentId`). Human owner/super-admin only; the
+  incident's merge commit is pinned and an `expectedMergeCommitSha` mismatch is
+  a 409.
+- **Claim:** one request moves `open`/`acknowledged` -> `rollback_requested`
+  and refreshes `rollback_requested_at`. A fresh concurrent request returns
+  `inProgress`; a claim older than 15 minutes can be retried, and the retry
+  refreshes the lease so a second concurrent retry also returns `inProgress`;
+  an incident with a recorded `rollback_url` returns `alreadyRequested`.
+  `rolled_back`/`closed` incidents are terminal; a closed incident returns 409
+  even when no `incidentId` is sent, because the latest incident is selected
+  without a status filter.
+- **Provider:** GitHub opens a revert pull request through the GraphQL
+  `revertPullRequest` mutation and records its head as `rollback_commit_sha`;
+  GitLab creates a `vibecode/revert-*` branch, reverts the merge commit on that
+  branch and opens a merge request, falling back to `squash_commit_sha` for a
+  squash merge. The base branch is never pushed directly and history is never
+  rewritten. Forgejo/Gitea have no revert API and fail closed.
+- **Ticket:** `done -> in_progress` (human actor), `pr_state='reverted'`. A
+  failed transition is a warning; the revert PR/MR and incident evidence stay.
+- **Audit/notification:** one deduped `audit.rollback` event
+  (`rollback:<incidentId>`) and one `merge_rollback_requested` notification per
+  project recipient with the revert URL. Both are best-effort after the
+  incident records the revert; a failure is returned as a `warning` and the
+  revert evidence stays.
+- **Completion:** the incident remains `rollback_requested` until the revert
+  merges; D16 adds the webhook/reconciler that marks `rolled_back` and closes
+  it. The revert itself still goes through the normal review/merge gate.
+
 ## Failure modes and recovery
 
 | Failure mode | Trigger | Detection | Mitigation/test | Operator action |
@@ -151,12 +182,21 @@ deadline that is a scale limit (D15).
 | Provider error storms | 5xx/network on commit checks | Attempts/error recorded; retry until deadline | Provider-error test | Check provider status; the error expires at the deadline |
 | Verification fails the merge request | Verification throws after a confirmed merge | Queue catches it and keeps the merge | Queue test (`merge` stays merged) | Inspect the verification row/log |
 | Cross-project read/write | A caller guesses a ticket id | Route resolves the ticket's project first | Route auth tests | None |
+| Revert opens for the wrong merge | Incident points at a different merge or the PR was retargeted | `expectedMergeCommitSha`/incident SHA mismatch | 409 before the claim; integration test | Refresh the incident; re-verify the merge |
+| Two reverts for one incident | Concurrent rollback requests, including retries after the lease | The claim refreshes `rollback_requested_at`; a fresh claim returns `inProgress` | Real-PG concurrency and stale+concurrent tests | None |
+| Crashed after the claim | No revert URL yet | Claim age > 15 minutes | Stale claim can be retried and refreshes the lease | Call rollback again |
+| Audit/notification lost | The audit or notification write fails after the revert opened | Caught and returned as `warning`; the incident keeps the revert URL | Warning-path test | Retry the audit/notification from the incident |
+| Crashed after the provider call | Revert PR/branch exists but the incident has no URL | Stale claim + opportunistic MR lookup / provider conflict | Retry returns the existing MR or a conflict; D16 reconciles the merge | Inspect the revert branch/PR and close or retry |
+| Revert PR never merges | Normal review gate blocks it | Incident stays `rollback_requested` | D16 reconciler | Resolve/merge the revert PR/MR |
+| Provider lacks revert | Forgejo/Gitea | `supportsRevert` false | 409 `revert_unsupported`; incident restored to open | Revert manually |
+| Ticket cannot reopen | Dependencies/readiness or phase changed | Phase transition error | Warning; rollback evidence is kept | Resolve and reopen manually |
 
 ## Security considerations
 
 - **Authorization:** verification reads allow the project owner/super-admin or
-  a granted ticket node; starting a pass and the sweep are human
-  owner/super-admin only, matching the merge route.
+  a granted ticket node; starting a pass, the sweep and a rollback are human
+  owner/super-admin only, matching the merge route. The incident is resolved
+  through the ticket's project, never trusted from the body.
 - **Input validation:** commit SHA is validated by the provider; the project
   is resolved from the ticket, never trusted from the body; `limit` is bounded.
 - **Data exposure:** the incident/verification payload contains check names,
@@ -265,6 +305,11 @@ CREATE TABLE merge_incidents (
     CHECK (severity IN ('critical','high','medium','low')),
   checks JSONB,
   rollback_url TEXT,               -- fg-36d2
+  rollback_commit_sha TEXT,
+  rollback_requested_at TIMESTAMPTZ,
+  rolled_back_at TIMESTAMPTZ,
+  rollback_error TEXT,
+  notified_at TIMESTAMPTZ,
   opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   closed_at TIMESTAMPTZ
@@ -272,7 +317,7 @@ CREATE TABLE merge_incidents (
 
 -- One incident per verification; one verification per merge queue row.
 CREATE UNIQUE INDEX uq_merge_incidents_verification
-  ON merge_incidents (verification_id) WHERE verification_id IS NOT NULL;
+  ON merge_incidents (verification_id);
 CREATE INDEX idx_merge_verifications_due
   ON merge_verifications (status, next_check_at) WHERE status = 'pending';
 CREATE INDEX idx_merge_verifications_ticket
@@ -312,7 +357,8 @@ Per-project settings are exposed by `PUT /projects/:id`: `mergeMethod`
 - post-merge verification passes/fails/times out, opens one incident, notifies and audits;
 - a pending check is retried by the sweep and does not fail early;
 - a verification error never fails the merge queue row;
-- rollback/revert (fg-36d2);
+- a rollback opens one revert PR/MR, reopens the ticket, audits and notifies, and refuses a second revert;
+- a provider failure restores the incident to open; a stale claim can be retried;
 - audit completeness.
 
 ## Rollout

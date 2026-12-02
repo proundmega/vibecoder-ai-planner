@@ -21,6 +21,7 @@ const TYPES = Object.freeze([
   'budget_exceeded',
   'git_review',
   'merge_verification_failed',
+  'merge_rollback_requested',
 ]);
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -161,6 +162,53 @@ class NotificationService {
             mergeCommitSha: verification.merge_commit_sha,
             errorCode: verification.error_code || null,
             reason: preview(verification.error),
+          },
+        }));
+      }
+      if (ownTransaction) await tx.query('COMMIT');
+      return rows;
+    } catch (error) {
+      if (ownTransaction) await tx.query('ROLLBACK');
+      throw error;
+    } finally {
+      if (ownTransaction) tx.release();
+    }
+  }
+
+  /**
+   * fg-36d2: notify the project audience that a revert PR/MR was opened for
+   * a merged ticket. The payload carries the rollback URL and the incident id
+   * so the bell can link to both.
+   */
+  async createForMergeRollback(incident, rollback = {}, {
+    recipients = null,
+    client = null,
+  } = {}) {
+    if (!incident || !incident.id) {
+      throw new ValidationError('incident is required');
+    }
+    const tx = client || (await pool.connect());
+    const ownTransaction = !client;
+    try {
+      if (ownTransaction) await tx.query('BEGIN');
+      const users = recipients
+        || await this.recipientsForProject(incident.project_id, { client: tx });
+      const rows = [];
+      for (const userId of users) {
+        rows.push(await insertOne(tx, {
+          userId,
+          projectId: incident.project_id,
+          ticketId: incident.ticket_id,
+          runId: null,
+          questionId: null,
+          type: 'merge_rollback_requested',
+          payload: {
+            incidentId: incident.id,
+            provider: incident.provider,
+            mergeCommitSha: incident.merge_commit_sha,
+            rollbackUrl: rollback.url || null,
+            rollbackNumber: rollback.number == null ? null : rollback.number,
+            reason: preview(incident.reason),
           },
         }));
       }

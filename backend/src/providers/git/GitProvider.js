@@ -26,6 +26,7 @@ function capabilities(id, label, options = {}) {
     checks = false,
     merge = false,
     commitChecks = false,
+    revert = false,
     mergeMethods = ['merge'],
   } = options;
   return Object.freeze({
@@ -49,6 +50,8 @@ function capabilities(id, label, options = {}) {
     // fg-36d1: the provider can report checks for an arbitrary commit, which
     // post-merge verification uses.
     supportsCommitChecks: commitChecks,
+    // fg-36d2: the provider can open a revert PR/MR for a merged review.
+    supportsRevert: revert,
     mergeMethods: Object.freeze([...mergeMethods]),
   });
 }
@@ -61,6 +64,7 @@ const PROVIDERS = Object.freeze({
     checks: true,
     merge: true,
     commitChecks: true,
+    revert: true,
     mergeMethods: ['merge', 'squash', 'rebase'],
   }),
   forgejo: capabilities('forgejo', 'Forgejo', { requiresBase: true, authModes: ['pat', 'project_token'] }),
@@ -72,6 +76,7 @@ const PROVIDERS = Object.freeze({
     checks: true,
     merge: true,
     commitChecks: true,
+    revert: true,
     // GitLab has no rebase merge method; use a merge commit or squash.
     mergeMethods: ['merge', 'squash'],
   }),

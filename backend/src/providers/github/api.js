@@ -210,6 +210,27 @@ class GitHubAPI {
     });
   }
 
+  /**
+   * fg-36d2: create a GitHub revert pull request without rewriting history.
+   * The GraphQL mutation takes the PR node id and returns the revert PR.
+   */
+  async revertPullRequest(owner, repo, pullRequestNodeId) {
+    return this.retryWithBackoff(async () => {
+      const data = await this.octokit.graphql(
+        `mutation ($pullRequestId: ID!) {
+           revertPullRequest(input: { pullRequestId: $pullRequestId }) {
+             revertPullRequest { number url state headRefOid }
+           }
+         }`,
+        { pullRequestId: pullRequestNodeId }
+      );
+      const revert = data && data.revertPullRequest
+        && data.revertPullRequest.revertPullRequest;
+      if (!revert) throw new Error('GitHub did not return a revert pull request');
+      return revert;
+    });
+  }
+
   async listPRFiles(owner, repo, prNumber) {
     return this.retryWithBackoff(async () => {
       const { data } = await this.octokit.pulls.listFiles({

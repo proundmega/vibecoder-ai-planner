@@ -8,6 +8,7 @@ const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
 const PostMergeVerificationService = require('../services/PostMergeVerificationService');
+const PostMergeRollbackService = require('../services/PostMergeRollbackService');
 const GitWebhookService = require('../services/GitWebhookService');
 const {
   mergeQueueQuerySchema,
@@ -552,6 +553,33 @@ async function verifyReview(req, res, next) {
   }
 }
 
+async function rollbackReview(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can roll back a merge');
+    }
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can roll back a merge'
+    );
+    const result = await PostMergeRollbackService.rollback(
+      projectId,
+      req.params.ticketId,
+      {
+        incidentId: req.body?.incidentId,
+        expectedMergeCommitSha: req.body?.expectedMergeCommitSha,
+        reason: req.body?.reason,
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function processMergeVerifications(req, res, next) {
   try {
     if (req.agent) {
@@ -675,4 +703,5 @@ module.exports = {
   getReviewVerification,
   verifyReview,
   processMergeVerifications,
+  rollbackReview,
 };
