@@ -1,7 +1,7 @@
 ---
 id: "fg-36"
 title: "Merge Lifecycle and Conflict Handling"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Agent"
