@@ -65,6 +65,7 @@ function settings(overrides = {}) {
 function fakeService({
   mergeability = {},
   merge = {},
+  git = {},
   verification = {},
   db = { pool, transaction },
 } = {}) {
@@ -73,6 +74,10 @@ function fakeService({
     merge: {
       merge: jest.fn(),
       ...merge,
+    },
+    git: {
+      getReviewRequestByNumber: jest.fn(),
+      ...git,
     },
     verification: {
       start: jest.fn().mockResolvedValue({ status: 'skipped', reason: 'disabled' }),
@@ -88,8 +93,16 @@ function mockPool({
   active = null,
   inserted = null,
   updated = null,
+  staleRows = [],
+  ticketPhase = 'human_approval',
 } = {}) {
   pool.query.mockImplementation(async (sql) => {
+    if (sql.includes('WITH stale AS')) {
+      return { rows: staleRows };
+    }
+    if (sql.includes('SELECT phase FROM tickets')) {
+      return { rows: ticketPhase ? [{ phase: ticketPhase }] : [] };
+    }
     if (sql.includes('SELECT merge_method')) {
       return { rows: [projectSettings] };
     }
@@ -115,7 +128,6 @@ function mockPool({
 }
 
 function mockClaim({
-  stale = [],
   busy = null,
   next = null,
   claimed = null,
@@ -123,9 +135,6 @@ function mockClaim({
   const client = {
     query: jest.fn(async (sql) => {
       if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
-      if (sql.includes('updated_at < NOW()')) {
-        return { rows: stale.map((id) => ({ id })) };
-      }
       if (sql.includes('SELECT id FROM merge_queue') && sql.includes("status = 'merging'")) {
         return { rows: busy ? [busy] : [] };
       }
@@ -226,13 +235,13 @@ describe('MergeQueueService (fg-36c)', () => {
   });
 
   describe('claimNext', () => {
-    it('returns busy while another entry is merging, with expired entries failed', async () => {
+    it('returns busy while another entry is merging', async () => {
       const service = fakeService();
-      const client = mockClaim({ stale: ['stale-id'], busy: { id: 'busy-id' } });
+      const client = mockClaim({ busy: { id: 'busy-id' } });
 
       const result = await service.claimNext(1);
 
-      expect(result).toMatchObject({ row: null, reason: 'busy', stale: ['stale-id'] });
+      expect(result).toMatchObject({ row: null, reason: 'busy', stale: [] });
       expect(client.query).toHaveBeenCalledWith(
         expect.stringContaining('pg_advisory_xact_lock'), [1]);
     });
@@ -256,6 +265,191 @@ describe('MergeQueueService (fg-36c)', () => {
         row: null,
         reason: 'empty',
       });
+    });
+  });
+
+  describe('reconcileStale', () => {
+    function staleRow(overrides = {}) {
+      return entryRow({ status: 'merging', ...overrides });
+    }
+
+    function mergedReview(overrides = {}) {
+      return {
+        reviewNumber: 7,
+        provider: 'github',
+        state: 'merged',
+        merged: true,
+        headSha: HEAD,
+        mergeCommitSha: OTHER,
+        baseSha: OTHER,
+        baseBranch: 'main',
+        ...overrides,
+      };
+    }
+
+    it('records a merged attempt and finalizes an awaiting-approval ticket', async () => {
+      const mergeResult = {
+        mergeCommitSha: OTHER,
+        checks: { required: true, state: 'success', names: [] },
+      };
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+        merge: { merge: jest.fn().mockResolvedValue(mergeResult) },
+        verification: {
+          start: jest.fn().mockResolvedValue({ status: 'pending' }),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+        ticketPhase: 'human_approval',
+      });
+
+      const result = await service.reconcileStale({ projectId: 1 });
+
+      expect(result).toMatchObject({
+        processed: 1,
+        merged: 1,
+        failed: 0,
+        errors: 0,
+      });
+      expect(service.git.getReviewRequestByNumber).toHaveBeenCalledWith(
+        1, 7, { provider: 'github' });
+      expect(service.merge.merge).toHaveBeenCalledWith(1, 42, {
+        method: 'squash',
+        expectedHeadSha: HEAD,
+        provider: 'github',
+        actorId: null,
+        requireChecks: true,
+        requiredChecks: [],
+      });
+      expect(service.verification.start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mergeQueueId: entryRow().id,
+          mergeCommitSha: OTHER,
+        }));
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('WITH stale AS'),
+        [900, 5, 1]);
+    });
+
+    it('records a merged attempt without merging an already-done ticket', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+        ticketPhase: 'done',
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({ processed: 1, merged: 1 });
+      expect(service.merge.merge).not.toHaveBeenCalled();
+      expect(service.verification.start).toHaveBeenCalled();
+    });
+
+    it('records the merge and warns when the ticket is not awaiting approval', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+        ticketPhase: 'review',
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({ processed: 1, merged: 1 });
+      expect(result.entries[0].warning).toContain('not finalized');
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('fails an expired attempt that the provider confirms was not merged', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(
+            mergedReview({ state: 'open', merged: false })),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'failed', error_code: 'MERGE_TIMEOUT' }),
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({
+        processed: 1,
+        merged: 0,
+        failed: 1,
+        errors: 0,
+      });
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"),
+        expect.arrayContaining([entryRow().id, 'MERGE_TIMEOUT']));
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('fails an expired attempt whose head moved', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(
+            mergedReview({ headSha: OTHER })),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'failed', error_code: 'MERGE_HEAD_MOVED' }),
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({ processed: 1, failed: 1 });
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"),
+        expect.arrayContaining([entryRow().id, 'MERGE_HEAD_MOVED']));
+      expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('leaves the row for a later sweep when the provider cannot be read', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockRejectedValue(
+            new Error('provider unavailable')),
+        },
+      });
+      mockPool({ staleRows: [staleRow()] });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({
+        processed: 1,
+        merged: 0,
+        failed: 0,
+        errors: 1,
+      });
+      expect(result.entries[0].error).toContain('provider unavailable');
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"), expect.anything());
+    });
+
+    it('does nothing when no attempt is expired', async () => {
+      const service = fakeService();
+      mockPool({ staleRows: [] });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({ processed: 0, merged: 0, failed: 0 });
+      expect(service.git.getReviewRequestByNumber).not.toHaveBeenCalled();
     });
   });
 

@@ -53,6 +53,7 @@ function serviceWith({
     mergeCommitSha: OTHER,
     checks: { required: true, state: 'success', names: [] },
   },
+  git = {},
 } = {}) {
   const mergeability = {
     check: jest.fn(),
@@ -67,9 +68,18 @@ function serviceWith({
     start: jest.fn().mockResolvedValue({ status: 'skipped', reason: 'disabled' }),
   };
   return {
-    service: new MergeQueueService({ mergeability, merge, verification }),
+    service: new MergeQueueService({
+      mergeability,
+      merge,
+      git: {
+        getReviewRequestByNumber: jest.fn(),
+        ...git,
+      },
+      verification,
+    }),
     mergeability,
     merge,
+    verification,
   };
 }
 
@@ -215,8 +225,8 @@ describe('MergeQueueService integration (fg-36c)', () => {
       [fixture.projectId, second.rows[0].id, OTHER]
     )).rejects.toMatchObject({ code: '23505' });
 
-    // Age the active row past the lease: the next claim fails it and claims the
-    // queued row.
+    // Age the active row past the lease: reconciliation confirms it was not
+    // merged, fails it, and the next claim takes the queued row.
     await global.db.query(
       `UPDATE merge_queue SET updated_at = NOW() - INTERVAL '1 hour'
         WHERE ticket_id = $1 AND status = 'merging'`,
@@ -229,11 +239,111 @@ describe('MergeQueueService integration (fg-36c)', () => {
       [fixture.projectId, second.rows[0].id, OTHER]
     );
 
-    const { service } = serviceWith({ reviews: [review({ headSha: OTHER })] });
-    const claim = await service.claimNext(fixture.projectId);
+    const { service } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue({
+          reviewNumber: 7,
+          provider: 'github',
+          state: 'open',
+          merged: false,
+          headSha: HEAD,
+          baseBranch: 'main',
+          baseSha: OTHER,
+        }),
+      },
+    });
 
+    await expect(service.reconcileStale({ projectId: fixture.projectId }))
+      .resolves.toMatchObject({ processed: 1, merged: 0, failed: 1 });
+    const staleRow = await global.db.query(
+      'SELECT status, error_code FROM merge_queue WHERE ticket_id = $1',
+      [fixture.ticketId]
+    );
+    expect(staleRow.rows[0]).toMatchObject({
+      status: 'failed',
+      error_code: 'MERGE_TIMEOUT',
+    });
+
+    const claim = await service.claimNext(fixture.projectId);
     expect(claim.reason).toBeNull();
-    expect(claim.stale).toHaveLength(1);
+    expect(claim.stale).toEqual([]);
     expect(claim.row.ticket_id).toBe(second.rows[0].id);
+  });
+
+  it('records a merged attempt the crashed process did not record', async () => {
+    await global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method,
+          status, updated_at)
+       VALUES ($1, $2, 7, 'github', $3, 'squash', 'merging',
+               NOW() - INTERVAL '1 hour')`,
+      [fixture.projectId, fixture.ticketId, HEAD]
+    );
+    const { service, merge, verification } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue({
+          reviewNumber: 7,
+          provider: 'github',
+          state: 'merged',
+          merged: true,
+          headSha: HEAD,
+          mergeCommitSha: OTHER,
+          baseBranch: 'main',
+          baseSha: OTHER,
+        }),
+      },
+    });
+
+    const result = await service.reconcileStale({ projectId: fixture.projectId });
+
+    expect(result).toMatchObject({ processed: 1, merged: 1, errors: 0 });
+    expect(result.entries[0].warning).toContain('not finalized');
+    expect(merge.merge).not.toHaveBeenCalled();
+    expect(verification.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mergeQueueId: result.entries[0].entry.id,
+        mergeCommitSha: OTHER,
+      }));
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows[0]).toMatchObject({
+      status: 'merged',
+      merge_commit_sha: OTHER,
+    });
+    expect(rows[0].merged_at).not.toBeNull();
+  });
+
+  it('does not reconcile the same expired row twice concurrently', async () => {
+    await global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method,
+          status, updated_at)
+       VALUES ($1, $2, 7, 'github', $3, 'squash', 'merging',
+               NOW() - INTERVAL '1 hour')`,
+      [fixture.projectId, fixture.ticketId, HEAD]
+    );
+    const { service, verification } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue({
+          reviewNumber: 7,
+          provider: 'github',
+          state: 'merged',
+          merged: true,
+          headSha: HEAD,
+          mergeCommitSha: OTHER,
+          baseBranch: 'main',
+          baseSha: OTHER,
+        }),
+      },
+    });
+
+    const results = await Promise.all([
+      service.reconcileStale({ projectId: fixture.projectId }),
+      service.reconcileStale({ projectId: fixture.projectId }),
+    ]);
+
+    expect(results[0].merged + results[1].merged).toBe(1);
+    expect(verification.start).toHaveBeenCalledTimes(1);
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows[0].status).toBe('merged');
   });
 });
