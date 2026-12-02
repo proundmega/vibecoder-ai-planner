@@ -629,6 +629,49 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(state.incident.notified_at).toBeTruthy();
   });
 
+  it('keeps retrying when the audit side effect fails', async () => {
+    const incident = {
+      id: 'i1',
+      project_id: PROJECT_ID,
+      ticket_id: TICKET_ID,
+      merge_queue_id: QUEUE_ID,
+      verification_id: 'v1',
+      provider: 'github',
+      merge_commit_sha: MERGE_SHA,
+      status: 'open',
+      reason: 'VERIFY_FAILED',
+      severity: 'high',
+      checks: null,
+      rollback_url: null,
+      notified_at: null,
+      opened_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      closed_at: null,
+    };
+    const { db, state } = fakeDb({
+      incident,
+      unnotified: [{
+        ...incident,
+        v_status: 'failed',
+        v_error_code: 'VERIFY_FAILED',
+        v_error: 'failed',
+        v_attempts: 1,
+        v_checks: null,
+      }],
+    });
+    const { service } = fakeService({
+      db,
+      audit: { recordMerge: jest.fn().mockRejectedValue(new Error('audit down')) },
+    });
+
+    const recovered = await service.reconcileIncidents({ projectId: PROJECT_ID });
+
+    expect(recovered).toEqual({ notified: 0, errors: 1 });
+    expect(service.notifications.createForMergeVerification)
+      .not.toHaveBeenCalled();
+    expect(state.incident.notified_at).toBeNull();
+  });
+
   it('does not re-notify an incident that already has a notification', async () => {
     const incident = {
       id: 'i1',

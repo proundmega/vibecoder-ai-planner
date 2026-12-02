@@ -524,12 +524,16 @@ class PostMergeVerificationService {
       return mapRow(finalRow);
     }
 
-    await this.recordAudit(finalRow, status, incident, actorId);
+    const audited = await this.recordAudit(
+      finalRow, status, incident, actorId);
     // incident_id is set only when this statement inserted the incident; a
     // pre-existing incident was already notified by its creator.
     if (finalRow.incident_id) {
       const notified = await this.notify(finalRow, incident);
-      if (notified && incident) {
+      // Mark only when both side effects succeeded. A crash or a failure
+      // leaves notified_at NULL so the sweep retries the audit (deduped) and
+      // the notification (guarded by an existing row).
+      if (audited && notified && incident) {
         const marked = await this.markIncidentNotified(incident.id);
         if (marked) incident.notified_at = marked.notified_at;
       }
@@ -567,9 +571,11 @@ class PostMergeVerificationService {
           incidentId: incident ? incident.id : null,
         },
       });
+      return true;
     } catch (error) {
       this.log.warn(
         `Post-merge verification audit failed for ${row.id}: ${error.message}`);
+      return false;
     }
   }
 
@@ -633,8 +639,12 @@ class PostMergeVerificationService {
         checks: incident.v_checks,
       };
       try {
-        await this.recordAudit(
+        const audited = await this.recordAudit(
           verification, verification.status, incident, null);
+        if (!audited) {
+          errors += 1;
+          continue;
+        }
         const existing = await this.db.pool.query(
           `SELECT 1 FROM notifications
             WHERE type = 'merge_verification_failed'
