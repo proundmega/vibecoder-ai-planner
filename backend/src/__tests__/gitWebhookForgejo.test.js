@@ -127,12 +127,15 @@ describe('Forgejo/Gitea webhook contract', () => {
       'x-forgejo-event': 'pull_request_review',
       'x-forgejo-event-type': 'pull_request_review_rejected',
     };
-    expect(forgejoProvider.normalizeWebhookEvent(reviewHeaders, reviewPayload()))
+    const review = reviewPayload();
+    review.review.content = 'needs work';
+    expect(forgejoProvider.normalizeWebhookEvent(reviewHeaders, review))
       .toMatchObject({
         state: 'review',
         reviewDecision: 'changes_requested',
         reviewedSha: 'reviewed-sha',
         headSha: 'head-sha',
+        reviewBody: 'needs work',
       });
   });
 

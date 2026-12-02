@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const gitProviders = require('../providers/git');
 const { decrypt } = require('../utils/crypto');
+const { redactText } = require('../utils/harnessRedaction');
 const { AppError, ConflictError } = require('../errors/HttpError');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
@@ -13,6 +14,7 @@ const DISABLED = new Set(['false', '0', 'no', 'off']);
 const TERMINAL_STATES = new Set(['open', 'draft', 'merged', 'closed']);
 const DEFAULT_RECEIVED_STALE_SECONDS = 300;
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+const MAX_REVIEW_FEEDBACK = 4000;
 
 function parseEnabled(value, nodeEnv) {
   if (value === undefined || value === null || String(value).trim() === '') {
@@ -88,6 +90,36 @@ function firstText(...values) {
 function roundValue(value) {
   const round = value == null ? 0 : Number(value);
   return Number.isInteger(round) && round >= 0 ? round : 0;
+}
+
+/**
+ * The fixer prompt must contain the review context, not just "a review
+ * happened". Keep the provider body only after redaction and a size bound; the
+ * review URL/number is always included so a truncated body can be opened.
+ */
+function handoffConflictReason(error) {
+  const message = String((error && error.message) || '');
+  if (/active fix request/i.test(message)) return 'fix_request_exists';
+  if (/ticket (?:must|phase must) be in review/i.test(message)) {
+    return 'ticket_not_in_review';
+  }
+  return 'review_base_moved';
+}
+
+function reviewFeedback(providerId, event, reviewUrl, reviewNumber) {
+  const parts = [`${providerId} review requested changes`];
+  if (reviewUrl) parts.push(`Review: ${reviewUrl}`);
+  else if (reviewNumber != null) parts.push(`Review #${reviewNumber}`);
+  const body = typeof event.reviewBody === 'string' ? event.reviewBody.trim() : '';
+  const safe = body ? redactText(body).trim() : '';
+  if (safe) {
+    parts.push(`Findings:\n${safe.length > MAX_REVIEW_FEEDBACK
+      ? `${safe.slice(0, MAX_REVIEW_FEEDBACK)}…`
+      : safe}`);
+  } else {
+    parts.push('No review body was provided; open the review for details.');
+  }
+  return parts.join('\n\n');
 }
 
 /** Path part of an http(s), ssh://, git:// or scp-like Git URL. */
@@ -614,22 +646,6 @@ class GitWebhookService {
     const reviewNumber = event.number ?? null;
     const reviewUrl = event.url || ticket.pr_url || null;
 
-    // The fg-32 transition only applies to a ticket still in review. Check the
-    // cached row first, then re-check under the lock below.
-    if (ticket.status !== 'review' || ticket.phase !== 'review') {
-      return this._ignoreHandoff({
-        repo, row, ticket, event, eventAt, providerId,
-        reason: 'ticket_not_in_review',
-      });
-    }
-
-    const resolution = await this._resolveHandoff(ticketId, ticket, event);
-    if (resolution.reason) {
-      return this._ignoreHandoff({
-        repo, row, ticket, event, eventAt, providerId, reason: resolution.reason,
-      });
-    }
-
     let client;
     try {
       client = await pool.connect();
@@ -680,7 +696,7 @@ class GitWebhookService {
         result = await FixRequestService.createOrEnsureWithClient(
           client,
           ticketId,
-          { feedback: `${providerId} review requested changes` },
+          { feedback: reviewFeedback(providerId, event, reviewUrl, reviewNumber) },
           {
             branchResolution: lockedResolution.branchResolution,
             actorId: null,
@@ -696,7 +712,7 @@ class GitWebhookService {
         if (error instanceof ConflictError) {
           return this._ignoreHandoffInTransaction(client, {
             repo, row, ticket: locked, event, eventAt, providerId,
-            reason: 'review_base_moved',
+            reason: handoffConflictReason(error),
           });
         }
         throw error;
@@ -763,6 +779,16 @@ class GitWebhookService {
     } catch {
       throw failed('Webhook review lookup failed');
     }
+    const eventSha = firstText(event.reviewedSha);
+    if (eventSha && !SHA_RE.test(eventSha)) return { reason: 'missing_review_head' };
+    const latestSha = latest.rows[0]
+      ? firstText(latest.rows[0].reviewed_sha)
+      : firstText(ticket.reviewed_sha);
+    if (eventSha && latestSha && eventSha.toLowerCase() !== latestSha.toLowerCase()) {
+      // A newer review round or base is already recorded. Do not dispatch a
+      // fix against the stale commit the webhook names.
+      return { reason: 'review_base_moved' };
+    }
     if (latest.rows[0]) {
       cachedSha = firstText(latest.rows[0].reviewed_sha, cachedSha);
       round = roundValue(latest.rows[0].round);
@@ -783,41 +809,6 @@ class GitWebhookService {
         round,
       },
     };
-  }
-
-  async _ignoreHandoff({
-    repo, row, ticket, event, eventAt, providerId, reason,
-  }) {
-    let client;
-    try {
-      client = await pool.connect();
-    } catch {
-      throw failed('Webhook delivery could not be applied');
-    }
-    try {
-      await client.query('BEGIN');
-      return await this._ignoreHandoffInTransaction(client, {
-        repo, row, ticket, event, eventAt, providerId, reason,
-      });
-    } catch {
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Keep the received row for stale recovery.
-      }
-      try {
-        await this._finish(row.id, 'failed', {
-          errorCode: 'processing_error',
-          eventAt,
-          reviewNumber: event.number ?? null,
-        });
-      } catch {
-        // Keep the received row for stale recovery.
-      }
-      throw failed('Webhook delivery could not be applied');
-    } finally {
-      if (client) client.release();
-    }
   }
 
   async _ignoreHandoffInTransaction(client, {

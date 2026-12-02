@@ -276,6 +276,7 @@ function reviewPayload({
   number = 42,
   submittedAt = '2026-12-01T10:00:00Z',
   url = `https://github.com/${GITHUB_REPO}/pull/${number}`,
+  body = 'Please add input validation to the login form.',
 } = {}) {
   return {
     action: 'submitted',
@@ -283,6 +284,7 @@ function reviewPayload({
     review: {
       state,
       commit_id: commitId,
+      body,
       submitted_at: submittedAt,
     },
     pull_request: {
@@ -523,6 +525,10 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
       reviewed_sha: commitId,
     });
     expect(requests[0].feedback).toContain('review requested changes');
+    expect(requests[0].feedback).toContain('Please add input validation to the login form.');
+    expect(requests[0].feedback).toContain(
+      `https://github.com/${GITHUB_REPO}/pull/42`
+    );
     expect(await readDeliveries(ctx, 'gh-review')).toMatchObject({
       outcome: 'applied',
       error_code: null,
@@ -541,6 +547,31 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
       action: 'submitted',
       reason: null,
     });
+  });
+
+  test('starts an automatic-project fix from a changes-requested review', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'auto');
+    const commitId = 'b'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: commitId,
+    });
+    const body = JSON.stringify(reviewPayload({ commitId }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-auto', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: String(ticketId),
+      fixRequestCreated: true,
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(1);
+    expect((await readTicket(ticketId)).status).toBe('in_progress');
   });
 
   test('notifies and ignores a changes-requested review when the fix loop is off', async () => {

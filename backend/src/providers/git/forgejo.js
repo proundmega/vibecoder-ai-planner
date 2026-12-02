@@ -649,6 +649,10 @@ class ForgejoGitProvider {
       // Forgejo/Gitea expose the reviewed commit at the top level; review.commit_id
       // is a different field and must never be used here.
       reviewedSha: payload.commit_id || null,
+      reviewBody: typeof review.content === 'string' && review.content.trim() !== ''
+        ? review.content
+        : (typeof review.body === 'string' && review.body.trim() !== ''
+          ? review.body : null),
       state: 'review',
       reviewDecision: decision,
     };

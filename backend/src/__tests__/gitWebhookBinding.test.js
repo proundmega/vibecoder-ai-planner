@@ -79,13 +79,17 @@ function pullBody({
   });
 }
 
-function reviewBody(decision = 'changes_requested') {
+function reviewBody(decision = 'changes_requested', {
+  commitId = 'b'.repeat(40),
+  body = 'Please add input validation.\nUse the existing helper.',
+} = {}) {
   return JSON.stringify({
     action: 'submitted',
     repository: { full_name: 'acme/widgets' },
     review: {
       state: decision,
-      commit_id: 'b'.repeat(40),
+      commit_id: commitId,
+      body,
       submitted_at: '2026-12-01T12:00:00Z',
     },
     pull_request: {
@@ -371,6 +375,8 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(client).toBeTruthy();
     expect(ticketId).toBe(42);
     expect(input.feedback).toContain('review requested changes');
+    expect(input.feedback).toContain('Please add input validation.');
+    expect(input.feedback).toContain('https://github.com/acme/widgets/pull/42');
     expect(options.actorId).toBeNull();
     expect(options.branchResolution).toEqual({
       branch: 'feat/login',
@@ -390,6 +396,67 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     // The webhook does not write pr_state on the handoff path; the fix service
     // owns status/phase/review_state.
     expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('redacts and bounds the review body in the fix feedback', async () => {
+    makeDb();
+    const secret = `ghp_${'a'.repeat(30)}`;
+    const body = reviewBody('changes_requested', {
+      body: `Please fix this.\n${secret}\n${'x'.repeat(5000)}`,
+    });
+
+    await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    const input = FixRequestService.createOrEnsureWithClient.mock.calls[0][2];
+    expect(input.feedback).not.toContain(secret);
+    expect(input.feedback).toContain('[REDACTED]');
+    expect(input.feedback.length).toBeLessThan(5000);
+  });
+
+  it('verifies the review commit against the latest completed attempt', async () => {
+    makeDb({
+      latestAttempt: { reviewed_sha: 'd'.repeat(40), round: 1 },
+    });
+    const body = reviewBody('changes_requested', {
+      commitId: 'b'.repeat(40),
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_base_moved',
+    });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'review_base_moved' }),
+      { client: expect.anything() }
+    );
+  });
+
+  it('classifies an active-request conflict distinctly from a moved base', async () => {
+    makeDb();
+    FixRequestService.createOrEnsureWithClient.mockRejectedValue(
+      new ConflictError('An active fix request already exists for this ticket')
+    );
+    const body = reviewBody('changes_requested');
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'fix_request_exists',
+    });
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'fix_request_exists' }),
+      { client: expect.anything() }
+    );
   });
 
   it('notifies and ignores a changes-requested handoff when the fix loop is off', async () => {

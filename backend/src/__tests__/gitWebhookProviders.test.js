@@ -96,13 +96,19 @@ describe('GitHub webhook contract', () => {
     const payload = {
       ...githubPayload(),
       action: 'submitted',
-      review: { state: 'changes_requested', commit_id: 'old-sha', submitted_at: '2026-11-30T09:00:00Z' },
+      review: {
+        state: 'changes_requested',
+        commit_id: 'old-sha',
+        body: 'Add validation to the login form.',
+        submitted_at: '2026-11-30T09:00:00Z',
+      },
     };
     expect(provider.normalizeWebhookEvent(reviewHeaders, payload)).toMatchObject({
       state: 'review',
       reviewDecision: 'changes_requested',
       reviewedSha: 'old-sha',
       headSha: 'head-sha',
+      reviewBody: 'Add validation to the login form.',
     });
     expect(provider.normalizeWebhookEvent(reviewHeaders, {
       ...payload, review: { state: 'commented', commit_id: 'x' },
