@@ -45,6 +45,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-61 | `DONE/fg-61-forgejo-file-content` | Merged (#290) | Forgejo/Gitea contents read for repo-profile detection with ref default and safe path encoding | fg-57 |
 | fg-62 | `DONE/fg-62-git-permission-ui` | Merged (#294) | Owner/super-admin Git settings gate with an explicit notice for other users | fg-57 |
 | fg-63 | `DONE/fg-63-webhook-review-state` | Merged (#333) | Signed provider webhooks for review/merge state with per-repo secrets, idempotent deliveries, transactional `pr_state`, a policy-gated fix handoff and `git_review` notifications; D14 adds the bell label/preview/link and D9 records the live Forgejo 9.0.3 handoff smoke; D1–D8 remain deferred | fg-57, fg-32 |
+| fg-64 | `fg-64-merge-revert-confirmation` | In review (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it | fg-36, fg-63 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

@@ -199,8 +199,11 @@ if (process.env.NODE_ENV !== 'test') {
 
   // fg-36d1: retry pending post-merge verifications. The merge itself runs the
   // first pass; this sweep handles base CI that was still starting.
-  // MERGE_VERIFY_INTERVAL_SECONDS=0 disables it.
+  // fg-64: the same tick reconciles active rollback incidents with the revert
+  // PR/MR, so a merged revert closes the incident and a closed one can retry.
+  // MERGE_VERIFY_INTERVAL_SECONDS=0 disables both.
   const PostMergeVerificationService = require('./services/PostMergeVerificationService');
+  const PostMergeRollbackService = require('./services/PostMergeRollbackService');
   const mergeVerifySeconds = Number(
     process.env.MERGE_VERIFY_INTERVAL_SECONDS === undefined
       ? 300
@@ -209,6 +212,9 @@ if (process.env.NODE_ENV !== 'test') {
   const mergeVerifyTick = () => {
     PostMergeVerificationService.sweep().catch(err => {
       logger.error('Post-merge verification sweep failed:', err.message);
+    });
+    PostMergeRollbackService.reconcile().catch(err => {
+      logger.error('Post-merge rollback reconciliation failed:', err.message);
     });
   };
   const mergeVerifyInterval = mergeVerifySeconds > 0

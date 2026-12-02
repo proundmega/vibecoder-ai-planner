@@ -1397,3 +1397,46 @@ describe('GitProjectService', () => {
     });
   });
 });
+
+describe('GitProjectService.getReviewRequestByNumber (fg-64)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('reads any project review by number', async () => {
+    const provider = {
+      getReviewRequest: jest.fn().mockResolvedValue({
+        number: 9,
+        state: 'merged',
+        merged: true,
+        branch: 'revert-9-feat-ticket',
+        headSha: 'e'.repeat(40),
+        url: 'https://github.com/acme/gtd/pull/9',
+      }),
+    };
+    jest.spyOn(GitProjectService, 'getRepo').mockResolvedValue({
+      provider: 'github',
+      repoUrl: 'https://github.com/acme/gtd',
+      providerBaseUrl: null,
+    });
+    jest.spyOn(GitProjectService, '_createProvider').mockResolvedValue(provider);
+
+    const review = await GitProjectService.getReviewRequestByNumber(
+      1, 9, { provider: 'github' });
+
+    expect(review).toMatchObject({
+      number: 9,
+      state: 'merged',
+      merged: true,
+      provider: 'github',
+      url: 'https://github.com/acme/gtd/pull/9',
+    });
+    expect(provider.getReviewRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'github' }), 9);
+  });
+
+  it('rejects an invalid review number', async () => {
+    await expect(GitProjectService.getReviewRequestByNumber(1, 'nope'))
+      .rejects.toThrow('Invalid review number');
+  });
+});
