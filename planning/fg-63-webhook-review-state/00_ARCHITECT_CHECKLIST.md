@@ -43,7 +43,7 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
 | Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; B2c `42cc0ced`, review fix `4a35f8b0`; C `1245cad2`, review fix `81428c13`, new-round fix `1338948e`, round-fallback test `feaae0e2`; D9 next | ☐ |
-| Verification results | `03` → Results (C post-#329: 193/2606 unit; full integration 29 suites/249 tests, 1 skipped; frontend 626; contract 39; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (C post-#326: 194/2646 unit; full integration 30 suites/260 tests, 1 skipped; frontend 627; contract 39; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
