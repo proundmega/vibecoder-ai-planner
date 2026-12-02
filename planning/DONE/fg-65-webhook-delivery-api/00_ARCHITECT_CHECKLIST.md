@@ -1,13 +1,13 @@
 ---
 id: "fg-65"
 title: "Webhook Delivery Audit API"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: 337
+pr: 345
 branch: "feat/fg-65-webhook-delivery-api"
 depends_on: ["fg-63"]
 ---
@@ -52,15 +52,15 @@ the owner-only listing API and, in a later slice, the UI that consumes it.
 - [x] `fg-63` D2 now points at this suite for the viewer
 - [x] Code lanes are split under 8 files / 400 lines each (`03` → Lane accounting)
 - [x] Review policy applies: independent reviewer, evidence-backed findings, blocking-only fix rounds
-- [ ] Status evidence below matches the intended status (plan merges with this PR)
+- [x] Status evidence below matches the final status
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #337 — plan and implementation merge together | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` → Results (combined A+B: 196/2702 unit; integration 31 suites/276 tests) | ☑ |
+| Plan merged | #337 (plan merged with slices A+B) | ☑ |
+| Implementation merged | `60707a2b` (#337, A+B) and `386bae87` (#345, slices C1–C3, with #347/#348 merged into the stack) | ☑ |
+| Verification results | `03` → Results (A+B 196/2702 unit, integration 31/276; slice C frontend 72/665, contract 42) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -71,8 +71,8 @@ Every deliberate omission and follow-up lives here exactly once.
 | D1 | Retention/pruning and delivery metrics; the table still grows unbounded | fg-63 D8 | Observability | fg-66 | done (fg-66 #339) |
 | D2 | Filter by outcome/event/ticket and a live tail of new deliveries | self | UX | follow-up | open |
 | D3 | A `(repo_id, id DESC)` index only if real volume makes the sort visible | self | Performance | follow-up | open |
-| D4 | UI slice (FR4): card list, load-more cursor, hand-written client and the contract row; it also depends on `fg-64` (#334) for the card | self | UX | this suite | done (C2/C3, pending merge) |
-| D5 | The 200 response schema and typed client are in place (C1); C2 adds the hand-written client, validator and contract row; C3 renders the card list. | self | Developer experience | slice C | done (C1–C3, pending merge) |
+| D4 | UI slice (FR4): card list, load-more cursor, hand-written client and the contract row; it also depends on `fg-64` (#334) for the card | self | UX | this suite | done (#345; nits in #351) |
+| D5 | The 200 response schema and typed client are in place (C1); C2 adds the hand-written client, validator and contract row; C3 renders the card list. | self | Developer experience | slice C | done (#345) |
 
 ## Decisions needed from the user
 
