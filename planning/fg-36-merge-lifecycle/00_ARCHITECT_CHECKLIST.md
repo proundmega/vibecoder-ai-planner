@@ -1,13 +1,13 @@
 ---
 id: "fg-36"
 title: "Merge Lifecycle and Conflict Handling"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
 updated: "2026-12-02"
-pr: null
+pr: 326
 branch: "feat/fg-36d1-post-merge-verify"
 depends_on: ["fg-30", "fg-31", "fg-32"]
 ---
