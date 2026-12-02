@@ -14,7 +14,7 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
   (reusing the bounded `idPathParam` cursor check), route unit tests and
   real-DB tests.
 - **Slice C (UI, `00` D4/D5):** the card list on top of `fg-64` (#334), the
-  OpenAPI 200 schema + regenerated client, the hand-written client and the
+  OpenAPI 200 schema (+ regeneration), the hand-written client and the
   contract row.
 
 ## Lane accounting
@@ -23,10 +23,10 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 |---|---|---|---|
 | A | 2 code/test (`GitWebhookService.js`, `gitWebhookDeliveries.test.js`) | 317 | ≤ 8 files / 400 lines |
 | B | 5 (controller, route, validator, route test, integration test) | ~235 | ≤ 8 files / 400 lines |
-| C | card/client/validator/contract + OpenAPI schema/regenerated client (estimated) | ~300 | ≤ 8 files / 400 lines |
+| C | card/client/validator/contract + 200 schema (estimated) | ~250 | ≤ 8 files / 400 lines |
 
-Planning documents are the only exemption. Slice C counts its generated
-artifacts because they change with the schema.
+Planning documents are the only exemption. Slice B counts the regenerated
+spec/client because they change with the route.
 
 ## Per-file changes
 
@@ -35,12 +35,12 @@ artifacts because they change with the schema.
 | `backend/src/services/GitWebhookService.js` | MODIFY | A | `listDeliveries`, `mapDeliveryRow`, `parseDeliveryCursor` (bounded to the `BIGSERIAL` maximum). |
 | `backend/src/__tests__/gitWebhookDeliveries.test.js` | CREATE | A | Active-repo resolution, mapping, pagination, boundary/out-of-range cursor, provider/repo errors. |
 | `backend/src/controllers/gitController.js` | MODIFY | B | `listWebhookDeliveries` handler with the owner gate. |
-| `backend/src/api/git.js` | MODIFY | B | `GET .../webhook/deliveries`, OpenAPI JSDoc and 200 schema ref. |
+| `backend/src/api/git.js` | MODIFY | B | `GET .../webhook/deliveries` and OpenAPI JSDoc (description-only response). |
 | `backend/src/validators/git.js` | MODIFY | B | `webhookDeliveriesSchema`; `before` reuses the bounded `idPathParam` check. |
 | `backend/src/api/openapi-spec.js` | MODIFY | C | `GitWebhookDelivery`/`GitWebhookDeliveryPage` schemas and the 200 response ref. |
 | `backend/src/__tests__/gitWebhookRoutes.test.js` | MODIFY | B | Route status/permission/validation cases incl. the cursor boundary. |
 | `backend/src/__tests__/integration/gitWebhookReceiver.integration.test.js` | MODIFY | B | Real-DB listing, cursor and project scoping. |
-| `backend/src/api/openapi-generated.json`, `frontend/src/api/generated/*` | MODIFY | C | Regenerated spec and typed client. |
+| `backend/src/api/openapi-generated.json`, `frontend/src/api/generated/*` | MODIFY | B | Regenerated spec/client for the live path; C regenerates again after adding the 200 schema. |
 | `frontend/src/api/git.ts`, `validator.ts`, `WebhookSettingsCard.vue` | MODIFY | C | Client types/functions, validator and card list. |
 | `frontend/src/__tests__/webhookSettings.test.ts`, `api-contract.test.ts` | MODIFY | C | Card list/pagination/empty/error and contract rows. |
 | `planning/fg-65-webhook-delivery-api/*` | CREATE | A–C | This suite. |

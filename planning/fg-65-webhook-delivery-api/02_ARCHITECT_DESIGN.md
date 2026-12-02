@@ -60,8 +60,9 @@ Response `data`:
 Errors: 400 invalid provider/limit/before/unsupported webhooks, 403 non-owner,
 404 no active repository, 500 unexpected database failure.
 
-The route/controller and the 200 response schema land in slice B (`00` D5);
-slice A implements the read and its cursor validation.
+The route/controller and the regenerated spec/client land in slice B; the
+200 response schema and the contract row land in slice C (`00` D5). Slice A
+implements the read and its cursor validation.
 
 ## Resolution and query
 
