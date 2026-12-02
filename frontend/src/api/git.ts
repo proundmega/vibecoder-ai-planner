@@ -252,3 +252,81 @@ export function rotateWebhookSecret(
     return { ...info, configured: true, secret: raw.secret }
   })
 }
+
+/** Audit row from the owner-only delivery listing (never the payload). */
+export interface GitWebhookDelivery {
+  id: string
+  deliveryId: string
+  event: string
+  action: string | null
+  outcome: 'received' | 'applied' | 'ignored' | 'failed'
+  ticketId: string | null
+  reviewNumber: number | null
+  errorCode: string | null
+  eventAt: string | null
+  receivedAt: string
+  processedAt: string | null
+}
+
+export interface GitWebhookDeliveryPage {
+  provider: string
+  deliveries: GitWebhookDelivery[]
+  hasMore: boolean
+}
+
+interface RawWebhookDelivery extends Partial<GitWebhookDelivery> {
+  delivery_id?: string
+  ticket_id?: string | null
+  review_number?: number | null
+  error_code?: string | null
+  event_at?: string | null
+  received_at?: string
+  processed_at?: string | null
+}
+
+interface RawWebhookDeliveryPage {
+  provider?: string
+  deliveries?: RawWebhookDelivery[]
+  hasMore?: boolean
+  has_more?: boolean
+}
+
+const DELIVERY_OUTCOMES = new Set(['received', 'applied', 'ignored', 'failed'])
+
+function normalizeDelivery(raw: RawWebhookDelivery): GitWebhookDelivery {
+  const outcome = String(raw.outcome ?? '')
+  return {
+    id: String(raw.id ?? ''),
+    deliveryId: raw.deliveryId ?? raw.delivery_id ?? '',
+    event: raw.event ?? '',
+    action: raw.action ?? null,
+    outcome: (DELIVERY_OUTCOMES.has(outcome) ? outcome : 'failed') as GitWebhookDelivery['outcome'],
+    ticketId: raw.ticketId ?? raw.ticket_id ?? null,
+    reviewNumber: raw.reviewNumber ?? raw.review_number ?? null,
+    errorCode: raw.errorCode ?? raw.error_code ?? null,
+    eventAt: raw.eventAt ?? raw.event_at ?? null,
+    receivedAt: raw.receivedAt ?? raw.received_at ?? '',
+    processedAt: raw.processedAt ?? raw.processed_at ?? null,
+  }
+}
+
+function normalizeDeliveryPage(raw: RawWebhookDeliveryPage | null): GitWebhookDeliveryPage {
+  const rows = Array.isArray(raw?.deliveries) ? raw!.deliveries : []
+  return {
+    provider: raw?.provider || '',
+    deliveries: rows.map(normalizeDelivery),
+    hasMore: raw?.hasMore === true || raw?.has_more === true,
+  }
+}
+
+export function listWebhookDeliveries(
+  projectId: string,
+  provider: string,
+  { limit = 20, before = null }: { limit?: number; before?: string | null } = {},
+): Promise<GitWebhookDeliveryPage> {
+  const query = new URLSearchParams({ limit: String(limit) })
+  if (before) query.set('before', before)
+  return get<RawWebhookDeliveryPage>(
+    `/api/v1/git/${projectId}/repo/${provider}/webhook/deliveries?${query.toString()}`,
+  ).then(normalizeDeliveryPage)
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
   describe('validateApiResponse', () => {
@@ -434,6 +434,41 @@ describe('API Response Contract Tests', () => {
     it('should throw when validation fails', () => {
       const invalidData = { name: 'No ID' };
       expect(() => validateAndExtract(invalidData, validateUser, 'User')).toThrow();
+    });
+  });
+
+  describe('validateGitWebhookDeliveryPage (fg-65)', () => {
+    const page = {
+      provider: 'forgejo',
+      deliveries: [
+        {
+          id: '12',
+          deliveryId: 'delivery-1',
+          event: 'pull_request_review',
+          action: 'submitted',
+          outcome: 'applied',
+          ticketId: '42',
+          reviewNumber: 7,
+          errorCode: null,
+          eventAt: '2026-12-02T10:00:00.000Z',
+          receivedAt: '2026-12-02T10:00:01.120Z',
+          processedAt: null,
+        },
+      ],
+      hasMore: false,
+    };
+
+    it('accepts a delivery page with nullable audit fields', () => {
+      expect(validateGitWebhookDeliveryPage(page)).toEqual([]);
+    });
+
+    it('rejects an unknown outcome and a numeric delivery id', () => {
+      const errors = validateGitWebhookDeliveryPage({
+        ...page,
+        deliveries: [{ ...page.deliveries[0], outcome: 'done', id: 12 }],
+      });
+      expect(errors.join('; ')).toContain('outcome');
+      expect(errors.join('; ')).toContain('id');
     });
   });
 });

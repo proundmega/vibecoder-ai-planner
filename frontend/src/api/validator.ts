@@ -14,6 +14,24 @@ const FORMAT_PATTERNS: Record<string, RegExp> = {
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
 };
 
+const gitWebhookDeliverySchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'int64' },
+    deliveryId: { type: 'string' },
+    event: { type: 'string' },
+    action: { type: 'string', nullable: true },
+    outcome: { type: 'string', enum: ['received', 'applied', 'ignored', 'failed'] },
+    ticketId: { type: 'string', format: 'int64', nullable: true },
+    reviewNumber: { type: 'number', nullable: true },
+    errorCode: { type: 'string', nullable: true },
+    eventAt: { type: 'string', format: 'date-time', nullable: true },
+    receivedAt: { type: 'string', format: 'date-time' },
+    processedAt: { type: 'string', format: 'date-time', nullable: true },
+  },
+  required: ['id', 'deliveryId', 'event', 'outcome', 'receivedAt'],
+};
+
 const schemas: Record<string, SchemaDefinition> = {
   User: {
     type: 'object',
@@ -123,6 +141,16 @@ const schemas: Record<string, SchemaDefinition> = {
     },
     required: ['id', 'user_id', 'type', 'payload'],
   },
+  GitWebhookDelivery: gitWebhookDeliverySchema,
+  GitWebhookDeliveryPage: {
+    type: 'object',
+    properties: {
+      provider: { type: 'string' },
+      deliveries: { type: 'array', items: gitWebhookDeliverySchema },
+      hasMore: { type: 'boolean' },
+    },
+    required: ['provider', 'deliveries', 'hasMore'],
+  },
 };
 
 function validateValue(value: unknown, schema: SchemaDefinition, path: string = 'root'): string[] {
@@ -204,6 +232,10 @@ export function validateQuestion(data: unknown): string[] {
 
 export function validateNotification(data: unknown): string[] {
   return validateValue(data, schemas.Notification);
+}
+
+export function validateGitWebhookDeliveryPage(data: unknown): string[] {
+  return validateValue(data, schemas.GitWebhookDeliveryPage);
 }
 
 export function validateApiResponse(data: unknown): string[] {

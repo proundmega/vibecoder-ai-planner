@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 const api = vi.hoisted(() => ({
   getWebhookInfo: vi.fn(),
   rotateWebhookSecret: vi.fn(),
+  listWebhookDeliveries: vi.fn(),
 }))
 
 vi.mock('@/api/git', () => api)
@@ -55,6 +56,11 @@ describe('WebhookSettingsCard (fg-64)', () => {
     })
     api.getWebhookInfo.mockResolvedValue(notConfigured())
     api.rotateWebhookSecret.mockResolvedValue({ ...configured(), secret: SECRET })
+    api.listWebhookDeliveries.mockResolvedValue({
+      provider: 'forgejo',
+      deliveries: [],
+      hasMore: false,
+    })
   })
 
   afterEach(() => {
@@ -248,5 +254,111 @@ describe('WebhookSettingsCard (fg-64)', () => {
       .some(([, value]) => String(value).includes(SECRET))
     expect(storedSecret).toBe(false)
     expect(wrapper.text()).toContain(SECRET)
+  })
+
+  // FR4
+  it('lists recent deliveries with the outcome and reason', async () => {
+    api.listWebhookDeliveries.mockResolvedValue({
+      provider: 'forgejo',
+      deliveries: [
+        {
+          id: '12',
+          deliveryId: 'delivery-2',
+          event: 'pull_request_review',
+          action: 'submitted',
+          outcome: 'applied',
+          ticketId: '42',
+          reviewNumber: 7,
+          errorCode: null,
+          eventAt: null,
+          receivedAt: '2026-12-02T10:00:01.120Z',
+          processedAt: null,
+        },
+        {
+          id: '11',
+          deliveryId: 'delivery-1',
+          event: 'pull_request',
+          action: 'opened',
+          outcome: 'ignored',
+          ticketId: null,
+          reviewNumber: null,
+          errorCode: 'fix_loop_off',
+          eventAt: null,
+          receivedAt: '2026-12-02T09:00:00.000Z',
+          processedAt: null,
+        },
+      ],
+      hasMore: false,
+    })
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(api.listWebhookDeliveries).toHaveBeenCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: null,
+    })
+    const rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('pull_request_review')
+    expect(rows[0].text()).toContain('applied')
+    expect(rows[0].text()).toContain('ticket 42')
+    expect(rows[0].text()).toContain('review #7')
+    expect(rows[1].get('[data-testid="webhook-delivery-error"]').text()).toBe('fix_loop_off')
+    expect(wrapper.find('[data-testid="webhook-deliveries-more"]').exists()).toBe(false)
+  })
+
+  it('shows an empty state when there are no deliveries', async () => {
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-deliveries-empty"]').text()).toBe('No deliveries yet.')
+  })
+
+  it('loads the next page with the last delivery id', async () => {
+    const first = {
+      id: '12',
+      deliveryId: 'delivery-2',
+      event: 'pull_request',
+      action: 'opened',
+      outcome: 'applied',
+      ticketId: null,
+      reviewNumber: null,
+      errorCode: null,
+      eventAt: null,
+      receivedAt: '2026-12-02T10:00:01.120Z',
+      processedAt: null,
+    }
+    api.listWebhookDeliveries
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: [first], hasMore: true })
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [{ ...first, id: '11', deliveryId: 'delivery-1' }],
+        hasMore: false,
+      })
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-deliveries-more"]').trigger('click')
+    await flushPromises()
+
+    expect(api.listWebhookDeliveries).toHaveBeenLastCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: '12',
+    })
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="webhook-deliveries-more"]').exists()).toBe(false)
+  })
+
+  it('shows a delivery-list error without hiding the webhook state', async () => {
+    api.listWebhookDeliveries.mockRejectedValue(new Error('deliveries unavailable'))
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-deliveries-error"]').text())
+      .toBe('deliveries unavailable')
+    expect(wrapper.get('[data-testid="webhook-url"]').text()).toBe(URL)
   })
 })
