@@ -3,7 +3,7 @@ const { pool } = require('../db');
 const gitProviders = require('../providers/git');
 const { decrypt } = require('../utils/crypto');
 const { redactText } = require('../utils/harnessRedaction');
-const { AppError, ConflictError } = require('../errors/HttpError');
+const { AppError, ConflictError, NotFoundError, ValidationError } = require('../errors/HttpError');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const NotificationService = require('./NotificationService');
@@ -186,7 +186,92 @@ const unsupported = () => new AppError('Webhook provider is not supported', 401,
 const unauthorized = () => new AppError('Webhook is not configured for this repository', 401, 'WEBHOOK_UNAUTHORIZED');
 const failed = message => new AppError(message, 500, 'WEBHOOK_FAILED');
 
+const MAX_DELIVERY_ID = 9223372036854775807n;
+const DELIVERY_ID_RE = /^[1-9]\d{0,18}$/;
+
+/** fg-65: canonical positive bigint cursor, bounded to the BIGSERIAL range. */
+function parseDeliveryCursor(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const cursor = String(value);
+  if (!DELIVERY_ID_RE.test(cursor) || BigInt(cursor) > MAX_DELIVERY_ID) {
+    throw new ValidationError('before must be a positive delivery id');
+  }
+  return cursor;
+}
+
+/** fg-65: audit fields only; the payload hash and body never leave the table. */
+function mapDeliveryRow(row) {
+  return {
+    id: String(row.id),
+    deliveryId: row.delivery_id,
+    event: row.event,
+    action: row.action ?? null,
+    outcome: row.outcome,
+    ticketId: row.ticket_id === null || row.ticket_id === undefined
+      ? null
+      : String(row.ticket_id),
+    reviewNumber: row.review_number ?? null,
+    errorCode: row.error_code ?? null,
+    eventAt: row.event_at ?? null,
+    receivedAt: row.received_at,
+    processedAt: row.processed_at ?? null,
+  };
+}
+
 class GitWebhookService {
+  /**
+   * fg-65: owner-facing delivery audit. Reads the newest rows for the active
+   * repository of one provider; the payload hash and body are never selected.
+   */
+  async listDeliveries(projectId, providerParam, { limit = 20, before = null } = {}) {
+    const providerId = gitProviders.normalizeProviderId(providerParam);
+    const capabilities = gitProviders.getCapabilities(providerId);
+    if (!capabilities.supportsWebhooks) {
+      throw new ValidationError(`Webhooks are not supported for ${providerId}`);
+    }
+
+    const cursor = parseDeliveryCursor(before);
+    const pageSize = Math.min(Math.max(Number(limit) || 20, 1), 100);
+
+    const repo = await pool.query(
+      `SELECT id
+         FROM project_repos
+        WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [projectId, providerId]
+    );
+    const repoRow = repo.rows[0];
+    if (!repoRow) {
+      throw new NotFoundError(`No active ${providerId} repository connected to this project`);
+    }
+
+    const params = [projectId, repoRow.id];
+    let where = 'project_id = $1 AND repo_id = $2';
+    if (cursor !== null) {
+      params.push(cursor);
+      where += ` AND id < $${params.length}::bigint`;
+    }
+    params.push(pageSize + 1);
+
+    const result = await pool.query(
+      `SELECT id, delivery_id, event, action, outcome, ticket_id, review_number,
+              error_code, event_at, received_at, processed_at
+         FROM git_webhook_deliveries
+        WHERE ${where}
+        ORDER BY id DESC
+        LIMIT $${params.length}`,
+      params
+    );
+
+    const deliveries = result.rows.slice(0, pageSize).map(mapDeliveryRow);
+    return {
+      provider: providerId,
+      deliveries,
+      hasMore: result.rows.length > pageSize,
+    };
+  }
+
   /**
    * Phase B2a audit path: verify, parse, normalize and record the delivery.
    * Kept separate from the binding path so the delivery core can be exercised

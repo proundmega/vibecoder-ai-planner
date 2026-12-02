@@ -53,7 +53,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | GitHub App-level (installation) webhook ingestion with the app secret | self | Integration | follow-up | open |
-| D2 | Frontend webhook setup/rotate form and a delivery audit viewer | self | UX | follow-up | open |
+| D2 | Frontend webhook setup/rotate form and a delivery audit viewer | self | UX | fg-64 (form), fg-65 (viewer) | scheduled (fg-64 #334, fg-65 #337) |
 | D3 | Automatic ticket status/phase transition on merge | self | Integration | fg-36 owns the merge lifecycle | open |
 | D4 | Bitbucket Cloud/Server provider and its webhook signature scheme | self | Integration | only if a project needs it | open |
 | D5 | Webhook secret rotation grace window (accept the previous secret briefly) | self | Security | follow-up | open |
