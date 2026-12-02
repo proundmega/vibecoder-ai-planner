@@ -75,7 +75,20 @@ const mergeReviewSchema = Joi.object({
   provider: provider.optional(),
   method: Joi.string().lowercase().valid('squash', 'merge', 'rebase').optional(),
   expectedHeadSha: headSha.optional(),
+  priority: Joi.number().integer().min(-1000).max(1000).optional(),
 });
+
+const mergeQueueQuerySchema = Joi.object({
+  provider: provider.optional(),
+  status: Joi.string().lowercase()
+    .valid('queued', 'merging', 'merged', 'failed', 'cancelled')
+    .optional(),
+  limit: Joi.number().integer().min(1).max(100).optional(),
+}).unknown(true);
+
+const queueIdPathParam = Joi.string()
+  .pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  .messages({ 'string.pattern.base': 'must be a merge queue id' });
 
 // fg-36b2: a repo-relative conflicting path. The report is rendered into a
 // fix request, so it must stay inside the repository and cannot smuggle
@@ -128,6 +141,8 @@ module.exports = {
   reviewRequestSchema,
   updateBranchSchema,
   mergeReviewSchema,
+  mergeQueueQuerySchema,
+  queueIdPathParam,
   conflictReportSchema,
   idPathParam,
   providerPathParam,

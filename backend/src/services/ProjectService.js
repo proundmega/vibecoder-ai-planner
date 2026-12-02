@@ -28,7 +28,22 @@ class ProjectService {
     const baseBranch = typeof requested === 'string' && requested.trim() !== ''
       ? requested.trim()
       : null;
-    return await Project.update(id, data.name, data.description, baseBranch);
+
+    // fg-36c: omitted merge settings keep their current value; a request that
+    // changes any of them sends the complete object so the UPDATE is atomic.
+    const mergeRequested = data.mergeMethod !== undefined
+      || data.mergeRequireChecks !== undefined
+      || data.mergeChecksRequired !== undefined;
+    if (!mergeRequested) {
+      return await Project.update(id, data.name, data.description, baseBranch);
+    }
+    const mergeSettings = {
+      mergeMethod: data.mergeMethod ?? project.mergeMethod,
+      mergeRequireChecks: data.mergeRequireChecks ?? project.mergeRequireChecks,
+      mergeChecksRequired: data.mergeChecksRequired ?? project.mergeChecksRequired,
+    };
+    return await Project.update(
+      id, data.name, data.description, baseBranch, mergeSettings);
   }
 
   async delete(id, userId) {

@@ -5498,6 +5498,132 @@
         }
       }
     },
+    "/git/{projectId}/merge-queue": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "List the project's merge queue",
+        "description": "fg-36c: returns recent entries newest first. `status` filters to one of queued, merging, merged, failed or cancelled. The queue serializes merges per project and records the head SHA, check evidence, method and merge commit.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merge queue entries"
+          },
+          "403": {
+            "description": "Not the project owner or a granted node"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/merge-queue/{queueId}": {
+      "get": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Read one merge queue entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "queueId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merge queue entry"
+          },
+          "404": {
+            "description": "Entry not found"
+          }
+        }
+      }
+    },
+    "/git/{projectId}/merge-queue/process": {
+      "post": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Process the next queued merge",
+        "description": "Claims the oldest queued entry under a per-project advisory lock, re-checks the pinned head SHA and the project check policy, then runs the approval/audit merge gate. Returns `processed=false` when the queue is empty or another merge is active. Human owner/super-admin only, matching POST /review/merge.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Processing result (entry or reason)"
+          },
+          "403": {
+            "description": "Not the project owner or a super admin"
+          }
+        }
+      }
+    },
     "/git/{ticketId}/branch": {
       "post": {
         "tags": [
@@ -5979,7 +6105,7 @@
           "Git"
         ],
         "summary": "Merge an approved review",
-        "description": "Merges the ticket's review request after human approval. The ticket must be in `human_approval`, the review must be open, and its head must equal the approved `reviewed_sha`. Required checks (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked under a per-project merge lock. `method` defaults to `MERGE_METHOD` (`squash`). The merge is audited and the ticket moves to `done`.\n",
+        "description": "Enqueues the ticket's review request and makes one processing pass. The ticket must be in `human_approval`, the review must be open (or already merged, which reconciles it), and its head must equal the approved `reviewed_sha`. The project merge policy (`merge_require_checks`/`merge_checks_required`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked before the provider call. `method` overrides the project `merge_method` (`squash` by default). One merge runs per project at a time; if another entry is active the request returns `202` with the queued entry. The merge is audited and the ticket moves to `done`.\n",
         "parameters": [
           {
             "in": "path",
@@ -6010,6 +6136,12 @@
                   },
                   "provider": {
                     "type": "string"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": -1000,
+                    "maximum": 1000,
+                    "description": "Queue priority; higher is processed first"
                   }
                 }
               }
@@ -6023,7 +6155,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Merge result",
+            "description": "Merge result (or the reconciled terminal queue entry)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6067,6 +6199,37 @@
                         "warning": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "queueEntry": {
+                          "type": "object",
+                          "description": "The merge queue row"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Queued behind the project's active merge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "queued": {
+                          "type": "boolean"
+                        },
+                        "entry": {
+                          "type": "object",
+                          "description": "The queued merge row"
                         }
                       }
                     }

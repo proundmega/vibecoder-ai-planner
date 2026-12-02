@@ -81,6 +81,17 @@ describe('MergeabilityService (fg-36a2)', () => {
     expect(normalized.state).toBe(expected);
   });
 
+  it('reports an already-merged review as merged, not unknown', () => {
+    // GitHub: a closed PR with merged=true. GitLab: state=merged.
+    expect(service.normalize(review({ state: 'closed', merged: true })))
+      .toMatchObject({ state: 'merged', merged: true });
+    expect(service.normalize(review({ provider: 'gitlab', state: 'merged' })))
+      .toMatchObject({ state: 'merged', merged: true });
+    expect(service.normalize(review({
+      state: 'closed', merged: false, mergeableState: 'unknown',
+    }))).toMatchObject({ state: 'unknown', merged: false });
+  });
+
   it('never treats an unrecognized GitLab state as clean', () => {
     expect(service.normalize(review({
       provider: 'gitlab',

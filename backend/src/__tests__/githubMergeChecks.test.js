@@ -83,6 +83,161 @@ describe('GitHub review checks (fg-36c1)', () => {
     }));
   });
 
+  it('keeps the newest duplicate check run and status (review repro)', async () => {
+    const provider = providerWith(octokitFor({
+      checkRuns: [
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'failure',
+          completed_at: '2026-12-01T12:00:00Z',
+        },
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'success',
+          completed_at: '2026-12-01T11:00:00Z',
+        },
+      ],
+      statuses: [
+        { context: 'build', state: 'failure', updated_at: '2026-12-01T12:00:00Z' },
+        { context: 'build', state: 'success', updated_at: '2026-12-01T11:00:00Z' },
+      ],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.total).toBe(1);
+    expect(result.state).toBe('failure');
+    expect(result.checks).toEqual([expect.objectContaining({
+      name: 'build',
+      source: 'check_run',
+      state: 'failure',
+    })]);
+  });
+
+  it('keeps the newest check run when the list is oldest-first', async () => {
+    const provider = providerWith(octokitFor({
+      checkRuns: [
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'success',
+          completed_at: '2026-12-01T11:00:00Z',
+        },
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'failure',
+          completed_at: '2026-12-01T12:00:00Z',
+        },
+      ],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.checks[0].state).toBe('failure');
+  });
+
+  it('keeps the newest status when the list is oldest-first', async () => {
+    const provider = providerWith(octokitFor({
+      statuses: [
+        { context: 'build', state: 'success', updated_at: '2026-12-01T11:00:00Z' },
+        { context: 'build', state: 'failure', updated_at: '2026-12-01T12:00:00Z' },
+      ],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.checks[0].state).toBe('failure');
+  });
+
+  it('lets a check run win over a newer status with the same name', async () => {
+    const provider = providerWith(octokitFor({
+      checkRuns: [{
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        completed_at: '2026-12-01T11:00:00Z',
+      }],
+      statuses: [{
+        context: 'build',
+        state: 'failure',
+        updated_at: '2026-12-01T12:00:00Z',
+      }],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.checks[0]).toMatchObject({
+      state: 'success',
+      source: 'check_run',
+    });
+  });
+
+  it.each([
+    ['completed first', [
+      {
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-12-01T11:00:00Z',
+        completed_at: '2026-12-01T12:05:00Z',
+      },
+      {
+        name: 'build',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-12-01T12:03:00Z',
+        completed_at: null,
+      },
+    ]],
+    ['pending first', [
+      {
+        name: 'build',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-12-01T12:03:00Z',
+        completed_at: null,
+      },
+      {
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        started_at: '2026-12-01T11:00:00Z',
+        completed_at: '2026-12-01T12:05:00Z',
+      },
+    ]],
+  ])('keeps a newer in-progress run over an older completed one (%s)', async (_, checkRuns) => {
+    const provider = providerWith(octokitFor({ checkRuns }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    // The newest attempt started at 12:03 and is still running; the older run
+    // completed at 12:05. Keying on completed_at would hide the pending re-run
+    // behind the older success and let the gate pass.
+    expect(result.total).toBe(1);
+    expect(result.state).toBe('pending');
+    expect(result.checks[0]).toMatchObject({
+      name: 'build',
+      state: 'pending',
+      source: 'check_run',
+    });
+  });
+
+  it('keeps the first duplicate when timestamps are missing', async () => {
+    const provider = providerWith(octokitFor({
+      checkRuns: [
+        { name: 'build', status: 'completed', conclusion: 'success' },
+        { name: 'build', status: 'completed', conclusion: 'failure' },
+      ],
+    }));
+
+    const result = await provider.getReviewChecks(REPO, 7);
+
+    expect(result.checks[0].state).toBe('success');
+  });
+
   it('fails closed on an unknown check conclusion', async () => {
     const provider = providerWith(octokitFor({
       checkRuns: [{ name: 'odd', status: 'completed', conclusion: 'mystery' }],

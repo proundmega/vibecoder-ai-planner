@@ -1056,6 +1056,130 @@ describe('GitLab provider', () => {
     expect(typeof gitlab.updateReviewBranch).toBe('undefined');
   });
 
+  it('reports GitLab checks and merge support', () => {
+    expect(getCapabilities('gitlab')).toMatchObject({
+      supportsChecks: true,
+      supportsMerge: true,
+      mergeMethods: ['merge', 'squash'],
+    });
+  });
+
+  it('maps the GitLab head pipeline to checks, with manual pending', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn().mockResolvedValue(response(200, {
+        iid: 8,
+        sha: 'c'.repeat(40),
+        head_pipeline: { status: 'manual', web_url: 'https://gitlab/p/1' },
+      }));
+      const result = await provider().getReviewChecks(
+        { repoUrl: 'group/sub/repo' }, 8);
+      expect(result).toMatchObject({
+        headSha: 'c'.repeat(40),
+        state: 'pending',
+        total: 1,
+      });
+      expect(result.checks[0]).toMatchObject({
+        name: 'pipeline',
+        state: 'pending',
+        source: 'pipeline',
+      });
+
+      global.fetch = jest.fn().mockResolvedValue(response(200, {
+        iid: 8,
+        sha: 'c'.repeat(40),
+        head_pipeline: { status: 'skipped' },
+      }));
+      const skipped = await provider().getReviewChecks(
+        { repoUrl: 'group/sub/repo' }, 8);
+      expect(skipped.state).toBe('success');
+      expect(skipped.checks[0].state).toBe('success');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('fails closed on an unrecognized or canceling pipeline', async () => {
+    const original = global.fetch;
+    try {
+      const states = {
+        canceling: 'pending',
+        waiting_for_callback: 'pending',
+        some_future_status: 'failure',
+      };
+      for (const [status, expected] of Object.entries(states)) {
+        global.fetch = jest.fn().mockResolvedValue(response(200, {
+          iid: 8,
+          sha: 'c'.repeat(40),
+          head_pipeline: { status },
+        }));
+        const result = await provider().getReviewChecks(
+          { repoUrl: 'group/sub/repo' }, 8);
+        expect(result.checks[0].state).toBe(expected);
+        expect(result.state).not.toBe('success');
+      }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('reports no checks for an MR without a pipeline', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, {
+      iid: 8,
+      sha: 'c'.repeat(40),
+    }));
+    try {
+      await expect(provider().getReviewChecks(
+        { repoUrl: 'group/sub/repo' }, 8)).resolves.toMatchObject({
+        state: 'none',
+        total: 0,
+        checks: [],
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('merges a GitLab MR with the pinned head and squash method', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, {
+      state: 'merged',
+      merge_commit_sha: 'b'.repeat(40),
+    }));
+    try {
+      await expect(provider().mergeReview({ repoUrl: 'group/sub/repo' }, 8, {
+        method: 'squash',
+        expectedHeadSha: 'a'.repeat(40),
+      })).resolves.toEqual({
+        merged: true,
+        sha: 'b'.repeat(40),
+        message: null,
+        method: 'squash',
+      });
+      expect(global.fetch.mock.calls[0][1].method).toBe('PUT');
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
+        squash: true,
+        sha: 'a'.repeat(40),
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('refuses a GitLab rebase merge without calling the API', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn();
+    try {
+      await expect(provider().mergeReview({ repoUrl: 'group/sub/repo' }, 8, {
+        method: 'rebase',
+      })).rejects.toMatchObject({ code: 'MERGE_BLOCKED' });
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('lists open merge requests for vibecode branches only', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, [

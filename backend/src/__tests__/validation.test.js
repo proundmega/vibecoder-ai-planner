@@ -363,6 +363,33 @@ describe('Project Schemas', () => {
       const { error } = updateProjectSchema.validate({ description: 'No name' });
       expect(error).toBeDefined();
     });
+
+    it('accepts merge settings and lowercases the method', () => {
+      const { error, value } = updateProjectSchema.validate({
+        name: 'Project',
+        mergeMethod: 'REBASE',
+        mergeRequireChecks: false,
+        mergeChecksRequired: ['build', 'lint'],
+      });
+      expect(error).toBeUndefined();
+      expect(value).toMatchObject({
+        mergeMethod: 'rebase',
+        mergeRequireChecks: false,
+        mergeChecksRequired: ['build', 'lint'],
+      });
+    });
+
+    it('rejects an unknown merge method, duplicate checks and non-boolean flags', () => {
+      expect(updateProjectSchema.validate({
+        name: 'Project', mergeMethod: 'fast-forward',
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', mergeChecksRequired: ['build', 'build'],
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', mergeRequireChecks: 'yes',
+      }).error).toBeDefined();
+    });
   });
 });
 

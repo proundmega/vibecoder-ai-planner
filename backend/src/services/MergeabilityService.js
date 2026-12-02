@@ -71,6 +71,12 @@ function rawState(review) {
     : null;
 }
 
+function isMerged(review) {
+  return review.merged === true
+    || review.state === 'merged'
+    || rawState(review) === 'merged';
+}
+
 function gitlabState(review, raw) {
   if (raw && GENERIC_CANNOT_MERGE.has(raw)) {
     // `has_conflicts` is the only reliable discriminator for these generic
@@ -88,6 +94,11 @@ function deriveState(review) {
     ? review.provider.trim().toLowerCase()
     : null;
   const raw = rawState(review);
+
+  // A review that is already merged (or a GitHub PR that is closed and merged)
+  // is not "unknown": the merge path uses this to reconcile the ticket instead
+  // of attempting a second provider merge.
+  if (isMerged(review)) return 'merged';
 
   if (raw) {
     if (provider === 'gitlab') return gitlabState(review, raw);
@@ -116,6 +127,7 @@ function normalize(review) {
       reviewNumber: null,
       provider: null,
       state: 'unsupported',
+      merged: false,
       mergeable: null,
       mergeableState: null,
       baseBranch: null,
@@ -129,6 +141,7 @@ function normalize(review) {
     reviewNumber: review.number == null ? null : Number(review.number),
     provider: review.provider || null,
     state: deriveState(review),
+    merged: isMerged(review),
     mergeable: typeof review.mergeable === 'boolean' ? review.mergeable : null,
     mergeableState: rawState(review),
     baseBranch: review.baseBranch || null,

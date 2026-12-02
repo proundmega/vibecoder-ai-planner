@@ -1,5 +1,18 @@
 const { pool, transaction } = require('../db');
 
+function normalizeChecksRequired(value) {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 class Project {
   constructor(data) {
     this.id = data.id;
@@ -8,6 +21,9 @@ class Project {
     this.ownerId = data.ownerId;
     this.ownerName = data.ownerName ?? null;
     this.baseBranch = data.baseBranch ?? null;
+    this.mergeMethod = data.mergeMethod ?? 'squash';
+    this.mergeRequireChecks = data.mergeRequireChecks ?? true;
+    this.mergeChecksRequired = normalizeChecksRequired(data.mergeChecksRequired);
     this.createdAt = data.createdAt;
   }
 
@@ -46,14 +62,41 @@ class Project {
       ownerId: row.owner_id,
       ownerName: row.owner_name,
       baseBranch: row.base_branch,
+      mergeMethod: row.merge_method ?? 'squash',
+      mergeRequireChecks: row.merge_require_checks !== false,
+      mergeChecksRequired: normalizeChecksRequired(row.merge_checks_required),
       createdAt: row.created_at,
     });
   }
 
-  static async update(id, name, description, baseBranch = null) {
+  /**
+   * fg-36c: `mergeSettings` is optional so existing callers keep the exact
+   * four-argument update. The service always supplies a complete settings
+   * object (current values merged with the request) when one field changes.
+   */
+  static async update(id, name, description, baseBranch = null, mergeSettings = null) {
+    if (!mergeSettings) {
+      const result = await pool.query(
+        'UPDATE projects SET name = $1, description = $2, base_branch = $3, updated_at = NOW() WHERE id = $4 RETURNING *',
+        [name, description, baseBranch, id]
+      );
+      return this.fromRow(result.rows[0]);
+    }
     const result = await pool.query(
-      'UPDATE projects SET name = $1, description = $2, base_branch = $3, updated_at = NOW() WHERE id = $4 RETURNING *',
-      [name, description, baseBranch, id]
+      `UPDATE projects
+          SET name = $1, description = $2, base_branch = $3,
+              merge_method = $4, merge_require_checks = $5,
+              merge_checks_required = $6::jsonb, updated_at = NOW()
+        WHERE id = $7 RETURNING *`,
+      [
+        name,
+        description,
+        baseBranch,
+        mergeSettings.mergeMethod,
+        mergeSettings.mergeRequireChecks,
+        JSON.stringify(mergeSettings.mergeChecksRequired),
+        id,
+      ]
     );
     return this.fromRow(result.rows[0]);
   }

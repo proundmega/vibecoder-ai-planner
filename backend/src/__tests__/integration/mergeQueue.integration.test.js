@@ -1,0 +1,236 @@
+const { MergeQueueService } = require('../../services/MergeQueueService');
+const { ConflictError } = require('../../errors/HttpError');
+
+const HEAD = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+
+/**
+ * fg-36c: the queue's invariants live in Postgres (partial unique indexes, the
+ * advisory-lock claim, the terminal status), so this suite uses the real
+ * schema with only the provider-facing dependencies faked.
+ */
+
+async function createFixture() {
+  const stamp = `${Date.now()}-${Math.random()}`;
+  const user = await global.db.query(
+    `INSERT INTO users (email, password_hash, name, role)
+     VALUES ($1, 'hash', 'Merge Queue Test', 'project_admin') RETURNING id`,
+    [`merge-queue-${stamp}@example.test`]
+  );
+  const project = await global.db.query(
+    `INSERT INTO projects (name, owner_id) VALUES ($1, $2) RETURNING *`,
+    [`Merge Queue ${stamp}`, user.rows[0].id]
+  );
+  const ticket = await global.db.query(
+    `INSERT INTO tickets (project_id, title, description, status, phase)
+     VALUES ($1, 'Merge ticket', 'Merge it', 'review', 'review') RETURNING id`,
+    [project.rows[0].id]
+  );
+  return {
+    userId: user.rows[0].id,
+    projectId: project.rows[0].id,
+    ticketId: ticket.rows[0].id,
+  };
+}
+
+function review(overrides = {}) {
+  return {
+    ticketId: null,
+    reviewNumber: 7,
+    provider: 'github',
+    state: 'clean',
+    headSha: HEAD,
+    baseBranch: 'main',
+    baseSha: OTHER,
+    ...overrides,
+  };
+}
+
+function serviceWith({
+  reviews = [review(), review()],
+  merged = {
+    merged: true,
+    mergeCommitSha: OTHER,
+    checks: { required: true, state: 'success', names: [] },
+  },
+} = {}) {
+  const mergeability = {
+    check: jest.fn(),
+  };
+  for (const value of reviews) {
+    mergeability.check.mockResolvedValueOnce(value);
+  }
+  const merge = {
+    merge: jest.fn().mockResolvedValue(merged),
+  };
+  return {
+    service: new MergeQueueService({ mergeability, merge }),
+    mergeability,
+    merge,
+  };
+}
+
+async function entryRows(ticketId) {
+  const { rows } = await global.db.query(
+    'SELECT * FROM merge_queue WHERE ticket_id = $1 ORDER BY enqueued_at',
+    [ticketId]
+  );
+  return rows;
+}
+
+describe('MergeQueueService integration (fg-36c)', () => {
+  let fixture;
+
+  beforeEach(async () => {
+    fixture = await createFixture();
+  });
+
+  afterEach(async () => {
+    await global.db.query('DELETE FROM projects WHERE id = $1', [fixture.projectId]);
+    await global.db.query('DELETE FROM users WHERE id = $1', [fixture.userId]);
+  });
+
+  it('creates the merge policy defaults on a project', async () => {
+    const { rows } = await global.db.query(
+      'SELECT merge_method, merge_require_checks, merge_checks_required FROM projects WHERE id = $1',
+      [fixture.projectId]
+    );
+
+    expect(rows[0]).toMatchObject({
+      merge_method: 'squash',
+      merge_require_checks: true,
+      merge_checks_required: [],
+    });
+  });
+
+  it('enqueues, merges and records the result', async () => {
+    const { service, merge } = serviceWith();
+
+    const result = await service.request(fixture.projectId, fixture.ticketId, {
+      expectedHeadSha: HEAD,
+    });
+
+    expect(result.queued).toBe(false);
+    expect(result.entry).toMatchObject({
+      status: 'merged',
+      headSha: HEAD,
+      mergeCommitSha: OTHER,
+      mergeMethod: 'squash',
+    });
+    expect(merge.merge).toHaveBeenCalledWith(
+      fixture.projectId, Number(fixture.ticketId), {
+        method: 'squash',
+        expectedHeadSha: HEAD,
+        provider: 'github',
+        actorId: null,
+        requireChecks: true,
+        requiredChecks: [],
+      });
+
+    const [row] = await entryRows(fixture.ticketId);
+    expect(row.status).toBe('merged');
+    expect(row.merge_commit_sha).toBe(OTHER);
+    expect(row.checks).toMatchObject({ required: true, state: 'success' });
+    expect(row.merged_at).not.toBeNull();
+  });
+
+  it('fails the entry when the head moves between enqueue and merge', async () => {
+    const { service, merge } = serviceWith({
+      reviews: [review(), review({ headSha: OTHER })],
+    });
+
+    await expect(service.request(fixture.projectId, fixture.ticketId))
+      .rejects.toMatchObject({ code: 'MERGE_HEAD_MOVED' });
+
+    expect(merge.merge).not.toHaveBeenCalled();
+    const [row] = await entryRows(fixture.ticketId);
+    expect(row.status).toBe('failed');
+    expect(row.error_code).toBe('MERGE_HEAD_MOVED');
+  });
+
+  it('persists the evidence when the merge gate blocks on checks', async () => {
+    await global.db.query(
+      `UPDATE projects SET merge_checks_required = '["build"]'::jsonb WHERE id = $1`,
+      [fixture.projectId]
+    );
+    const { service, merge } = serviceWith();
+    const blocked = new ConflictError('Required checks are not green (failure)');
+    blocked.details = {
+      reason: 'check_failed',
+      state: 'failure',
+      checks: [{ name: 'build', state: 'failure' }],
+      missing: [],
+    };
+    merge.merge.mockRejectedValue(blocked);
+
+    await expect(service.request(fixture.projectId, fixture.ticketId))
+      .rejects.toBe(blocked);
+
+    const [row] = await entryRows(fixture.ticketId);
+    expect(row.status).toBe('failed');
+    expect(row.error_code).toBe('CONFLICT');
+    expect(row.retryable).toBe(false);
+    expect(row.checks).toMatchObject({
+      state: 'failure',
+      checks: [{ name: 'build', state: 'failure' }],
+    });
+  });
+
+  it('rejects a second active row for the same ticket', async () => {
+    await global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method)
+       VALUES ($1, $2, 7, 'github', $3, 'squash')`,
+      [fixture.projectId, fixture.ticketId, HEAD]
+    );
+
+    await expect(global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method)
+       VALUES ($1, $2, 7, 'github', $3, 'squash')`,
+      [fixture.projectId, fixture.ticketId, OTHER]
+    )).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('allows only one merging row per project and reclaims it after the lease', async () => {
+    const second = await global.db.query(
+      `INSERT INTO tickets (project_id, title, description, status, phase)
+       VALUES ($1, 'Second', 'Second', 'review', 'review') RETURNING id`,
+      [fixture.projectId]
+    );
+    await global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method, status)
+       VALUES ($1, $2, 7, 'github', $3, 'squash', 'merging')`,
+      [fixture.projectId, fixture.ticketId, HEAD]
+    );
+
+    await expect(global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method, status)
+       VALUES ($1, $2, 8, 'github', $3, 'squash', 'merging')`,
+      [fixture.projectId, second.rows[0].id, OTHER]
+    )).rejects.toMatchObject({ code: '23505' });
+
+    // Age the active row past the lease: the next claim fails it and claims the
+    // queued row.
+    await global.db.query(
+      `UPDATE merge_queue SET updated_at = NOW() - INTERVAL '1 hour'
+        WHERE ticket_id = $1 AND status = 'merging'`,
+      [fixture.ticketId]
+    );
+    await global.db.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, merge_method)
+       VALUES ($1, $2, 8, 'github', $3, 'squash')`,
+      [fixture.projectId, second.rows[0].id, OTHER]
+    );
+
+    const { service } = serviceWith({ reviews: [review({ headSha: OTHER })] });
+    const claim = await service.claimNext(fixture.projectId);
+
+    expect(claim.reason).toBeNull();
+    expect(claim.stale).toHaveLength(1);
+    expect(claim.row.ticket_id).toBe(second.rows[0].id);
+  });
+});

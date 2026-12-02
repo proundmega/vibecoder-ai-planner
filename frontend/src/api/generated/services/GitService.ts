@@ -250,6 +250,81 @@ export class GitService {
         });
     }
     /**
+     * List the project's merge queue
+     * fg-36c: returns recent entries newest first. `status` filters to one of queued, merging, merged, failed or cancelled. The queue serializes merges per project and records the head SHA, check evidence, method and merge commit.
+     *
+     * @param projectId
+     * @param status
+     * @param limit
+     * @returns any Merge queue entries
+     * @throws ApiError
+     */
+    public static getGitMergeQueue(
+        projectId: NumericId,
+        status?: string,
+        limit?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/merge-queue',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'status': status,
+                'limit': limit,
+            },
+            errors: {
+                403: `Not the project owner or a granted node`,
+            },
+        });
+    }
+    /**
+     * Read one merge queue entry
+     * @param projectId
+     * @param queueId
+     * @returns any Merge queue entry
+     * @throws ApiError
+     */
+    public static getGitMergeQueue1(
+        projectId: NumericId,
+        queueId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/merge-queue/{queueId}',
+            path: {
+                'projectId': projectId,
+                'queueId': queueId,
+            },
+            errors: {
+                404: `Entry not found`,
+            },
+        });
+    }
+    /**
+     * Process the next queued merge
+     * Claims the oldest queued entry under a per-project advisory lock, re-checks the pinned head SHA and the project check policy, then runs the approval/audit merge gate. Returns `processed=false` when the queue is empty or another merge is active. Human owner/super-admin only, matching POST /review/merge.
+     *
+     * @param projectId
+     * @returns any Processing result (entry or reason)
+     * @throws ApiError
+     */
+    public static postGitMergeQueueProcess(
+        projectId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/merge-queue/process',
+            path: {
+                'projectId': projectId,
+            },
+            errors: {
+                403: `Not the project owner or a super admin`,
+            },
+        });
+    }
+    /**
      * Create the ticket branch through the connected provider
      * @returns any Branch created
      * @throws ApiError
@@ -478,11 +553,11 @@ export class GitService {
     }
     /**
      * Merge an approved review
-     * Merges the ticket's review request after human approval. The ticket must be in `human_approval`, the review must be open, and its head must equal the approved `reviewed_sha`. Required checks (`MERGE_REQUIRE_CHECKS`, `MERGE_REQUIRED_CHECKS`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked under a per-project merge lock. `method` defaults to `MERGE_METHOD` (`squash`). The merge is audited and the ticket moves to `done`.
+     * Enqueues the ticket's review request and makes one processing pass. The ticket must be in `human_approval`, the review must be open (or already merged, which reconciles it), and its head must equal the approved `reviewed_sha`. The project merge policy (`merge_require_checks`/`merge_checks_required`) must be green; a provider without a checks API fails closed. `expectedHeadSha` pins the head and is re-checked before the provider call. `method` overrides the project `merge_method` (`squash` by default). One merge runs per project at a time; if another entry is active the request returns `202` with the queued entry. The merge is audited and the ticket moves to `done`.
      *
      * @param ticketId
      * @param requestBody
-     * @returns any Merge result
+     * @returns any Merge result (or the reconciled terminal queue entry)
      * @throws ApiError
      */
     public static postGitReviewMerge(
@@ -494,6 +569,10 @@ export class GitService {
              */
             expectedHeadSha?: string;
             provider?: string;
+            /**
+             * Queue priority; higher is processed first
+             */
+            priority?: number;
         },
     ): CancelablePromise<{
         success?: boolean;
@@ -508,6 +587,10 @@ export class GitService {
             auditRecorded?: boolean;
             ticketPhase?: string;
             warning?: string | null;
+            /**
+             * The merge queue row
+             */
+            queueEntry?: Record<string, any>;
         };
     }> {
         return __request(OpenAPI, {

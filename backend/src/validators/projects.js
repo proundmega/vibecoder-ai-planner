@@ -25,6 +25,14 @@ const updateProjectSchema = Joi.object({
       !value || isValidGitRef(value) ? value : helpers.error('any.invalid')
     ))
     .messages({ 'any.invalid': 'baseBranch must be a valid git branch name' }),
+  // fg-36c: merge policy. Omitted keeps the current value.
+  mergeMethod: Joi.string().lowercase().valid('squash', 'merge', 'rebase').optional(),
+  mergeRequireChecks: Joi.boolean().optional(),
+  mergeChecksRequired: Joi.array()
+    .items(Joi.string().trim().min(1).max(200))
+    .max(50)
+    .unique()
+    .optional(),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };
