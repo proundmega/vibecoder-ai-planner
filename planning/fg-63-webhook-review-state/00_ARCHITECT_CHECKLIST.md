@@ -7,7 +7,7 @@ effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-12-01"
-pr: null
+pr: 329
 branch: "feat/fg-63-b2c-hardening"
 depends_on: ["fg-57", "fg-32"]
 ---
