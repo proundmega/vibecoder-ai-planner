@@ -1,13 +1,13 @@
 ---
 id: "fg-68"
 title: "Reconcile an Expired Merge-Queue Attempt"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 343
 branch: "feat/fg-68-merge-queue-reconcile"
 depends_on: ["fg-36", "fg-67"]
 ---
@@ -65,7 +65,7 @@ fails, and an unreadable provider is retried.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#343) | ☐ |
 | Implementation completed | `6f9b7ec0` | ☑ |
 | Verification results | `03` Results (backend 2685; real PG 274, 1 skipped; frontend 636) | ☑ |
 
