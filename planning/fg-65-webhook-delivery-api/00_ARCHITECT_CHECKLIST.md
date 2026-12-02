@@ -68,7 +68,7 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Retention/pruning and delivery metrics; the table still grows unbounded | fg-63 D8 | Observability | follow-up | open |
+| D1 | Retention/pruning and delivery metrics; the table still grows unbounded | fg-63 D8 | Observability | fg-66 | done (fg-66 #339) |
 | D2 | Filter by outcome/event/ticket and a live tail of new deliveries | self | UX | follow-up | open |
 | D3 | A `(repo_id, id DESC)` index only if real volume makes the sort visible | self | Performance | follow-up | open |
 | D4 | UI slice (FR4): card list, load-more cursor, hand-written client and the contract row; it also depends on `fg-64` (#334) for the card | self | UX | this suite | open |

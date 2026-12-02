@@ -74,7 +74,7 @@ healthy.
 | Frontend | None; `fg-65` shows only the retained window | `02` rollout |
 | Contract test | None; no response shape changes | `02` |
 | Jobs/deployment | New startup + 6-hour pass; `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` is forwarded by `docker-compose.yml` (default 90), documented in `.env.example`/README and validated in `envValidation.js` | `backend/src/index.js`, `docker-compose.yml`, `.env.example`, `README.md` |
-| Downstream | `fg-65` D1 is resolved; its viewer sees only rows inside the window. #339 should merge before #337/#340, or those suites must reconcile D1 | `00` relationship |
+| Downstream | `fg-65` D1 is reconciled to `done (fg-66 #339)`; its viewer sees only rows inside the window | `00` relationship, fg-65 `00` D1 |
 | Rollback | Set `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0` to stop deletion immediately; Compose forwards `0` unchanged; revert the scheduler/service; the index rollback is optional and safe | `02` rollout, `gitWebhookComposeWiring.test.js` |
 
 ## Out of scope

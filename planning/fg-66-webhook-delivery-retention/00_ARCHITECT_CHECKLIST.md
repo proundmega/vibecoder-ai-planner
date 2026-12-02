@@ -58,7 +58,7 @@ retained or whether the retention job is healthy. This ticket implements
 |---|---|---|
 | Plan merged | #339 (plan and implementation together) | ☐ |
 | Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (backend 196/2701 unit; integration 32 suites/279 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
+| Verification results | `03` → Results (backend 197/2718 unit; integration 32 suites/281 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -84,7 +84,7 @@ Every deliberate omission and follow-up lives here exactly once.
 - `fg-63` D8 is implemented here; the done suite's deferred row points at this
   suite once it merges.
 - `fg-65` D1 (retention/pruning and delivery metrics) is implemented here; the
-  `fg-65` audit viewer shows only the retained window. Merge #339 before
-  #337/#340, or those PRs must update their D1 row to point here.
+  `fg-65` audit viewer shows only the retained window. `fg-65` D1 is
+  reconciled here to `done (fg-66 #339)`; #337/#340 merged first.
 - `fg-64`/`fg-65` UI and API work are independent; this suite touches no
   receiver, route, controller or frontend contract.
