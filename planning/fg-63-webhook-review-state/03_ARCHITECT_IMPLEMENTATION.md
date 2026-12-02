@@ -103,6 +103,11 @@ binding/ordering and real-provider composition tests; C adds handoff/
 notification/Forgejo smoke. The full backend suite runs at the end of every
 phase.
 
+The full integration command needs a clean database plus `JWT_SECRET` and
+`ENCRYPTION_KEY`. Without them the role-system, docker, ticket-dependencies and
+ticket-milestone suites fail on master too; that is an environment failure, not
+a B2b regression.
+
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
