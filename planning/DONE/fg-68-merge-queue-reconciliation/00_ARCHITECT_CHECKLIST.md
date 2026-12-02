@@ -1,7 +1,7 @@
 ---
 id: "fg-68"
 title: "Reconcile an Expired Merge-Queue Attempt"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -65,9 +65,10 @@ fails, and an unreadable provider is retried.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#343) | ☐ |
-| Implementation completed | `6f9b7ec0` | ☑ |
+| Plan merged | #343, merged `a582c558` | ☑ |
+| Implementation completed | `6f9b7ec0` (reviewed at `23b072ec`) | ☑ |
 | Verification results | `03` Results (backend 2685; real PG 274, 1 skipped; frontend 636) | ☑ |
+| Suite closed | #343, merged `a582c558`; D12 closed; D1–D4 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
