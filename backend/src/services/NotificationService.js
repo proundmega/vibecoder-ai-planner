@@ -19,6 +19,7 @@ const TYPES = Object.freeze([
   'run_succeeded',
   'run_failed',
   'budget_exceeded',
+  'git_review',
   'merge_verification_failed',
   'merge_rollback_requested',
 ]);
@@ -256,6 +257,52 @@ class NotificationService {
             error: run.error || null,
             prUrl: run.pr_url || null,
             ...payload,
+          },
+        }));
+      }
+      if (ownTransaction) await tx.query('COMMIT');
+      return rows;
+    } catch (error) {
+      if (ownTransaction) await tx.query('ROLLBACK');
+      throw error;
+    } finally {
+      if (ownTransaction) tx.release();
+    }
+  }
+
+  /**
+   * fg-63 phase C: one `git_review` row per project audience member for a
+   * merge/close or a matched changes-requested review. The payload carries
+   * only the provider, review URL, derived state/action and an optional
+   * handoff reason; no reviewer identity, raw body or secret is accepted.
+   *
+   * Callers that are already changing ticket/fix state pass their transaction
+   * client so the notification commits or rolls back with that change.
+   */
+  async createForGitEvent(event, { client = null } = {}) {
+    if (!event || event.projectId == null) {
+      throw new ValidationError('projectId is required');
+    }
+    const tx = client || (await pool.connect());
+    const ownTransaction = !client;
+    try {
+      if (ownTransaction) await tx.query('BEGIN');
+      const users = await this.recipientsForProject(event.projectId, { client: tx });
+      const rows = [];
+      for (const userId of users) {
+        rows.push(await insertOne(tx, {
+          userId,
+          projectId: event.projectId,
+          ticketId: event.ticketId == null ? null : event.ticketId,
+          runId: null,
+          questionId: null,
+          type: 'git_review',
+          payload: {
+            provider: event.provider || null,
+            reviewUrl: event.reviewUrl || null,
+            state: event.state || null,
+            action: event.action || null,
+            reason: event.reason || null,
           },
         }));
       }

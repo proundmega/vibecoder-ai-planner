@@ -69,6 +69,8 @@ function normalizePullRequestReview(deliveryId, payload) {
     ...fields,
     eventAt: review.submitted_at || fields.eventAt,
     reviewedSha: review.commit_id || null,
+    reviewBody: typeof review.body === 'string' && review.body.trim() !== ''
+      ? review.body : null,
     state: 'review',
     reviewDecision: review.state,
   };
