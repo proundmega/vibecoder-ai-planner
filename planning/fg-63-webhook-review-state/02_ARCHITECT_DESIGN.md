@@ -256,14 +256,18 @@ the only status/phase change a webhook may cause.
 2. `FixDispatchService.assertCanCreate(ticketId, 'human', { db: client })` —
    DB-only. `off` throws `ConflictError`; record `ignored` (`fix_loop_off`), not
    an error.
-3. Build a side-effect-free branch/SHA before the transaction:
+3. Resolve the branch/SHA inside the locked transaction (DB-only; no provider
+   I/O):
    - `branch = event.headBranch || ticket.branch_name || ticket.fix_branch`
-   - `reviewedSha = event.reviewedSha || ticket.reviewed_sha` — a review event
+   - `reviewedSha = event.reviewedSha || latest completed attempt || ticket.reviewed_sha` — a review event
      must use `review.commit_id`, never the newer PR head (`headSha`); PR
      events may use `headSha`.
    - `round` = the latest completed `ticket_review_attempts.round` for the
      ticket, falling back to `ticket.review_round` (the same source
      `FixRequestService.resolveManual` uses).
+   - If the event names a SHA and the latest completed attempt/ticket cache
+     names a different SHA, record `ignored` (`review_base_moved`) and do not
+     dispatch against the stale commit.
    - Validate the SHA (`40` or `64` hex) and the 255-char branch. If either is
      missing, record `ignored` (`missing_review_head`) and leave polling as the
      fallback; never call the provider.
@@ -271,22 +275,26 @@ the only status/phase change a webhook may cause.
    { feedback }, { branchResolution, actorId: null, phaseMetadata })` inside the
    same transaction. The caller-owned path uses the supplied
    `branchResolution` and does not run `preResolve`/`preResolve`'s provider
-   lookup. `feedback` is a short redacted string
-   (`<provider> review requested changes`). A `branchResolution.reviewedSha`
-   that disagrees with the latest attempt/ticket cache is `ignored`
-   (`review_base_moved`), not retried with the PR head.
+   lookup. `feedback` starts with `<provider> review requested changes`, then
+   the review URL/number, then the provider review body redacted with
+   `redactText` and bounded (`MAX_REVIEW_FEEDBACK`); when the provider omits the
+   body, the URL/number and an "open the review" instruction are still passed.
+   A `branchResolution.reviewedSha` that disagrees with the latest
+   attempt/ticket cache is `ignored` (`review_base_moved`), not retried with the
+   PR head.
 5. Classify `ConflictError`:
    - active request returned by `createOrEnsureWithClient` → idempotent
-     `ignored`/`applied`, no error;
+     `ignored`/`applied`, no error; a thrown active-request conflict is
+     `ignored` (`fix_request_exists`);
    - `ticket_not_in_review`, `fix_loop_off`, stale branch/SHA/round, or a race
-     that changes state → `ignored` with an `error_code`; return 200, do not
-     retry the provider;
+     that changes state → `ignored` with the matching `error_code`; return 200,
+     do not retry the provider;
    - any other failure → row `failed`, 500 for retry.
 6. Approval/comment/dismissal never call the fix services.
 7. If a matched changes-requested event is `ignored` by the handoff
    (`fix_loop_off`, `missing_review_head`, `ticket_not_in_review`,
-   `review_base_moved`), still notify once with the reason; the ticket state and
-   fix requests are unchanged.
+   `review_base_moved`, `fix_request_exists`), still notify once with the
+   reason; the ticket state and fix requests are unchanged.
 
 ### Notifications (FR7)
 
@@ -294,8 +302,9 @@ the only status/phase change a webhook may cause.
   project-audience recipient (`recipientsForProject`: owner + `AGENT_READ`).
 - Payload: `{ provider, reviewUrl, state, action, reason }`; `reason` is
   `null`/absent for an applied handoff and one of `fix_loop_off`,
-  `missing_review_head`, `ticket_not_in_review` or `review_base_moved` for an
-  ignored one. No reviewer identity, email, raw body or secret.
+  `missing_review_head`, `ticket_not_in_review`, `review_base_moved` or
+  `fix_request_exists` for an ignored one. No reviewer identity, email, raw
+  body or secret.
 - For an applied `pr_state` update or fix handoff, the notification insert uses
   the same transaction/client as that change. A notification failure rolls the
   state/fix change back, marks the delivery `failed`, and returns 500; the
@@ -304,7 +313,7 @@ the only status/phase change a webhook may cause.
   stuck on the `ticket_not_in_review` pre-check after a committed handoff,
   because a committed handoff and its notification commit together.
 - An `ignored` changes-requested handoff (`fix_loop_off`, `missing_review_head`,
-  `ticket_not_in_review`, `review_base_moved`) has no state/fix write to share,
+  `ticket_not_in_review`, `review_base_moved`, `fix_request_exists`) has no state/fix write to share,
   so it uses its own transaction: insert the `git_review` notification with
   `action='ignored'` and that reason, update the delivery outcome, and commit.
   A notification failure marks the delivery `failed` and the retry re-runs the
