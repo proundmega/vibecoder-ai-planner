@@ -500,7 +500,11 @@ async function mergeReview(req, res, next) {
       mergeCommitSha: result.entry.mergeCommitSha || null,
       checks: result.entry.checks || null,
     } : {});
-    send(res, { ...merge, queueEntry: result.entry });
+    send(res, {
+      ...merge,
+      queueEntry: result.entry,
+      verification: result.verification || null,
+    });
   } catch (error) {
     next(error);
   }

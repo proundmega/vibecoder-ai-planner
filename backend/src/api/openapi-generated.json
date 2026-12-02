@@ -6288,6 +6288,11 @@
                         "queueEntry": {
                           "type": "object",
                           "description": "The merge queue row"
+                        },
+                        "verification": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "Post-merge verification row when started"
                         }
                       }
                     }

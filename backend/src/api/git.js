@@ -879,6 +879,7 @@ router.get(
  *                     ticketPhase: { type: string }
  *                     warning: { type: string, nullable: true }
  *                     queueEntry: { type: object, description: The merge queue row }
+ *                     verification: { type: object, nullable: true, description: Post-merge verification row when started }
  *       202:
  *         description: Queued behind the project's active merge
  *         content:

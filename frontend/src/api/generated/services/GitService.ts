@@ -646,6 +646,10 @@ export class GitService {
              * The merge queue row
              */
             queueEntry?: Record<string, any>;
+            /**
+             * Post-merge verification row when started
+             */
+            verification?: Record<string, any> | null;
         };
     }> {
         return __request(OpenAPI, {

@@ -563,6 +563,7 @@ describe('Generic Git routes', () => {
         mergeCommitSha: 'c'.repeat(40),
         ticketPhase: 'done',
       },
+      verification: { id: 'v1', status: 'passed' },
     });
 
     const res = await auth(request(app)
@@ -578,6 +579,7 @@ describe('Generic Git routes', () => {
       merged: true,
       ticketPhase: 'done',
       queueEntry: { id: 'queue-1', status: 'merged' },
+      verification: { id: 'v1', status: 'passed' },
     });
     expect(MergeQueueService.request).toHaveBeenCalledWith(1, '42', {
       method: 'squash',
