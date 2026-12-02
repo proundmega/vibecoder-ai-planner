@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-12-02"
-pr: 328
-branch: "feat/fg-63-c-handoff"
+pr: null
+branch: "feat/fg-63-d14-notification-bell"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; B2c `42cc0ced`, review fix `4a35f8b0`; C `1245cad2`, review fix `81428c13`, new-round fix `1338948e`, round-fallback test `feaae0e2`; D9 next | ☐ |
-| Verification results | `03` → Results (C post-#326: 194/2646 unit; full integration 30 suites/260 tests, 1 skipped; frontend 627; contract 39; lint 0 errors) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; B2c `42cc0ced`, review fix `4a35f8b0`; C `1245cad2`, review fix `81428c13`, new-round fix `1338948e`, round-fallback test `feaae0e2`; D14 `52261510`; D9 next | ☐ |
+| Verification results | `03` → Results (C post-#326: 194/2646 unit; full integration 30 suites/260 tests, 1 skipped; frontend 630; contract 40; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -64,7 +64,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D11 | A crash after the delivery insert leaves `received`; the duplicate path returns it forever, so that delivery is lost. B2b treats a `received` row older than `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` (default 300) as abandoned and reprocesses it, and marks a processing failure `failed` so the normal retry path applies. Polling remains the fallback. | review | Reliability | monitor in production | done (B2b) |
 | D12 | A changes-requested review has no review body on the delivery row. Phase C includes the provider review body/findings in the fix request feedback, redacted with `redactText` and bounded (`MAX_REVIEW_FEEDBACK`), plus the review URL/number; when the provider omits the body, the URL/number and an open-the-review instruction are still passed. No raw body is stored on the delivery row. | review | Integration | phase C | done (C) |
 | D13 | B2c hardening is a follow-up: delivery-id body-hash fallback, `_finish`/second-read DB failure cases, 401 no-row assertions and the GitLab service path. Keeping it out of the B2b lane is the lane-size control the review recommended. | review | Testing | B2c | done (`42cc0ced`) |
-| D14 | The notification bell renders `git_review` with the generic fallback until its label/preview/link is added; the API and inbox row are already correct. | review | UX | with D2 | open |
+| D14 | The notification bell renders `git_review` with a state-aware label, preview and review link; the API, validator and inbox row are aligned. | review | UX | with D2 | done (`52261510`) |
 
 ## Decisions needed from the user
 
