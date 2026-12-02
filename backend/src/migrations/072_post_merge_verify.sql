@@ -1,4 +1,4 @@
--- Migration: 071_post_merge_verify.sql
+-- Migration: 072_post_merge_verify.sql
 -- fg-36d1: post-merge verification policy, verification attempts and incidents.
 -- Additive only: existing projects keep verification off.
 

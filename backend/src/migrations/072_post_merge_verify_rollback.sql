@@ -1,4 +1,4 @@
--- Rollback: 071_post_merge_verify.sql
+-- Rollback: 072_post_merge_verify.sql
 -- The incident/verification tables are additive and only hold post-merge
 -- evidence; dropping them loses no merge or ticket state.
 -- The extended notification check is kept (as 069 does), because existing
