@@ -154,6 +154,34 @@ describe('NotificationBell (fg-55)', () => {
     expect(open).toHaveBeenCalledWith(reviewUrl, '_blank', 'noopener,noreferrer')
   })
 
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '/team/app/pulls/5',
+    'team/app/pulls/5',
+  ])('never opens a non-http(s) review URL (%s)', async (reviewUrl) => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '6',
+        user_id: '9',
+        type: 'git_review',
+        payload: { state: 'changes_requested', reviewUrl },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('.bell-item-button').trigger('click')
+    await flushPromises()
+
+    expect(api.markNotificationRead).toHaveBeenCalledWith('6')
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('labels merged and closed git reviews', async () => {
     api.listNotifications.mockResolvedValue([
       {
