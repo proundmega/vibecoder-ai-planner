@@ -86,6 +86,7 @@ describe('GitHub webhook contract', () => {
       .toBeNull();
     expect(normalize(githubPayload({ action: 'reopened', state: 'open' })))
       .toMatchObject({ state: 'open' });
+    expect(normalize(githubPayload({ action: 'reopened', state: 'closed' }))).toBeNull();
     expect(normalize(githubPayload({ action: 'closed', state: 'closed', merged: true })))
       .toMatchObject({ state: 'merged' });
   });
@@ -158,6 +159,8 @@ describe('GitLab webhook contract', () => {
     expect(normalize(gitlabPayload({ action: 'update', state: 'closed', draft: true }))).toBeNull();
     expect(normalize(gitlabPayload({ action: 'update', state: 'opened' })))
       .toMatchObject({ state: 'open' });
+    expect(normalize(gitlabPayload({ action: 'reopen', state: 'closed' }))).toBeNull();
+    expect(normalize(gitlabPayload({ action: 'reopen', state: 'merged' }))).toBeNull();
     expect(normalize(gitlabPayload({ action: 'close', state: 'closed' })))
       .toMatchObject({ state: 'closed' });
     expect(normalize(gitlabPayload({ action: 'merge', state: 'merged' })))

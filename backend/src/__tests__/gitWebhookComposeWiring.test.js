@@ -35,7 +35,8 @@ describe('git webhook compose wiring', () => {
     if (!composeFile) throw new Error('Could not locate docker-compose.yml');
     const { error } = render();
     if (!error) return;
-    if (process.env.CI) {
+    // Jenkins sets VIBECODE_CI (Jenkinsfile), not CI; honor both.
+    if (process.env.CI || process.env.VIBECODE_CI) {
       throw new Error(`docker compose is required in CI for webhook wiring: ${error.message}`);
     }
     console.warn(`docker compose unavailable locally; skipping wiring assertions: ${error.message}`);
