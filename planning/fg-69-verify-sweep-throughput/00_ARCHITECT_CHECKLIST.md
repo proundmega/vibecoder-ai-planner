@@ -29,7 +29,7 @@ a bounded number of full batches per tick instead of one.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | A sweep processes up to `maxBatches` full batches of due rows. | With two full 20-row batches and a 5-row batch, one sweep processes 45 rows and stops on the short batch; an empty batch stops immediately. |
+| FR1 | A sweep processes up to `maxBatches` full batches of due rows. | With two full 20-row batches and a 5-row third batch, one sweep processes 45 rows in 3 batches and stops on the short batch; an empty batch stops immediately. |
 | FR2 | The batch count is configurable and bounded. | `MERGE_VERIFY_MAX_BATCHES` (default 5, clamped 1–20) is passed by `index.js`; `sweep({maxBatches})` clamps the value and never loops unbounded. |
 | NFR1 | A sweep remains bounded and isolates failures. | Total work is at most `limit × maxBatches`; a per-row error still lets the remaining rows/batches run and is counted. |
 | NFR2 | Existing sweep side effects keep their once-per-tick behavior. | `reconcileMerged` and `reconcileIncidents` run once per sweep, not once per batch; the result keeps `processed`, `errors`, `reconciled`, `notified`, `verifications`. |

@@ -30,7 +30,7 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Service unit | `backend/src/__tests__/postMergeVerificationService.test.js` | two full batches + one short batch → 45 rows, 2 batches; empty stops | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js` |
+| FR1 | Service unit | `backend/src/__tests__/postMergeVerificationService.test.js` | two full batches + a 5-row third batch → 45 rows, 3 batches; empty stops | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js` |
 | FR2 | Service unit | `postMergeVerificationService.test.js` | `maxBatches=99` caps at 20; `0` clamps to one batch | same |
 | NFR1 | Service unit | `postMergeVerificationService.test.js` | per-row failure still lets the sweep finish and counts an error | same |
 | NFR2 | Service unit | `postMergeVerificationService.test.js` | existing result fields and the once-per-tick reconciles are unchanged | same |
@@ -57,4 +57,4 @@ cd frontend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `cf4ff5b9` | Backend 2704; real PG 276 (1 skipped); frontend 653; lint 0 errors | FR1/FR2/NFR1/NFR2 pass: two full batches plus a short batch process 45 rows in 2 batches, an empty batch stops, `maxBatches=99` caps at 20 and `0` clamps to one, per-row failures stay isolated, and the once-per-tick reconciles/result fields are unchanged. `MERGE_VERIFY_MAX_BATCHES` is documented and forwarded. No migration, API or auth change. |
+| 2026-12-02 | `cf4ff5b9` | Backend 2704; real PG 276 (1 skipped); frontend 653; lint 0 errors | FR1/FR2/NFR1/NFR2 pass: two full batches plus a 5-row third batch process 45 rows in 3 batches, an empty batch stops, `maxBatches=99` caps at 20 and `0` clamps to one, per-row failures stay isolated, and the once-per-tick reconciles/result fields are unchanged. `MERGE_VERIFY_MAX_BATCHES` is documented and forwarded. No migration, API or auth change. |

@@ -582,7 +582,9 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     const ids = prefix => Array.from({ length: 20 }, (_, index) => ({
       id: `${prefix}${index}`,
     })).map(row => row.id);
-    const { db } = fakeDb({ dueBatches: [ids('a'), ids('b').slice(0, 5)] });
+    const { db } = fakeDb({
+      dueBatches: [ids('a'), ids('b'), ['c0', 'c1', 'c2', 'c3', 'c4']],
+    });
     const { service } = fakeService({ db });
     service.runOne = jest.fn().mockResolvedValue({ status: 'passed' });
 
@@ -592,9 +594,9 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       maxBatches: 5,
     });
 
-    expect(sweep.processed).toBe(25);
-    expect(sweep.batches).toBe(2);
-    expect(service.runOne).toHaveBeenCalledTimes(25);
+    expect(sweep.processed).toBe(45);
+    expect(sweep.batches).toBe(3);
+    expect(service.runOne).toHaveBeenCalledTimes(45);
   });
 
   it('caps the batch count and clamps a non-positive value', async () => {
