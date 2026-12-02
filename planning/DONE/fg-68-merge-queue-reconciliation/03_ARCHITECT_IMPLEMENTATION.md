@@ -61,7 +61,7 @@ cd frontend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | None recorded; reviewed at `23b072ec` with backend 2685, real PG 274 (1 skipped) and frontend 636. | Merged as `a582c558` (#343); D12 closed in the fg-68 closeout. | passed; merged as `a582c558` (#343) |
 
 ## Results
 
