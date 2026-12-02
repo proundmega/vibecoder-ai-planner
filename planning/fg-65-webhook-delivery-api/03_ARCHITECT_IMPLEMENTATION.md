@@ -21,7 +21,7 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 
 | Slice | Files | Changed lines | Budget |
 |---|---|---|---|
-| A | 2 code/test (`GitWebhookService.js`, `gitWebhookDeliveries.test.js`) | ~307 | ≤ 8 files / 400 lines |
+| A | 2 code/test (`GitWebhookService.js`, `gitWebhookDeliveries.test.js`) | 317 | ≤ 8 files / 400 lines |
 | B | 5 (controller, route, validator, route test, integration test) | ~235 | ≤ 8 files / 400 lines |
 | C | card/client/validator/contract + OpenAPI schema/regenerated client (estimated) | ~300 | ≤ 8 files / 400 lines |
 
