@@ -7,7 +7,7 @@ effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-12-02"
-pr: null
+pr: 333
 branch: "feat/fg-63-d14-notification-bell"
 depends_on: ["fg-57", "fg-32"]
 ---
