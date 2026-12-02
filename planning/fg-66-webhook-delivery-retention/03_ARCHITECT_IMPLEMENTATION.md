@@ -80,7 +80,7 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; deployment wiring and lane size documented. | — |
-| 1 | reviewer | Blocking: `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` was not forwarded by Compose, so the documented `0` rollback and configurable window never reached the API. Non-blocking: NFR3 scan wording, NFR2 integration overstatement, migration headers said 073, the scheduler stop was discarded, fg-63 D8/fg-65 D1 sequencing, and the `capped`/index/`log` notes. | Added Compose/.env.example/README wiring and the forward/default/0 wiring tests; captured the stop in `gracefulShutdown`; scoped NFR3; narrowed NFR2 and added the next-tick test; fixed the headers; documented `capped`, the non-concurrent index and `log`; recorded the merge order and the D8 in-review state. Rebased onto `91c5b1c8` and refreshed the counts. | this PR |
+| 1 | reviewer | Blocking: `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` was not forwarded by Compose, so the documented `0` rollback and configurable window never reached the API. Non-blocking: NFR3 scan wording, NFR2 integration overstatement, migration headers said 073, the scheduler stop was discarded, fg-63 D8/fg-65 D1 sequencing, and the `capped`/index/`log` notes. | Added Compose/.env.example/README wiring and the forward/default/0 wiring tests; captured the stop in `gracefulShutdown`; scoped NFR3; narrowed NFR2 and added the next-tick test; fixed the headers; documented `capped`, the non-concurrent index and `log`; recorded the merge order and the D8 in-review state. Rebased onto `347847f5` (after #338/#341) and refreshed the counts. | this PR |
 
 ## Results
 
