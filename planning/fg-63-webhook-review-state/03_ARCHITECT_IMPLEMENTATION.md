@@ -7,12 +7,14 @@
 
 ## Work order
 
-Eight implementation lanes, each within the repo's 8-file/400-line review
-budget. The planning suite itself is documentation; the cap applies to these
-code lanes. Phase A1/A2 can merge without exposing the receiver; B1a/B1b add
+Eight implementation lanes targeting the repo's 8-file/400-line review budget.
+The planning suite itself is documentation; the cap applies to these code
+lanes. Phase A1/A2 can merge without exposing the receiver; B1a/B1b add
 verification; B2a adds the delivery-service core, B2b the HTTP route plus
 ticket application and B2c the deferred hardening/docs; C adds the fix handoff
-and notifications.
+and notifications. B2b and C grew past the cap because the review-requested
+transaction/ordering fix and the real-DB handoff/notification coverage are
+carried in the same slice; the remaining B2c hardening stays deferred (D13).
 
 | Phase | Scope | Files | Est. lines | Exit |
 |---|---|---|---|---|
@@ -24,7 +26,7 @@ and notifications.
 | B2b | Raw-body mount, receiver route/controller, repository/ticket binding, transactional `pr_state` ordering, indexed PR lookup, stale-received recovery, env validation and composition tests | 13 | ~1100 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | B2b-guard | GitHub/GitLab terminal-edit guards, provider fixtures and a Compose-render regression test | 4 | ~120 | A post-close edit never regresses `pr_state`; the three webhook variables cannot silently stop reaching the API |
 | B2c | Remaining hardening: delivery-id fallback, `_finish`/second-read DB failures, 401 no-row assertions and the GitLab service path (D13 follow-up) | 3 | ~80 | Hardening after the receiver/binding |
-| C | Changes-requested handoff, `git_review` notification type/service, retry/ordering edges | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify; live Forgejo smoke remains D9 |
+| C | Changes-requested handoff, `git_review` notification type/service, unit + real-DB coverage, retry/ordering edges | 5 | ~900 | Human verdict starts a fix only under policy; merge/close notify; live Forgejo smoke remains D9 |
 
 B2 was split after the full receiver (service, route, binding and tests)
 crossed 400 lines: B2a is the service core, B2b the HTTP route plus repository/ticket binding
@@ -60,7 +62,7 @@ hardening (D13) and the live Forgejo smoke remains D9.
 | `backend/src/index.js` | MODIFY | B2b | `express.raw` mount for `/api/v1/git/webhooks` before `express.json` |
 | `backend/src/services/GitWebhookService.js` | CREATE | B2a/B2b/C | B2a resolve/verify/parse/normalize/audit; B2b repository/ticket binding, transactional state/ordering and stale-received recovery; C handoff |
 | `backend/src/__tests__/gitWebhookBinding.test.js` | CREATE | B2b/C | Unit binding/state/ordering/retry coverage plus the phase C handoff/notification paths with mocked fix/notification services |
-| `backend/src/__tests__/integration/gitWebhookReceiver.integration.test.js` | CREATE | B2b | Real DB + real GitHub/GitLab/Forgejo signatures, concurrency and cross-provider binding |
+| `backend/src/__tests__/integration/gitWebhookReceiver.integration.test.js` | CREATE | B2b/C | Real DB + real GitHub/GitLab/Forgejo signatures, concurrency, cross-provider binding and the phase C handoff/notification paths |
 | `.env.example` | MODIFY | B2b | `GIT_WEBHOOKS_ENABLED`, `GIT_WEBHOOK_BASE_URL`, `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` |
 | `README.md` | MODIFY | B2b | Backend env table entries |
 | `docker-compose.yml` | MODIFY | B2b | Pass the three webhook env vars to the API container |
