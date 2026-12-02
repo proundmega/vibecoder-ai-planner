@@ -203,4 +203,34 @@ describe('git API', () => {
     })
   })
 
+
+  it('rotates the webhook secret and returns it once', async () => {
+    const { post } = await import('../api/client')
+    post.mockResolvedValue({
+      provider: 'forgejo',
+      secret: 'secret-value',
+      webhookUrl: 'https://ci.example.test/api/v1/git/webhooks/42/forgejo',
+      createdAt: '2026-12-02T10:30:00.000Z',
+    })
+
+    const rotated = await git.rotateWebhookSecret('42', 'forgejo')
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/v1/git/42/repo/forgejo/webhook/secret',
+      {},
+    )
+    expect(rotated).toMatchObject({
+      provider: 'forgejo',
+      configured: true,
+      secret: 'secret-value',
+    })
+  })
+
+  it('rejects a rotation response without a secret', async () => {
+    const { post } = await import('../api/client')
+    post.mockResolvedValue({ provider: 'forgejo', webhookUrl: null, createdAt: null })
+
+    await expect(git.rotateWebhookSecret('42', 'forgejo'))
+      .rejects.toThrow('Webhook secret response was invalid')
+  })
 })
