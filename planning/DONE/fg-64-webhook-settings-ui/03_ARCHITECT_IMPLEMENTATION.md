@@ -71,3 +71,4 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 |---|---|---|---|
 | 2026-12-02 | `57119358` | Frontend 72 files / 645 tests; contract 40; typecheck and build clean; lint 0 errors | Slice A: FR1/FR3 read states, null-URL note, inline read error, empty-read error, stale-read ordering and provider gating pass; rotate/copy rows are slice B. |
 | 2026-12-02 | `d2732279` | Frontend 72 files / 653 tests; contract 40; typecheck and build clean; lint 0 errors | Slice B: FR2 one-time rotate + copy, clipboard fallback, provider-change/unmount clearing, FR3 rotate failure with the URL and Rotate action still visible, NFR1 no storage write and the request-sequence guard. |
+| 2026-12-02 | `62b2f4ea`, `81111a55` | Slice A 72/645, slice B 72/653; contract 40; typecheck/build clean; lint 0 errors | Merged as #334 (read-only card) and #342 (rotate/copy); the suite closes with D1 pointing at `fg-65` for the delivery viewer. |

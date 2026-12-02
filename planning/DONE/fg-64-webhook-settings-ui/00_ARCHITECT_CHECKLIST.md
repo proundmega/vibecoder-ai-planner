@@ -1,7 +1,7 @@
 ---
 id: "fg-64"
 title: "Webhook Settings UI"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -77,9 +77,9 @@ duplicating it.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #334 — plan and implementation merge together | ☐ |
-| Implementation completed | slice A `57119358` (PR #334); slice B `d2732279` (#342) | ☐ |
-| Verification results | `03` → Results (slice A: 72/645; slice B: 72/653; contract 40; typecheck/build/lint clean) | ☑ |
+| Plan merged | #334 (with the implementation) | ☑ |
+| Implementation merged | slice A `62b2f4ea` (#334); slice B `81111a55` (#342) | ☑ |
+| Verification results | `03` → Results (slice A 72/645; slice B 72/653; contract 40; typecheck/build/lint clean) | ☑ |
 
 ## Deferred register (canonical)
 
