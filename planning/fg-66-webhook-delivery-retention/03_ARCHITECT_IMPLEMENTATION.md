@@ -68,3 +68,9 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | pending | | |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-02 | `72fb10a9` | Backend 196 suites / 2682 unit; integration 32 suites + 1 skipped / 273 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR5/NFR1–NFR4 pass: 90-day default with `0` opt-out, strict cutoff, capped 1000×20 batches, inventory/purge/failure metrics, startup + 6h scheduler with a logged rejection, global pruning with ticket/notification safety, and 074 apply/rollback. |

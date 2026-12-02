@@ -1,13 +1,13 @@
 ---
 id: "fg-66"
 title: "Webhook Delivery Retention and Metrics"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 339
 branch: "feat/fg-66-webhook-delivery-retention"
 depends_on: ["fg-63"]
 ---
@@ -56,9 +56,9 @@ retained or whether the retention job is healthy. This ticket implements
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
+| Plan merged | #339 (plan and implementation together) | ☐ |
 | Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (pending) | ☐ |
+| Verification results | `03` → Results (backend 196/2682 unit; integration 32 suites/273 tests, 1 skipped; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
