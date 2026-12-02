@@ -60,6 +60,11 @@ jest.mock('../services/MergeService', () => ({
   checks: jest.fn(),
   merge: jest.fn(),
 }));
+jest.mock('../services/PostMergeVerificationService', () => ({
+  latestForTicket: jest.fn(),
+  verifyForTicket: jest.fn(),
+  sweep: jest.fn(),
+}));
 jest.mock('../models/project');
 jest.mock('../models/ticket');
 
@@ -74,6 +79,7 @@ const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
+const PostMergeVerificationService = require('../services/PostMergeVerificationService');
 const {
   ReviewUpdateError, ConflictError, MergeBlockedError,
 } = require('../errors/HttpError');
@@ -124,6 +130,19 @@ describe('Generic Git routes', () => {
       mergeMethod: 'squash',
       mergeRequireChecks: true,
       mergeChecksRequired: [],
+    });
+    PostMergeVerificationService.latestForTicket.mockResolvedValue({
+      id: 'v1',
+      status: 'passed',
+    });
+    PostMergeVerificationService.verifyForTicket.mockResolvedValue({
+      id: 'v1',
+      status: 'passed',
+    });
+    PostMergeVerificationService.sweep.mockResolvedValue({
+      processed: 0,
+      errors: 0,
+      verifications: [],
     });
   });
 
@@ -800,6 +819,64 @@ describe('Generic Git routes', () => {
       .get(`/api/v1/git/1/merge-queue/${queueId}`));
     expect(one.statusCode).toBe(200);
     expect(MergeQueueService.get).toHaveBeenCalledWith('1', queueId);
+  });
+
+  it('reads the latest post-merge verification for the owner', async () => {
+    const res = await auth(request(app)
+      .get('/api/v1/git/42/review/verification'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ id: 'v1', status: 'passed' });
+    expect(PostMergeVerificationService.latestForTicket)
+      .toHaveBeenCalledWith(1, '42');
+  });
+
+  it('runs post-merge verification for the owner', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/verify')
+      .send({ provider: 'github' }));
+
+    expect(res.statusCode).toBe(200);
+    expect(PostMergeVerificationService.verifyForTicket)
+      .toHaveBeenCalledWith(1, '42', {
+        provider: 'github',
+        actorId: 'user-1',
+      });
+  });
+
+  it('rejects an agent or non-owner verification request', async () => {
+    const agent = await request(app)
+      .post('/api/v1/git/42/review/verify')
+      .set('X-API-Key', 'test-agent-key')
+      .send({});
+    expect([401, 403]).toContain(agent.statusCode);
+    expect(PostMergeVerificationService.verifyForTicket).not.toHaveBeenCalled();
+
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+    const other = await auth(request(app)
+      .post('/api/v1/git/42/review/verify')
+      .send({}));
+    expect(other.statusCode).toBe(403);
+    expect(PostMergeVerificationService.verifyForTicket).not.toHaveBeenCalled();
+  });
+
+  it('processes due post-merge verifications for the owner', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/1/merge-verify/process?limit=5'));
+
+    expect(res.statusCode).toBe(200);
+    expect(PostMergeVerificationService.sweep).toHaveBeenCalledWith({
+      projectId: '1',
+      limit: 5,
+    });
+  });
+
+  it('rejects an invalid verification sweep limit', async () => {
+    const res = await auth(request(app)
+      .post('/api/v1/git/1/merge-verify/process?limit=0'));
+
+    expect(res.statusCode).toBe(400);
+    expect(PostMergeVerificationService.sweep).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid merge queue status or limit', async () => {

@@ -159,6 +159,11 @@ class GitHubGitProvider {
     return this.provider.getReviewChecks(projectRepo, reviewNumber);
   }
 
+  async getCommitChecks(projectRepo, commitSha) {
+    if (typeof this.provider.getCommitChecks !== 'function') return null;
+    return this.provider.getCommitChecks(projectRepo, commitSha);
+  }
+
   async mergeReview(projectRepo, reviewNumber, options) {
     if (typeof this.provider.mergeReview !== 'function') return null;
     return this.provider.mergeReview(projectRepo, reviewNumber, options);

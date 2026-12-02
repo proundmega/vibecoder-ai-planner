@@ -7,8 +7,12 @@ const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
-const { mergeQueueQuerySchema } = require('../validators/git');
+const PostMergeVerificationService = require('../services/PostMergeVerificationService');
 const GitWebhookService = require('../services/GitWebhookService');
+const {
+  mergeQueueQuerySchema,
+  mergeVerifyProcessSchema,
+} = require('../validators/git');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -502,6 +506,70 @@ async function mergeReview(req, res, next) {
   }
 }
 
+async function getReviewVerification(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can read the merge verification',
+      { nodeGrant: true }
+    );
+    const result = await PostMergeVerificationService.latestForTicket(
+      projectId, req.params.ticketId);
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function verifyReview(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can verify a merge');
+    }
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can verify a merge'
+    );
+    const result = await PostMergeVerificationService.verifyForTicket(
+      projectId,
+      req.params.ticketId,
+      {
+        provider: requestedProvider(req),
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      }
+    );
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function processMergeVerifications(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can process merge verifications');
+    }
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can process merge verifications'
+    );
+    const { error, value } = mergeVerifyProcessSchema.validate(req.query || {});
+    if (error) throw new ValidationError(error.message);
+    const result = await PostMergeVerificationService.sweep({
+      projectId: req.params.projectId,
+      limit: value.limit,
+    });
+    send(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listMergeQueue(req, res, next) {
   try {
     await requireProjectAccess(
@@ -600,4 +668,7 @@ module.exports = {
   getMergeQueueEntry,
   processMergeQueue,
   receiveWebhook,
+  getReviewVerification,
+  verifyReview,
+  processMergeVerifications,
 };

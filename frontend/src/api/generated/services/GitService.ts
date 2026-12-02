@@ -353,6 +353,33 @@ export class GitService {
         });
     }
     /**
+     * Process pending post-merge verifications
+     * fg-36d1: evaluates up to `limit` due verifications for the project (provider checks on the recorded merge commit). A real failure or an unknown state opens one incident and notifies the project audience; a pending/absent check stays pending until the project deadline. Human owner/super-admin only, matching the merge route. `limit` is bounded to 1..100 (default 20).
+     *
+     * @param projectId
+     * @param limit
+     * @returns any Sweep result (processed count and verification rows)
+     * @throws ApiError
+     */
+    public static postGitMergeVerifyProcess(
+        projectId: NumericId,
+        limit?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/merge-verify/process',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                403: `Not the project owner or a super admin`,
+            },
+        });
+    }
+    /**
      * Create the ticket branch through the connected provider
      * @returns any Branch created
      * @throws ApiError
@@ -635,6 +662,57 @@ export class GitService {
                 409: `Wrong phase, moved head, required checks not green, or the review is not open/mergeable
                 `,
                 502: `The provider failed the merge (rate limit or 5xx)`,
+            },
+        });
+    }
+    /**
+     * Read the latest post-merge verification
+     * fg-36d1: returns the verification row for the ticket's latest merged queue entry, its normalized check evidence, and the incident when the verification failed or timed out. Reads allow the project owner, a super admin or a granted ticket node.
+     *
+     * @param ticketId
+     * @returns any Latest verification (and incident, if any)
+     * @throws ApiError
+     */
+    public static getGitReviewVerification(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{ticketId}/review/verification',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                404: `No verification for this ticket`,
+            },
+        });
+    }
+    /**
+     * Run or retry post-merge verification
+     * fg-36d1: evaluates the latest merged queue entry for the ticket now (one provider snapshot). It is idempotent: a terminal verification is returned as-is and never opens a second incident. Human owner/super-admin only.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Verification result
+     * @throws ApiError
+     */
+    public static postGitReviewVerify(
+        ticketId: NumericId,
+        requestBody?: {
+            provider?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/verify',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `Only the project owner or a super admin can verify a merge`,
+                404: `Project or ticket not found`,
             },
         });
     }

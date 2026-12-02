@@ -63,8 +63,11 @@ function serviceWith({
   const merge = {
     merge: jest.fn().mockResolvedValue(merged),
   };
+  const verification = {
+    start: jest.fn().mockResolvedValue({ status: 'skipped', reason: 'disabled' }),
+  };
   return {
-    service: new MergeQueueService({ mergeability, merge }),
+    service: new MergeQueueService({ mergeability, merge, verification }),
     mergeability,
     merge,
   };

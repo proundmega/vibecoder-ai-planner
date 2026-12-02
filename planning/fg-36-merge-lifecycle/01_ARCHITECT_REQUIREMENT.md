@@ -53,6 +53,30 @@ Current gaps:
 - **FR9 - Rollback:** revert the merge commit or disable the feature behind a flag; notify the ticket owner.
 - **FR10 - Audit:** record base SHA, head SHA, checks, approvals, merge commit and rollback in the ticket/PR.
 
+## Assumptions
+
+| ID | Assumption | Impact if wrong | Validation/evidence |
+|---|---|---|---|
+| A1 | Post-merge verification can read the provider checks attached to the merge commit SHA | A project whose smoke suite is not a provider check needs the deferred command/deploy path (D13) | GitHub `checks.listForRef` + commit statuses; GitLab commit statuses for the merge commit |
+| A2 | The merge commit recorded by the merge queue is the commit whose checks represent the merged result | A provider that does not return `merge_commit_sha` skips verification with an explicit reason | `merge_queue.merge_commit_sha`; `start()` returns `skipped/no_merge_commit` |
+| A3 | Verification is opt-in per project and off by default | Enabling it globally would change merge behavior for existing projects | `projects.post_merge_verify` default `FALSE`; started only from the queue after a confirmed merge |
+| A4 | A pending/absent check is not a failure before the deadline | Failing immediately would incident every merge whose base CI is still starting | `deadline_at = merged_at + timeout`; only a real failure/unknown state fails immediately |
+| A5 | Rollback is a separate, explicit action | Auto-reverting from a verification failure could revert unrelated later merges | fg-36d1 only opens an incident and notifies; fg-36d2 owns rollback |
+| A6 | An incident is one row per verification | A retry must not spam the owner | `merge_incidents.verification_id` is unique; audit uses a dedupe key |
+
+## Change impact
+
+| Area | Impact | Evidence/owner |
+|---|---|---|
+| Database | New `merge_verifications`/`merge_incidents` tables, project verification policy columns, extended notification type; rollback included | `071_post_merge_verify.sql` |
+| Backend API | `GET /git/:ticketId/review/verification`, `POST /git/:ticketId/review/verify`, `POST /git/:projectId/merge-verify/process`; merge/queue responses gain `verification` | `api/git.js`, `gitController.js` |
+| Backend services | New `PostMergeVerificationService`; the queue starts verification after `markMerged`; provider commit-check readers for GitHub/GitLab; `NotificationService` type; audit uses `audit.merge` with a verification payload | `PostMergeVerificationService.js`, `MergeQueueService.js`, providers |
+| Background jobs | `MERGE_VERIFY_INTERVAL_SECONDS` sweep (default 300, 0 disables) polls pending verifications | `index.js` |
+| Config | `MERGE_VERIFY_INTERVAL_SECONDS`, `MERGE_VERIFY_POLL_SECONDS`; per-project `post_merge_verify*` via `PUT /projects/:id` | `.env.example`, `docker-compose.yml`, `02` |
+| Permissions/auth | Verification writes are human owner/super-admin only; reads allow a granted ticket node | route tests |
+| Existing behavior | Merges are unchanged when verification is off; a verification failure never un-merges or fails the merge queue row | `mergeQueueService.test.js` |
+| Downstream tickets | Rollback/revert (fg-36d2), command/deploy smoke (D13), merge/rollback metrics (fg-37) | fg-36d2, D13 |
+
 ## Safety requirements
 
 - Never force-push a shared or human-owned branch. Prefer a merge commit for base updates; an agent-owned branch may be rebased only with a pinned head SHA and explicit lease.

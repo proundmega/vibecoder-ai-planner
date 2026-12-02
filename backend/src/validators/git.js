@@ -78,6 +78,14 @@ const mergeReviewSchema = Joi.object({
   priority: Joi.number().integer().min(-1000).max(1000).optional(),
 });
 
+const mergeVerifySchema = Joi.object({
+  provider: provider.optional(),
+});
+
+const mergeVerifyProcessSchema = Joi.object({
+  limit: Joi.number().integer().min(1).max(100).optional(),
+}).unknown(true);
+
 const mergeQueueQuerySchema = Joi.object({
   provider: provider.optional(),
   status: Joi.string().lowercase()
@@ -142,6 +150,8 @@ module.exports = {
   updateBranchSchema,
   mergeReviewSchema,
   mergeQueueQuerySchema,
+  mergeVerifySchema,
+  mergeVerifyProcessSchema,
   queueIdPathParam,
   conflictReportSchema,
   idPathParam,

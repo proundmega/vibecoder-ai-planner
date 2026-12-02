@@ -281,6 +281,52 @@ describe('GitHub review checks (fg-36c1)', () => {
 });
 
 describe('GitHub review merge (fg-36c1)', () => {
+  it('reads and dedupes the checks attached to a commit', async () => {
+    const octokit = octokitFor({
+      checkRuns: [
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'success',
+          started_at: '2026-12-01T12:00:00Z',
+          completed_at: '2026-12-01T12:05:00Z',
+        },
+        {
+          name: 'build',
+          status: 'completed',
+          conclusion: 'failure',
+          started_at: '2026-12-01T11:00:00Z',
+          completed_at: '2026-12-01T11:05:00Z',
+        },
+      ],
+      statuses: [{ context: 'legacy', state: 'success' }],
+    });
+    const provider = providerWith(octokit);
+
+    const result = await provider.getCommitChecks(REPO, MERGED);
+
+    expect(result).toMatchObject({
+      commitSha: MERGED,
+      state: 'success',
+      total: 2,
+    });
+    expect(result.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'build', state: 'success' }),
+      expect.objectContaining({ name: 'legacy', state: 'success' }),
+    ]));
+    expect(octokit.checks.listForRef).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: MERGED, per_page: 100, page: 1 }));
+  });
+
+  it('rejects an invalid commit SHA before calling the provider', async () => {
+    const octokit = octokitFor();
+    const provider = providerWith(octokit);
+
+    await expect(provider.getCommitChecks(REPO, 'not-a-sha'))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(octokit.checks.listForRef).not.toHaveBeenCalled();
+  });
+
   it('merges with the selected method and pins the head', async () => {
     const octokit = octokitFor();
     const provider = providerWith(octokit);

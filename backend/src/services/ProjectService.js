@@ -33,7 +33,10 @@ class ProjectService {
     // changes any of them sends the complete object so the UPDATE is atomic.
     const mergeRequested = data.mergeMethod !== undefined
       || data.mergeRequireChecks !== undefined
-      || data.mergeChecksRequired !== undefined;
+      || data.mergeChecksRequired !== undefined
+      || data.postMergeVerify !== undefined
+      || data.postMergeVerifyTimeoutSeconds !== undefined
+      || data.postMergeVerifyRequiredChecks !== undefined;
     if (!mergeRequested) {
       return await Project.update(id, data.name, data.description, baseBranch);
     }
@@ -41,6 +44,11 @@ class ProjectService {
       mergeMethod: data.mergeMethod ?? project.mergeMethod,
       mergeRequireChecks: data.mergeRequireChecks ?? project.mergeRequireChecks,
       mergeChecksRequired: data.mergeChecksRequired ?? project.mergeChecksRequired,
+      postMergeVerify: data.postMergeVerify ?? project.postMergeVerify,
+      postMergeVerifyTimeoutSeconds: data.postMergeVerifyTimeoutSeconds
+        ?? project.postMergeVerifyTimeoutSeconds,
+      postMergeVerifyRequiredChecks: data.postMergeVerifyRequiredChecks
+        ?? project.postMergeVerifyRequiredChecks,
     };
     return await Project.update(
       id, data.name, data.description, baseBranch, mergeSettings);
