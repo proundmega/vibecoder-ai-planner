@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; C `3b3b0246`, review fix `68ed9b76`; B2c/D9 next | ☐ |
-| Verification results | `03` → Results (B2b-guard 193/2579 unit; C review fixes 193/2590 unit; full integration 29 suites/247 tests, 1 skipped; frontend 626; lint 0 errors) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; C `1245cad2`, review fix `81428c13`; B2c/D9 next | ☐ |
+| Verification results | `03` → Results (B2b-guard 193/2579 unit; C review fixes 193/2594 unit; full integration 29 suites/247 tests, 1 skipped; frontend 626; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
