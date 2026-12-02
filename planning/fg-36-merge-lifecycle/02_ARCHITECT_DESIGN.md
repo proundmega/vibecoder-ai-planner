@@ -146,20 +146,27 @@ deadline that is a scale limit (D15).
   incident (or a specific `incidentId`). Human owner/super-admin only; the
   incident's merge commit is pinned and an `expectedMergeCommitSha` mismatch is
   a 409.
-- **Claim:** one request moves `open`/`acknowledged` -> `rollback_requested`.
-  A fresh concurrent request returns `inProgress`; a claim older than 15 minutes
-  can be retried; an incident with a recorded `rollback_url` returns
-  `alreadyRequested`; `rolled_back`/`closed` incidents are terminal.
+- **Claim:** one request moves `open`/`acknowledged` -> `rollback_requested`
+  and refreshes `rollback_requested_at`. A fresh concurrent request returns
+  `inProgress`; a claim older than 15 minutes can be retried, and the retry
+  refreshes the lease so a second concurrent retry also returns `inProgress`;
+  an incident with a recorded `rollback_url` returns `alreadyRequested`.
+  `rolled_back`/`closed` incidents are terminal; a closed incident returns 409
+  even when no `incidentId` is sent, because the latest incident is selected
+  without a status filter.
 - **Provider:** GitHub opens a revert pull request through the GraphQL
-  `revertPullRequest` mutation; GitLab creates a `vibecode/revert-*` branch,
-  reverts the merge commit on that branch and opens a merge request. The base
-  branch is never pushed directly and history is never rewritten.
-  Forgejo/Gitea have no revert API and fail closed.
+  `revertPullRequest` mutation and records its head as `rollback_commit_sha`;
+  GitLab creates a `vibecode/revert-*` branch, reverts the merge commit on that
+  branch and opens a merge request, falling back to `squash_commit_sha` for a
+  squash merge. The base branch is never pushed directly and history is never
+  rewritten. Forgejo/Gitea have no revert API and fail closed.
 - **Ticket:** `done -> in_progress` (human actor), `pr_state='reverted'`. A
   failed transition is a warning; the revert PR/MR and incident evidence stay.
 - **Audit/notification:** one deduped `audit.rollback` event
   (`rollback:<incidentId>`) and one `merge_rollback_requested` notification per
-  project recipient with the revert URL.
+  project recipient with the revert URL. Both are best-effort after the
+  incident records the revert; a failure is returned as a `warning` and the
+  revert evidence stays.
 - **Completion:** the incident remains `rollback_requested` until the revert
   merges; D16 adds the webhook/reconciler that marks `rolled_back` and closes
   it. The revert itself still goes through the normal review/merge gate.
@@ -175,10 +182,10 @@ deadline that is a scale limit (D15).
 | Provider error storms | 5xx/network on commit checks | Attempts/error recorded; retry until deadline | Provider-error test | Check provider status; the error expires at the deadline |
 | Verification fails the merge request | Verification throws after a confirmed merge | Queue catches it and keeps the merge | Queue test (`merge` stays merged) | Inspect the verification row/log |
 | Cross-project read/write | A caller guesses a ticket id | Route resolves the ticket's project first | Route auth tests | None |
-
 | Revert opens for the wrong merge | Incident points at a different merge or the PR was retargeted | `expectedMergeCommitSha`/incident SHA mismatch | 409 before the claim; integration test | Refresh the incident; re-verify the merge |
-| Two reverts for one incident | Concurrent rollback requests | Claim update + fresh claim returns `inProgress` | Real-PG concurrency test | None |
-| Crashed after the claim | No revert URL yet | Claim age > 15 minutes | Stale claim can be retried | Call rollback again |
+| Two reverts for one incident | Concurrent rollback requests, including retries after the lease | The claim refreshes `rollback_requested_at`; a fresh claim returns `inProgress` | Real-PG concurrency and stale+concurrent tests | None |
+| Crashed after the claim | No revert URL yet | Claim age > 15 minutes | Stale claim can be retried and refreshes the lease | Call rollback again |
+| Audit/notification lost | The audit or notification write fails after the revert opened | Caught and returned as `warning`; the incident keeps the revert URL | Warning-path test | Retry the audit/notification from the incident |
 | Crashed after the provider call | Revert PR/branch exists but the incident has no URL | Stale claim + opportunistic MR lookup / provider conflict | Retry returns the existing MR or a conflict; D16 reconciles the merge | Inspect the revert branch/PR and close or retry |
 | Revert PR never merges | Normal review gate blocks it | Incident stays `rollback_requested` | D16 reconciler | Resolve/merge the revert PR/MR |
 | Provider lacks revert | Forgejo/Gitea | `supportsRevert` false | 409 `revert_unsupported`; incident restored to open | Revert manually |

@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Agent"
 created: "2026-10-31"
 updated: "2026-12-02"
-pr: 326
-branch: "feat/fg-36d1-post-merge-verify"
+pr: 331
+branch: "feat/fg-36d2-rollback"
 depends_on: ["fg-30", "fg-31", "fg-32"]
 ---
 
