@@ -84,6 +84,7 @@ Every deliberate omission and follow-up lives here exactly once.
 - `fg-63` D8 is implemented here; the done suite's deferred row points at this
   suite once it merges.
 - `fg-65` D1 (retention/pruning and delivery metrics) is implemented here; the
-  `fg-65` audit viewer shows only the retained window.
+  `fg-65` audit viewer shows only the retained window. Merge #339 before
+  #337/#340, or those PRs must update their D1 row to point here.
 - `fg-64`/`fg-65` UI and API work are independent; this suite touches no
   receiver, route, controller or frontend contract.

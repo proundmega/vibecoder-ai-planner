@@ -30,14 +30,14 @@ healthy.
 
 | ID | Requirement | Acceptance statement |
 |---|---|---|
-| FR1 | A configurable retention window bounds the table. | `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` defaults to 90 and is validated as a non-negative integer; rows with `received_at` strictly older than `now - days` are deleted, rows at or after the cutoff remain, and `0` disables deletion without stopping metric refresh. |
+| FR1 | A configurable retention window bounds the table. | `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` defaults to 90, is validated as a non-negative integer, and is forwarded by the Compose API service; rows with `received_at` strictly older than `now - days` are deleted, rows at or after the cutoff remain, and `0` disables deletion without stopping metric refresh (including through Compose). |
 | FR2 | Pruning is batched, capped and idempotent. | Each statement deletes at most 1000 rows, one run performs at most 20 statements, a partial batch ends the run, a capped run leaves the remainder for the next run, and a second run with the same cutoff deletes nothing. |
 | FR3 | Retention and inventory are observable. | A run increments `git_webhook_deliveries_purged_total`, sets `git_webhook_delivery_rows{outcome}` for `received`/`applied`/`ignored`/`failed`, sets `git_webhook_delivery_oldest_received_timestamp_seconds`, sets `git_webhook_delivery_retention_last_success_timestamp_seconds`, and increments `git_webhook_delivery_retention_failures_total` on failure. |
 | FR4 | The job runs without operator action and cannot crash the API. | The API runs one pass at startup and one every 6 hours outside tests, unrefs the interval, logs a rejected pass, and keeps serving; the scheduler can be stopped deterministically in tests. |
 | FR5 | Retention is global and does not damage other data. | Every project/repository is covered by the same cutoff, delivery rows from different projects are pruned in one run, and deleting a delivery never changes its ticket or notification rows. |
 | NFR1 | The job reads only what it needs. | The only columns read are `received_at` and `outcome`; `payload_sha256`, request bodies, signatures and secrets are never selected or logged. |
 | NFR2 | A failed pass is isolated and retryable. | A failed statement rejects the pass, increments the failure counter, leaves earlier committed batches deleted, and does not prevent the next scheduled pass; the API stays up. |
-| NFR3 | Work per pass is bounded. | A pass reads at most 1000 rows per statement and 20 statements, and the cutoff is supported by the `received_at` index; no unbounded table scan or long single transaction is used. |
+| NFR3 | Work per pass is bounded. | The deletion path reads at most 1000 rows per statement and 20 statements, and the cutoff is supported by the `received_at` index; the inventory sample is one aggregate scan of the retained window, and no long single transaction is used. |
 | NFR4 | Tests run deterministically and the job can be disabled. | Unit tests inject `now`, retention days, batch size and max batches; integration tests use a real database; `NODE_ENV=test` does not start the scheduler; `0` disables deletion while still refreshing inventory metrics. |
 
 ## Acceptance criteria
@@ -73,9 +73,9 @@ healthy.
 | Auth/permissions | None; the job is internal and uses the existing pool | `02` security |
 | Frontend | None; `fg-65` shows only the retained window | `02` rollout |
 | Contract test | None; no response shape changes | `02` |
-| Jobs | New startup + 6-hour pass; new `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` env | `backend/src/index.js`, `envValidation.js` |
-| Downstream | `fg-65` D1 is resolved; its viewer sees only rows inside the window | `00` relationship |
-| Rollback | Set `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0` to stop deletion immediately; revert the scheduler/service; the index rollback is optional and safe | `02` rollout |
+| Jobs/deployment | New startup + 6-hour pass; `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` is forwarded by `docker-compose.yml` (default 90), documented in `.env.example`/README and validated in `envValidation.js` | `backend/src/index.js`, `docker-compose.yml`, `.env.example`, `README.md` |
+| Downstream | `fg-65` D1 is resolved; its viewer sees only rows inside the window. #339 should merge before #337/#340, or those suites must reconcile D1 | `00` relationship |
+| Rollback | Set `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0` to stop deletion immediately; Compose forwards `0` unchanged; revert the scheduler/service; the index rollback is optional and safe | `02` rollout, `gitWebhookComposeWiring.test.js` |
 
 ## Out of scope
 

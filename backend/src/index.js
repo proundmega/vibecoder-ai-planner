@@ -270,7 +270,7 @@ if (process.env.NODE_ENV !== 'test') {
   // Runs once at startup and every 6h; GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0
   // disables deletion while still refreshing the metrics.
   const GitWebhookDeliveryRetentionService = require('./services/GitWebhookDeliveryRetentionService');
-  GitWebhookDeliveryRetentionService.start();
+  const stopGitWebhookDeliveryRetention = GitWebhookDeliveryRetentionService.start();
 
   gracefulShutdown(server, pool, [
     () => {
@@ -284,6 +284,7 @@ if (process.env.NODE_ENV !== 'test') {
     },
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
+    () => stopGitWebhookDeliveryRetention(),
   ]);
 }
 

@@ -11,10 +11,12 @@
 2. **Metrics** — add the delivery retention counters/gauges.
 3. **Service** — resolve the window, run the capped delete loop, sample the
    inventory and record metrics; expose `start`/`stop` scheduling.
-4. **Wiring** — validate `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` and start the
-   job in the non-test API startup path.
-5. **Tests** — unit (window, batching, cap, metrics, scheduler, failure),
-   real-DB pruning and migration index; env validation.
+4. **Wiring/deployment** — validate `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS`,
+   forward it in Compose, document it in `.env.example`/README, start the job
+   in the non-test API startup path and capture its stop function for
+   `gracefulShutdown`.
+5. **Tests** — unit (window, batching, cap, metrics, scheduler, failure,
+   Compose forwarding), real-DB pruning and migration index; env validation.
 6. **Docs/indexes** — this suite, `PENDING.txt`, `HARNESS_ROADMAP.md`, and the
    `fg-63` D8 row.
 
@@ -35,6 +37,10 @@ most of the diff.
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | CREATE | S | Cutoff, capped batching, inventory sampling, `start`/`stop` |
 | `backend/src/index.js` | MODIFY | W | Start the retention job in the non-test startup block |
 | `backend/src/utils/envValidation.js` | MODIFY | W | Validate `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` (default 90, non-negative) |
+| `docker-compose.yml` | MODIFY | W | Forward `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` (default 90) to the API service |
+| `.env.example` | MODIFY | D | Document the 90-day default and `0` keep-forever semantics |
+| `README.md` | MODIFY | D | Env table row for the retention window |
+| `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | T | Compose forwards the key; default 90 and explicit 0 preserved |
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | CREATE | T | FR1–FR4/NFR1–NFR4 unit and scheduler cases |
 | `backend/src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js` | CREATE | T | FR1/FR2/FR5 real-DB pruning, cap and idempotency |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 074 registration, apply and rollback |
@@ -47,13 +53,13 @@ most of the diff.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | default 90 days; env override; strict cutoff; `0` disables deletion but refreshes metrics | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| FR1 | Backend unit | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js`, `gitWebhookComposeWiring.test.js` | default 90 days; env override; Compose forwards the key, defaults 90 and preserves 0; strict cutoff; `0` disables deletion but refreshes metrics | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js src/__tests__/gitWebhookComposeWiring.test.js --runInBand` |
 | FR2 | Backend unit + integration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookDeliveryRetention.integration.test.js` | 1000-row statements, partial batch stops, 20-statement cap, capped remainder, second run is a no-op | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
 | FR3 | Backend unit | `gitWebhookDeliveryRetention.test.js` | purged counter, all four outcome gauges, oldest gauge, last-success gauge, failure counter | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
-| FR4 | Backend unit | `gitWebhookDeliveryRetention.test.js` | start runs immediately, interval fires, stop clears, rejection is logged and does not throw | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| FR4 | Backend unit | `gitWebhookDeliveryRetention.test.js` | start runs immediately, interval fires, stop clears, rejection is logged, and the next scheduled tick still runs | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
 | FR5 | Backend integration | `integration/gitWebhookDeliveryRetention.integration.test.js` | two projects are pruned in one run; deleting a delivery leaves its ticket and notification rows | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
 | NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | SQL never selects `payload_sha256`, body, signature or secret | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
-| NFR2 | Backend unit + integration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookDeliveryRetention.integration.test.js` | a failed statement rejects, increments failures, earlier batch remains, next run resumes | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
+| NFR2 | Backend unit | `gitWebhookDeliveryRetention.test.js` | a failed statement rejects, increments failures, earlier deletions stay counted, and the next scheduled tick runs | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
 | NFR3 | Backend unit + migration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookMigration.test.js` | `LIMIT` and max statements bound the pass; 074 creates and rolls back the `received_at` index | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
 | NFR4 | Backend unit + env | `gitWebhookDeliveryRetention.test.js`, `envValidation.test.js` | injected `now`/window/batch/cap; scheduler not started by the test module; env default/zero/negative | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js src/__tests__/envValidation.test.js --runInBand` |
 

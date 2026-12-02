@@ -265,4 +265,28 @@ describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
     );
     stop();
   });
+
+  it('FR4/NFR2: a rejected pass does not stop the next scheduled pass', async () => {
+    jest.useFakeTimers();
+    const purgeExpired = jest.fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({});
+    const log = { error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      intervalMs: 1000,
+      service: { purgeExpired },
+      log,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(purgeExpired).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalled();
+
+    jest.advanceTimersByTime(1000);
+    expect(purgeExpired).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    stop();
+  });
 });

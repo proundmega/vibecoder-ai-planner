@@ -62,7 +62,10 @@ DROP INDEX IF EXISTS idx_git_webhook_deliveries_received_at;
 ```
 
 No table or column changes. The index serves the global cutoff and the
-`ORDER BY received_at, id` batch selection.
+`ORDER BY received_at, id` batch selection. It is a regular `CREATE INDEX`,
+not `CONCURRENTLY`: the delivery table is expected to be modest and the
+migration runs before the API serves traffic. For a very large table, build the
+index concurrently outside the migration instead.
 
 ## Cutoff and batching
 
@@ -83,7 +86,8 @@ DELETE FROM git_webhook_deliveries
   cap is reached. Each statement is its own transaction; a later failure leaves
   earlier batches committed and the next pass resumes from the same cutoff.
 - `capped` is reported when the cap was reached with a full final batch; it is
-  diagnostic only and does not fail the pass.
+  diagnostic only and does not fail the pass. It can be true when exactly
+  `maxBatches × batchSize` rows were removed, even if no rows remain.
 
 ## Metrics
 
@@ -108,15 +112,17 @@ FROM git_webhook_deliveries;
 ```
 
 All four outcome labels are set on every pass, including zero, so a stale
-series cannot survive after the last row of an outcome is deleted.
+series cannot survive after the last row of an outcome is deleted. The
+inventory query is one aggregate scan of the retained window; NFR3 bounds the
+deletion path, not this sample.
 
 ## Scheduler
 
-`start({ intervalMs = 6h, service, logger })` runs the pass immediately, sets
-an unref'd interval and returns a stop function. `index.js` calls it inside the
-existing non-test startup block. A rejection is caught and logged; it never
-escapes the timer. The stop function clears the interval for deterministic
-tests.
+`start({ intervalMs = 6h, service, log })` runs the pass immediately, sets an
+unref'd interval and returns a stop function. `index.js` captures that function
+and clears the interval in `gracefulShutdown`, like the other retention timers.
+A rejection is caught and logged; it never escapes the timer. The stop function
+also clears the interval for deterministic tests.
 
 ## Failure modes and recovery
 

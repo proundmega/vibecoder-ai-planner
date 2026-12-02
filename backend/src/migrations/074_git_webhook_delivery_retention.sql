@@ -1,4 +1,4 @@
--- Migration: 073_git_webhook_delivery_retention.sql
+-- Migration: 074_git_webhook_delivery_retention.sql
 -- fg-66: index the global retention cutoff for git_webhook_deliveries.
 -- Additive only; the job reads received_at, not payload data.
 
