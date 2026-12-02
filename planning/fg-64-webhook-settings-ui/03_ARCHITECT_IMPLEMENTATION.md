@@ -18,7 +18,7 @@ Two slices keep the lane under the 8-file / 400-line review budget.
 | Slice | Files | Changed lines | Budget |
 |---|---|---|---|
 | A | 6 (git.ts, card, view, three test files) | 378 | ≤ 8 files / 400 lines |
-| B | 4 (git.ts, card, `webhookSettings.test.ts`, `git.test.js`) | ~300 | ≤ 8 files / 400 lines |
+| B | 4 (git.ts, card, `webhookSettings.test.ts`, `git.test.js`) | 277 | ≤ 8 files / 400 lines |
 
 Planning documents are the only exemption.
 
@@ -70,3 +70,4 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-02 | `57119358` | Frontend 72 files / 645 tests; contract 40; typecheck and build clean; lint 0 errors | Slice A: FR1/FR3 read states, null-URL note, inline read error, empty-read error, stale-read ordering and provider gating pass; rotate/copy rows are slice B. |
+| 2026-12-02 | `d2732279` | Frontend 72 files / 653 tests; contract 40; typecheck and build clean; lint 0 errors | Slice B: FR2 one-time rotate + copy, clipboard fallback, provider-change/unmount clearing, FR3 rotate failure with the URL and Rotate action still visible, NFR1 no storage write and the request-sequence guard. |
