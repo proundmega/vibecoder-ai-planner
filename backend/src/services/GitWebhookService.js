@@ -2,13 +2,17 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const gitProviders = require('../providers/git');
 const { decrypt } = require('../utils/crypto');
-const { AppError } = require('../errors/HttpError');
+const { AppError, ConflictError } = require('../errors/HttpError');
+const FixDispatchService = require('./FixDispatchService');
+const FixRequestService = require('./FixRequestService');
+const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
 
 const ENABLED = new Set(['true', '1', 'yes', 'on']);
 const DISABLED = new Set(['false', '0', 'no', 'off']);
 const TERMINAL_STATES = new Set(['open', 'draft', 'merged', 'closed']);
 const DEFAULT_RECEIVED_STALE_SECONDS = 300;
+const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 
 function parseEnabled(value, nodeEnv) {
   if (value === undefined || value === null || String(value).trim() === '') {
@@ -72,6 +76,18 @@ function eventDate(value) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  }
+  return null;
+}
+
+function roundValue(value) {
+  const round = value == null ? 0 : Number(value);
+  return Number.isInteger(round) && round >= 0 ? round : 0;
 }
 
 /** Path part of an http(s), ssh://, git:// or scp-like Git URL. */
@@ -235,14 +251,16 @@ class GitWebhookService {
 
     const ticket = match.ticket;
 
-    // Phase C owns the changes-requested fix handoff and notifications. Until
-    // then a review is recorded against the ticket but changes nothing else.
+    // Phase C: a human changes-requested review starts a fix only through the
+    // existing fix-loop policy. Approval/comment/dismissal remain audit-only.
     if (normalized.state === 'review') {
-      const errorCode = normalized.reviewDecision === 'changes_requested'
-        ? 'fix_handoff_pending'
-        : 'review_audit_only';
+      if (normalized.reviewDecision === 'changes_requested') {
+        return this._handoffChangesRequested({
+          repo, row, ticket, event: normalized, eventAt, providerId,
+        });
+      }
       const finished = await this._finish(row.id, 'ignored', {
-        errorCode,
+        errorCode: 'review_audit_only',
         ticketId: ticket.id,
         reviewNumber: normalized.number ?? null,
         eventAt,
@@ -447,7 +465,8 @@ class GitWebhookService {
       const key = normalizeUrlKey(event.url);
       if (!key) return { reason: 'ticket_not_found' };
       const rows = await this._queryTickets(
-        `SELECT id, status, phase, pr_state, pr_url, branch_name
+        `SELECT id, status, phase, pr_state, pr_url, branch_name,
+                reviewed_sha, review_round, fix_branch
            FROM tickets
           WHERE project_id = $1 AND deleted_at IS NULL AND pr_url IS NOT NULL
             AND ${PR_URL_KEY_SQL} = $2`,
@@ -462,7 +481,8 @@ class GitWebhookService {
 
     if (event.headBranch) {
       const rows = await this._queryTickets(
-        `SELECT id, status, phase, pr_state, pr_url, branch_name
+        `SELECT id, status, phase, pr_state, pr_url, branch_name,
+                reviewed_sha, review_round, fix_branch
            FROM tickets
           WHERE project_id = $1 AND deleted_at IS NULL AND branch_name = $2
             AND (pr_url IS NULL OR btrim(pr_url) = '')`,
@@ -539,6 +559,17 @@ class GitWebhookService {
         'UPDATE tickets SET pr_state = $1, updated_at = NOW() WHERE id = $2 AND project_id = $3',
         [event.state, ticket.id, repo.project_id]
       );
+      if (event.state === 'merged' || event.state === 'closed') {
+        await NotificationService.createForGitEvent({
+          projectId: repo.project_id,
+          ticketId: ticket.id,
+          provider: providerId,
+          reviewUrl: event.url || ticket.pr_url || null,
+          state: event.state,
+          action: event.action || null,
+          reason: null,
+        }, { client });
+      }
       const finished = await this._finishOn(client, row.id, 'applied', {
         ticketId: ticket.id,
         reviewNumber: event.number ?? null,
@@ -568,6 +599,248 @@ class GitWebhookService {
     } finally {
       if (client) client.release();
     }
+  }
+
+  /**
+   * Phase C changes-requested handoff. The preflight resolves the branch/SHA
+   * without provider I/O; the transaction locks the ticket, applies the
+   * existing fg-32 fix transition and writes the notification atomically.
+   */
+  async _handoffChangesRequested({
+    repo, row, ticket, event, eventAt, providerId,
+  }) {
+    const projectId = repo.project_id;
+    const ticketId = ticket.id;
+    const reviewNumber = event.number ?? null;
+    const reviewUrl = event.url || ticket.pr_url || null;
+
+    // The fg-32 transition only applies to a ticket still in review. Check the
+    // cached row first, then re-check under the lock below.
+    if (ticket.status !== 'review' || ticket.phase !== 'review') {
+      return this._ignoreHandoff({
+        repo, row, ticket, event, eventAt, providerId,
+        reason: 'ticket_not_in_review',
+      });
+    }
+
+    const resolution = await this._resolveHandoff(ticketId, ticket, event);
+    if (resolution.reason) {
+      return this._ignoreHandoff({
+        repo, row, ticket, event, eventAt, providerId, reason: resolution.reason,
+      });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw failed('Webhook delivery could not be applied');
+    }
+
+    try {
+      await client.query('BEGIN');
+      const lockedResult = await client.query(
+        `SELECT id, status, phase, branch_name, fix_branch, reviewed_sha,
+                review_round, pr_url
+           FROM tickets
+          WHERE id = $1 AND project_id = $2
+          FOR UPDATE`,
+        [ticketId, projectId]
+      );
+      const locked = lockedResult.rows[0];
+      if (!locked || locked.status !== 'review' || locked.phase !== 'review') {
+        return this._ignoreHandoffInTransaction(client, {
+          repo, row, ticket: locked || ticket, event, eventAt, providerId,
+          reason: 'ticket_not_in_review',
+        });
+      }
+
+      try {
+        await FixDispatchService.assertCanCreate(ticketId, 'human', { db: client });
+      } catch (error) {
+        if (error instanceof ConflictError) {
+          return this._ignoreHandoffInTransaction(client, {
+            repo, row, ticket: locked, event, eventAt, providerId,
+            reason: 'fix_loop_off',
+          });
+        }
+        throw error;
+      }
+
+      const lockedResolution = await this._resolveHandoff(ticketId, locked, event, client);
+      if (lockedResolution.reason) {
+        return this._ignoreHandoffInTransaction(client, {
+          repo, row, ticket: locked, event, eventAt, providerId,
+          reason: lockedResolution.reason,
+        });
+      }
+
+      let result;
+      try {
+        result = await FixRequestService.createOrEnsureWithClient(
+          client,
+          ticketId,
+          { feedback: `${providerId} review requested changes` },
+          {
+            branchResolution: lockedResolution.branchResolution,
+            actorId: null,
+            phaseMetadata: {
+              source: 'webhook',
+              provider: providerId,
+              reviewNumber,
+              reviewUrl,
+            },
+          }
+        );
+      } catch (error) {
+        if (error instanceof ConflictError) {
+          return this._ignoreHandoffInTransaction(client, {
+            repo, row, ticket: locked, event, eventAt, providerId,
+            reason: 'review_base_moved',
+          });
+        }
+        throw error;
+      }
+
+      await NotificationService.createForGitEvent({
+        projectId,
+        ticketId,
+        provider: providerId,
+        reviewUrl,
+        state: 'changes_requested',
+        action: event.action || null,
+        reason: null,
+      }, { client });
+
+      const finished = await this._finishOn(client, row.id, 'applied', {
+        ticketId,
+        reviewNumber,
+        eventAt,
+      });
+      await client.query('COMMIT');
+      return this._response(finished, providerId, false, row.event, row.action, {
+        state: 'changes_requested',
+        fixRequestId: result?.request?.id ?? null,
+        fixRequestCreated: Boolean(result?.created),
+      });
+    } catch {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // The connection is already unusable; the received row is retryable
+        // after GIT_WEBHOOK_RECEIVED_STALE_SECONDS.
+      }
+      try {
+        await this._finish(row.id, 'failed', {
+          errorCode: 'processing_error',
+          eventAt,
+          reviewNumber,
+        });
+      } catch {
+        // Keep the received row for stale recovery.
+      }
+      throw failed('Webhook delivery could not be applied');
+    } finally {
+      if (client) client.release();
+    }
+  }
+
+  async _resolveHandoff(ticketId, ticket, event, runner = pool) {
+    const branch = firstText(event.headBranch, ticket.branch_name, ticket.fix_branch);
+    let round = roundValue(ticket.review_round);
+    let cachedSha = firstText(ticket.reviewed_sha);
+
+    let latest;
+    try {
+      latest = await runner.query(
+        `SELECT reviewed_sha, round
+           FROM ticket_review_attempts
+          WHERE ticket_id = $1 AND status = 'completed'
+          ORDER BY completed_at DESC NULLS LAST, created_at DESC
+          LIMIT 1`,
+        [ticketId]
+      );
+    } catch {
+      throw failed('Webhook review lookup failed');
+    }
+    if (latest.rows[0]) {
+      cachedSha = firstText(latest.rows[0].reviewed_sha, cachedSha);
+      round = roundValue(latest.rows[0].round);
+    }
+
+    // A review event must use its review commit, never the newer PR head. The
+    // latest completed attempt / ticket cache is the fallback when the
+    // provider omits the reviewed SHA.
+    const reviewedSha = firstText(event.reviewedSha, cachedSha);
+    if (!branch || branch.length > 255) return { reason: 'missing_review_head' };
+    if (!reviewedSha || !SHA_RE.test(reviewedSha)) {
+      return { reason: 'missing_review_head' };
+    }
+    return {
+      branchResolution: {
+        branch,
+        reviewedSha: reviewedSha.toLowerCase(),
+        round,
+      },
+    };
+  }
+
+  async _ignoreHandoff({
+    repo, row, ticket, event, eventAt, providerId, reason,
+  }) {
+    let client;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw failed('Webhook delivery could not be applied');
+    }
+    try {
+      await client.query('BEGIN');
+      return await this._ignoreHandoffInTransaction(client, {
+        repo, row, ticket, event, eventAt, providerId, reason,
+      });
+    } catch {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Keep the received row for stale recovery.
+      }
+      try {
+        await this._finish(row.id, 'failed', {
+          errorCode: 'processing_error',
+          eventAt,
+          reviewNumber: event.number ?? null,
+        });
+      } catch {
+        // Keep the received row for stale recovery.
+      }
+      throw failed('Webhook delivery could not be applied');
+    } finally {
+      if (client) client.release();
+    }
+  }
+
+  async _ignoreHandoffInTransaction(client, {
+    repo, row, ticket, event, eventAt, providerId, reason,
+  }) {
+    await NotificationService.createForGitEvent({
+      projectId: repo.project_id,
+      ticketId: ticket.id,
+      provider: providerId,
+      reviewUrl: event.url || ticket.pr_url || null,
+      state: 'changes_requested',
+      action: 'ignored',
+      reason,
+    }, { client });
+
+    const finished = await this._finishOn(client, row.id, 'ignored', {
+      errorCode: reason,
+      ticketId: ticket.id,
+      reviewNumber: event.number ?? null,
+      eventAt,
+    });
+    await client.query('COMMIT');
+    return this._response(finished, providerId, false, row.event, row.action);
   }
 
   async _finish(deliveryId, outcome, options = {}) {

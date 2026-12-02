@@ -13,12 +13,25 @@ jest.mock('../utils/crypto', () => ({
 jest.mock('../utils/logger', () => ({
   warn: jest.fn(), info: jest.fn(), error: jest.fn(),
 }));
+jest.mock('../services/FixDispatchService', () => ({
+  assertCanCreate: jest.fn(),
+}));
+jest.mock('../services/FixRequestService', () => ({
+  createOrEnsureWithClient: jest.fn(),
+}));
+jest.mock('../services/NotificationService', () => ({
+  createForGitEvent: jest.fn(),
+}));
 
 const { pool } = require('../db');
 const {
   GitWebhookService,
   normalizeUrlKey,
 } = require('../services/GitWebhookService');
+const FixDispatchService = require('../services/FixDispatchService');
+const FixRequestService = require('../services/FixRequestService');
+const NotificationService = require('../services/NotificationService');
+const { ConflictError } = require('../errors/HttpError');
 
 const SECRET = 'super-secret';
 const HEAD = 'a'.repeat(40);
@@ -97,11 +110,13 @@ function makeDb({
   repo = { ...REPO },
   tickets = [{ ...TICKET }],
   deliveries = [],
+  latestAttempt = null,
 } = {}) {
   const state = {
     repo,
     tickets: tickets.map(ticket => ({ ...ticket })),
     deliveries: deliveries.map(delivery => ({ ...delivery })),
+    latestAttempt,
     failTicketUpdate: false,
     nextDeliveryId: 100,
   };
@@ -144,6 +159,10 @@ function makeDb({
 
     if (text.includes('INSERT INTO git_webhook_deliveries')) {
       return { rows: insertDelivery(params) };
+    }
+
+    if (text.includes('FROM ticket_review_attempts')) {
+      return { rows: state.latestAttempt ? [{ ...state.latestAttempt }] : [] };
     }
 
     if (text.includes("outcome = 'applied'")) {
@@ -235,6 +254,12 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     process.env.GIT_WEBHOOKS_ENABLED = 'true';
     delete process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS;
     service = new GitWebhookService();
+    FixDispatchService.assertCanCreate.mockResolvedValue('manual');
+    FixRequestService.createOrEnsureWithClient.mockResolvedValue({
+      request: { id: 'fix-request-1' },
+      created: true,
+    });
+    NotificationService.createForGitEvent.mockResolvedValue([{ id: 1 }]);
   });
 
   afterEach(() => {
@@ -324,7 +349,7 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(state.tickets[0].pr_state).toBe('draft');
   });
 
-  it('records a changes-requested review as an audit-only pending handoff', async () => {
+  it('hands a changes-requested review to the fix loop with the review SHA', async () => {
     const state = makeDb();
     const body = reviewBody('changes_requested');
 
@@ -333,11 +358,289 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     }), body);
 
     expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: 42,
+      fixRequestCreated: true,
+      fixRequestId: 'fix-request-1',
+    });
+    expect(FixDispatchService.assertCanCreate).toHaveBeenCalledWith(
+      42, 'human', { db: expect.anything() }
+    );
+    const [client, ticketId, input, options] = FixRequestService.createOrEnsureWithClient.mock.calls[0];
+    expect(client).toBeTruthy();
+    expect(ticketId).toBe(42);
+    expect(input.feedback).toContain('review requested changes');
+    expect(options.actorId).toBeNull();
+    expect(options.branchResolution).toEqual({
+      branch: 'feat/login',
+      reviewedSha: 'b'.repeat(40),
+      round: 0,
+    });
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 1,
+        ticketId: 42,
+        state: 'changes_requested',
+        action: 'submitted',
+        reason: null,
+      }),
+      { client: expect.anything() }
+    );
+    // The webhook does not write pr_state on the handoff path; the fix service
+    // owns status/phase/review_state.
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('notifies and ignores a changes-requested handoff when the fix loop is off', async () => {
+    const state = makeDb();
+    FixDispatchService.assertCanCreate.mockRejectedValue(
+      new ConflictError('Fix loop is disabled for this project')
+    );
+    const body = reviewBody('changes_requested');
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
       outcome: 'ignored',
-      reason: 'fix_handoff_pending',
+      reason: 'fix_loop_off',
       ticketId: 42,
     });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ignored',
+        reason: 'fix_loop_off',
+      }),
+      { client: expect.anything() }
+    );
     expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('falls back to the ticket review SHA when the provider omits the commit', async () => {
+    const cached = 'c'.repeat(40);
+    const state = makeDb({
+      tickets: [{ ...TICKET, reviewed_sha: cached }],
+    });
+    const body = JSON.stringify({
+      action: 'submitted',
+      repository: { full_name: 'acme/widgets' },
+      review: {
+        state: 'changes_requested',
+        commit_id: null,
+        submitted_at: '2026-12-01T12:00:00Z',
+      },
+      pull_request: {
+        number: 42,
+        html_url: 'https://github.com/acme/widgets/pull/42',
+        updated_at: '2026-12-01T12:00:00Z',
+        head: { ref: 'feat/login', sha: HEAD },
+        base: { ref: 'main' },
+      },
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'changes_requested' });
+    const options = FixRequestService.createOrEnsureWithClient.mock.calls[0][3];
+    expect(options.branchResolution.reviewedSha).toBe(cached);
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('uses the latest completed attempt SHA and round for the handoff', async () => {
+    const attemptSha = 'd'.repeat(40);
+    makeDb({
+      latestAttempt: { reviewed_sha: attemptSha, round: 2 },
+    });
+    const body = JSON.stringify({
+      action: 'submitted',
+      repository: { full_name: 'acme/widgets' },
+      review: {
+        state: 'changes_requested',
+        commit_id: null,
+        submitted_at: '2026-12-01T12:00:00Z',
+      },
+      pull_request: {
+        number: 42,
+        html_url: 'https://github.com/acme/widgets/pull/42',
+        updated_at: '2026-12-01T12:00:00Z',
+        head: { ref: 'feat/login', sha: HEAD },
+        base: { ref: 'main' },
+      },
+    });
+
+    await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    const options = FixRequestService.createOrEnsureWithClient.mock.calls[0][3];
+    expect(options.branchResolution).toEqual({
+      branch: 'feat/login',
+      reviewedSha: attemptSha,
+      round: 2,
+    });
+  });
+
+  it('ignores a changes-requested review without a review commit', async () => {
+    const state = makeDb({
+      tickets: [{ ...TICKET, reviewed_sha: null, branch_name: null }],
+    });
+    const body = JSON.stringify({
+      action: 'submitted',
+      repository: { full_name: 'acme/widgets' },
+      review: {
+        state: 'changes_requested',
+        commit_id: null,
+        submitted_at: '2026-12-01T12:00:00Z',
+      },
+      pull_request: {
+        number: 42,
+        html_url: 'https://github.com/acme/widgets/pull/42',
+        updated_at: '2026-12-01T12:00:00Z',
+        head: { ref: null, sha: HEAD },
+        base: { ref: 'main' },
+      },
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'missing_review_head',
+    });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'missing_review_head' }),
+      { client: expect.anything() }
+    );
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('ignores a changes-requested review when the ticket is no longer in review', async () => {
+    const state = makeDb({
+      tickets: [{ ...TICKET, status: 'in_progress', phase: 'in_progress' }],
+    });
+    const body = reviewBody('changes_requested');
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'ticket_not_in_review',
+      ticketId: 42,
+    });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'ticket_not_in_review' }),
+      { client: expect.anything() }
+    );
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('ignores and notifies when the review base moved', async () => {
+    const state = makeDb();
+    FixRequestService.createOrEnsureWithClient.mockRejectedValue(
+      new ConflictError('The review base changed while creating the fix request; retry')
+    );
+    const body = reviewBody('changes_requested');
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_base_moved',
+      ticketId: 42,
+    });
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'review_base_moved' }),
+      { client: expect.anything() }
+    );
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('rolls back and marks the delivery failed when a handoff notification fails', async () => {
+    const state = makeDb();
+    NotificationService.createForGitEvent.mockRejectedValue(
+      new Error('notification insert failed')
+    );
+    const body = reviewBody('changes_requested');
+
+    await expect(service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body)).rejects.toMatchObject({
+      statusCode: 500,
+      code: 'WEBHOOK_FAILED',
+    });
+    expect(state.deliveries[0].outcome).toBe('failed');
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('keeps approved and commented reviews audit-only without a notification', async () => {
+    const state = makeDb();
+    const body = reviewBody('approved');
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_audit_only',
+    });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
+    expect(NotificationService.createForGitEvent).not.toHaveBeenCalled();
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('notifies the project audience when a merge is applied', async () => {
+    const state = makeDb();
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect(NotificationService.createForGitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 1,
+        ticketId: 42,
+        provider: 'github',
+        state: 'merged',
+        reason: null,
+      }),
+      { client: expect.anything() }
+    );
+    expect(state.tickets[0].pr_state).toBe('merged');
+  });
+
+  it('marks a merge delivery failed when its notification fails', async () => {
+    const state = makeDb();
+    NotificationService.createForGitEvent.mockRejectedValue(
+      new Error('notification insert failed')
+    );
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    await expect(service.receiveAndBind('1', 'github', headers(body), body))
+      .rejects.toMatchObject({ statusCode: 500, code: 'WEBHOOK_FAILED' });
+    expect(state.deliveries[0].outcome).toBe('failed');
+    expect(state.deliveries[0].error_code).toBe('processing_error');
   });
 
   it('ignores an older event when a newer delivery was already applied', async () => {

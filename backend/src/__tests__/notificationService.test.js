@@ -107,6 +107,56 @@ describe('NotificationService (fg-55)', () => {
     expect(client.release).not.toHaveBeenCalled();
   });
 
+  it('creates one git_review notification per project recipient', async () => {
+    const client = clientWith([
+      { rows: [{ user_id: 1 }, { user_id: 2 }] }, // recipients
+      { rows: [{ id: 1 }] }, // insert
+      { rows: [{ id: 2 }] }, // insert
+    ]);
+
+    const rows = await NotificationService.createForGitEvent({
+      projectId: 5,
+      ticketId: 42,
+      provider: 'forgejo',
+      reviewUrl: 'https://git.example.test/team/app/pulls/5',
+      state: 'changes_requested',
+      action: 'ignored',
+      reason: 'fix_loop_off',
+    }, { client });
+
+    expect(rows).toHaveLength(2);
+    const inserts = client.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO notifications'));
+    expect(inserts).toHaveLength(2);
+    expect(inserts[0][1][5]).toBe('git_review');
+    const payload = JSON.parse(inserts[0][1][6]);
+    expect(payload).toEqual({
+      provider: 'forgejo',
+      reviewUrl: 'https://git.example.test/team/app/pulls/5',
+      state: 'changes_requested',
+      action: 'ignored',
+      reason: 'fix_loop_off',
+    });
+    expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+    expect(client.release).not.toHaveBeenCalled();
+  });
+
+  it('propagates a git_review notification failure to the caller transaction', async () => {
+    const client = { query: jest.fn(), release: jest.fn() };
+    client.query.mockRejectedValueOnce(new Error('notification insert failed'));
+
+    await expect(NotificationService.createForGitEvent({
+      projectId: 5,
+      ticketId: 42,
+      provider: 'github',
+      reviewUrl: null,
+      state: 'merged',
+      action: 'closed',
+      reason: null,
+    }, { client })).rejects.toThrow('notification insert failed');
+    expect(client.query).toHaveBeenCalledTimes(1);
+    expect(client.release).not.toHaveBeenCalled();
+  });
+
   it('creates run finish notifications with a derived type', async () => {
     const client = clientWith([
       { rows: [{ user_id: 1 }, { user_id: 1 }, { user_id: 2 }] }, // recipients
