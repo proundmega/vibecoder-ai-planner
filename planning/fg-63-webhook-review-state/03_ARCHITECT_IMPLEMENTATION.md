@@ -22,7 +22,7 @@ and notifications.
 | B1b | Forgejo/Gitea event names, review verdict, draft/edit fixtures | 2 | ~312 | Forgejo/Gitea fixtures match the real 9.0.3 payloads |
 | B2a | Delivery-service core: resolve/verify/parse/normalize, delivery audit/idempotency, `supportsWebhookIngestion` gate | 2 | ~399 | Signed deliveries are verified and audited; route and ticket application next |
 | B2b | Raw-body mount, receiver route/controller, repository/ticket binding, transactional `pr_state` ordering, indexed PR lookup, stale-received recovery, env validation and composition tests | 13 | ~1100 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
-| B2c | Remaining hardening: delivery-id fallback, `_finish`/second-read DB failures, 401 no-row assertions and the GitLab service path | 3 | ~80 | Hardening after the receiver/binding |
+| B2c | Remaining hardening: delivery-id fallback, `_finish`/second-read DB failures, 401 no-row assertions and the GitLab service path (D13 follow-up) | 3 | ~80 | Hardening after the receiver/binding |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
 B2 was split after the full receiver (service, route, binding and tests)
