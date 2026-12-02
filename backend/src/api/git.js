@@ -11,7 +11,7 @@ const gitController = require('../controllers/gitController');
 const {
   connectRepoSchema, reviewRequestSchema, updateBranchSchema,
   mergeReviewSchema, mergeVerifySchema, rollbackSchema,
-  conflictReportSchema, queueIdPathParam,
+  conflictReportSchema, queueIdPathParam, webhookDeliveriesSchema,
   idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
@@ -328,6 +328,47 @@ router.post(
   verifyToken,
   validatePathParams({ projectId: idPathParam, provider: providerPathParam }),
   gitController.rotateWebhookSecret
+);
+
+/**
+ * @openapi
+ * /git/{projectId}/repo/{provider}/webhook/deliveries:
+ *   get:
+ *     tags: [Git]
+ *     summary: List recent webhook deliveries for one provider repository
+ *     description: Owner or super admin only. Audit fields only; no payload, hash or secret.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: provider
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+ *       - in: query
+ *         name: before
+ *         description: Exclusive delivery id cursor from the previous page
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Newest-first delivery page with a hasMore flag (schema typed in slice C)
+ *       400:
+ *         description: Invalid provider, limit or cursor, or webhooks unavailable
+ *       403:
+ *         description: Not the project owner or a super admin
+ *       404:
+ *         description: No active repository for the provider
+ */
+router.get(
+  '/:projectId/repo/:provider/webhook/deliveries',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam, provider: providerPathParam }),
+  validate({ query: webhookDeliveriesSchema }),
+  gitController.listWebhookDeliveries
 );
 
 /**

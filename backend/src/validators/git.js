@@ -150,6 +150,14 @@ const reviewRequestSchema = Joi.object({
   baseBranch: branchName.optional(),
 });
 
+// fg-65: delivery audit page. `before` is an exclusive id cursor, so it
+// reuses the path-id schema: canonical positive bigint bounded to the
+// BIGSERIAL maximum, rejected as 400 before PostgreSQL can raise a cast error.
+const webhookDeliveriesSchema = Joi.object({
+  limit: Joi.number().integer().min(1).max(100).default(20),
+  before: idPathParam.optional(),
+});
+
 module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
@@ -161,6 +169,7 @@ module.exports = {
   rollbackSchema,
   queueIdPathParam,
   conflictReportSchema,
+  webhookDeliveriesSchema,
   idPathParam,
   providerPathParam,
   isValidGitRef,

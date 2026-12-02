@@ -256,6 +256,40 @@ export class GitService {
         });
     }
     /**
+     * List recent webhook deliveries for one provider repository
+     * Owner or super admin only. Audit fields only; no payload, hash or secret.
+     * @param projectId
+     * @param provider
+     * @param limit
+     * @param before Exclusive delivery id cursor from the previous page
+     * @returns any Newest-first delivery page with a hasMore flag (schema typed in slice C)
+     * @throws ApiError
+     */
+    public static getGitRepoWebhookDeliveries(
+        projectId: NumericId,
+        provider: string,
+        limit: number = 20,
+        before?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/repo/{provider}/webhook/deliveries',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+            query: {
+                'limit': limit,
+                'before': before,
+            },
+            errors: {
+                400: `Invalid provider, limit or cursor, or webhooks unavailable`,
+                403: `Not the project owner or a super admin`,
+                404: `No active repository for the provider`,
+            },
+        });
+    }
+    /**
      * List ticket branches for a project
      * @returns any Branch names
      * @throws ApiError
