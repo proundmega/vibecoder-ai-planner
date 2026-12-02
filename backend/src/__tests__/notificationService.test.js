@@ -107,6 +107,40 @@ describe('NotificationService (fg-55)', () => {
     expect(client.release).not.toHaveBeenCalled();
   });
 
+  it('creates one merge verification failure notification per recipient', async () => {
+    const client = clientWith([
+      { rows: [{ id: 1 }] },
+      { rows: [{ id: 2 }] },
+    ]);
+    const verification = {
+      id: '11111111-1111-4111-8111-111111111111',
+      project_id: 5,
+      ticket_id: 42,
+      provider: 'github',
+      merge_commit_sha: 'c'.repeat(40),
+      error_code: 'VERIFY_FAILED',
+      error: 'Post-merge verification failed: check_failed',
+    };
+
+    const rows = await NotificationService.createForMergeVerification(
+      verification,
+      { id: 'i1' },
+      { recipients: [1, 2], client }
+    );
+
+    expect(rows).toHaveLength(2);
+    expect(NotificationService.NOTIFICATION_TYPES)
+      .toContain('merge_verification_failed');
+    const inserts = client.query.mock.calls.filter(
+      ([sql]) => sql.includes('INSERT INTO notifications'));
+    expect(inserts[0][1][5]).toBe('merge_verification_failed');
+    expect(JSON.parse(inserts[0][1][6])).toMatchObject({
+      incidentId: 'i1',
+      provider: 'github',
+      errorCode: 'VERIFY_FAILED',
+    });
+  });
+
   it('creates run finish notifications with a derived type', async () => {
     const client = clientWith([
       { rows: [{ user_id: 1 }, { user_id: 1 }, { user_id: 2 }] }, // recipients

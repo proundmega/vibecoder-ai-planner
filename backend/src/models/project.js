@@ -24,6 +24,10 @@ class Project {
     this.mergeMethod = data.mergeMethod ?? 'squash';
     this.mergeRequireChecks = data.mergeRequireChecks ?? true;
     this.mergeChecksRequired = normalizeChecksRequired(data.mergeChecksRequired);
+    this.postMergeVerify = data.postMergeVerify ?? false;
+    this.postMergeVerifyTimeoutSeconds = data.postMergeVerifyTimeoutSeconds ?? 900;
+    this.postMergeVerifyRequiredChecks = normalizeChecksRequired(
+      data.postMergeVerifyRequiredChecks);
     this.createdAt = data.createdAt;
   }
 
@@ -65,6 +69,10 @@ class Project {
       mergeMethod: row.merge_method ?? 'squash',
       mergeRequireChecks: row.merge_require_checks !== false,
       mergeChecksRequired: normalizeChecksRequired(row.merge_checks_required),
+      postMergeVerify: row.post_merge_verify === true,
+      postMergeVerifyTimeoutSeconds: row.post_merge_verify_timeout_seconds ?? 900,
+      postMergeVerifyRequiredChecks: normalizeChecksRequired(
+        row.post_merge_verify_required_checks),
       createdAt: row.created_at,
     });
   }
@@ -86,8 +94,11 @@ class Project {
       `UPDATE projects
           SET name = $1, description = $2, base_branch = $3,
               merge_method = $4, merge_require_checks = $5,
-              merge_checks_required = $6::jsonb, updated_at = NOW()
-        WHERE id = $7 RETURNING *`,
+              merge_checks_required = $6::jsonb, updated_at = NOW(),
+              post_merge_verify = $7,
+              post_merge_verify_timeout_seconds = $8,
+              post_merge_verify_required_checks = $9::jsonb
+        WHERE id = $10 RETURNING *`,
       [
         name,
         description,
@@ -95,6 +106,9 @@ class Project {
         mergeSettings.mergeMethod,
         mergeSettings.mergeRequireChecks,
         JSON.stringify(mergeSettings.mergeChecksRequired),
+        mergeSettings.postMergeVerify === true,
+        mergeSettings.postMergeVerifyTimeoutSeconds ?? 900,
+        JSON.stringify(mergeSettings.postMergeVerifyRequiredChecks || []),
         id,
       ]
     );

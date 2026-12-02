@@ -532,6 +532,32 @@ class GitProjectService {
   }
 
   /**
+   * fg-36d1: read the checks attached to a commit (the recorded merge
+   * commit). Unlike the review checks this is project-scoped, not ticket-scoped,
+   * because post-merge verification has no open review to resolve.
+   */
+  async getCommitChecks(projectId, commitSha, { repo = null, provider = null } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.getCommitChecks === 'function'
+          ? providerInstance.getCommitChecks(connected, commitSha)
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support commit checks');
+    }
+    return {
+      ...result,
+      projectId: Number(projectId),
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
    * fg-36c (FR7): merge the ticket's review request. The provider call is
    * pinned to `expectedHeadSha`; an unsupported provider returns null and the
    * merge gate refuses before any state changes.

@@ -207,6 +207,8 @@ on a no-op change; Lane A Wave 1 (`fg-31a`) is unblocked.
 | `fg-36b` | Update-branch/rebase + conflict classification/hand-off | FR3, FR4 | 6–8 | `fg-36a` |
 | `fg-36c` | CI gate + merge queue ordering + configurable merge method | FR5, FR6, FR7 | 6–8 | `fg-36b` |
 | `fg-36d` | Post-merge verification + rollback/incident + merge audit | FR8, FR9, FR10 | 6–8 | `fg-36c` |
+| `fg-36d1` | Provider-check verification + incident/notification + audit | FR8, FR10 | 6–8 | `fg-36c` |
+| `fg-36d2` | Rollback/revert + ticket reopen | FR9 | 4–6 | `fg-36d1` |
 
 `fg-31` has only `00`–`02` today; its slices come from the components in
 `planning/fg-31-automatic-review-harness/02_ARCHITECT_DESIGN.md`. `fg-32` and
@@ -403,6 +405,7 @@ the feature added no new tests; its acceptance review is still open.
 | 2026-11-30 | `fg-36b2b` | 8 files / 400 lines | Operator accepted the overage for the fixer conflict-resolution PR (merge/abort helpers, processor hooks, prompt section, base resolution, real-git and processor tests). The `7809794` review found four blocking gaps in the normal conflict path (index-only marker check, single-parent commit, base-sized guard diff, install on a conflicted tree); the fixes add real marker scans, a two-parent merge commit, a base-head guard base, the install skip and merge-state cleanup. Review-fix increment: 10 files, 657 additions / 78 deletions; cumulative PR: 11 files, 987 additions / 45 deletions. The review-fix overage is accepted under this row. |
 | 2026-12-01 | `fg-36c1` | 8 files / 400 lines | Operator accepted the overage for the merge gate (MergeService approval/audit/checks, provider checks/merge, routes, tests, spec/client). Final diff: 23 files, 2183 additions / 26 deletions. |
 | 2026-12-01 | `fg-36c` | 8 files / 400 lines | Operator accepted the overage for the DB merge queue layered on fg-36c1 (migration + project policy, queue service, provider check/merge additions, queue routes, spec/client, unit + real-Postgres tests, docs). Final diff: 35 files, 3174 additions / 96 deletions (file and line overage accepted). |
+| 2026-12-02 | `fg-36d1` | 8 files / 400 lines | Operator accepted the overage for post-merge verification (migration + project policy, verifier service/incidents/notifications, provider commit checks, queue hook/sweep, routes, spec/client, unit + real-Postgres tests, docs). Final diff: 45 files, 3503 additions / 45 deletions (file and line overage accepted). |
 | 2026-11-28 | `fg-32d2b` | 8 files / 400 lines | Operator accepted the overage for the fix failure slice (backend requeue/backoff/escalation service and route, the agent's pending-failure retries, the expired-lease queue listing, live-lease and left-`in_progress` guards, Compose forwarding, tests and docs). Review fixes added the expired-row listing, the live-lease refusal, the termination path and the failure-supersede test. Final diff: 16 files, 955 additions / 18 deletions. |
 
 The limits below still apply to later slices; this row is a one-off operator

@@ -168,6 +168,36 @@ describe('ProjectService', () => {
       });
     });
 
+    test('exposes post-merge verification settings (fg-36d1)', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+        postMergeVerify: false,
+        postMergeVerifyTimeoutSeconds: 900,
+        postMergeVerifyRequiredChecks: [],
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 1800,
+        postMergeVerifyRequiredChecks: ['smoke'],
+      }, 100);
+
+      expect(Project.update).toHaveBeenCalledWith(1, 'Name', undefined, null, {
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 1800,
+        postMergeVerifyRequiredChecks: ['smoke'],
+      });
+    });
+
     test('allows disabling the check gate', async () => {
       Project.findById.mockResolvedValue({
         id: 1,

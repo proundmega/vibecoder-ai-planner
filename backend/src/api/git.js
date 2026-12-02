@@ -10,7 +10,7 @@ const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
   connectRepoSchema, reviewRequestSchema, updateBranchSchema,
-  mergeReviewSchema, conflictReportSchema, queueIdPathParam,
+  mergeReviewSchema, mergeVerifySchema, conflictReportSchema, queueIdPathParam,
   idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
@@ -463,6 +463,43 @@ router.post(
 
 /**
  * @openapi
+ * /git/{projectId}/merge-verify/process:
+ *   post:
+ *     tags: [Git]
+ *     summary: Process pending post-merge verifications
+ *     description: >
+ *       fg-36d1: evaluates up to `limit` due verifications for the project
+ *       (provider checks on the recorded merge commit). A real failure or an
+ *       unknown state opens one incident and notifies the project audience; a
+ *       pending/absent check stays pending until the project deadline. Human
+ *       owner/super-admin only, matching the merge route. `limit` is bounded
+ *       to 1..100 (default 20).
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100 }
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Sweep result (processed count and verification rows)
+ *       403:
+ *         description: Not the project owner or a super admin
+ */
+router.post(
+  '/:projectId/merge-verify/process',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  gitController.processMergeVerifications
+);
+
+/**
+ * @openapi
  * /git/{ticketId}/branch:
  *   post:
  *     tags: [Git]
@@ -842,6 +879,7 @@ router.get(
  *                     ticketPhase: { type: string }
  *                     warning: { type: string, nullable: true }
  *                     queueEntry: { type: object, description: The merge queue row }
+ *                     verification: { type: object, nullable: true, description: Post-merge verification row when started }
  *       202:
  *         description: Queued behind the project's active merge
  *         content:
@@ -873,6 +911,83 @@ router.post(
   requireAnyPermission('TICKET_STATUS_CHANGE'),
   validate(mergeReviewSchema),
   gitController.mergeReview
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/verification:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the latest post-merge verification
+ *     description: >
+ *       fg-36d1: returns the verification row for the ticket's latest merged
+ *       queue entry, its normalized check evidence, and the incident when the
+ *       verification failed or timed out. Reads allow the project owner, a
+ *       super admin or a granted ticket node.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Latest verification (and incident, if any)
+ *       404:
+ *         description: No verification for this ticket
+ */
+router.get(
+  '/:ticketId/review/verification',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('worker', 'reviewer'),
+  gitController.getReviewVerification
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/verify:
+ *   post:
+ *     tags: [Git]
+ *     summary: Run or retry post-merge verification
+ *     description: >
+ *       fg-36d1: evaluates the latest merged queue entry for the ticket now
+ *       (one provider snapshot). It is idempotent: a terminal verification is
+ *       returned as-is and never opens a second incident. Human
+ *       owner/super-admin only.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               provider: { type: string }
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Verification result
+ *       403:
+ *         description: Only the project owner or a super admin can verify a merge
+ *       404:
+ *         description: Project or ticket not found
+ */
+router.post(
+  '/:ticketId/review/verify',
+  verifyToken,
+  validatePathParams({ ticketId: idPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  validate(mergeVerifySchema),
+  gitController.verifyReview
 );
 
 /**

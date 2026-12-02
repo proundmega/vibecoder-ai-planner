@@ -96,6 +96,29 @@ describe('NotificationBell (fg-55)', () => {
     expect(api.markNotificationRead).toHaveBeenCalledWith('1')
   })
 
+  it('renders a merge verification failure with its reason', async () => {
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '2',
+        user_id: '9',
+        type: 'merge_verification_failed',
+        payload: {
+          reason: 'VERIFY_FAILED: Post-merge verification failed: check_failed',
+          incidentId: 'i1',
+        },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Post-merge verification failed')
+    expect(wrapper.text()).toContain('VERIFY_FAILED')
+  })
+
   it('shows an error without breaking the bell', async () => {
     api.getUnreadCount.mockRejectedValue(new Error('offline'))
     const wrapper = mountBell()

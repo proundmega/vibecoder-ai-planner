@@ -96,9 +96,79 @@ Use one shared `BaseBranchResolver` for PR creation, branch updates and post-mer
 
 ## Post-merge verification and rollback
 
-- Run a configured smoke suite against the base branch (or a deploy preview).
-- On failure: create an incident, revert the merge commit (or disable the feature flag), reopen/relabel the ticket, notify the owner.
-- Record all steps in the merge audit.
+**fg-36d1 implements provider-check verification and incident detection.** The
+first slice verifies the checks the provider attaches to the recorded
+`merge_commit_sha` (GitHub check runs/statuses; GitLab commit statuses). A
+project opts in with `post_merge_verify`; the queue starts verification after
+`markMerged`, and a bounded sweep retries pending rows. Running a project smoke
+command or polling a deploy preview remains D13.
+
+- **Policy:** `post_merge_verify` (default off), `post_merge_verify_timeout_seconds`
+  (default 900) and `post_merge_verify_required_checks` (default all reported).
+- **Start:** idempotent per `merge_queue_id`; a disabled project, a merge
+  without a commit SHA or a provider without a commit-check API (Forgejo/Gitea)
+  returns `skipped` with a reason and writes no row.
+- **Evaluation:** a real failure or an unknown state fails immediately; a
+  pending check, a missing required name or no evidence stays pending until
+  `deadline_at`; a green result passes. A timeout fails with `VERIFY_TIMEOUT`,
+  or `VERIFY_NO_CHECKS` when no evidence ever arrived.
+- **Incident:** one `merge_incidents` row per verification (unique
+  `verification_id`), severity `high` for a failure and `medium` for a timeout,
+  with the merge SHA and check evidence. The terminal status and the incident
+  are written by one statement, so a transient incident failure leaves the row
+  pending for the sweep instead of a terminal row without an incident.
+- **Notification:** the project owner and members with `AGENT_READ` receive a
+  `merge_verification_failed` notification, redacted/capped by
+  `NotificationService`. Only the run that wins the pending->terminal
+  transition notifies, so concurrent verify/sweep calls produce one fan-out per
+  recipient. If the process dies after the incident commit but before the
+  fan-out, the sweep retries the incident; an existing notification row for the
+  incident is the idempotency guard.
+- **Audit:** a verification outcome is recorded as an `audit.merge` event with
+  a `verification` payload and a dedupe key, so a sweep retry cannot duplicate
+  it.
+- **Never un-merges:** verification failure leaves the queue row `merged` and
+  does not move the ticket out of `done`; rollback/revert, reopen and
+  owner-confirmed remediation are fg-36d2 (D10).
+
+`MERGE_VERIFY_INTERVAL_SECONDS` (default 300, `0` disables) drives the sweep;
+`MERGE_VERIFY_POLL_SECONDS` (default 15) is the minimum delay between attempts.
+The sweep also reconciles a merged queue row (last 24h, enabled project,
+commit-check provider, merge SHA) that has no verification row, recovering a
+transient failure between `markMerged` and the verification insert, and retries
+an incident whose notification was lost. It processes at most `limit`
+(default 20) pending rows per interval; at a 300s interval against a 900s
+deadline that is a scale limit (D15).
+
+## Failure modes and recovery
+
+| Failure mode | Trigger | Detection | Mitigation/test | Operator action |
+|---|---|---|---|---|
+| Verification never starts | Merge commit SHA missing / project disabled | `start()` returns `skipped` with a reason | Unit tests for both skip reasons | Enable the policy or verify manually after the provider reports a SHA |
+| False incident while CI starts | First snapshot has no/pending checks | `outcome=pending` until `deadline_at` | Pending/no-evidence tests; timeout test | None; the sweep retries |
+| Timeout hides an eventually-green merge | Base CI exceeds the timeout | `status=timeout`, incident opened | Timeout test | Raise the project timeout and acknowledge/close the incident |
+| Duplicate incident/notification | Concurrent sweeps | Partial unique `merge_incidents.verification_id`; idempotent `ON CONFLICT` | Concurrency/idempotency test | None |
+| Provider error storms | 5xx/network on commit checks | Attempts/error recorded; retry until deadline | Provider-error test | Check provider status; the error expires at the deadline |
+| Verification fails the merge request | Verification throws after a confirmed merge | Queue catches it and keeps the merge | Queue test (`merge` stays merged) | Inspect the verification row/log |
+| Cross-project read/write | A caller guesses a ticket id | Route resolves the ticket's project first | Route auth tests | None |
+
+## Security considerations
+
+- **Authorization:** verification reads allow the project owner/super-admin or
+  a granted ticket node; starting a pass and the sweep are human
+  owner/super-admin only, matching the merge route.
+- **Input validation:** commit SHA is validated by the provider; the project
+  is resolved from the ticket, never trusted from the body; `limit` is bounded.
+- **Data exposure:** the incident/verification payload contains check names,
+  states and URLs only; notification text is redacted and capped by the
+  existing service. No diffs, secrets or full URLs with credentials.
+- **Audit integrity:** dedupe keys and the merge-commit scope keep one audit
+  row per outcome; the event store remains append-only.
+- **Denial of service:** the sweep is bounded (`limit`), the provider call is
+  already bounded/paginated, and a row is claimed by a conditional update so
+  concurrent sweeps do not duplicate work.
+- **No privilege escalation:** a verification/incident id is scoped to the
+  ticket's project; IDs are UUIDs.
 
 ## Data model
 
@@ -149,6 +219,68 @@ CREATE UNIQUE INDEX uq_merge_queue_one_merging
   WHERE status = 'merging';
 ```
 
+```sql
+-- fg-36d1: post-merge verification policy and records
+ALTER TABLE projects
+  ADD COLUMN post_merge_verify BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN post_merge_verify_timeout_seconds INT NOT NULL DEFAULT 900
+    CHECK (post_merge_verify_timeout_seconds BETWEEN 30 AND 86400),
+  ADD COLUMN post_merge_verify_required_checks JSONB NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(post_merge_verify_required_checks) = 'array');
+
+CREATE TABLE merge_verifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  merge_queue_id UUID NOT NULL UNIQUE REFERENCES merge_queue(id) ON DELETE CASCADE,
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  merge_commit_sha TEXT NOT NULL,
+  base_branch TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','passed','failed','timeout','skipped')),
+  required_checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+  checks JSONB,                    -- normalized gate evidence
+  attempts INT NOT NULL DEFAULT 0,
+  error_code TEXT,
+  error TEXT,
+  deadline_at TIMESTAMPTZ NOT NULL,
+  next_check_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  verified_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE merge_incidents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  merge_queue_id UUID REFERENCES merge_queue(id) ON DELETE SET NULL,
+  verification_id UUID REFERENCES merge_verifications(id) ON DELETE SET NULL,
+  provider TEXT,
+  merge_commit_sha TEXT,
+  status TEXT NOT NULL DEFAULT 'open'
+    CHECK (status IN ('open','acknowledged','rollback_requested','rolled_back','closed')),
+  reason TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'high'
+    CHECK (severity IN ('critical','high','medium','low')),
+  checks JSONB,
+  rollback_url TEXT,               -- fg-36d2
+  opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  closed_at TIMESTAMPTZ
+);
+
+-- One incident per verification; one verification per merge queue row.
+CREATE UNIQUE INDEX uq_merge_incidents_verification
+  ON merge_incidents (verification_id) WHERE verification_id IS NOT NULL;
+CREATE INDEX idx_merge_verifications_due
+  ON merge_verifications (status, next_check_at) WHERE status = 'pending';
+CREATE INDEX idx_merge_verifications_ticket
+  ON merge_verifications (ticket_id, created_at DESC);
+CREATE INDEX idx_merge_incidents_project_open
+  ON merge_incidents (project_id, opened_at DESC) WHERE status IN ('open','acknowledged','rollback_requested');
+```
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -158,11 +290,15 @@ CREATE UNIQUE INDEX uq_merge_queue_one_merging
 | `MERGE_REQUIRE_CHECKS` | `true` | Direct-call fallback; the project `merge_require_checks` wins |
 | `MERGE_REQUIRED_CHECKS` | empty | Direct-call fallback; the project `merge_checks_required` wins |
 | `MERGE_QUEUE_LEASE_SECONDS` | `900` | A `merging` row older than this is failed and reclaimed (clamped 30..86400) |
+| `MERGE_VERIFY_INTERVAL_SECONDS` | `300` | Sweep interval for pending post-merge verifications; `0` disables the sweep |
+| `MERGE_VERIFY_POLL_SECONDS` | `15` | Minimum delay between attempts for one pending verification (clamped 5..300) |
 | `POST_MERGE_VERIFY` | `false` | Run post-merge smoke (fg-36c3) |
 | `AUTO_MERGE` | `false` | Explicit autonomy opt-in (fg-52) |
 
 Per-project settings are exposed by `PUT /projects/:id`: `mergeMethod`
-(`squash`/`merge`/`rebase`), `mergeRequireChecks` and `mergeChecksRequired`.
+(`squash`/`merge`/`rebase`), `mergeRequireChecks`, `mergeChecksRequired`,
+`postMergeVerify`, `postMergeVerifyTimeoutSeconds` and
+`postMergeVerifyRequiredChecks`.
 
 ## Tests
 
@@ -173,7 +309,10 @@ Per-project settings are exposed by `PUT /projects/:id`: `mergeMethod`
 - paginated checks and newest duplicate-name ordering (check run wins);
 - GitLab pipeline mapping (manual = pending, skipped = success) and rebase refusal;
 - queue race with moved head SHA, stale-lease reclaim and unique active rows;
-- post-merge failure triggers rollback;
+- post-merge verification passes/fails/times out, opens one incident, notifies and audits;
+- a pending check is retried by the sweep and does not fail early;
+- a verification error never fails the merge queue row;
+- rollback/revert (fg-36d2);
 - audit completeness.
 
 ## Rollout

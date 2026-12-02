@@ -1,6 +1,11 @@
 import { get, post } from './client'
 
-export type NotificationType = 'question' | 'run_succeeded' | 'run_failed' | 'budget_exceeded'
+export type NotificationType =
+  | 'question'
+  | 'run_succeeded'
+  | 'run_failed'
+  | 'budget_exceeded'
+  | 'merge_verification_failed'
 
 export interface NotificationItem {
   id: number | string
@@ -16,6 +21,11 @@ export interface NotificationItem {
     prUrl?: string | null
     preview?: string
     kind?: string
+    reason?: string | null
+    errorCode?: string | null
+    incidentId?: string | null
+    provider?: string | null
+    mergeCommitSha?: string | null
   }
   read_at?: string | null
   created_at?: string

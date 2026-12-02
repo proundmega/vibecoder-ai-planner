@@ -65,6 +65,7 @@ function settings(overrides = {}) {
 function fakeService({
   mergeability = {},
   merge = {},
+  verification = {},
   db = { pool, transaction },
 } = {}) {
   return new MergeQueueService({
@@ -72,6 +73,10 @@ function fakeService({
     merge: {
       merge: jest.fn(),
       ...merge,
+    },
+    verification: {
+      start: jest.fn().mockResolvedValue({ status: 'skipped', reason: 'disabled' }),
+      ...verification,
     },
     db,
   });
@@ -363,6 +368,72 @@ describe('MergeQueueService (fg-36c)', () => {
       const mergedCall = pool.query.mock.calls.find(
         ([sql]) => String(sql).includes("SET status = 'merged'"));
       expect(JSON.parse(mergedCall[1][3])).toEqual(mergeChecks);
+    });
+
+    it('starts post-merge verification after a confirmed merge', async () => {
+      const verification = {
+        start: jest.fn().mockResolvedValue({
+          id: 'v1',
+          status: 'pending',
+          reason: 'check_pending',
+        }),
+      };
+      const service = fakeService({ verification });
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        mergeCommitSha: OTHER,
+        checks: { required: true, state: 'success', names: [] },
+      });
+
+      const result = await service.processNext(1);
+
+      expect(verification.start).toHaveBeenCalledWith({
+        projectId: 1,
+        ticketId: 42,
+        mergeQueueId: entryRow().id,
+        provider: 'github',
+        mergeCommitSha: OTHER,
+        baseBranch: 'main',
+        actorId: null,
+      });
+      expect(result.verification).toMatchObject({ id: 'v1', status: 'pending' });
+      expect(result.entry.status).toBe('merged');
+    });
+
+    it('does not fail a confirmed merge when verification throws', async () => {
+      const service = fakeService({
+        verification: {
+          start: jest.fn().mockRejectedValue(new Error('verifier down')),
+        },
+      });
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        mergeCommitSha: OTHER,
+        checks: { required: true, state: 'success', names: [] },
+      });
+
+      const result = await service.processNext(1);
+
+      expect(result.merged).toBe(true);
+      expect(result.entry.status).toBe('merged');
+      expect(result.error).toBeUndefined();
+      expect(result.verification).toBeNull();
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"),
+        expect.anything()
+      );
     });
 
     it('normalizes an unknown raw error as a non-retryable 502', async () => {

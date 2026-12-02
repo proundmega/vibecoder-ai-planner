@@ -25,6 +25,7 @@ function capabilities(id, label, options = {}) {
     webhooks = true,
     checks = false,
     merge = false,
+    commitChecks = false,
     mergeMethods = ['merge'],
   } = options;
   return Object.freeze({
@@ -45,6 +46,9 @@ function capabilities(id, label, options = {}) {
     // merge gate instead of merging without evidence.
     supportsChecks: checks,
     supportsMerge: merge,
+    // fg-36d1: the provider can report checks for an arbitrary commit, which
+    // post-merge verification uses.
+    supportsCommitChecks: commitChecks,
     mergeMethods: Object.freeze([...mergeMethods]),
   });
 }
@@ -56,6 +60,7 @@ const PROVIDERS = Object.freeze({
     branchUpdate: true,
     checks: true,
     merge: true,
+    commitChecks: true,
     mergeMethods: ['merge', 'squash', 'rebase'],
   }),
   forgejo: capabilities('forgejo', 'Forgejo', { requiresBase: true, authModes: ['pat', 'project_token'] }),
@@ -66,6 +71,7 @@ const PROVIDERS = Object.freeze({
     authModes: ['pat', 'project_token'],
     checks: true,
     merge: true,
+    commitChecks: true,
     // GitLab has no rebase merge method; use a merge commit or squash.
     mergeMethods: ['merge', 'squash'],
   }),

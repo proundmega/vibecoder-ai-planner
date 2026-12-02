@@ -288,27 +288,47 @@ class GitHubProvider {
         throw new ValidationError('The review request has no head SHA');
       }
 
-      const checkRuns = await this._listAll(
-        params => this.api.octokit.checks.listForRef(params),
-        'check_runs',
-        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
-      );
-      const statuses = await this._listAll(
-        params => this.api.octokit.repos.getCombinedStatusForRef(params),
-        'statuses',
-        { owner: parsed.owner, repo: parsed.repo, ref: headSha },
-      );
-
-      const checks = dedupeChecks(checkRuns, statuses);
-      return {
-        headSha,
-        state: aggregateCheckState(checks),
-        checks,
-        total: checks.length,
-      };
+      return { headSha, ...await this._checksFor(parsed, headSha) };
     } catch (error) {
       throw classifyChecksError(error);
     }
+  }
+
+  /**
+   * fg-36d1: read the checks attached to an arbitrary commit (the merge
+   * commit recorded by the queue). GitHub's check runs and legacy statuses
+   * are both scoped to the SHA, so the same normalization/dedupe applies.
+   */
+  async getCommitChecks(projectRepo, commitSha) {
+    try {
+      const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+      const sha = String(commitSha || '').trim();
+      if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+        throw new ValidationError('A valid commit SHA is required');
+      }
+      return { commitSha: sha, ...await this._checksFor(parsed, sha) };
+    } catch (error) {
+      throw classifyChecksError(error);
+    }
+  }
+
+  async _checksFor(parsed, ref) {
+    const checkRuns = await this._listAll(
+      params => this.api.octokit.checks.listForRef(params),
+      'check_runs',
+      { owner: parsed.owner, repo: parsed.repo, ref },
+    );
+    const statuses = await this._listAll(
+      params => this.api.octokit.repos.getCombinedStatusForRef(params),
+      'statuses',
+      { owner: parsed.owner, repo: parsed.repo, ref },
+    );
+    const checks = dedupeChecks(checkRuns, statuses);
+    return {
+      state: aggregateCheckState(checks),
+      checks,
+      total: checks.length,
+    };
   }
 
   /**
