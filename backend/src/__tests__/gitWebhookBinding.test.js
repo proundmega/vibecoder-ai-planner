@@ -85,6 +85,33 @@ function reviewBody(decision = 'changes_requested') {
   });
 }
 
+const GITLAB_URL = 'https://gitlab.example.com/acme/widgets/-/merge_requests/42';
+
+function gitlabBody({ action = 'open', state = 'opened', updated = '2026-12-01T12:00:00Z' } = {}) {
+  return JSON.stringify({
+    object_kind: 'merge_request',
+    project: { path_with_namespace: 'acme/widgets' },
+    object_attributes: {
+      action,
+      state,
+      iid: 42,
+      url: GITLAB_URL,
+      updated_at: updated,
+      source_branch: 'feat/login',
+      target_branch: 'main',
+      last_commit: { id: HEAD },
+    },
+  });
+}
+
+function gitlabHeaders(body, { event = 'Merge Request Hook', delivery = 'gitlab-1' } = {}) {
+  return {
+    'x-gitlab-event': event,
+    'x-gitlab-event-uuid': delivery,
+    'x-gitlab-token': SECRET,
+  };
+}
+
 function headers(body, { event = 'pull_request', delivery = 'delivery-1' } = {}) {
   return {
     'x-github-event': event,
@@ -97,6 +124,7 @@ function makeDb({
   repo = { ...REPO },
   tickets = [{ ...TICKET }],
   deliveries = [],
+  failDeliveryRead = false,
 } = {}) {
   const state = {
     repo,
@@ -161,6 +189,7 @@ function makeDb({
     }
 
     if (text.includes('SELECT * FROM git_webhook_deliveries')) {
+      if (failDeliveryRead) throw new Error('delivery read failed');
       const row = state.deliveries.find(delivery => (
         String(delivery.repo_id) === String(params[0])
         && delivery.delivery_id === params[1]
@@ -443,6 +472,63 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     const result = await service.receiveAndBind('1', 'github', headers(body), body);
 
     expect(result).toMatchObject({ outcome: 'received', duplicate: true });
+    expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('applies the GitLab service path with its delivery id and event name', async () => {
+    const gitlabRepo = {
+      ...REPO,
+      provider: 'gitlab',
+      repo_url: 'https://gitlab.example.com/acme/widgets.git',
+      provider_base_url: 'https://gitlab.example.com',
+    };
+    const state = makeDb({
+      repo: gitlabRepo,
+      tickets: [{ ...TICKET, pr_url: GITLAB_URL }],
+    });
+    const body = gitlabBody({ action: 'open' });
+
+    const result = await service.receiveAndBind('1', 'gitlab', gitlabHeaders(body), body);
+
+    expect(result).toMatchObject({
+      provider: 'gitlab',
+      event: 'merge_request',
+      action: 'open',
+      outcome: 'applied',
+      deliveryId: 'gitlab-1',
+      ticketId: 42,
+    });
+    expect(state.tickets[0].pr_state).toBe('open');
+    expect(state.deliveries[0]).toMatchObject({ provider: 'gitlab', outcome: 'applied' });
+  });
+
+  it('wraps a second delivery read failure as 500', async () => {
+    const state = makeDb({
+      deliveries: [{
+        id: 9,
+        repo_id: 7,
+        project_id: 1,
+        provider: 'github',
+        delivery_id: 'delivery-1',
+        event: 'pull_request',
+        action: 'opened',
+        outcome: 'failed',
+        ticket_id: null,
+        review_number: 42,
+        event_at: null,
+        received_at: new Date(),
+        payload_sha256: 'd'.repeat(64),
+      }],
+      failDeliveryRead: true,
+    });
+    const body = pullBody({ action: 'reopened' });
+
+    await expect(service.receiveAndBind('1', 'github', headers(body), body))
+      .rejects.toMatchObject({
+        statusCode: 500,
+        code: 'WEBHOOK_FAILED',
+        message: 'Webhook delivery could not be read',
+      });
     expect(state.tickets[0].pr_state).toBe('draft');
   });
 });

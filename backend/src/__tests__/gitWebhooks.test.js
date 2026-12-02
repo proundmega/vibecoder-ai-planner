@@ -201,7 +201,7 @@ function storedDelivery(overrides = {}) {
   };
 }
 
-function mockDb({ repo = repoRow(), existing = null } = {}) {
+function mockDb({ repo = repoRow(), existing = null, failFinish = false } = {}) {
   const deliveries = new Map();
   if (existing) deliveries.set(existing.delivery_id, { ...existing });
   const calls = [];
@@ -223,6 +223,7 @@ function mockDb({ repo = repoRow(), existing = null } = {}) {
       return { rows: row ? [row] : [] };
     }
     if (sql.includes('UPDATE git_webhook_deliveries')) {
+      if (failFinish) throw new Error('delivery update failed');
       const row = [...deliveries.values()].find(item => item.id === params[0]);
       if (!row) return { rows: [] };
       row.outcome = params[1];
@@ -297,6 +298,49 @@ describe('fg-63 webhook receiver transport', () => {
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor('{'), '{'))
       .rejects.toMatchObject({ statusCode: 400, code: 'INVALID_JSON' });
     expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'failed', error_code: 'invalid_json' });
+  });
+
+  it('FR3: falls back to the body hash when the provider sends no delivery id', async () => {
+    const { deliveries } = mockDb();
+    const body = bodyFor();
+    const headers = {
+      'x-forgejo-event': 'pull_request',
+      'x-forgejo-signature': sign(body),
+    };
+    const expected = crypto.createHash('sha256').update(body).digest('hex');
+
+    const first = await GitWebhookService.receive('1', 'forgejo', headers, body);
+
+    expect(first).toMatchObject({ deliveryId: expected, duplicate: false });
+    expect(deliveries.has(expected)).toBe(true);
+
+    const replay = await GitWebhookService.receive('1', 'forgejo', headers, body);
+    expect(replay).toMatchObject({ deliveryId: expected, duplicate: true });
+    expect(deliveries.size).toBe(1);
+  });
+
+  it('FR2/NFR3: a rejected signature writes no delivery row', async () => {
+    const { calls } = mockDb();
+    const body = bodyFor();
+    const headers = { ...headersFor(body), 'x-forgejo-signature': 'bad-signature' };
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headers, body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
+  });
+
+  it('NFR3: wraps a delivery-update failure as 500', async () => {
+    mockDb({ failFinish: true });
+    const body = '{';
+    const headers = headersFor(body);
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headers, body))
+      .rejects.toMatchObject({
+        statusCode: 500,
+        code: 'WEBHOOK_FAILED',
+        message: 'Webhook delivery could not be updated',
+      });
   });
 
   it('FR8: records an unsupported event as ignored', async () => {
