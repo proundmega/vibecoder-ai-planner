@@ -11,6 +11,8 @@ export type { ApiResponse } from './models/ApiResponse';
 export type { Error } from './models/Error';
 export type { ErrorDetailsArray } from './models/ErrorDetailsArray';
 export type { ErrorDetailsObject } from './models/ErrorDetailsObject';
+export { GitWebhookDelivery } from './models/GitWebhookDelivery';
+export type { GitWebhookDeliveryPage } from './models/GitWebhookDeliveryPage';
 export type { NumericId } from './models/NumericId';
 export type { Project } from './models/Project';
 export { Ticket } from './models/Ticket';

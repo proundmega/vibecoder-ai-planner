@@ -139,6 +139,34 @@ const options = {
             message: { type: 'string' },
           },
         },
+        // fg-65 slice C: owner delivery audit. Audit fields only; no payload hash/body.
+        GitWebhookDelivery: {
+          type: 'object',
+          properties: {
+            id: { $ref: '#/components/schemas/NumericId' },
+            deliveryId: { type: 'string' },
+            event: { type: 'string' },
+            action: { type: 'string', nullable: true },
+            outcome: { type: 'string', enum: ['received', 'applied', 'ignored', 'failed'] },
+            ticketId: { type: 'string', pattern: '^[0-9]+$', nullable: true },
+            reviewNumber: { type: 'integer', nullable: true },
+            errorCode: { type: 'string', nullable: true },
+            eventAt: { type: 'string', format: 'date-time', nullable: true },
+            receivedAt: { type: 'string', format: 'date-time' },
+            processedAt: { type: 'string', format: 'date-time', nullable: true },
+          },
+        },
+        GitWebhookDeliveryPage: {
+          type: 'object',
+          properties: {
+            provider: { type: 'string' },
+            deliveries: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/GitWebhookDelivery' },
+            },
+            hasMore: { type: 'boolean' },
+          },
+        },
       },
     },
     security: [{ BearerAuth: [] }],

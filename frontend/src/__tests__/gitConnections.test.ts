@@ -52,6 +52,9 @@ function connectedBackend() {
   mockGet.mockImplementation((url: string) => {
     if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
     if (url.endsWith('/providers')) return Promise.resolve(providers)
+    if (url.includes('/webhook/deliveries')) {
+      return Promise.resolve({ provider: 'forgejo', deliveries: [], hasMore: false })
+    }
     if (url.endsWith('/webhook')) {
       return Promise.resolve({
         provider: 'forgejo',

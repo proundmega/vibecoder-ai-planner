@@ -58,6 +58,63 @@
           {{ copyLabel }}
         </button>
       </div>
+
+      <div class="webhook-deliveries" data-testid="webhook-deliveries">
+        <h3>Recent deliveries</h3>
+        <p v-if="deliveriesLoading && deliveries.length === 0" class="webhook-note">
+          Loading deliveries…
+        </p>
+        <p
+          v-else-if="deliveriesError"
+          class="webhook-error"
+          data-testid="webhook-deliveries-error"
+        >
+          {{ deliveriesError }}
+        </p>
+        <p
+          v-else-if="deliveries.length === 0"
+          class="webhook-note"
+          data-testid="webhook-deliveries-empty"
+        >
+          No deliveries yet.
+        </p>
+        <template v-else>
+          <ul class="webhook-delivery-list">
+            <li v-for="row in deliveries" :key="row.id" data-testid="webhook-delivery">
+              <span class="webhook-delivery-event">{{ row.event }}</span>
+              <span
+                class="webhook-delivery-outcome"
+                :class="row.outcome"
+                data-testid="webhook-delivery-outcome"
+              >
+                {{ row.outcome }}
+              </span>
+              <span v-if="row.ticketId" class="webhook-delivery-meta">ticket {{ row.ticketId }}</span>
+              <span v-if="row.reviewNumber !== null" class="webhook-delivery-meta">
+                review #{{ row.reviewNumber }}
+              </span>
+              <span
+                v-if="row.errorCode"
+                class="webhook-delivery-meta"
+                data-testid="webhook-delivery-error"
+              >
+                {{ row.errorCode }}
+              </span>
+              <span class="webhook-delivery-meta">{{ formatDate(row.receivedAt) }}</span>
+            </li>
+          </ul>
+          <button
+            v-if="hasMore"
+            type="button"
+            class="btn-secondary"
+            data-testid="webhook-deliveries-more"
+            :disabled="deliveriesLoading"
+            @click="loadDeliveries(true)"
+          >
+            {{ deliveriesLoading ? 'Loading…' : 'Load more' }}
+          </button>
+        </template>
+      </div>
     </template>
   </section>
 </template>
@@ -66,7 +123,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   getWebhookInfo,
+  listWebhookDeliveries,
   rotateWebhookSecret,
+  type GitWebhookDelivery,
   type GitWebhookInfo,
 } from '@/api/git'
 
@@ -82,7 +141,12 @@ const error = ref('')
 const rotating = ref(false)
 const secret = ref('')
 const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
+const deliveries = ref<GitWebhookDelivery[]>([])
+const deliveriesLoading = ref(false)
+const deliveriesError = ref('')
+const hasMore = ref(false)
 let requestSeq = 0
+let deliverySeq = 0
 
 const copyLabel = computed(() => {
   if (copyState.value === 'copied') return 'Copied'
@@ -90,13 +154,14 @@ const copyLabel = computed(() => {
   return 'Copy secret'
 })
 
-const createdAtLabel = computed(() => {
-  const raw = info.value?.createdAt
+function formatDate(raw?: string | null): string {
   if (!raw) return ''
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return ''
   return `${date.toISOString().replace('T', ' ').slice(0, 16)} UTC`
-})
+}
+
+const createdAtLabel = computed(() => formatDate(info.value?.createdAt))
 
 function messageFor(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback
@@ -107,11 +172,36 @@ function clearSecret() {
   copyState.value = 'idle'
 }
 
+async function loadDeliveries(append = false) {
+  const seq = ++deliverySeq
+  deliveriesLoading.value = true
+  deliveriesError.value = ''
+  try {
+    const page = await listWebhookDeliveries(props.projectId, props.provider, {
+      limit: 10,
+      before: append ? deliveries.value[deliveries.value.length - 1]?.id : null,
+    })
+    if (seq !== deliverySeq) return
+    deliveries.value = append
+      ? [...deliveries.value, ...page.deliveries]
+      : page.deliveries
+    hasMore.value = page.hasMore
+  } catch (err) {
+    if (seq !== deliverySeq) return
+    deliveriesError.value = messageFor(err, 'Could not load webhook deliveries')
+  } finally {
+    if (seq === deliverySeq) deliveriesLoading.value = false
+  }
+}
+
 async function load() {
   const seq = ++requestSeq
   loading.value = true
   rotating.value = false
   error.value = ''
+  deliveries.value = []
+  hasMore.value = false
+  deliveriesError.value = ''
   clearSecret()
   try {
     const loaded = await getWebhookInfo(props.projectId, props.provider)
@@ -122,6 +212,7 @@ async function load() {
       return
     }
     info.value = loaded
+    void loadDeliveries(false)
   } catch (err) {
     if (seq !== requestSeq) return
     info.value = null
@@ -238,5 +329,52 @@ onBeforeUnmount(clearSecret)
   word-break: break-all;
   font-family: var(--font-mono, monospace);
   font-size: 0.85rem;
+}
+
+.webhook-deliveries {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--color-border, #ddd);
+  padding-top: 1rem;
+}
+
+.webhook-deliveries h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.webhook-delivery-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.webhook-delivery-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.webhook-delivery-event {
+  font-family: var(--font-mono, monospace);
+}
+
+.webhook-delivery-outcome {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-surface-muted, #f2f2f2);
+  color: var(--color-text-muted, #666);
+  font-size: 0.75rem;
+}
+
+.webhook-delivery-outcome.applied { background: var(--color-success-bg, #e6f4ea); color: var(--color-success, #1e7b34); }
+.webhook-delivery-outcome.failed { background: var(--color-danger-bg, #fdecea); color: var(--color-danger, #b3261e); }
+.webhook-delivery-outcome.ignored { background: var(--color-warning-bg, #fff8e5); color: var(--color-warning, #a15c00); }
+
+.webhook-delivery-meta {
+  color: var(--color-text-muted, #666);
 }
 </style>

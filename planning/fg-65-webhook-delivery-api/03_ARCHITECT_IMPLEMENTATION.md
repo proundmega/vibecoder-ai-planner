@@ -13,9 +13,9 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 - **Slice B (#340, merged into this branch; both slices ship in #337):** controller, route, Joi query
   schema (reusing the bounded `idPathParam` cursor check), route unit tests,
   real-DB tests and the regenerated spec/client.
-- **Slice C (UI, `00` D4/D5):** the card list on top of `fg-64` (#334), the
-  OpenAPI 200 schema (+ regeneration), the hand-written client and the
-  contract row.
+- **Slice C (`00` D4/D5):** C1 is the 200 schema + regenerated client; C2
+  adds the hand-written client, validator and contract row; C3 the card list
+  on top of `fg-64` (#334/#342).
 
 ## Lane accounting
 
@@ -83,3 +83,6 @@ cd backend && npm run lint
 | 2026-12-02 | `27012676` | Backend 196 suites / 2679 tests; lint 0 errors | Slice A: FR1–FR3/NFR1–NFR3 service-level cases pass, including the `9223372036854775807`/`9223372036854775808` cursor boundary; the route, real-DB and UI rows land with slices B/C. |
 | 2026-12-02 | `0fd1ec98` | Backend 196 suites / 2688 tests; lint 0 errors | Merged `origin/master` (#335/#336/#338). The card suite was temporarily renumbered to `fg-66` and later restored to `fg-64` after #341 renumbered the merge-revert suite to `fg-67`. Behavior unchanged. |
 | 2026-12-02 | `183b4c20` | Backend 196 suites / 2702 tests; integration 31 suites / 276 tests (1 skipped); lint 0 errors | Slice B: the owner route, Joi query schema (bounded cursor), 403 with no delivery call, 400/404, real-DB ordering/cursor/project scoping and the regenerated spec/client for the live path. FR4 and the 200 schema/contract row remain slice C. |
+| 2026-12-02 | `287e3fe9` | Backend spec/client regenerated (no runtime change); frontend typecheck + contract 40 | C1: `GitWebhookDelivery`/`GitWebhookDeliveryPage` schemas and the 200 response ref; the generated client returns a typed page. C2/C3 remain. |
+| 2026-12-02 | `b409eaf5` | Frontend 72 files / 657 tests; contract 42; typecheck/build clean; lint 0 errors | C2: `listWebhookDeliveries` (limit/before + normalization), the `GitWebhookDeliveryPage` validator and two contract rows; the card list remains C3. |
+| 2026-12-02 | `4cabf5cd` | Frontend 72 files / 661 tests; contract 42; typecheck/build clean; lint 0 errors | C3: the card lists deliveries with event/outcome/ticket/review/reason and time, pages with `before`, and keeps the webhook state visible on an empty/error list. FR4 is complete. |

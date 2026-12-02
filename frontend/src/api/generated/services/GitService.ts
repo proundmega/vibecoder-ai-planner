@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { GitWebhookDeliveryPage } from '../models/GitWebhookDeliveryPage';
 import type { NumericId } from '../models/NumericId';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
@@ -262,7 +263,7 @@ export class GitService {
      * @param provider
      * @param limit
      * @param before Exclusive delivery id cursor from the previous page
-     * @returns any Newest-first delivery page with a hasMore flag (schema typed in slice C)
+     * @returns any Newest-first delivery page with a hasMore flag
      * @throws ApiError
      */
     public static getGitRepoWebhookDeliveries(
@@ -270,7 +271,10 @@ export class GitService {
         provider: string,
         limit: number = 20,
         before?: string,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: GitWebhookDeliveryPage;
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/git/{projectId}/repo/{provider}/webhook/deliveries',

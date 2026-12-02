@@ -265,6 +265,77 @@
             "type": "string"
           }
         }
+      },
+      "GitWebhookDelivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NumericId"
+          },
+          "deliveryId": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "nullable": true
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "received",
+              "applied",
+              "ignored",
+              "failed"
+            ]
+          },
+          "ticketId": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "nullable": true
+          },
+          "reviewNumber": {
+            "type": "integer",
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "eventAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "GitWebhookDeliveryPage": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitWebhookDelivery"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
       }
     }
   },
@@ -5561,7 +5632,22 @@
         ],
         "responses": {
           "200": {
-            "description": "Newest-first delivery page with a hasMore flag (schema typed in slice C)"
+            "description": "Newest-first delivery page with a hasMore flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/GitWebhookDeliveryPage"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid provider, limit or cursor, or webhooks unavailable"
