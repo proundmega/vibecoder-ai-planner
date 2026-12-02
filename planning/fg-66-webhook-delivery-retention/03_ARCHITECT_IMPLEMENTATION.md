@@ -18,6 +18,12 @@
 6. **Docs/indexes** — this suite, `PENDING.txt`, `HARNESS_ROADMAP.md`, and the
    `fg-63` D8 row.
 
+Lane size: this is one coherent slice (migration, service, metrics, scheduler,
+env wiring, unit and real-DB tests). It exceeds the 8-file/400-line review
+guide because the migration, service and real-DB coverage cannot land
+independently without a dead schema or untested code; tests and docs are
+most of the diff.
+
 ## Per-file changes
 
 | File | Action | Phase | Change |

@@ -3,7 +3,7 @@ id: "fg-66"
 title: "Webhook Delivery Retention and Metrics"
 status: in_review
 priority: "P2"
-effort: "Small"
+effort: "Medium"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
