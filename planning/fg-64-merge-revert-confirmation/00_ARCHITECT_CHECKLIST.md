@@ -1,13 +1,13 @@
 ---
 id: "fg-64"
 title: "Confirm a Revert Merge and Close the Incident"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 338
 branch: "feat/fg-64-revert-confirmation"
 depends_on: ["fg-36", "fg-63"]
 ---
@@ -64,7 +64,7 @@ the existing post-merge sweep.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#338) | ☐ |
 | Implementation completed | `2c596c0b` | ☑ |
 | Verification results | `03` Results (backend 2678; real PG 272, 1 skipped; frontend 636) | ☑ |
 
