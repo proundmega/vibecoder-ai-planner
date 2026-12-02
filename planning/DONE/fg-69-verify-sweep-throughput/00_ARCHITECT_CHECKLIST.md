@@ -1,7 +1,7 @@
 ---
 id: "fg-69"
 title: "Drain Bounded Verification Batches per Sweep"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -62,9 +62,10 @@ a bounded number of full batches per tick instead of one.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#349) | ☐ |
-| Implementation completed | `cf4ff5b9` | ☑ |
+| Plan merged | #349, merged `712f8215` | ☑ |
+| Implementation completed | `cf4ff5b9` (review fix `a3af6267`, reviewed at `498c1500`) | ☑ |
 | Verification results | `03` Results (backend 2704; real PG 276, 1 skipped; frontend 653) | ☑ |
+| Suite closed | #349, merged `712f8215`; D15 closed; D1–D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 

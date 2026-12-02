@@ -51,7 +51,7 @@ cd frontend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | Blocking: the acceptance supplied only 20 + 5 rows and asserted 25 / 2, while `00`/`03` required two full 20-row batches plus a short batch (45 rows). The service counts every non-empty batch, so 20 + 20 + 5 is 45 / 3. | Added the second full batch and a 5-row third batch; assert 45 rows / 3 batches (45 `runOne` calls) and aligned `00`/`03`/the PR body. Merged master after the fg-68 closeout (#346). | passed at `498c1500`; merged as `712f8215` (#349) |
 
 ## Results
 
@@ -59,3 +59,4 @@ cd frontend && npm run lint
 |---|---|---|---|
 | 2026-12-02 | `cf4ff5b9` | Backend 2704; real PG 276 (1 skipped); frontend 653; lint 0 errors | FR1/FR2/NFR1/NFR2 pass: two full batches plus a 5-row third batch process 45 rows in 3 batches, an empty batch stops, `maxBatches=99` caps at 20 and `0` clamps to one, per-row failures stay isolated, and the once-per-tick reconciles/result fields are unchanged. `MERGE_VERIFY_MAX_BATCHES` is documented and forwarded. No migration, API or auth change. |
 | 2026-12-02 | `a3af6267` (review fix; merged master `4671af18`) | Backend 2704; lint 0 errors; planning check 15 | Review fix: the acceptance now supplies two full 20-row batches plus a 5-row third batch and asserts 45 rows / 3 batches (45 `runOne` calls); `00`, `03` and the PR body were aligned. The branch merged `origin/master` after the fg-68 closeout (#346), so the PR is no longer conflicting. |
+| 2026-12-02 | #350 closeout | `node planning/check-planning.js`; docs only | Moved to `DONE/`, marked done, closed fg-36 D15, corrected the recorded overage to 258 / 23 and filled the fg-68 review record. No behavior change. |
