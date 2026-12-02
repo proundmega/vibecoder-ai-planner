@@ -6,6 +6,7 @@ export type NotificationType =
   | 'run_failed'
   | 'budget_exceeded'
   | 'merge_verification_failed'
+  | 'merge_rollback_requested'
 
 export interface NotificationItem {
   id: number | string
@@ -26,6 +27,8 @@ export interface NotificationItem {
     incidentId?: string | null
     provider?: string | null
     mergeCommitSha?: string | null
+    rollbackUrl?: string | null
+    rollbackNumber?: number | null
   }
   read_at?: string | null
   created_at?: string

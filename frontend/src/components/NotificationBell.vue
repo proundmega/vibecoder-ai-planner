@@ -67,6 +67,8 @@ function labelFor(item: NotificationItem): string {
       return 'Harness budget exceeded'
     case 'merge_verification_failed':
       return 'Post-merge verification failed'
+    case 'merge_rollback_requested':
+      return 'Merge rollback requested'
     default:
       return 'Notification'
   }
@@ -75,6 +77,7 @@ function labelFor(item: NotificationItem): string {
 function previewFor(item: NotificationItem): string {
   const payload = item.payload || {}
   return payload.preview
+    || payload.rollbackUrl
     || payload.reason
     || payload.error
     || payload.prUrl

@@ -146,6 +146,10 @@ function mapIncident(row) {
     severity: row.severity,
     checks: row.checks || null,
     rollbackUrl: row.rollback_url || null,
+    rollbackCommitSha: row.rollback_commit_sha || null,
+    rollbackRequestedAt: row.rollback_requested_at || null,
+    rolledBackAt: row.rolled_back_at || null,
+    rollbackError: row.rollback_error || null,
     notifiedAt: row.notified_at || null,
     openedAt: row.opened_at,
     updatedAt: row.updated_at,
@@ -193,6 +197,10 @@ function incidentFromJoin(row) {
     severity: row.incident_severity,
     checks: row.incident_checks || null,
     rollback_url: row.incident_rollback_url,
+    rollback_commit_sha: row.incident_rollback_commit_sha || null,
+    rollback_requested_at: row.incident_rollback_requested_at || null,
+    rolled_back_at: row.incident_rolled_back_at || null,
+    rollback_error: row.incident_rollback_error || null,
     notified_at: row.incident_notified_at || null,
     opened_at: row.incident_opened_at,
     updated_at: row.incident_opened_at,
@@ -238,6 +246,10 @@ class PostMergeVerificationService {
               i.reason AS incident_reason, i.severity AS incident_severity,
               i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
+              i.rollback_commit_sha AS incident_rollback_commit_sha,
+              i.rollback_requested_at AS incident_rollback_requested_at,
+              i.rolled_back_at AS incident_rolled_back_at,
+              i.rollback_error AS incident_rollback_error,
               i.notified_at AS incident_notified_at,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
@@ -256,6 +268,10 @@ class PostMergeVerificationService {
               i.reason AS incident_reason, i.severity AS incident_severity,
               i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
+              i.rollback_commit_sha AS incident_rollback_commit_sha,
+              i.rollback_requested_at AS incident_rollback_requested_at,
+              i.rolled_back_at AS incident_rolled_back_at,
+              i.rollback_error AS incident_rollback_error,
               i.notified_at AS incident_notified_at,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
@@ -490,6 +506,10 @@ class PostMergeVerificationService {
               incident.severity AS incident_severity,
               incident.checks AS incident_checks,
               incident.rollback_url AS incident_rollback_url,
+              incident.rollback_commit_sha AS incident_rollback_commit_sha,
+              incident.rollback_requested_at AS incident_rollback_requested_at,
+              incident.rolled_back_at AS incident_rolled_back_at,
+              incident.rollback_error AS incident_rollback_error,
               incident.notified_at AS incident_notified_at,
               incident.opened_at AS incident_opened_at
          FROM updated

@@ -63,18 +63,20 @@ Current gaps:
 | A4 | A pending/absent check is not a failure before the deadline | Failing immediately would incident every merge whose base CI is still starting | `deadline_at = merged_at + timeout`; only a real failure/unknown state fails immediately |
 | A5 | Rollback is a separate, explicit action | Auto-reverting from a verification failure could revert unrelated later merges | fg-36d1 only opens an incident and notifies; fg-36d2 owns rollback |
 | A6 | An incident is one row per verification | A retry must not spam the owner | `merge_incidents.verification_id` is unique; audit uses a dedupe key |
+| A7 | A rollback is a provider revert PR/MR, not a force-push or history rewrite | A provider without a revert API cannot be rolled back automatically (Forgejo/Gitea fail closed) | GitHub `revertPullRequest`; GitLab revert branch + MR |
+| A8 | The revert still needs the normal review/merge gate | The incident stays `rollback_requested` until the revert merges; D16 confirms and closes it | `merge_incidents.rollback_url`/`rollback_requested_at` |
 
 ## Change impact
 
 | Area | Impact | Evidence/owner |
 |---|---|---|
 | Database | New `merge_verifications`/`merge_incidents` tables, project verification policy columns, extended notification type; rollback included | `072_post_merge_verify.sql` |
-| Backend API | `GET /git/:ticketId/review/verification`, `POST /git/:ticketId/review/verify`, `POST /git/:projectId/merge-verify/process`; merge/queue responses gain `verification` | `api/git.js`, `gitController.js` |
-| Backend services | New `PostMergeVerificationService`; the queue starts verification after `markMerged`; provider commit-check readers for GitHub/GitLab; `NotificationService` type; audit uses `audit.merge` with a verification payload | `PostMergeVerificationService.js`, `MergeQueueService.js`, providers |
+| Backend API | `GET /git/:ticketId/review/verification`, `POST /git/:ticketId/review/verify`, `POST /git/:projectId/merge-verify/process`; merge/queue responses gain `verification`; fg-36d2 adds `POST /git/:ticketId/review/rollback` | `api/git.js`, `gitController.js` |
+| Backend services | New `PostMergeVerificationService` and `PostMergeRollbackService`; the queue starts verification after `markMerged`; provider commit-check and revert methods for GitHub/GitLab; `NotificationService` types; `audit.merge`/`audit.rollback` | `PostMergeVerificationService.js`, `PostMergeRollbackService.js`, `MergeQueueService.js`, providers |
 | Background jobs | `MERGE_VERIFY_INTERVAL_SECONDS` sweep (default 300, 0 disables) polls pending verifications | `index.js` |
 | Config | `MERGE_VERIFY_INTERVAL_SECONDS`, `MERGE_VERIFY_POLL_SECONDS`; per-project `post_merge_verify*` via `PUT /projects/:id` | `.env.example`, `docker-compose.yml`, `02` |
 | Permissions/auth | Verification writes are human owner/super-admin only; reads allow a granted ticket node | route tests |
-| Existing behavior | Merges are unchanged when verification is off; a verification failure never un-merges or fails the merge queue row | `mergeQueueService.test.js` |
+| Existing behavior | Merges are unchanged when verification is off; a verification failure never un-merges or fails the merge queue row; a rollback opens a revert PR/MR and reopens the ticket (`done -> in_progress`) | `mergeQueueService.test.js`, `postMergeRollbackService.test.js` |
 | Downstream tickets | Rollback/revert (fg-36d2), command/deploy smoke (D13), merge/rollback metrics (fg-37) | fg-36d2, D13 |
 
 ## Safety requirements

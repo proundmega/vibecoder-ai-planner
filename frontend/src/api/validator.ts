@@ -113,6 +113,7 @@ const schemas: Record<string, SchemaDefinition> = {
           'run_failed',
           'budget_exceeded',
           'merge_verification_failed',
+          'merge_rollback_requested',
         ],
       },
       payload: { type: 'object' },

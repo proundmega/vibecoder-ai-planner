@@ -183,6 +183,26 @@ function classifyMergeError(error) {
   );
 }
 
+function classifyRevertError(error) {
+  if (error instanceof ConflictError) return error;
+  const status = error && (error.status || error.statusCode
+    || (error.response && error.response.status));
+  const text = updateErrorText(error);
+  if (status === 400 || status === 409 || status === 422) {
+    return new ConflictError(
+      `GitHub could not revert the review: ${text.trim() || 'not revertible'}`);
+  }
+  return new ReviewUpdateError(
+    `GitHub could not revert the review`
+      + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
+    {
+      retryable: status == null || status === 429
+        || (typeof status === 'number' && status >= 500),
+      providerStatus: status || null,
+    }
+  );
+}
+
 function classifyChecksError(error) {
   if (error && error.statusCode) return error;
   const status = error && (error.status || error.statusCode);
@@ -264,7 +284,57 @@ class GitHubProvider {
       mergeableState: data.mergeable_state || null,
       merged: typeof data.merged === 'boolean' ? data.merged : null,
       mergeCommitSha: data.merge_commit_sha || null,
+      nodeId: data.node_id || null,
     };
+  }
+
+  /**
+   * fg-36d2 (FR9): revert the merged review through a revert pull request.
+   * The merge commit is pinned so a re-targeted PR is not reverted by mistake;
+   * a non-merged or already-reverted review is a conflict.
+   */
+  async revertReview(projectRepo, reviewNumber, {
+    expectedMergeCommitSha = null,
+  } = {}) {
+    const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+    let pull;
+    try {
+      ({ data: pull } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.get({
+          owner: parsed.owner,
+          repo: parsed.repo,
+          pull_number: reviewNumber,
+        })));
+    } catch (error) {
+      throw classifyRevertError(error);
+    }
+    if (!pull || pull.merged !== true) {
+      throw new ConflictError('GitHub can only revert a merged review');
+    }
+    const mergeCommitSha = pull.merge_commit_sha || null;
+    if (expectedMergeCommitSha && mergeCommitSha
+        && String(expectedMergeCommitSha).toLowerCase()
+          !== String(mergeCommitSha).toLowerCase()) {
+      throw new ConflictError(
+        'The review merge commit moved; refresh the incident and retry',
+        { expectedMergeCommitSha, mergeCommitSha });
+    }
+    if (!pull.node_id) {
+      throw new ValidationError('GitHub did not return the review node id');
+    }
+    try {
+      const revert = await this.api.revertPullRequest(
+        parsed.owner, parsed.repo, pull.node_id);
+      return {
+        reverted: true,
+        url: revert.url || null,
+        number: revert.number == null ? null : Number(revert.number),
+        mergeCommitSha,
+        state: revert.state || null,
+      };
+    } catch (error) {
+      throw classifyRevertError(error);
+    }
   }
 
   /**

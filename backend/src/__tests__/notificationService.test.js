@@ -141,6 +141,39 @@ describe('NotificationService (fg-55)', () => {
     });
   });
 
+  it('creates one rollback requested notification per recipient', async () => {
+    const client = clientWith([
+      { rows: [{ id: 1 }] },
+      { rows: [{ id: 2 }] },
+    ]);
+    const incident = {
+      id: 'a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab',
+      project_id: 5,
+      ticket_id: 42,
+      provider: 'github',
+      merge_commit_sha: 'c'.repeat(40),
+      reason: 'VERIFY_FAILED: post-merge verification failed',
+    };
+
+    const rows = await NotificationService.createForMergeRollback(
+      incident,
+      { url: 'https://github.com/acme/gtd/pull/9', number: 9 },
+      { recipients: [1, 2], client }
+    );
+
+    expect(rows).toHaveLength(2);
+    expect(NotificationService.NOTIFICATION_TYPES)
+      .toContain('merge_rollback_requested');
+    const inserts = client.query.mock.calls.filter(
+      ([sql]) => sql.includes('INSERT INTO notifications'));
+    expect(inserts[0][1][5]).toBe('merge_rollback_requested');
+    expect(JSON.parse(inserts[0][1][6])).toMatchObject({
+      incidentId: incident.id,
+      rollbackUrl: 'https://github.com/acme/gtd/pull/9',
+      rollbackNumber: 9,
+    });
+  });
+
   it('creates run finish notifications with a derived type', async () => {
     const client = clientWith([
       { rows: [{ user_id: 1 }, { user_id: 1 }, { user_id: 2 }] }, // recipients

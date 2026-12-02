@@ -119,6 +119,29 @@ describe('NotificationBell (fg-55)', () => {
     expect(wrapper.text()).toContain('VERIFY_FAILED')
   })
 
+  it('renders a merge rollback request with its revert link', async () => {
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '3',
+        user_id: '9',
+        type: 'merge_rollback_requested',
+        payload: {
+          reason: 'VERIFY_FAILED',
+          rollbackUrl: 'https://github.com/acme/gtd/pull/9',
+        },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Merge rollback requested')
+    expect(wrapper.text()).toContain('https://github.com/acme/gtd/pull/9')
+  })
+
   it('shows an error without breaking the bell', async () => {
     api.getUnreadCount.mockRejectedValue(new Error('offline'))
     const wrapper = mountBell()

@@ -10,7 +10,8 @@ const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
   connectRepoSchema, reviewRequestSchema, updateBranchSchema,
-  mergeReviewSchema, mergeVerifySchema, conflictReportSchema, queueIdPathParam,
+  mergeReviewSchema, mergeVerifySchema, rollbackSchema,
+  conflictReportSchema, queueIdPathParam,
   idPathParam, providerPathParam,
 } = require('../validators/git');
 const { tokenRequestSchema } = require('../validators/github');
@@ -988,6 +989,58 @@ router.post(
   requireAnyPermission('TICKET_STATUS_CHANGE'),
   validate(mergeVerifySchema),
   gitController.verifyReview
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/rollback:
+ *   post:
+ *     tags: [Git]
+ *     summary: Open a revert PR/MR for a merged review
+ *     description: >
+ *       fg-36d2: rolls back a merged change without rewriting history. GitHub
+ *       opens a revert pull request; GitLab creates a `vibecode/revert-*`
+ *       branch, reverts the merge commit and opens a merge request. The merge
+ *       commit is pinned from the incident, the incident is claimed once, the
+ *       ticket moves back to `in_progress`, the rollback is audited and the
+ *       project audience is notified. A fresh concurrent request returns
+ *       `inProgress`; a stale claim is retried after 15 minutes. Human
+ *       owner/super-admin only.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               incidentId: { type: string, format: uuid }
+ *               expectedMergeCommitSha: { type: string, description: Pinned merge commit }
+ *               reason: { type: string, maxLength: 1000 }
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Rollback request (or the already-requested incident)
+ *       400:
+ *         description: The incident has no merge commit
+ *       403:
+ *         description: Only the project owner or a super admin can roll back a merge
+ *       404:
+ *         description: No merge incident to roll back
+ *       409:
+ *         description: Closed incident, moved merge commit or an unsupported provider
+ */
+router.post(
+  '/:ticketId/review/rollback',
+  verifyToken,
+  validatePathParams({ ticketId: idPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  validate(rollbackSchema),
+  gitController.rollbackReview
 );
 
 /**

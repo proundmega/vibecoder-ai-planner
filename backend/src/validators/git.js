@@ -82,6 +82,12 @@ const mergeVerifySchema = Joi.object({
   provider: provider.optional(),
 });
 
+const rollbackSchema = Joi.object({
+  incidentId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).optional(),
+  expectedMergeCommitSha: headSha.optional(),
+  reason: Joi.string().trim().max(1000).allow('').optional(),
+});
+
 const mergeVerifyProcessSchema = Joi.object({
   limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
@@ -152,6 +158,7 @@ module.exports = {
   mergeQueueQuerySchema,
   mergeVerifySchema,
   mergeVerifyProcessSchema,
+  rollbackSchema,
   queueIdPathParam,
   conflictReportSchema,
   idPathParam,

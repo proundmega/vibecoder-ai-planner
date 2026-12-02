@@ -532,6 +532,42 @@ class GitProjectService {
   }
 
   /**
+   * fg-36d2 (FR9): open a revert PR/MR for the ticket's merged review. A
+   * provider without a revert API returns null and the caller fails closed.
+   */
+  async revertReview(projectId, ticketId, {
+    repo = null,
+    provider = null,
+    expectedMergeCommitSha = null,
+  } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const ticket = await this._ticketForProject(ticketId, projectId);
+    if (!ticket.prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const reviewNumber = this._extractReviewNumber(ticket.prUrl);
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.revertReview === 'function'
+          ? providerInstance.revertReview(connected, reviewNumber, {
+            expectedMergeCommitSha,
+          })
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support review reverts');
+    }
+    return {
+      ...result,
+      reviewNumber,
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
    * fg-36d1: read the checks attached to a commit (the recorded merge
    * commit). Unlike the review checks this is project-scoped, not ticket-scoped,
    * because post-merge verification has no open review to resolve.
