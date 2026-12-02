@@ -1,7 +1,7 @@
 ---
 id: "fg-36"
 title: "Merge Lifecycle and Conflict Handling"
-status: in_review
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Agent"
@@ -22,6 +22,14 @@ depends_on: ["fg-30", "fg-31", "fg-32"]
 ## Why this ticket exists
 
 The harness opens a PR and stops. It does not handle a moving base branch, merge conflicts, CI checks, merge queues, post-merge verification or rollback. PR #99 already demonstrated how quickly a branch becomes dirty when master moves.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
+| Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
+| Suite closed | #331 merged; D12–D16 remain deferred in the register below | ☑ |
 
 ## Deferred register (canonical)
 
