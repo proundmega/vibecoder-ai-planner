@@ -58,7 +58,7 @@ retained or whether the retention job is healthy. This ticket implements
 |---|---|---|
 | Plan merged | #339 (plan and implementation together) | ☐ |
 | Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (backend 196/2685 unit; integration 32 suites/273 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
+| Verification results | `03` → Results (backend 196/2694 unit; integration 32 suites/277 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
 
 ## Deferred register (canonical)
 
