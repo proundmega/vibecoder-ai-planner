@@ -38,14 +38,32 @@ async function createProject() {
      VALUES ($1, 'hash', 'Webhook B2b Test', 'project_admin') RETURNING id`,
     [`webhook-b2b-${stamp}@example.test`]
   );
+  const member = await global.db.query(
+    `INSERT INTO users (email, password_hash, name, role)
+     VALUES ($1, 'hash', 'Webhook B2b Member', 'member') RETURNING id`,
+    [`webhook-b2b-member-${stamp}@example.test`]
+  );
   const project = await global.db.query(
     `INSERT INTO projects (name, owner_id) VALUES ($1, $2) RETURNING id`,
     [`Webhook B2b ${stamp}`, user.rows[0].id]
   );
+  await global.db.query(
+    `INSERT INTO project_memberships (project_id, user_id, role)
+     VALUES ($1, $2, 'member')`,
+    [project.rows[0].id, member.rows[0].id]
+  );
   return {
     userId: user.rows[0].id,
+    memberId: member.rows[0].id,
     projectId: project.rows[0].id,
   };
+}
+
+async function setFixLoopMode(ctx, mode) {
+  await global.db.query(
+    'UPDATE projects SET fix_loop_mode = $1 WHERE id = $2',
+    [mode, ctx.projectId]
+  );
 }
 
 async function addRepo(ctx, provider) {
@@ -66,24 +84,48 @@ async function addTicket(ctx, {
   prState = 'draft',
   status = 'review',
   phase = 'review',
+  reviewedSha = HEAD,
+  reviewRound = 0,
+  fixBranch = null,
 } = {}) {
   const result = await global.db.query(
     `INSERT INTO tickets
        (project_id, title, description, status, phase, branch_name, pr_url,
-        pr_state, reviewed_sha, owner_id)
-     VALUES ($1, 'Webhook ticket', 'test', $2, $3, $4, $5, $6, $7, $8)
+        pr_state, reviewed_sha, review_round, fix_branch, owner_id)
+     VALUES ($1, 'Webhook ticket', 'test', $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING id`,
-    [ctx.projectId, status, phase, branch, prUrl, prState, HEAD, ctx.userId]
+    [
+      ctx.projectId, status, phase, branch, prUrl, prState,
+      reviewedSha, reviewRound, fixBranch, ctx.userId,
+    ]
+  );
+  return result.rows[0].id;
+}
+
+async function addAttempt(ctx, ticketId, {
+  reviewedSha,
+  round = 0,
+  completedAt = '2026-12-01T09:00:00Z',
+  verdict = 'request_changes',
+} = {}) {
+  const result = await global.db.query(
+    `INSERT INTO ticket_review_attempts
+       (ticket_id, reviewed_sha, status, round, verdict, completed_at)
+     VALUES ($1, $2, 'completed', $3, $4, $5)
+     RETURNING id`,
+    [ticketId, reviewedSha, round, verdict, completedAt]
   );
   return result.rows[0].id;
 }
 
 async function cleanup(ctx) {
   await global.db.query('DELETE FROM git_webhook_deliveries WHERE project_id = $1', [ctx.projectId]);
+  await global.db.query('DELETE FROM notifications WHERE project_id = $1', [ctx.projectId]);
   await global.db.query('DELETE FROM project_repos WHERE project_id = $1', [ctx.projectId]);
   await global.db.query('DELETE FROM tickets WHERE project_id = $1', [ctx.projectId]);
   await global.db.query('DELETE FROM projects WHERE id = $1', [ctx.projectId]);
   await global.db.query('DELETE FROM users WHERE id = $1', [ctx.userId]);
+  await global.db.query('DELETE FROM users WHERE id = $1', [ctx.memberId]);
 }
 
 function githubPayload({
@@ -203,7 +245,9 @@ async function receive(ctx, provider, payload, headers, deliveryId) {
 
 async function readTicket(ticketId) {
   const result = await global.db.query(
-    'SELECT pr_state, status, phase FROM tickets WHERE id = $1',
+    `SELECT pr_state, status, phase, review_state, reviewed_sha,
+            review_round, fix_branch
+       FROM tickets WHERE id = $1`,
     [ticketId]
   );
   return result.rows[0];
@@ -217,6 +261,57 @@ async function readDeliveries(ctx, deliveryId) {
     [ctx.projectId, deliveryId]
   );
   return result.rows[0];
+}
+
+async function readFixRequests(ticketId) {
+  const result = await global.db.query(
+    `SELECT id, source, branch, reviewed_sha, state, feedback
+       FROM ticket_fix_requests
+      WHERE ticket_id = $1
+      ORDER BY created_at`,
+    [ticketId]
+  );
+  return result.rows;
+}
+
+async function readNotifications(ctx, ticketId) {
+  const result = await global.db.query(
+    `SELECT user_id, type, payload
+       FROM notifications
+      WHERE project_id = $1 AND ticket_id = $2 AND type = 'git_review'
+      ORDER BY user_id`,
+    [ctx.projectId, ticketId]
+  );
+  return result.rows;
+}
+
+function reviewPayload({
+  state = 'changes_requested',
+  commitId = 'b'.repeat(40),
+  branch = 'feat/github',
+  number = 42,
+  submittedAt = '2026-12-01T10:00:00Z',
+  url = `https://github.com/${GITHUB_REPO}/pull/${number}`,
+  body = 'Please add input validation to the login form.',
+  headSha = commitId || HEAD,
+} = {}) {
+  return {
+    action: 'submitted',
+    repository: { full_name: GITHUB_REPO },
+    review: {
+      state,
+      commit_id: commitId,
+      body,
+      submitted_at: submittedAt,
+    },
+    pull_request: {
+      number,
+      html_url: url,
+      updated_at: submittedAt,
+      head: { ref: branch, sha: headSha },
+      base: { ref: 'main' },
+    },
+  };
 }
 
 describe('fg-63 B2b receiver composition (real DB)', () => {
@@ -411,38 +506,342 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
     expect((await readTicket(ticketId)).pr_state).toBe('draft');
   });
 
-  test('records a changes-requested review as an audit-only pending handoff', async () => {
+  test('starts a manual fix from a changes-requested review with the review commit', async () => {
     await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const commitId = 'b'.repeat(40);
     const ticketId = await addTicket(ctx, {
       prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
       branch: 'feat/github',
+      reviewedSha: commitId,
     });
-    const body = JSON.stringify({
-      action: 'submitted',
-      repository: { full_name: GITHUB_REPO },
-      review: {
-        state: 'changes_requested',
-        commit_id: 'b'.repeat(40),
-        submitted_at: '2026-12-01T10:00:00Z',
-      },
-      pull_request: {
-        number: 42,
-        html_url: `https://github.com/${GITHUB_REPO}/pull/42`,
-        updated_at: '2026-12-01T10:00:00Z',
-        head: { ref: 'feat/github', sha: HEAD },
-        base: { ref: 'main' },
-      },
-    });
+    const body = JSON.stringify(reviewPayload({ commitId }));
 
     const result = await receive(
       ctx, 'github', body, githubHeaders(body, 'gh-review', 'pull_request_review')
     );
 
     expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: String(ticketId),
+      fixRequestCreated: true,
+    });
+    expect(await readTicket(ticketId)).toMatchObject({
+      status: 'in_progress',
+      phase: 'in_progress',
+      review_state: 'changes_requested',
+      reviewed_sha: commitId,
+      fix_branch: 'feat/github',
+    });
+    const requests = await readFixRequests(ticketId);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      source: 'human',
+      branch: 'feat/github',
+      reviewed_sha: commitId,
+    });
+    expect(requests[0].feedback).toContain('review requested changes');
+    expect(requests[0].feedback).toContain('Please add input validation to the login form.');
+    expect(requests[0].feedback).toContain(
+      `https://github.com/${GITHUB_REPO}/pull/42`
+    );
+    expect(await readDeliveries(ctx, 'gh-review')).toMatchObject({
+      outcome: 'applied',
+      error_code: null,
+      ticket_id: String(ticketId),
+    });
+
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications.map(row => String(row.user_id)).sort())
+      .toEqual([String(ctx.userId), String(ctx.memberId)].sort());
+    expect(notifications[0]).toMatchObject({ type: 'git_review' });
+    expect(notifications[0].payload).toEqual({
+      provider: 'github',
+      reviewUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      state: 'changes_requested',
+      action: 'submitted',
+      reason: null,
+    });
+  });
+
+  test('starts a new fix from a second changes-requested review on a new commit', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const oldSha = 'd'.repeat(40);
+    const newSha = 'e'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: oldSha,
+      reviewRound: 0,
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: oldSha,
+      round: 0,
+      completedAt: '2026-12-01T09:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: newSha,
+      headSha: newSha,
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-round2', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: String(ticketId),
+      fixRequestCreated: true,
+    });
+    const requests = await readFixRequests(ticketId);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].reviewed_sha).toBe(newSha);
+    expect((await readTicket(ticketId)).reviewed_sha).toBe(newSha);
+  });
+
+  test('uses the completed attempt that matches the current review round', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const oldSha = 'd'.repeat(40);
+    const newSha = 'f'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: oldSha,
+      reviewRound: 0,
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: oldSha,
+      round: 0,
+      completedAt: '2026-12-01T09:00:00Z',
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: newSha,
+      round: 1,
+      completedAt: '2026-12-01T12:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: newSha,
+      headSha: newSha,
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-round3', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({ outcome: 'applied', fixRequestCreated: true });
+    const ticket = await readTicket(ticketId);
+    expect(ticket.reviewed_sha).toBe(newSha);
+    expect(ticket.review_round).toBe(1);
+  });
+
+  test('starts an automatic-project fix from a changes-requested review', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'auto');
+    const commitId = 'b'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: commitId,
+    });
+    const body = JSON.stringify(reviewPayload({ commitId }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-auto', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: String(ticketId),
+      fixRequestCreated: true,
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(1);
+    expect((await readTicket(ticketId)).status).toBe('in_progress');
+  });
+
+  test('notifies and ignores a changes-requested review when the fix loop is off', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'off');
+    const commitId = 'b'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: commitId,
+    });
+    const body = JSON.stringify(reviewPayload({ commitId }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-off', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
       outcome: 'ignored',
-      reason: 'fix_handoff_pending',
+      reason: 'fix_loop_off',
       ticketId: String(ticketId),
     });
-    expect((await readTicket(ticketId)).pr_state).toBe('draft');
+    expect(await readTicket(ticketId)).toMatchObject({
+      status: 'review',
+      phase: 'review',
+      review_state: 'none',
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(0);
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].payload).toMatchObject({
+      state: 'changes_requested',
+      action: 'ignored',
+      reason: 'fix_loop_off',
+    });
+  });
+
+  test('notifies and ignores a changes-requested review without a review commit', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: null,
+    });
+    const body = JSON.stringify(reviewPayload({ commitId: null }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-missing', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'missing_review_head',
+    });
+    expect((await readTicket(ticketId)).status).toBe('review');
+    expect(await readFixRequests(ticketId)).toHaveLength(0);
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].payload).toMatchObject({
+      reason: 'missing_review_head',
+    });
+  });
+
+  test('notifies and ignores a changes-requested review outside the review state', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const commitId = 'b'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      status: 'in_progress',
+      phase: 'in_progress',
+      reviewedSha: commitId,
+    });
+    const body = JSON.stringify(reviewPayload({ commitId }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-state', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'ticket_not_in_review',
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(0);
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].payload).toMatchObject({
+      reason: 'ticket_not_in_review',
+    });
+  });
+
+  test('notifies and ignores a review whose base moved', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: 'd'.repeat(40),
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: 'd'.repeat(40),
+      round: 1,
+      completedAt: '2026-12-01T13:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: 'e'.repeat(40),
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-moved', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_base_moved',
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(0);
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].payload).toMatchObject({
+      reason: 'review_base_moved',
+    });
+  });
+
+  test('keeps an approved review audit-only without a notification', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: 'b'.repeat(40),
+    });
+    const body = JSON.stringify(reviewPayload({
+      state: 'approved',
+      commitId: 'b'.repeat(40),
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-approved', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_audit_only',
+    });
+    expect(await readFixRequests(ticketId)).toHaveLength(0);
+    expect(await readNotifications(ctx, ticketId)).toHaveLength(0);
+  });
+
+  test('notifies the project audience when a merge is applied', async () => {
+    await addRepo(ctx, 'github');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+    });
+    const body = JSON.stringify(githubPayload({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-merge-notify')
+    );
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect((await readTicket(ticketId)).pr_state).toBe('merged');
+    const notifications = await readNotifications(ctx, ticketId);
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].payload).toEqual({
+      provider: 'github',
+      reviewUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      state: 'merged',
+      action: 'closed',
+      reason: null,
+    });
   });
 });

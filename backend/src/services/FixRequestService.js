@@ -293,14 +293,22 @@ class FixRequestService {
 
     let branchResolution = options.branchResolution;
     if (branchResolution) {
-      if (resolved.reviewedSha != null
-          && branchResolution.reviewedSha !== resolved.reviewedSha) {
-        throw new ConflictError(
-          'The review base changed while creating the fix request; retry');
-      }
-      if (branchResolution.round !== resolved.round) {
-        throw new ConflictError(
-          'The review round changed while creating the fix request; retry');
+      // fg-63 phase C trusted-caller option: a verified provider review may be
+      // a newer round than the latest completed attempt. Only
+      // GitWebhookService sets this, after checking that the review is on the
+      // current PR head and not older than a competing completed attempt; a
+      // user/HTTP caller must never supply it. The locked-branch check below
+      // still applies.
+      if (!options.trustedBranchResolution) {
+        if (resolved.reviewedSha != null
+            && branchResolution.reviewedSha !== resolved.reviewedSha) {
+          throw new ConflictError(
+            'The review base changed while creating the fix request; retry');
+        }
+        if (branchResolution.round !== resolved.round) {
+          throw new ConflictError(
+            'The review round changed while creating the fix request; retry');
+        }
       }
       const lockedBranch = firstText(ticket.branch_name, ticket.fix_branch);
       if (lockedBranch && lockedBranch !== branchResolution.branch) {
