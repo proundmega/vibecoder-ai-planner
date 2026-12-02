@@ -1183,6 +1183,48 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('reverts a squash-merged MR using the squash commit', async () => {
+    const original = global.fetch;
+    const squashSha = 'e'.repeat(40);
+    const review = {
+      iid: 8,
+      source_branch: 'vibecode/ticket-1-a',
+      sha: 'a'.repeat(40),
+      state: 'merged',
+      merge_commit_sha: null,
+      squash_commit_sha: squashSha,
+      target_branch: 'main',
+      web_url: 'https://gitlab/mr/8',
+    };
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, review))
+      .mockResolvedValueOnce(response(201, { name: 'branch' }))
+      .mockResolvedValueOnce(response(201, { id: squashSha }))
+      .mockResolvedValueOnce(response(201, {
+        iid: 9,
+        id: 1,
+        state: 'opened',
+        web_url: 'https://gitlab/mr/9',
+      }));
+    try {
+      const result = await provider().revertReview(
+        { repoUrl: 'group/sub/repo' }, 8, {
+          expectedMergeCommitSha: squashSha,
+        });
+
+      expect(result).toMatchObject({
+        reverted: true,
+        number: 9,
+        mergeCommitSha: squashSha,
+        branch: `vibecode/revert-8-${squashSha.slice(0, 7)}`,
+      });
+      expect(global.fetch.mock.calls[2][0]).toContain(
+        `/repository/commits/${squashSha}/revert`);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('refuses to revert an unmerged MR', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, {

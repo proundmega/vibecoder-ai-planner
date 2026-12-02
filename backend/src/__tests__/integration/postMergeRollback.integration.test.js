@@ -1,6 +1,7 @@
 const {
   PostMergeRollbackService,
 } = require('../../services/PostMergeRollbackService');
+const PhaseService = require('../../services/PhaseService');
 
 const HEAD = 'a'.repeat(40);
 const MERGE_SHA = 'c'.repeat(40);
@@ -140,6 +141,7 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
     expect(incident.rows[0].status).toBe('rollback_requested');
     expect(incident.rows[0].rollback_url)
       .toBe('https://github.com/acme/gtd/pull/9');
+    expect(incident.rows[0].rollback_commit_sha).toBe('d'.repeat(40));
     expect(incident.rows[0].rollback_requested_at).not.toBeNull();
     expect(incident.rows[0].rollback_error).toBeNull();
 
@@ -163,6 +165,20 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
       alreadyRequested: true,
     });
     expect(service.git.revertReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a closed incident without an incidentId', async () => {
+    await global.db.query(
+      `UPDATE merge_incidents
+          SET status = 'closed', closed_at = NOW()
+        WHERE id = $1`,
+      [fixture.incidentId]
+    );
+    const { service } = serviceWith();
+
+    await expect(service.rollback(fixture.projectId, fixture.ticketId))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(service.git.revertReview).not.toHaveBeenCalled();
   });
 
   it('restores the incident to open when the provider fails', async () => {
@@ -201,6 +217,48 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
     expect(service.git.revertReview).toHaveBeenCalledTimes(1);
   });
 
+  it('reopens the ticket through the real phase service', async () => {
+    const service = new PostMergeRollbackService({
+      git: {
+        revertReview: jest.fn().mockResolvedValue({
+          reverted: true,
+          url: 'https://github.com/acme/gtd/pull/9',
+          number: 9,
+          mergeCommitSha: MERGE_SHA,
+          revertCommitSha: 'd'.repeat(40),
+          state: 'OPEN',
+        }),
+      },
+      audit: { recordRollback: jest.fn().mockResolvedValue({}) },
+      notifications: {
+        createForMergeRollback: jest.fn().mockResolvedValue([]),
+      },
+      phase: PhaseService,
+      log: { warn: jest.fn() },
+    });
+
+    const result = await service.rollback(fixture.projectId, fixture.ticketId, {
+      incidentId: fixture.incidentId,
+      expectedMergeCommitSha: MERGE_SHA,
+      actorId: fixture.userId,
+    });
+
+    expect(result).toMatchObject({
+      rollbackRequested: true,
+      ticketPhase: 'in_progress',
+      warning: null,
+    });
+    const ticket = await global.db.query(
+      'SELECT phase, status, pr_state FROM tickets WHERE id = $1',
+      [fixture.ticketId]
+    );
+    expect(ticket.rows[0]).toMatchObject({
+      phase: 'in_progress',
+      status: 'in_progress',
+      pr_state: 'reverted',
+    });
+  });
+
   it('does not open two reverts for concurrent requests', async () => {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -233,6 +291,48 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
     release();
     await first;
 
+    expect(service.git.revertReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open two reverts when a stale claim is retried concurrently', async () => {
+    await global.db.query(
+      `UPDATE merge_incidents
+          SET status = 'rollback_requested',
+              rollback_requested_at = NOW() - INTERVAL '1 hour'
+        WHERE id = $1`,
+      [fixture.incidentId]
+    );
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const { service } = serviceWith({
+      git: {
+        revertReview: jest.fn(async () => {
+          await gate;
+          return {
+            reverted: true,
+            url: 'https://github.com/acme/gtd/pull/9',
+            number: 9,
+            mergeCommitSha: MERGE_SHA,
+          };
+        }),
+      },
+    });
+
+    const first = service.rollback(fixture.projectId, fixture.ticketId, {
+      incidentId: fixture.incidentId,
+    });
+    // The first request refreshes the lease before it reaches the provider.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const second = await service.rollback(fixture.projectId, fixture.ticketId, {
+      incidentId: fixture.incidentId,
+    });
+    expect(second).toMatchObject({
+      rollbackRequested: true,
+      inProgress: true,
+    });
+
+    release();
+    await first;
     expect(service.git.revertReview).toHaveBeenCalledTimes(1);
   });
 });

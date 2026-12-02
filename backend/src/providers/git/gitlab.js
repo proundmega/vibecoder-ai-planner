@@ -596,7 +596,9 @@ class GitLabGitProvider {
       url: data.web_url,
       state: reviewState(data.state),
       merged: data.state === 'merged',
-      mergeCommitSha: data.merge_commit_sha || null,
+      // A squash merge stores the merged commit in `squash_commit_sha`; mirror
+      // the merge path so the revert can pin the commit that actually landed.
+      mergeCommitSha: data.merge_commit_sha || data.squash_commit_sha || null,
       baseBranch: data.target_branch || null,
       baseSha: data.diff_refs?.base_sha || null,
       mergeable: data.has_conflicts == null ? null : !data.has_conflicts,

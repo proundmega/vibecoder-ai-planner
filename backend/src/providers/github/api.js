@@ -219,7 +219,7 @@ class GitHubAPI {
       const data = await this.octokit.graphql(
         `mutation ($pullRequestId: ID!) {
            revertPullRequest(input: { pullRequestId: $pullRequestId }) {
-             revertPullRequest { number url state }
+             revertPullRequest { number url state headRefOid }
            }
          }`,
         { pullRequestId: pullRequestNodeId }

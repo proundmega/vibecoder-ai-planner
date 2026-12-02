@@ -91,6 +91,7 @@ function fakeService({
         url: 'https://github.com/acme/gtd/pull/9',
         number: 9,
         mergeCommitSha: MERGE_SHA,
+        revertCommitSha: REVERT_SHA,
         state: 'OPEN',
       }),
       ...git,
@@ -135,6 +136,7 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
     expect(result.incident).toMatchObject({
       status: 'rollback_requested',
       rollbackUrl: 'https://github.com/acme/gtd/pull/9',
+      rollbackCommitSha: REVERT_SHA,
     });
     expect(service.git.revertReview).toHaveBeenCalledWith(
       PROJECT_ID, TICKET_ID, {
@@ -259,6 +261,15 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
 
     await expect(service.rollback(PROJECT_ID, TICKET_ID))
       .rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('refuses a closed incident without an incidentId', async () => {
+    const { db } = fakeDb({ incident: incidentRow({ status: 'closed' }) });
+    const service = fakeService({ db });
+
+    await expect(service.rollback(PROJECT_ID, TICKET_ID))
+      .rejects.toBeInstanceOf(ConflictError);
+    expect(service.git.revertReview).not.toHaveBeenCalled();
   });
 
   it('refuses a closed incident', async () => {

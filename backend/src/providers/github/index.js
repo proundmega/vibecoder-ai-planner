@@ -330,6 +330,8 @@ class GitHubProvider {
         url: revert.url || null,
         number: revert.number == null ? null : Number(revert.number),
         mergeCommitSha,
+        // The revert branch head is the revert commit; record it for the audit.
+        revertCommitSha: revert.headRefOid || null,
         state: revert.state || null,
       };
     } catch (error) {

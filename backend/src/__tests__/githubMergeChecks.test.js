@@ -405,6 +405,7 @@ describe('GitHub review merge (fg-36c1)', () => {
           number: 9,
           url: 'https://github.com/acme/gtd/pull/9',
           state: 'OPEN',
+          headRefOid: 'd'.repeat(40),
         },
       },
     });
@@ -419,6 +420,7 @@ describe('GitHub review merge (fg-36c1)', () => {
       url: 'https://github.com/acme/gtd/pull/9',
       number: 9,
       mergeCommitSha: MERGED,
+      revertCommitSha: 'd'.repeat(40),
       state: 'OPEN',
     });
     expect(octokit.graphql).toHaveBeenCalledWith(

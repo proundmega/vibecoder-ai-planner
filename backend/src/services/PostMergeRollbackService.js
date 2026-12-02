@@ -78,9 +78,10 @@ class PostMergeRollbackService {
     if (incidentId) {
       params.push(incidentId);
       where += ' AND i.id = $3';
-    } else {
-      where += " AND i.status IN ('open', 'acknowledged', 'rollback_requested')";
     }
+    // Without an incident id the latest incident is selected, including a
+    // terminal one, so a closed incident returns the documented 409 instead
+    // of a misleading 404.
     const { rows } = await this.db.pool.query(
       `SELECT i.*
          FROM merge_incidents i
@@ -144,10 +145,13 @@ class PostMergeRollbackService {
 
     // A stale claim (crashed after the claim) can be retried; a fresh claim is
     // returned as in progress so concurrent requests cannot open two reverts.
+    // Every claim resets the lease timestamp: keeping the old stale value would
+    // let two concurrent retries both pass the stale predicate and open two
+    // reverts.
     const claimed = await this.db.pool.query(
       `UPDATE merge_incidents
           SET status = 'rollback_requested',
-              rollback_requested_at = COALESCE(rollback_requested_at, NOW()),
+              rollback_requested_at = NOW(),
               rollback_error = NULL,
               updated_at = NOW()
         WHERE id = $1
