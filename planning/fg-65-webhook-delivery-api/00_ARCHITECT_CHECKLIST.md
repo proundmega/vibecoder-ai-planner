@@ -72,7 +72,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D2 | Filter by outcome/event/ticket and a live tail of new deliveries | self | UX | follow-up | open |
 | D3 | A `(repo_id, id DESC)` index only if real volume makes the sort visible | self | Performance | follow-up | open |
 | D4 | UI slice (FR4): card list, load-more cursor, hand-written client and the contract row; it also depends on `fg-64` (#334) for the card | self | UX | this suite | open |
-| D5 | The 200 response is description-only; its schema and the contract row land with slice C. Slice B regenerates the spec/client for the live path. | self | Developer experience | slice C | open |
+| D5 | The 200 response schema is in the spec and the generated client is typed (C1); the hand-written client, validator and contract row follow in C2, and the card list in C3. | self | Developer experience | slice C | in progress (C1) |
 
 ## Decisions needed from the user
 
