@@ -39,7 +39,9 @@ jest.mock('../utils/logger', () => ({
 const app = require('../index');
 const { pool } = require('../db');
 const GitProjectService = require('../services/GitProjectService');
+const GitWebhookService = require('../services/GitWebhookService');
 const Project = require('../models/project');
+const { NotFoundError, ValidationError } = require('../errors/HttpError');
 
 const originalBaseUrl = process.env.GIT_WEBHOOK_BASE_URL;
 
@@ -185,5 +187,104 @@ describe('fg-63 webhook secret routes', () => {
     await auth(request(app).post('/api/v1/git/1/repo/github/webhook/secret'));
 
     expect(spy.mock.calls.map(call => call[1])).toEqual(['forgejo', 'github']);
+  });
+  it('FR1: the owner lists the newest deliveries for one provider', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockResolvedValue({
+        provider: 'forgejo',
+        deliveries: [{ id: '12', outcome: 'applied' }],
+        hasMore: true,
+      });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/1/repo/forgejo/webhook/deliveries?limit=5&before=12'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ provider: 'forgejo', hasMore: true });
+    expect(res.body.data.deliveries).toHaveLength(1);
+    expect(spy).toHaveBeenCalledWith('1', 'forgejo', { limit: 5, before: '12' });
+  });
+
+  it('FR1: defaults the page to 20 without a cursor', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockResolvedValue({ provider: 'github', deliveries: [], hasMore: false });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/1/repo/github/webhook/deliveries'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toEqual({ provider: 'github', deliveries: [], hasMore: false });
+    expect(spy).toHaveBeenCalledWith('1', 'github', { limit: 20, before: null });
+  });
+
+  it('FR2: rejects an invalid limit or cursor before the handler', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries');
+
+    for (const query of [
+      'limit=0', 'limit=101', 'limit=abc',
+      'before=abc', 'before=0',
+      'before=9223372036854775808', 'before=9999999999999999999',
+    ]) {
+      const res = await auth(request(app)
+        .get(`/api/v1/git/1/repo/forgejo/webhook/deliveries?${query}`));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('FR3: a non-owner member or project admin cannot read deliveries', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries');
+
+    for (const role of ['member', 'project_admin']) {
+      asUser('user-2', role);
+      const res = await auth(request(app)
+        .get('/api/v1/git/1/repo/forgejo/webhook/deliveries'));
+      expect(res.statusCode).toBe(403);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('FR2: accepts the maximum bigint cursor and rejects the next value', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockResolvedValue({ provider: 'forgejo', deliveries: [], hasMore: false });
+
+    const ok = await auth(request(app)
+      .get('/api/v1/git/1/repo/forgejo/webhook/deliveries?before=9223372036854775807'));
+    expect(ok.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith(
+      '1', 'forgejo', expect.objectContaining({ before: '9223372036854775807' })
+    );
+
+    spy.mockClear();
+    const tooBig = await auth(request(app)
+      .get('/api/v1/git/1/repo/forgejo/webhook/deliveries?before=9223372036854775808'));
+    expect(tooBig.statusCode).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('FR3: a non-owner super admin reads deliveries', async () => {
+    asUser('user-2', 'super_admin');
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockResolvedValue({ provider: 'forgejo', deliveries: [], hasMore: false });
+
+    const res = await auth(request(app)
+      .get('/api/v1/git/1/repo/forgejo/webhook/deliveries'));
+
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalled();
+  });
+
+  it('FR3: maps a missing repository and an unsupported provider to 404/400', async () => {
+    jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockRejectedValueOnce(new NotFoundError('No active forgejo repository connected to this project'))
+      .mockRejectedValueOnce(new ValidationError('Webhooks are not supported for local'));
+
+    const missing = await auth(request(app)
+      .get('/api/v1/git/1/repo/forgejo/webhook/deliveries'));
+    const unsupported = await auth(request(app)
+      .get('/api/v1/git/1/repo/local/webhook/deliveries'));
+
+    expect(missing.statusCode).toBe(404);
+    expect(unsupported.statusCode).toBe(400);
   });
 });

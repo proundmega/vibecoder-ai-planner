@@ -10,9 +10,9 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 
 - **Slice A (this PR, #337):** `GitWebhookService.listDeliveries`, the audit
   mapper, the bounded cursor parser and the service unit tests.
-- **Slice B (follow-up PR, stacked):** controller, route, Joi query schema
-  (reusing the bounded `idPathParam` cursor check), route unit tests and
-  real-DB tests.
+- **Slice B (this PR, #340, stacked on A):** controller, route, Joi query
+  schema (reusing the bounded `idPathParam` cursor check), route unit tests,
+  real-DB tests and the regenerated spec/client.
 - **Slice C (UI, `00` D4/D5):** the card list on top of `fg-64` (#334), the
   OpenAPI 200 schema (+ regeneration), the hand-written client and the
   contract row.
@@ -50,9 +50,9 @@ spec/client because they change with the route.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `backend/src/__tests__/gitWebhookDeliveries.test.js` | active repo resolved; newest-first rows mapped with string ids and nulls | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js --runInBand` |
-| FR2 | Backend unit | `backend/src/__tests__/gitWebhookDeliveries.test.js` | default/capped limit, exclusive `before`, `hasMore`; boundary `9223372036854775807` accepted, `9223372036854775808` rejected | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js --runInBand` |
-| FR3 | Backend unit | `backend/src/__tests__/gitWebhookDeliveries.test.js` | unsupported provider 400, no repo 404, provider normalization; route-level 403/400 lands in slice B | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js --runInBand` |
+| FR1 | Backend unit | `gitWebhookDeliveries.test.js`, `gitWebhookRoutes.test.js` | active repo resolved and newest-first rows mapped; the owner route returns 200 with the default limit | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js src/__tests__/gitWebhookRoutes.test.js --runInBand` |
+| FR2 | Backend unit | `gitWebhookDeliveries.test.js`, `gitWebhookRoutes.test.js` | default/capped limit, exclusive `before`, `hasMore`; both layers accept `9223372036854775807` and reject `9223372036854775808` with 400 | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js src/__tests__/gitWebhookRoutes.test.js --runInBand` |
+| FR3 | Backend unit | `gitWebhookDeliveries.test.js`, `gitWebhookRoutes.test.js` | unsupported provider 400, no repo 404, provider normalization; route 403 with no delivery call, super admin allowed, 400/404 mapping | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js src/__tests__/gitWebhookRoutes.test.js --runInBand` |
 | FR4 | Frontend (slice C) | `frontend/src/__tests__/webhookSettings.test.ts` | card lists deliveries, loads more with the cursor, renders empty/error | `cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts` |
 | NFR1 | Backend unit | `backend/src/__tests__/gitWebhookDeliveries.test.js` | selected/mapped fields exclude `payload_sha256`, body, secret and reviewer data | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js --runInBand` |
 | NFR2 | Backend unit (slice A) + integration (slice B) | `gitWebhookDeliveries.test.js`, `integration/gitWebhookReceiver.integration.test.js` | the query filters `project_id` + `repo_id`; another project's delivery is not returned | `cd backend && npx jest src/__tests__/gitWebhookDeliveries.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |

@@ -45,7 +45,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-61 | `DONE/fg-61-forgejo-file-content` | Merged (#290) | Forgejo/Gitea contents read for repo-profile detection with ref default and safe path encoding | fg-57 |
 | fg-62 | `DONE/fg-62-git-permission-ui` | Merged (#294) | Owner/super-admin Git settings gate with an explicit notice for other users | fg-57 |
 | fg-63 | `DONE/fg-63-webhook-review-state` | Merged (#333) | Signed provider webhooks for review/merge state with per-repo secrets, idempotent deliveries, transactional `pr_state`, a policy-gated fix handoff and `git_review` notifications; D14 adds the bell label/preview/link and D9 records the live Forgejo 9.0.3 handoff smoke; D1–D8 remain deferred | fg-57, fg-32 |
-| fg-65 | `fg-65-webhook-delivery-api` | In review (#337, slice A) | Owner delivery audit service: bounded newest-first read with a `BIGSERIAL` cursor and audit fields only; route and UI follow in slices B/C | fg-63 |
+| fg-65 | `fg-65-webhook-delivery-api` | In review (#337 slice A; #340 slice B) | Owner delivery audit service: bounded newest-first read with a `BIGSERIAL` cursor and audit fields only; the UI follows in slice C | fg-63 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
