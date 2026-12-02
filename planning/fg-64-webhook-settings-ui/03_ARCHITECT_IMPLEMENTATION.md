@@ -69,4 +69,4 @@ cd frontend && npx vitest run src/__tests__/api-contract.test.ts
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `d354d639` | Frontend 72 files / 645 tests; contract 40; typecheck and build clean; lint 0 errors | Slice A: FR1/FR3 read states, null-URL note, inline read error, empty-read error, stale-read ordering and provider gating pass; rotate/copy rows are slice B. |
+| 2026-12-02 | `57119358` | Frontend 72 files / 645 tests; contract 40; typecheck and build clean; lint 0 errors | Slice A: FR1/FR3 read states, null-URL note, inline read error, empty-read error, stale-read ordering and provider gating pass; rotate/copy rows are slice B. |
