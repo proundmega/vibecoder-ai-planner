@@ -81,3 +81,4 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-02 | `55f640ff` | Backend 196 suites / 2679 tests; lint 0 errors | Slice A: FR1–FR3/NFR1–NFR3 service-level cases pass, including the `9223372036854775807`/`9223372036854775808` cursor boundary; the route, real-DB and UI rows land with slices B/C. |
+| 2026-12-02 | `0fd1ec98` | Backend 196 suites / 2688 tests; lint 0 errors | Merged `origin/master` (#335/#336/#338); the card suite renumbered to `fg-66` for the fg-64 collision. The service and cursor behavior are unchanged. |

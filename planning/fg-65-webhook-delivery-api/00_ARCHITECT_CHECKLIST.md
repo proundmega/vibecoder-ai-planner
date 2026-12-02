@@ -60,7 +60,7 @@ the owner-only listing API and, in a later slice, the UI that consumes it.
 |---|---|---|
 | Plan merged | #337 — plan and implementation merge together | ☐ |
 | Implementation merged | pending | ☐ |
-| Verification results | `03` → Results (slice A: backend 196/2679 unit; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (slice A: backend 196/2688 unit post-merge; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
