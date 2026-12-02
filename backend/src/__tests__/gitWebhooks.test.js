@@ -196,7 +196,7 @@ function storedDelivery(overrides = {}) {
     id: 100, repo_id: 7, project_id: 1, provider: 'forgejo',
     delivery_id: 'delivery-1', event: 'pull_request', action: 'opened',
     outcome: 'received', review_number: 5, event_at: null,
-    payload_sha256: 'hash', received_at: new Date('2026-12-01T12:00:01Z'),
+    payload_sha256: 'hash', received_at: new Date(),
     ...overrides,
   };
 }

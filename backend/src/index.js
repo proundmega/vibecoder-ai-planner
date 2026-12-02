@@ -45,6 +45,9 @@ app.use(helmet({
   },
 }));
 app.use(cors(allowedOrigins));
+// fg-63: the webhook receiver must verify signatures over the raw bytes; mount
+// the raw parser before the global JSON parser for that path only.
+app.use('/api/v1/git/webhooks', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

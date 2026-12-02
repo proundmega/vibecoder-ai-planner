@@ -8,6 +8,34 @@ import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class GitService {
     /**
+     * Receive a signed provider webhook
+     * Verifies the provider signature over the raw body, binds the payload repository to the connected `(project, provider)` row, matches the ticket by PR URL or branch, and applies only `tickets.pr_state`. Delivery ids are idempotent. Review events are audit-only until the phase C fix handoff. Unauthenticated by design: signature plus repository binding is the authorization boundary.
+     *
+     * @param projectId
+     * @param provider
+     * @returns any Applied, ignored or duplicate delivery
+     * @throws ApiError
+     */
+    public static postGitWebhooks(
+        projectId: NumericId,
+        provider: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/webhooks/{projectId}/{provider}',
+            path: {
+                'projectId': projectId,
+                'provider': provider,
+            },
+            errors: {
+                400: `Invalid JSON after a valid signature`,
+                401: `Unsupported provider, missing secret or invalid signature`,
+                404: `Webhooks disabled or no connected repository`,
+                413: `Body over the 1 MiB limit`,
+            },
+        });
+    }
+    /**
      * List Git providers and their capabilities
      * @returns any Providers with capability flags and registration state
      * @throws ApiError

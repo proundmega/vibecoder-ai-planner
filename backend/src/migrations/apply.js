@@ -72,6 +72,7 @@ const SQL_FILES = [
   path.join(__dirname, './068_project_base_branch.sql'),
   path.join(__dirname, './069_git_webhooks.sql'),
   path.join(__dirname, './070_merge_queue.sql'),
+  path.join(__dirname, './071_git_webhook_ticket_lookup.sql'),
 ];
 
 // 057 is the destructive clean cut and runs after 059. The migration ledger

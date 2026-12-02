@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Backend"
 created: "2026-11-29"
 updated: "2026-12-01"
-pr: null
-branch: "feat/fg-63-webhook-receiver"
+pr: 323
+branch: "feat/fg-63-b2-receiver"
 depends_on: ["fg-57", "fg-32"]
 ---
 
@@ -42,8 +42,8 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, review fix `38cfd1c8`; B2b/B2c next | ☐ |
-| Verification results | `03` → Results (B2a: 187/2457 unit, 27/225 integration, contract 39; B1b's real Forgejo 9.0.3 smoke is not B2a evidence) | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (rebased onto `edb34e65`, #319); B2c/C next | ☐ |
+| Verification results | `03` → Results (B2b post-#319: 192/2575 unit; full integration 29 suites/240 tests, 1 skipped; frontend 626; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -60,8 +60,10 @@ Every deliberate omission and follow-up lives here exactly once.
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | follow-up | open |
 | D9 | Real Forgejo/Gitea 9.0.3 webhook evidence: B1b captured PR open/`edited`-draft/`synchronized`/closed-merged and rejected/approved reviews (`X-Forgejo-Event` is `pull_request_rejected`/`pull_request_approved`, the `review_*` name is the event type, and the top-level `commit_id` is empty, so `reviewedSha` is null and the receiver falls back to `tickets.reviewed_sha`); the phase C end-to-end handoff smoke and the polling fallback remain | self | Integration | phase C smoke | open |
-| D10 | Regenerate the tracked frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form, deferred to keep the A2 lane inside the 8-file/400-line cap | self | Developer experience | with D2 | open |
-| D11 | A crash after the delivery insert leaves `received`; the duplicate path returns it forever, so that delivery is lost. Add a stale-received lease/threshold or recovery sweep; polling is the fallback but cannot recover every Forgejo/Gitea review verdict. | self | Reliability | follow-up after B2b | open |
+| D10 | Regenerate the tracked frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form | self | Developer experience | with D2 | done (B2b) |
+| D11 | A crash after the delivery insert leaves `received`; the duplicate path returns it forever, so that delivery is lost. B2b treats a `received` row older than `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` (default 300) as abandoned and reprocesses it, and marks a processing failure `failed` so the normal retry path applies. Polling remains the fallback. | review | Reliability | monitor in production | done (B2b) |
+| D12 | A changes-requested review records `ignored`/`fix_handoff_pending` with the delivery id, body hash and review number but no review body. Phase C must re-fetch the review or store a redacted safe reference before dispatching the fix. | review | Integration | phase C | open |
+| D13 | B2c hardening is a follow-up: delivery-id body-hash fallback, `_finish`/second-read DB failure cases, 401 no-row assertions and the GitLab service path. Keeping it out of the B2b lane is the lane-size control the review recommended. | review | Testing | B2c | open |
 
 ## Decisions needed from the user
 

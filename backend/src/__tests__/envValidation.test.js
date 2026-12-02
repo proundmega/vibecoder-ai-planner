@@ -96,6 +96,39 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(result.valid).toBe(false);
     });
 
+    it('should normalize a valid GIT_WEBHOOKS_ENABLED flag and reject a typo', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      process.env.GIT_WEBHOOKS_ENABLED = 'TRUE';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.GIT_WEBHOOKS_ENABLED).toBe('true');
+
+      process.env.GIT_WEBHOOKS_ENABLED = 'maybe';
+      const result = validateEnv();
+      expect(result.valid).toBe(false);
+      expect(result.invalid).toContainEqual(expect.objectContaining({
+        key: 'GIT_WEBHOOKS_ENABLED',
+      }));
+    });
+
+    it('should validate GIT_WEBHOOK_BASE_URL as an absolute http(s) URL', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      process.env.GIT_WEBHOOK_BASE_URL = 'https://hooks.example.com';
+      expect(validateEnv().valid).toBe(true);
+
+      process.env.GIT_WEBHOOK_BASE_URL = 'hooks.example.com';
+      const result = validateEnv();
+      expect(result.valid).toBe(false);
+      expect(result.invalid).toContainEqual(expect.objectContaining({
+        key: 'GIT_WEBHOOK_BASE_URL',
+      }));
+    });
+
     it('should accept valid LOG_LEVEL values', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';

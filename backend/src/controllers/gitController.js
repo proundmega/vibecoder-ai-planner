@@ -8,6 +8,7 @@ const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
 const { mergeQueueQuerySchema } = require('../validators/git');
+const GitWebhookService = require('../services/GitWebhookService');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -559,6 +560,20 @@ async function processMergeQueue(req, res, next) {
   }
 }
 
+async function receiveWebhook(req, res, next) {
+  try {
+    const result = await GitWebhookService.receiveAndBind(
+      req.params.projectId,
+      req.params.provider,
+      req.headers,
+      req.body
+    );
+    return send(res, result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   listProviders,
   connectRepo,
@@ -584,4 +599,5 @@ module.exports = {
   listMergeQueue,
   getMergeQueueEntry,
   processMergeQueue,
+  receiveWebhook,
 };
