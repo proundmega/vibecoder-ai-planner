@@ -19,9 +19,11 @@ depends_on: ["fg-36", "fg-63"]
 > those apply.
 
 > Renumbered from `fg-64` to `fg-67` in the closeout to avoid a collision with
-> the webhook settings suite (`fg-64-webhook-settings-ui`, PR #334). The
-> implementation branch and the merged PR retain their historical `fg-64`
-> names.
+> the webhook settings suite (PR #334), which was then at `fg-64`. PR #334 later
+> renumbered to `fg-66`; that series now has its own `fg-66` collision with
+> #339 and needs separate coordination. This closeout still frees `fg-64` and
+> leaves `fg-67` unique. The implementation branch and the merged PR retain
+> their historical `fg-64` names.
 
 ## Why this ticket exists
 
@@ -70,9 +72,9 @@ the existing post-merge sweep.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #338 | ☑ |
-| Implementation completed | `2c596c0b`, merged as `91c5b1c8` (#338) | ☑ |
+| Implementation completed | `2c596c0b`, reviewed at `cce891c`, squash-merged as `91c5b1c8` (#338) | ☑ |
 | Verification results | `03` Results (backend 2678; real PG 272, 1 skipped; frontend 636) | ☑ |
-| Suite closeout | this PR; renumbered `fg-64` → `fg-67` and moved to `DONE/` | ☑ |
+| Suite closeout | #341; renumbered `fg-64` → `fg-67` and moved to `DONE/` | ☑ |
 
 ## Deferred register (canonical)
 
