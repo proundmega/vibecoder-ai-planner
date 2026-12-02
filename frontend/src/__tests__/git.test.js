@@ -170,4 +170,37 @@ describe('git API', () => {
 
     expect(await git.listProviders()).toEqual([])
   })
+
+  it('reads the webhook state for one provider', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      provider: 'forgejo',
+      configured: true,
+      webhookUrl: 'https://ci.example.test/api/v1/git/webhooks/42/forgejo',
+      createdAt: '2026-12-02T10:30:00.000Z',
+    })
+
+    const info = await git.getWebhookInfo('42', 'forgejo')
+
+    expect(get).toHaveBeenCalledWith('/api/v1/git/42/repo/forgejo/webhook')
+    expect(info).toMatchObject({
+      provider: 'forgejo',
+      configured: true,
+      webhookUrl: 'https://ci.example.test/api/v1/git/webhooks/42/forgejo',
+      createdAt: '2026-12-02T10:30:00.000Z',
+    })
+  })
+
+  it('normalizes a snake_case webhook row and a null receiver URL', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({ provider: 'github', configured: false, webhook_url: null, created_at: null })
+
+    expect(await git.getWebhookInfo('42', 'github')).toEqual({
+      provider: 'github',
+      configured: false,
+      webhookUrl: null,
+      createdAt: null,
+    })
+  })
+
 })

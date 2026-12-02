@@ -18,6 +18,7 @@ export interface GitCapabilities {
   label: string
   supportsReviewRequests: boolean
   supportsInstallations: boolean
+  supportsWebhooks?: boolean
   requiresBaseUrl: boolean
   reviewRequestName: string
   authModes: string[]
@@ -196,4 +197,36 @@ export function createReview(
     description,
     ...(provider ? { provider } : {}),
   }).then((row) => normalizeReview(row, baseUrl))
+}
+
+/** Webhook state returned by the owner-only read endpoint (never the secret). */
+export interface GitWebhookInfo {
+  provider: string
+  configured: boolean
+  webhookUrl: string | null
+  createdAt: string | null
+}
+
+interface RawWebhookInfo {
+  provider?: string
+  configured?: boolean
+  webhookUrl?: string | null
+  webhook_url?: string | null
+  createdAt?: string | null
+  created_at?: string | null
+}
+
+function normalizeWebhookInfo(raw: RawWebhookInfo | null): GitWebhookInfo | null {
+  if (!raw || typeof raw !== 'object') return null
+  return {
+    provider: raw.provider || '',
+    configured: raw.configured === true,
+    webhookUrl: raw.webhookUrl ?? raw.webhook_url ?? null,
+    createdAt: raw.createdAt ?? raw.created_at ?? null,
+  }
+}
+
+export function getWebhookInfo(projectId: string, provider: string): Promise<GitWebhookInfo | null> {
+  return get<RawWebhookInfo>(`/api/v1/git/${projectId}/repo/${provider}/webhook`)
+    .then(normalizeWebhookInfo)
 }

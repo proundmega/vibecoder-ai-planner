@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' } }),
@@ -13,7 +13,10 @@ vi.mock('@/api/client', () => ({
 
 import GitConnections from '@/views/GitConnections.vue'
 import { get, post, del } from '@/api/client'
+import { afterEach } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
+
+enableAutoUnmount(afterEach)
 
 const mockGet = get as ReturnType<typeof vi.fn>
 const mockPost = post as ReturnType<typeof vi.fn>
@@ -22,12 +25,12 @@ const mockDel = del as ReturnType<typeof vi.fn>
 const providers = [
   {
     id: 'github', label: 'GitHub', supportsReviewRequests: true,
-    supportsInstallations: true, requiresBaseUrl: false,
+    supportsInstallations: true, supportsWebhooks: true, requiresBaseUrl: false,
     reviewRequestName: 'pull request', authModes: ['app', 'pat'], registered: true,
   },
   {
     id: 'forgejo', label: 'Forgejo', supportsReviewRequests: true,
-    supportsInstallations: false, requiresBaseUrl: true,
+    supportsInstallations: false, supportsWebhooks: true, requiresBaseUrl: true,
     reviewRequestName: 'pull request', authModes: ['pat', 'project_token'], registered: true,
   },
 ]
@@ -49,6 +52,14 @@ function connectedBackend() {
   mockGet.mockImplementation((url: string) => {
     if (url === '/api/v1/projects/1') return Promise.resolve(projectRow)
     if (url.endsWith('/providers')) return Promise.resolve(providers)
+    if (url.endsWith('/webhook')) {
+      return Promise.resolve({
+        provider: 'forgejo',
+        configured: false,
+        webhookUrl: 'https://ci.example.test/api/v1/git/webhooks/1/forgejo',
+        createdAt: null,
+      })
+    }
     if (url.endsWith('/repos')) return Promise.resolve([repoRow])
     if (url.includes('/repo')) return Promise.resolve(repoRow)
     if (url.includes('/branches')) return Promise.resolve(['vibecode/ticket-7-fix'])
@@ -191,6 +202,18 @@ describe('GitConnections', () => {
     expect(wrapper.text()).toContain('Reviews')
   })
 
+  it('FR3: renders the webhook card for a webhook-capable provider', async () => {
+    connectedBackend()
+    const wrapper = mount(GitConnections)
+    await flushPromises()
+
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/git/1/repo/forgejo/webhook')
+    const card = wrapper.get('[data-testid="webhook-card"]')
+    expect(card.text()).toContain('Receiver URL')
+    expect(card.text()).toContain('https://ci.example.test/api/v1/git/webhooks/1/forgejo')
+    expect(card.text()).toContain('Not configured')
+  })
+
   it('shows only the agent-managed note for a local repository', async () => {
     const localRepo = {
       ...repoRow,
@@ -215,6 +238,7 @@ describe('GitConnections', () => {
     expect(wrapper.text()).toContain('Branch-only provider')
     expect(wrapper.text()).not.toContain('Create branch')
     expect(wrapper.text()).not.toContain('Create pull request')
+    expect(wrapper.find('[data-testid="webhook-card"]').exists()).toBe(false)
   })
 
   it('disconnects the active provider', async () => {
@@ -256,6 +280,7 @@ describe('GitConnections', () => {
     expect(wrapper.text()).toContain('Only the project owner or a super admin')
     expect(wrapper.text()).not.toContain('Create branch')
     expect(wrapper.text()).not.toContain('Disconnect')
+    expect(wrapper.find('[data-testid="webhook-card"]').exists()).toBe(false)
     expect(mockGet).toHaveBeenCalledWith('/api/v1/projects/1')
     expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/git/'))).toBe(false)
   })

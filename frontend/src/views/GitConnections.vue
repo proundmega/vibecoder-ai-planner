@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useGit } from '@/composables/useGit'
 import { fetchProjectById } from '@/api/projects'
 import { useAuthStore } from '@/stores/auth'
+import WebhookSettingsCard from '@/components/WebhookSettingsCard.vue'
 
 const route = useRoute()
 const projectId = String(route.params.id)
@@ -198,6 +199,13 @@ onMounted(loadAccess)
           </button>
         </div>
       </div>
+
+      <WebhookSettingsCard
+        v-if="activeRepo && activeCapabilities?.supportsWebhooks === true"
+        :project-id="projectId"
+        :provider="activeRepo.provider"
+        :provider-label="providerLabel(activeRepo.provider)"
+      />
 
       <div v-if="activeRepo && branchOnly" class="section">
         <h2>Branch-only provider</h2>
