@@ -289,7 +289,9 @@ the only status/phase change a webhook may cause.
      fallback; never call the provider.
    - The webhook passes `trustedBranchResolution: true` to
      `FixRequestService.createOrEnsureWithClient` so the supplied SHA/round are
-     authoritative for a newer round; the locked branch is still checked.
+     authoritative for a newer round; the locked branch is still checked. This
+     is a trusted-caller option: only `GitWebhookService` sets it after the
+     current-head/staleness checks, and user/HTTP callers must never supply it.
 4. Call `FixRequestService.createOrEnsureWithClient(client, ticketId,
    { feedback }, { branchResolution, actorId: null, phaseMetadata })` inside the
    same transaction. The caller-owned path uses the supplied
