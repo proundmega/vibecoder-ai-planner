@@ -207,6 +207,11 @@ export interface GitWebhookInfo {
   createdAt: string | null
 }
 
+/** Rotation response: the webhook state plus the secret that is shown once. */
+export interface GitWebhookSecret extends GitWebhookInfo {
+  secret: string
+}
+
 interface RawWebhookInfo {
   provider?: string
   configured?: boolean
@@ -214,6 +219,7 @@ interface RawWebhookInfo {
   webhook_url?: string | null
   createdAt?: string | null
   created_at?: string | null
+  secret?: string
 }
 
 function normalizeWebhookInfo(raw: RawWebhookInfo | null): GitWebhookInfo | null {
@@ -229,4 +235,20 @@ function normalizeWebhookInfo(raw: RawWebhookInfo | null): GitWebhookInfo | null
 export function getWebhookInfo(projectId: string, provider: string): Promise<GitWebhookInfo | null> {
   return get<RawWebhookInfo>(`/api/v1/git/${projectId}/repo/${provider}/webhook`)
     .then(normalizeWebhookInfo)
+}
+
+export function rotateWebhookSecret(
+  projectId: string,
+  provider: string,
+): Promise<GitWebhookSecret> {
+  return post<RawWebhookInfo>(
+    `/api/v1/git/${projectId}/repo/${provider}/webhook/secret`,
+    {},
+  ).then((raw) => {
+    const info = normalizeWebhookInfo(raw)
+    if (!info || typeof raw?.secret !== 'string' || !raw.secret) {
+      throw new Error('Webhook secret response was invalid')
+    }
+    return { ...info, configured: true, secret: raw.secret }
+  })
 }
