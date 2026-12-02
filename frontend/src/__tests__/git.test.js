@@ -292,4 +292,22 @@ describe('git API', () => {
       receivedAt: '2026-12-02T10:00:01.120Z',
     })
   })
+
+  it('rejects an unknown delivery outcome instead of coercing it to failed', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      provider: 'forgejo',
+      deliveries: [{
+        id: '1',
+        deliveryId: 'delivery-1',
+        event: 'push',
+        outcome: 'done',
+        receivedAt: '2026-12-02T10:00:01.120Z',
+      }],
+      hasMore: false,
+    })
+
+    await expect(git.listWebhookDeliveries('42', 'forgejo'))
+      .rejects.toThrow(/Unknown webhook delivery outcome/)
+  })
 })
