@@ -64,22 +64,22 @@
         <p v-if="deliveriesLoading && deliveries.length === 0" class="webhook-note">
           Loading deliveries…
         </p>
-        <p
-          v-else-if="deliveriesError"
-          class="webhook-error"
-          data-testid="webhook-deliveries-error"
-        >
-          {{ deliveriesError }}
-        </p>
-        <p
-          v-else-if="deliveries.length === 0"
-          class="webhook-note"
-          data-testid="webhook-deliveries-empty"
-        >
-          No deliveries yet.
-        </p>
         <template v-else>
-          <ul class="webhook-delivery-list">
+          <p
+            v-if="deliveriesError"
+            class="webhook-error"
+            data-testid="webhook-deliveries-error"
+          >
+            {{ deliveriesError }}
+          </p>
+          <p
+            v-if="deliveries.length === 0 && !deliveriesError"
+            class="webhook-note"
+            data-testid="webhook-deliveries-empty"
+          >
+            No deliveries yet.
+          </p>
+          <ul v-if="deliveries.length > 0" class="webhook-delivery-list">
             <li v-for="row in deliveries" :key="row.id" data-testid="webhook-delivery">
               <span class="webhook-delivery-event">{{ row.event }}</span>
               <span
@@ -104,14 +104,20 @@
             </li>
           </ul>
           <button
-            v-if="hasMore"
+            v-if="hasMore || (deliveriesError && deliveries.length > 0)"
             type="button"
             class="btn-secondary"
             data-testid="webhook-deliveries-more"
             :disabled="deliveriesLoading"
             @click="loadDeliveries(true)"
           >
-            {{ deliveriesLoading ? 'Loading…' : 'Load more' }}
+            {{
+              deliveriesLoading
+                ? 'Loading…'
+                : deliveriesError && deliveries.length > 0
+                  ? 'Retry'
+                  : 'Load more'
+            }}
           </button>
         </template>
       </div>
@@ -199,9 +205,14 @@ async function load() {
   loading.value = true
   rotating.value = false
   error.value = ''
+  // Drop the previous provider's state immediately so a switch never shows a
+  // stale URL/actions, and invalidate any in-flight delivery page.
+  info.value = null
   deliveries.value = []
   hasMore.value = false
   deliveriesError.value = ''
+  deliveriesLoading.value = false
+  deliverySeq++
   clearSecret()
   try {
     const loaded = await getWebhookInfo(props.projectId, props.provider)

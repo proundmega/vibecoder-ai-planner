@@ -361,4 +361,112 @@ describe('WebhookSettingsCard (fg-64)', () => {
       .toBe('deliveries unavailable')
     expect(wrapper.get('[data-testid="webhook-url"]').text()).toBe(URL)
   })
+
+  it('keeps the loaded rows and offers a retry when paging fails', async () => {
+    const first = {
+      id: '12',
+      deliveryId: 'delivery-2',
+      event: 'pull_request',
+      action: 'opened',
+      outcome: 'applied',
+      ticketId: null,
+      reviewNumber: null,
+      errorCode: null,
+      eventAt: null,
+      receivedAt: '2026-12-02T10:00:01.120Z',
+      processedAt: null,
+    }
+    api.listWebhookDeliveries
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: [first], hasMore: true })
+      .mockRejectedValueOnce(new Error('page unavailable'))
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [{ ...first, id: '11', deliveryId: 'delivery-1' }],
+        hasMore: false,
+      })
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-deliveries-more"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="webhook-deliveries-error"]').text())
+      .toBe('page unavailable')
+    const retry = wrapper.get('[data-testid="webhook-deliveries-more"]')
+    expect(retry.text()).toBe('Retry')
+
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(api.listWebhookDeliveries).toHaveBeenLastCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: '12',
+    })
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="webhook-deliveries-error"]').exists()).toBe(false)
+  })
+
+  it('clears the previous provider state while the new read is pending', async () => {
+    api.getWebhookInfo.mockResolvedValueOnce(configured())
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="webhook-url"]').text()).toBe(URL)
+
+    let resolveNext: (value: unknown) => void = () => {}
+    api.getWebhookInfo.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveNext = resolve }),
+    )
+    await wrapper.setProps({ provider: 'github', providerLabel: 'GitHub' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-url"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-rotate"]').exists()).toBe(false)
+
+    resolveNext({
+      provider: 'github',
+      configured: true,
+      webhookUrl: 'https://ci.example.test/api/v1/git/webhooks/42/github',
+      createdAt: null,
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-url"]').text())
+      .toBe('https://ci.example.test/api/v1/git/webhooks/42/github')
+  })
+
+  it('drops an in-flight delivery page from the previous provider', async () => {
+    const stale = {
+      id: '12',
+      deliveryId: 'delivery-2',
+      event: 'pull_request',
+      action: 'opened',
+      outcome: 'applied',
+      ticketId: null,
+      reviewNumber: null,
+      errorCode: null,
+      eventAt: null,
+      receivedAt: '2026-12-02T10:00:01.120Z',
+      processedAt: null,
+    }
+    api.getWebhookInfo.mockResolvedValue(configured())
+    let resolveOld: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+      .mockResolvedValue({ provider: 'github', deliveries: [], hasMore: false })
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    await wrapper.setProps({ provider: 'github', providerLabel: 'GitHub' })
+    await flushPromises()
+
+    resolveOld({ provider: 'forgejo', deliveries: [stale], hasMore: false })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="webhook-deliveries-empty"]').text())
+      .toBe('No deliveries yet.')
+  })
 })

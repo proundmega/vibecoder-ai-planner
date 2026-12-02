@@ -295,12 +295,16 @@ const DELIVERY_OUTCOMES = new Set(['received', 'applied', 'ignored', 'failed'])
 
 function normalizeDelivery(raw: RawWebhookDelivery): GitWebhookDelivery {
   const outcome = String(raw.outcome ?? '')
+  if (!DELIVERY_OUTCOMES.has(outcome)) {
+    // Contract drift: never mislabel an unknown outcome as a failure.
+    throw new Error(`Unknown webhook delivery outcome: ${outcome || '(missing)'}`)
+  }
   return {
     id: String(raw.id ?? ''),
     deliveryId: raw.deliveryId ?? raw.delivery_id ?? '',
     event: raw.event ?? '',
     action: raw.action ?? null,
-    outcome: (DELIVERY_OUTCOMES.has(outcome) ? outcome : 'failed') as GitWebhookDelivery['outcome'],
+    outcome: outcome as GitWebhookDelivery['outcome'],
     ticketId: raw.ticketId ?? raw.ticket_id ?? null,
     reviewNumber: raw.reviewNumber ?? raw.review_number ?? null,
     errorCode: raw.errorCode ?? raw.error_code ?? null,
