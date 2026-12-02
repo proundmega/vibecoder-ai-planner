@@ -49,6 +49,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-65 | `fg-65-webhook-delivery-api` | In review (#337, A+B; #340 in-branch) | Owner delivery audit service: bounded newest-first read with a `BIGSERIAL` cursor and audit fields only; the UI follows in slice C | fg-63 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 | fg-68 | `fg-68-merge-queue-reconciliation` | In review (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
+| fg-69 | `fg-69-verify-sweep-throughput` | In progress | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
