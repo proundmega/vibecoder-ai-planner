@@ -8,14 +8,16 @@
 
 Three slices keep every code lane under the 8-file / 400-line review budget.
 
-- **Slice A (this PR, #337):** `GitWebhookService.listDeliveries`, the audit
-  mapper, the bounded cursor parser and the service unit tests.
-- **Slice B (#340, merged into this branch; both slices ship in #337):** controller, route, Joi query
-  schema (reusing the bounded `idPathParam` cursor check), route unit tests,
-  real-DB tests and the regenerated spec/client.
-- **Slice C (`00` D4/D5):** C1 is the 200 schema + regenerated client; C2
-  adds the hand-written client, validator and contract row; C3 the card list
-  on top of `fg-64` (#334/#342).
+- **Slice A (#337):** `GitWebhookService.listDeliveries`, the audit mapper,
+  the bounded cursor parser and the service unit tests.
+- **Slice B (#340, merged into the A branch; A+B shipped in #337):**
+  controller, route, Joi query schema (reusing the bounded `idPathParam`
+  cursor check), route unit tests, real-DB tests and the regenerated
+  spec/client.
+- **Slice C (#345, C1–C3; #347/#348 merged into the stack):** C1 is the 200
+  schema + regenerated client; C2 adds the hand-written client, validator and
+  contract row; C3 the card list on top of `fg-64` (#334/#342). The post-merge
+  review nits are #351.
 
 ## Lane accounting
 
@@ -23,7 +25,7 @@ Three slices keep every code lane under the 8-file / 400-line review budget.
 |---|---|---|---|
 | A | 2 code/test (`GitWebhookService.js`, `gitWebhookDeliveries.test.js`) | 317 | ≤ 8 files / 400 lines |
 | B | 7 (controller, route, validator, route test, integration test, spec JSON, generated client) | 328 | ≤ 8 files / 400 lines |
-| C | card/client/validator/contract + 200 schema (estimated) | ~250 | ≤ 8 files / 400 lines |
+| C | 3 lanes: C1 7 files, C2 4, C3 3 | 173 / 206 / 259 | ≤ 8 files / 400 lines each |
 
 Planning documents are the only exemption. Slice B counts the regenerated
 spec/client because they change with the route.
@@ -74,7 +76,8 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: mapping, pagination, cursor boundary, scoping, provider errors. | — | — |
-| 1 | independent reviewer | (1) the single lane was 507 code lines over the 400-line budget; (2) an out-of-range `before` passed validation and PostgreSQL raised a cast error → 500; (3) readiness/status claims were ahead of state (`fg-63` D2 still open, plan-merged checked, retention decision blank). | (1) split into slices A (service) and B (route/integration/generated), each under 400 lines; (2) the service cursor parser now bounds to `9223372036854775807` and rejects larger values with 400, with boundary tests; slice B reuses the bounded `idPathParam`; (3) `fg-63` D2 now points at `fg-64`/`fg-65`, Plan merged is unchecked until #337 merges, and the retention decision is answered. Also counted the generated files in slice B, corrected the "403 without a query" wording and recorded the 200-schema deferral. | pending |
+| 1 | independent reviewer | (1) the single lane was 507 code lines over the 400-line budget; (2) an out-of-range `before` passed validation and PostgreSQL raised a cast error → 500; (3) readiness/status claims were ahead of state (`fg-63` D2 still open, plan-merged checked, retention decision blank). | (1) split into slices A (service) and B (route/integration/generated), each under 400 lines; (2) the service cursor parser now bounds to `9223372036854775807` and rejects larger values with 400, with boundary tests; slice B reuses the bounded `idPathParam`; (3) `fg-63` D2 now points at `fg-64`/`fg-65`, Plan merged is unchecked until #337 merges, and the retention decision is answered. Also counted the generated files in slice B, corrected the "403 without a query" wording and recorded the 200-schema deferral. | complete (A+B shipped in #337) |
+| 2 | independent reviewer (slice C) | Non-blocking: (1) a load-more failure hid the loaded rows and removed the retry; (2) a provider switch kept the previous URL/actions while the new read was pending and an in-flight old page could repopulate the list; (3) an unknown outcome was coerced to `failed`. | (1) the rows stay, the error renders inline and the button becomes Retry; (2) `load()` clears `info` and bumps `deliverySeq`; (3) the normalizer rejects the unknown outcome, all with regression tests. | fixed in #351 |
 
 ## Results
 
@@ -86,3 +89,5 @@ cd backend && npm run lint
 | 2026-12-02 | `287e3fe9` | Backend spec/client regenerated (no runtime change); frontend typecheck + contract 40 | C1: `GitWebhookDelivery`/`GitWebhookDeliveryPage` schemas and the 200 response ref; the generated client returns a typed page. C2/C3 remain. |
 | 2026-12-02 | `b409eaf5` | Frontend 72 files / 657 tests; contract 42; typecheck/build clean; lint 0 errors | C2: `listWebhookDeliveries` (limit/before + normalization), the `GitWebhookDeliveryPage` validator and two contract rows; the card list remains C3. |
 | 2026-12-02 | `4cabf5cd` | Frontend 72 files / 661 tests; contract 42; typecheck/build clean; lint 0 errors | C3: the card lists deliveries with event/outcome/ticket/review/reason and time, pages with `before`, and keeps the webhook state visible on an empty/error list. FR4 is complete. |
+| 2026-12-02 | `386bae87` | Frontend 72 files / 661 tests; contract 42; typecheck/build clean; lint 0 errors | Slice C merged (C1–C3 folded into #345): typed delivery page, hand-written client/validator/contract and the card list. FR4 and `00` D4/D5 complete. |
+| 2026-12-02 | `fb12fb4e` | Frontend 72 files / 665 tests; contract 42; typecheck/build clean; lint 0 errors | Post-merge review nits (#351): paging failure keeps the rows with an inline Retry, a provider switch clears the stale state and invalidates in-flight pages, and an unknown outcome is rejected. |
