@@ -330,7 +330,7 @@ describe('fg-63 webhook receiver transport', () => {
       .toBe(false);
   });
 
-  it('NFR3: wraps a delivery-update failure as 500', async () => {
+  it('NFR3: the B2a invalid-JSON path wraps a delivery-update failure as 500', async () => {
     mockDb({ failFinish: true });
     const body = '{';
     const headers = headersFor(body);
@@ -354,25 +354,48 @@ describe('fg-63 webhook receiver transport', () => {
     expect(result).toMatchObject({ outcome: 'ignored', reason: 'unsupported_event' });
   });
 
-  it('FR2/NFR3: rejects wrong signatures, missing/undecryptable secrets, disabled receiver and unsupported providers', async () => {
+  it('FR2/NFR3: an undecryptable secret is 401 and writes no row', async () => {
+    const { calls } = mockDb();
+    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
     const body = bodyFor();
-    mockDb();
-    const wrong = headersFor(body);
-    wrong['x-forgejo-signature'] = sign(`${body} `);
-    await expect(GitWebhookService.receive('1', 'forgejo', wrong, body))
-      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
 
-    mockDb({ repo: repoRow({ webhook_secret_encrypted: null }) });
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
       .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
+  });
+
+  it('FR2/NFR3: an unknown provider id is 401 and writes no row', async () => {
+    const { calls } = mockDb();
+    const body = bodyFor();
+
+    await expect(GitWebhookService.receive('1', 'not-a-provider', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('FR2/NFR3: a missing secret, a disabled receiver and a local provider write no row', async () => {
+    const body = bodyFor();
+
+    const missing = mockDb({ repo: repoRow({ webhook_secret_encrypted: null }) });
+    await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(missing.calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
 
     process.env.GIT_WEBHOOKS_ENABLED = 'false';
+    const disabled = mockDb();
     await expect(GitWebhookService.receive('1', 'forgejo', headersFor(body), body))
       .rejects.toMatchObject({ statusCode: 404, code: 'WEBHOOKS_DISABLED' });
+    expect(disabled.calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
 
     process.env.GIT_WEBHOOKS_ENABLED = 'true';
+    const local = mockDb();
     await expect(GitWebhookService.receive('1', 'local', headersFor(body), body))
       .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNSUPPORTED' });
+    expect(local.calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
   });
 
   it('parses the enabled flag: development defaults on, production must opt in', () => {

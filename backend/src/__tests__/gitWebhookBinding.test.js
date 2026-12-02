@@ -131,8 +131,11 @@ function makeDb({
     tickets: tickets.map(ticket => ({ ...ticket })),
     deliveries: deliveries.map(delivery => ({ ...delivery })),
     failTicketUpdate: false,
+    failAppliedUpdate: false,
     nextDeliveryId: 100,
   };
+
+  let snapshot = null;
 
   function insertDelivery(params) {
     const [repoId, projectId, provider, deliveryId, event, action, reviewNumber, eventAt, payloadSha] = params;
@@ -164,7 +167,25 @@ function makeDb({
   async function execute(sql, params = []) {
     const text = String(sql).trim();
 
-    if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(text)) return { rows: [] };
+    if (/^BEGIN$/i.test(text)) {
+      snapshot = {
+        tickets: state.tickets.map(ticket => ({ ...ticket })),
+        deliveries: state.deliveries.map(delivery => ({ ...delivery })),
+      };
+      return { rows: [] };
+    }
+    if (/^ROLLBACK$/i.test(text)) {
+      if (snapshot) {
+        state.tickets = snapshot.tickets;
+        state.deliveries = snapshot.deliveries;
+      }
+      snapshot = null;
+      return { rows: [] };
+    }
+    if (/^COMMIT$/i.test(text)) {
+      snapshot = null;
+      return { rows: [] };
+    }
 
     if (text.includes('FROM project_repos')) {
       return { rows: state.repo ? [state.repo] : [] };
@@ -198,6 +219,9 @@ function makeDb({
     }
 
     if (text.includes('UPDATE git_webhook_deliveries')) {
+      if (state.failAppliedUpdate && params[1] === 'applied') {
+        throw new Error('delivery finish failed');
+      }
       const row = state.deliveries.find(delivery => delivery.id === params[0]);
       if (!row) return { rows: [] };
       if (text.includes('processed_at = NULL')) {
@@ -530,5 +554,25 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
         message: 'Webhook delivery could not be read',
       });
     expect(state.tickets[0].pr_state).toBe('draft');
+  });
+
+  it('rolls back the ticket and marks the delivery failed when the finish write fails', async () => {
+    const state = makeDb();
+    state.failAppliedUpdate = true;
+    const body = pullBody({ action: 'reopened' });
+
+    await expect(service.receiveAndBind('1', 'github', headers(body), body))
+      .rejects.toMatchObject({ statusCode: 500, code: 'WEBHOOK_FAILED' });
+    expect(state.tickets[0].pr_state).toBe('draft');
+    expect(state.deliveries[0]).toMatchObject({
+      outcome: 'failed',
+      error_code: 'processing_error',
+    });
+
+    state.failAppliedUpdate = false;
+    const retried = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(retried).toMatchObject({ outcome: 'applied', duplicate: false });
+    expect(state.tickets[0].pr_state).toBe('open');
   });
 });
