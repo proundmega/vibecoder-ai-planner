@@ -39,16 +39,46 @@ function incidentRow(overrides = {}) {
   };
 }
 
-function fakeDb({ incident = incidentRow(), claimDenied = false } = {}) {
+function fakeDb({
+  incident = incidentRow(),
+  claimDenied = false,
+  reconcileDenied = false,
+} = {}) {
   const state = {
     incident: incident ? { ...incident } : null,
     claimDenied,
+    reconcileDenied,
     ticketState: null,
   };
   const query = jest.fn(async (sql, params = []) => {
     const text = String(sql).replace(/\s+/g, ' ').trim();
     if (text.startsWith('SELECT i.* FROM merge_incidents i')) {
       return { rows: state.incident ? [{ ...state.incident }] : [] };
+    }
+    if (text.startsWith('SELECT * FROM merge_incidents')) {
+      const eligible = state.incident
+        && state.incident.status === 'rollback_requested'
+        && state.incident.rollback_url;
+      return { rows: eligible ? [{ ...state.incident }] : [] };
+    }
+    if (text.includes("SET status = 'rolled_back'")) {
+      if (state.reconcileDenied
+          || state.incident.status !== 'rollback_requested') {
+        return { rows: [] };
+      }
+      state.incident.status = 'rolled_back';
+      state.incident.rolled_back_at = new Date().toISOString();
+      state.incident.closed_at = new Date().toISOString();
+      state.incident.rollback_error = null;
+      return { rows: [{ ...state.incident }] };
+    }
+    if (text.includes("SET status = 'open', rollback_url = NULL")) {
+      state.incident.status = 'open';
+      state.incident.rollback_url = null;
+      state.incident.rollback_commit_sha = null;
+      state.incident.rollback_requested_at = null;
+      state.incident.rollback_error = params[1];
+      return { rows: [{ ...state.incident }] };
     }
     if (text.includes("SET status = 'rollback_requested', rollback_requested_at")) {
       if (state.claimDenied) return { rows: [] };
@@ -86,6 +116,7 @@ function fakeService({
   return new PostMergeRollbackService({
     db,
     git: {
+      getReviewRequestByNumber: jest.fn().mockResolvedValue(null),
       revertReview: jest.fn().mockResolvedValue({
         reverted: true,
         url: 'https://github.com/acme/gtd/pull/9',
@@ -278,5 +309,178 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
 
     await expect(service.rollback(PROJECT_ID, TICKET_ID))
       .rejects.toBeInstanceOf(ConflictError);
+  });
+});
+
+describe('PostMergeRollbackService reconcile (fg-64)', () => {
+  const pendingIncident = (overrides = {}) => incidentRow({
+    status: 'rollback_requested',
+    rollback_url: 'https://github.com/acme/gtd/pull/9',
+    rollback_commit_sha: REVERT_SHA,
+    rollback_requested_at: '2026-12-02T00:00:00Z',
+    ...overrides,
+  });
+
+  const mergedRevert = {
+    number: 9,
+    state: 'merged',
+    merged: true,
+    url: 'https://github.com/acme/gtd/pull/9',
+    branch: 'revert-9-feat-ticket',
+    headSha: 'e'.repeat(40),
+  };
+
+  it('completes the incident when the revert merged', async () => {
+    const { db, state } = fakeDb({ incident: pendingIncident() });
+    const service = fakeService({
+      db,
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedRevert),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({
+      processed: 1,
+      completed: 1,
+      reopened: 0,
+      errors: 0,
+    });
+    expect(service.git.getReviewRequestByNumber).toHaveBeenCalledWith(
+      PROJECT_ID, 9, { provider: 'github' });
+    expect(state.incident.status).toBe('rolled_back');
+    expect(state.incident.rolled_back_at).toBeTruthy();
+    expect(state.incident.closed_at).toBeTruthy();
+    expect(state.incident.rollback_error).toBeNull();
+    expect(service.audit.recordRollback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dedupeKey: `rollback-complete:${INCIDENT_ID}`,
+        afterSha: REVERT_SHA,
+        reason: expect.stringContaining('merged'),
+      }));
+  });
+
+  it('reopens the incident when the revert closed without merging', async () => {
+    const { db, state } = fakeDb({ incident: pendingIncident() });
+    const service = fakeService({
+      db,
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue({
+          ...mergedRevert,
+          state: 'closed',
+          merged: false,
+        }),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({
+      processed: 1,
+      completed: 0,
+      reopened: 1,
+      errors: 0,
+    });
+    expect(state.incident.status).toBe('open');
+    expect(state.incident.rollback_url).toBeNull();
+    expect(state.incident.rollback_commit_sha).toBeNull();
+    expect(state.incident.rollback_requested_at).toBeNull();
+    expect(state.incident.rollback_error).toContain('closed without merging');
+    expect(service.audit.recordRollback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dedupeKey: expect.stringContaining(`rollback-reopen:${INCIDENT_ID}:`),
+      }));
+  });
+
+  it('leaves an open revert untouched', async () => {
+    const { db, state } = fakeDb({ incident: pendingIncident() });
+    const service = fakeService({
+      db,
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue({
+          ...mergedRevert,
+          state: 'open',
+          merged: false,
+        }),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({
+      processed: 1,
+      completed: 0,
+      reopened: 0,
+      errors: 0,
+    });
+    expect(state.incident.status).toBe('rollback_requested');
+    expect(state.incident.rollback_url).toBe(
+      'https://github.com/acme/gtd/pull/9');
+    expect(service.audit.recordRollback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the incident when the provider read fails', async () => {
+    const { db, state } = fakeDb({ incident: pendingIncident() });
+    const service = fakeService({
+      db,
+      git: {
+        getReviewRequestByNumber: jest.fn().mockRejectedValue(
+          new Error('provider unavailable')),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({ processed: 1, completed: 0, errors: 1 });
+    expect(state.incident.status).toBe('rollback_requested');
+    expect(state.incident.rollback_url).toBe(
+      'https://github.com/acme/gtd/pull/9');
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('provider unavailable'));
+  });
+
+  it('skips a malformed revert URL', async () => {
+    const { db } = fakeDb({
+      incident: pendingIncident({
+        rollback_url: 'https://example.test/merge_requests/nine',
+      }),
+    });
+    const service = fakeService({ db });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({ processed: 1, completed: 0, errors: 1 });
+    expect(service.git.getReviewRequestByNumber).not.toHaveBeenCalled();
+  });
+
+  it('ignores an incident another sweep already completed', async () => {
+    const { db } = fakeDb({
+      incident: pendingIncident(),
+      reconcileDenied: true,
+    });
+    const service = fakeService({
+      db,
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedRevert),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({ processed: 1, completed: 0 });
+    expect(service.audit.recordRollback).not.toHaveBeenCalled();
+  });
+
+  it('ignores incidents that are not rollback_requested', async () => {
+    const { db } = fakeDb({
+      incident: pendingIncident({ status: 'closed' }),
+    });
+    const service = fakeService({ db });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({ processed: 0, completed: 0, reopened: 0 });
+    expect(service.git.getReviewRequestByNumber).not.toHaveBeenCalled();
   });
 });

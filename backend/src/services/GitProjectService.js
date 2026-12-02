@@ -483,6 +483,29 @@ class GitProjectService {
     if (!reviewNumber) {
       throw new ValidationError('Could not resolve the review request number');
     }
+    const review = await this._getReviewRequest(
+      projectId, connected, reviewNumber, { provider });
+    if (!review) return null;
+    return { ...review, ticketId };
+  }
+
+  /**
+   * fg-64: read any review in the project repository by number. The rollback
+   * reconciler uses it for the revert PR/MR, which is not the ticket's PR.
+   */
+  async getReviewRequestByNumber(projectId, reviewNumber, {
+    repo = null,
+    provider = null,
+  } = {}) {
+    const number = Number(reviewNumber);
+    if (!Number.isInteger(number) || number <= 0) {
+      throw new ValidationError(`Invalid review number: ${reviewNumber}`);
+    }
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    return this._getReviewRequest(projectId, connected, number, { provider });
+  }
+
+  async _getReviewRequest(projectId, connected, reviewNumber, { provider = null } = {}) {
     const review = await this._withProvider(
       projectId,
       (providerInstance) => (
@@ -497,7 +520,6 @@ class GitProjectService {
       ...review,
       provider: connected.provider || provider || null,
       url: gitProviders.safeReviewUrl(review.url, connected.providerBaseUrl || null),
-      ticketId,
     };
   }
 

@@ -75,6 +75,7 @@ function serviceWith({ git, phase } = {}) {
   return {
     service: new PostMergeRollbackService({
       git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(null),
         revertReview: jest.fn().mockResolvedValue({
           reverted: true,
           url: 'https://github.com/acme/gtd/pull/9',
@@ -104,6 +105,32 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
   beforeEach(async () => {
     fixture = await createFixture();
   });
+
+  async function markRollbackRequested({
+    url = 'https://github.com/acme/gtd/pull/9',
+  } = {}) {
+    await global.db.query(
+      `UPDATE merge_incidents
+          SET status = 'rollback_requested',
+              rollback_url = $2,
+              rollback_commit_sha = $3,
+              rollback_requested_at = NOW() - INTERVAL '10 minutes'
+        WHERE id = $1`,
+      [fixture.incidentId, url, 'd'.repeat(40)]
+    );
+  }
+
+  function mergedRevert(overrides = {}) {
+    return {
+      number: 9,
+      state: 'merged',
+      merged: true,
+      url: 'https://github.com/acme/gtd/pull/9',
+      branch: 'revert-7-feat-ticket',
+      headSha: 'e'.repeat(40),
+      ...overrides,
+    };
+  }
 
   afterEach(async () => {
     await global.db.query('DELETE FROM projects WHERE id = $1', [fixture.projectId]);
@@ -334,5 +361,101 @@ describe('PostMergeRollbackService integration (fg-36d2)', () => {
     release();
     await first;
     expect(service.git.revertReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes a rollback_requested incident when the revert merged', async () => {
+    await markRollbackRequested();
+    const { service, audit } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedRevert()),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({
+      processed: 1,
+      completed: 1,
+      reopened: 0,
+      errors: 0,
+    });
+    const incident = await global.db.query(
+      'SELECT * FROM merge_incidents WHERE id = $1', [fixture.incidentId]);
+    expect(incident.rows[0].status).toBe('rolled_back');
+    expect(incident.rows[0].rolled_back_at).not.toBeNull();
+    expect(incident.rows[0].closed_at).not.toBeNull();
+    expect(incident.rows[0].rollback_error).toBeNull();
+    expect(audit.recordRollback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dedupeKey: `rollback-complete:${fixture.incidentId}`,
+      }));
+  });
+
+  it('reopens a closed revert so a new rollback can be requested', async () => {
+    await markRollbackRequested();
+    const { service } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(
+          mergedRevert({ state: 'closed', merged: false })),
+      },
+    });
+
+    const result = await service.reconcile();
+
+    expect(result).toMatchObject({ processed: 1, reopened: 1, errors: 0 });
+    const incident = await global.db.query(
+      'SELECT * FROM merge_incidents WHERE id = $1', [fixture.incidentId]);
+    expect(incident.rows[0].status).toBe('open');
+    expect(incident.rows[0].rollback_url).toBeNull();
+    expect(incident.rows[0].rollback_commit_sha).toBeNull();
+    expect(incident.rows[0].rollback_requested_at).toBeNull();
+    expect(incident.rows[0].rollback_error).toContain('closed without merging');
+  });
+
+  it('leaves an open revert and a provider error for the next sweep', async () => {
+    await markRollbackRequested();
+    const open = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(
+          mergedRevert({ state: 'open', merged: false })),
+      },
+    });
+    const unchanged = await open.service.reconcile();
+    expect(unchanged).toMatchObject({ processed: 1, completed: 0, errors: 0 });
+
+    const failing = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockRejectedValue(
+          new Error('provider unavailable')),
+      },
+    });
+    const failed = await failing.service.reconcile();
+    expect(failed).toMatchObject({ processed: 1, completed: 0, errors: 1 });
+
+    const incident = await global.db.query(
+      'SELECT * FROM merge_incidents WHERE id = $1', [fixture.incidentId]);
+    expect(incident.rows[0].status).toBe('rollback_requested');
+    expect(incident.rows[0].rollback_url)
+      .toBe('https://github.com/acme/gtd/pull/9');
+  });
+
+  it('does not complete the incident twice across concurrent sweeps', async () => {
+    await markRollbackRequested();
+    const { service, audit } = serviceWith({
+      git: {
+        getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedRevert()),
+      },
+    });
+
+    const results = await Promise.all([
+      service.reconcile(),
+      service.reconcile(),
+    ]);
+
+    expect(results[0].completed + results[1].completed).toBe(1);
+    expect(audit.recordRollback).toHaveBeenCalledTimes(1);
+    const incident = await global.db.query(
+      'SELECT * FROM merge_incidents WHERE id = $1', [fixture.incidentId]);
+    expect(incident.rows[0].status).toBe('rolled_back');
   });
 });

@@ -24,11 +24,20 @@ const {
 
 const CLAIM_LEASE_MINUTES = 15;
 const MAX_ERROR_CHARS = 1000;
+const DEFAULT_RECONCILE_LIMIT = 20;
+const DEFAULT_RECONCILE_MIN_AGE_SECONDS = 60;
+const MAX_RECONCILE_LIMIT = 100;
 
 function cleanText(value, max = MAX_ERROR_CHARS) {
   if (value === null || value === undefined) return null;
   const text = String(value);
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function reviewNumberFromUrl(url) {
+  const match = String(url || '').match(
+    /\/(?:pull|pulls|merge_requests)\/(\d+)\/?$/);
+  return match ? parseInt(match[1], 10) : null;
 }
 
 function sameSha(left, right) {
@@ -100,6 +109,172 @@ class PostMergeRollbackService {
         WHERE id = $1 AND status = 'rollback_requested'`,
       [incidentId, cleanText(error)]
     );
+  }
+
+  /**
+   * fg-64 (fg-36 D16): reconcile active rollback incidents with the provider.
+   * A merged revert completes the incident; a revert closed without merging
+   * returns it to `open` so a new rollback can be requested. Provider errors
+   * leave the incident untouched for the next sweep.
+   */
+  async reconcile({
+    limit = DEFAULT_RECONCILE_LIMIT,
+    minAgeSeconds = DEFAULT_RECONCILE_MIN_AGE_SECONDS,
+  } = {}) {
+    const cappedLimit = Math.min(
+      Math.max(Number(limit) || DEFAULT_RECONCILE_LIMIT, 1),
+      MAX_RECONCILE_LIMIT
+    );
+    const age = Math.min(
+      Math.max(Number(minAgeSeconds) || 0, 0),
+      86400
+    );
+    const { rows } = await this.db.pool.query(
+      `SELECT *
+         FROM merge_incidents
+        WHERE status = 'rollback_requested'
+          AND rollback_url IS NOT NULL
+          AND COALESCE(rollback_requested_at, updated_at)
+              <= NOW() - ($1::int * INTERVAL '1 second')
+        ORDER BY COALESCE(rollback_requested_at, updated_at) ASC
+        LIMIT $2`,
+      [age, cappedLimit]
+    );
+    const summary = {
+      processed: 0,
+      completed: 0,
+      reopened: 0,
+      errors: 0,
+      incidents: [],
+    };
+    for (const incident of rows) {
+      summary.processed += 1;
+      try {
+        const reviewNumber = reviewNumberFromUrl(incident.rollback_url);
+        if (!reviewNumber) {
+          summary.errors += 1;
+          this.log.warn(
+            `Rollback incident ${incident.id} has an unreadable revert URL`);
+          continue;
+        }
+        const review = await this.git.getReviewRequestByNumber(
+          Number(incident.project_id),
+          reviewNumber,
+          { provider: incident.provider }
+        );
+        if (!review) {
+          summary.errors += 1;
+          this.log.warn(
+            `Revert review ${reviewNumber} for incident ${incident.id} could not be read`);
+          continue;
+        }
+        if (review.merged === true || review.state === 'merged') {
+          const completed = await this._completeRollback(incident);
+          if (completed) {
+            summary.completed += 1;
+            summary.incidents.push(mapIncident(completed));
+          }
+          continue;
+        }
+        if (review.state === 'closed') {
+          const reopened = await this._reopenClosedRevert(incident);
+          if (reopened) {
+            summary.reopened += 1;
+            summary.incidents.push(mapIncident(reopened));
+          }
+        }
+      } catch (error) {
+        summary.errors += 1;
+        this.log.warn(
+          `Rollback reconciliation failed for incident ${incident.id}: ${error.message}`);
+      }
+    }
+    return summary;
+  }
+
+  async _completeRollback(incident) {
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_incidents
+          SET status = 'rolled_back',
+              rolled_back_at = COALESCE(rolled_back_at, NOW()),
+              closed_at = COALESCE(closed_at, NOW()),
+              rollback_error = NULL,
+              updated_at = NOW()
+        WHERE id = $1 AND status = 'rollback_requested'
+        RETURNING *`,
+      [incident.id]
+    );
+    const row = rows[0];
+    if (!row) return null;
+    try {
+      await this.audit.recordRollback({
+        projectId: Number(incident.project_id),
+        ticketId: Number(incident.ticket_id),
+        actorType: 'system',
+        actorId: null,
+        reason: 'revert merged; rollback incident closed',
+        beforeSha: incident.merge_commit_sha || null,
+        afterSha: incident.rollback_commit_sha || null,
+        prUrl: incident.rollback_url || null,
+        dedupeKey: `rollback-complete:${incident.id}`,
+        payload: {
+          incidentId: incident.id,
+          status: 'rolled_back',
+          provider: incident.provider || null,
+          mergeCommitSha: incident.merge_commit_sha || null,
+          rollbackUrl: incident.rollback_url || null,
+          rollbackCommitSha: incident.rollback_commit_sha || null,
+        },
+      });
+    } catch (error) {
+      this.log.warn(
+        `Rollback completion audit failed for incident ${incident.id}: ${error.message}`);
+    }
+    return row;
+  }
+
+  async _reopenClosedRevert(incident) {
+    const reason = 'The revert review closed without merging; request the rollback again';
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_incidents
+          SET status = 'open',
+              rollback_url = NULL,
+              rollback_commit_sha = NULL,
+              rollback_requested_at = NULL,
+              rollback_error = $2,
+              updated_at = NOW()
+        WHERE id = $1 AND status = 'rollback_requested'
+        RETURNING *`,
+      [incident.id, reason]
+    );
+    const row = rows[0];
+    if (!row) return null;
+    try {
+      await this.audit.recordRollback({
+        projectId: Number(incident.project_id),
+        ticketId: Number(incident.ticket_id),
+        actorType: 'system',
+        actorId: null,
+        reason,
+        beforeSha: incident.merge_commit_sha || null,
+        afterSha: incident.rollback_commit_sha || null,
+        prUrl: incident.rollback_url || null,
+        dedupeKey: `rollback-reopen:${incident.id}:${String(
+          incident.rollback_requested_at || incident.updated_at || 'unknown')}`,
+        payload: {
+          incidentId: incident.id,
+          status: 'open',
+          provider: incident.provider || null,
+          mergeCommitSha: incident.merge_commit_sha || null,
+          rollbackUrl: incident.rollback_url || null,
+          rollbackCommitSha: incident.rollback_commit_sha || null,
+        },
+      });
+    } catch (error) {
+      this.log.warn(
+        `Rollback reopen audit failed for incident ${incident.id}: ${error.message}`);
+    }
+    return row;
   }
 
   async rollback(projectId, ticketId, {
