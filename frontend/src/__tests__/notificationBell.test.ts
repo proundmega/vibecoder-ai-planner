@@ -42,6 +42,7 @@ describe('NotificationBell (fg-55)', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('does not call the API without a token', async () => {
@@ -140,6 +141,97 @@ describe('NotificationBell (fg-55)', () => {
 
     expect(wrapper.text()).toContain('Merge rollback requested')
     expect(wrapper.text()).toContain('https://github.com/acme/gtd/pull/9')
+  })
+
+  it('labels a changes-requested git review, shows the reason and opens the review', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const reviewUrl = 'https://git.example.test/team/app/pulls/5'
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '3',
+        user_id: '9',
+        type: 'git_review',
+        payload: {
+          provider: 'forgejo',
+          reviewUrl,
+          state: 'changes_requested',
+          action: 'ignored',
+          reason: 'fix_loop_off',
+        },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Changes requested on a review')
+    expect(wrapper.text()).toContain('fix_loop_off')
+    expect(wrapper.text()).toContain(reviewUrl)
+
+    await wrapper.find('.bell-item-button').trigger('click')
+    await flushPromises()
+    expect(api.markNotificationRead).toHaveBeenCalledWith('3')
+    expect(open).toHaveBeenCalledWith(reviewUrl, '_blank', 'noopener,noreferrer')
+  })
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '/team/app/pulls/5',
+    'team/app/pulls/5',
+  ])('never opens a non-http(s) review URL (%s)', async (reviewUrl) => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '6',
+        user_id: '9',
+        type: 'git_review',
+        payload: { state: 'changes_requested', reviewUrl },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('.bell-item-button').trigger('click')
+    await flushPromises()
+
+    expect(api.markNotificationRead).toHaveBeenCalledWith('6')
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('labels merged and closed git reviews', async () => {
+    api.listNotifications.mockResolvedValue([
+      {
+        id: '4',
+        user_id: '9',
+        type: 'git_review',
+        payload: { state: 'merged', reviewUrl: 'https://git.example.test/team/app/pulls/5' },
+        read_at: null,
+      },
+      {
+        id: '5',
+        user_id: '9',
+        type: 'git_review',
+        payload: { state: 'closed', reviewUrl: 'https://git.example.test/team/app/pulls/6' },
+        read_at: null,
+      },
+    ])
+    const wrapper = mountBell()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="notification-bell"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Review merged')
+    expect(wrapper.text()).toContain('Review closed')
+    expect(wrapper.text()).toContain('merged')
+    expect(wrapper.text()).toContain('closed')
   })
 
   it('shows an error without breaking the bell', async () => {

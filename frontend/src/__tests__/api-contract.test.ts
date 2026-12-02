@@ -331,6 +331,23 @@ describe('API Response Contract Tests', () => {
       expect(validateNotification(notification)).toHaveLength(0);
     });
 
+    it('should accept a git_review notification', () => {
+      const notification = {
+        id: '2',
+        user_id: '9',
+        type: 'git_review',
+        payload: {
+          provider: 'forgejo',
+          reviewUrl: 'https://git.example.test/team/app/pulls/5',
+          state: 'changes_requested',
+          action: 'submitted',
+          reason: null,
+        },
+        read_at: null,
+      };
+      expect(validateNotification(notification)).toHaveLength(0);
+    });
+
     it('should reject an unknown notification type', () => {
       const notification = {
         id: '1',

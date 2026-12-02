@@ -7,6 +7,7 @@ export type NotificationType =
   | 'budget_exceeded'
   | 'merge_verification_failed'
   | 'merge_rollback_requested'
+  | 'git_review'
 
 export interface NotificationItem {
   id: number | string
@@ -29,6 +30,9 @@ export interface NotificationItem {
     mergeCommitSha?: string | null
     rollbackUrl?: string | null
     rollbackNumber?: number | null
+    reviewUrl?: string | null
+    state?: string | null
+    action?: string | null
   }
   read_at?: string | null
   created_at?: string
