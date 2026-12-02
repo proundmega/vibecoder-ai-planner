@@ -1,0 +1,73 @@
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * fg-63: the receiver reads its webhook settings from the process environment,
+ * so the Compose API service must forward them. A missing entry silently
+ * disables the rollout switch, the public webhook URL or stale-delivery
+ * recovery; render the file the same way Docker does instead of grepping it.
+ */
+describe('git webhook compose wiring', () => {
+  const findCompose = () => {
+    for (const base of [path.resolve(__dirname, '../../..'), process.cwd()]) {
+      const candidate = path.join(base, 'docker-compose.yml');
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  };
+  const composeFile = findCompose();
+
+  const render = (overrides = {}) => {
+    const env = { ...process.env, COMPOSE_PROJECT_NAME: 'vibecode', ...overrides };
+    const result = spawnSync(
+      'docker',
+      ['compose', '-f', composeFile, 'config', '--format', 'json'],
+      { cwd: path.dirname(composeFile), env, encoding: 'utf8' }
+    );
+    if (result.error || result.status !== 0) {
+      return { error: result.error || new Error(result.stderr || 'compose failed') };
+    }
+    return { config: JSON.parse(result.stdout) };
+  };
+
+  beforeAll(() => {
+    if (!composeFile) throw new Error('Could not locate docker-compose.yml');
+    const { error } = render();
+    if (!error) return;
+    if (process.env.CI) {
+      throw new Error(`docker compose is required in CI for webhook wiring: ${error.message}`);
+    }
+    console.warn(`docker compose unavailable locally; skipping wiring assertions: ${error.message}`);
+  });
+
+  const apiEnvironment = (overrides) => {
+    const { config, error } = render(overrides);
+    if (error) return null;
+    return config.services.api.environment;
+  };
+
+  it('forwards every webhook variable to the API service', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOKS_ENABLED: '',
+      GIT_WEBHOOK_BASE_URL: '',
+      GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '',
+    });
+    if (!environment) return;
+    expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_BASE_URL');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_RECEIVED_STALE_SECONDS');
+  });
+
+  it('interpolates the rollout flag, base URL and stale threshold', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOKS_ENABLED: 'false',
+      GIT_WEBHOOK_BASE_URL: 'https://hooks.example.test',
+      GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '120',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
+    expect(environment.GIT_WEBHOOK_BASE_URL).toBe('https://hooks.example.test');
+    expect(environment.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('120');
+  });
+});

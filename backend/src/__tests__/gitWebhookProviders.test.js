@@ -8,13 +8,14 @@ function sign(secret, body) {
   return `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
 }
 
-function githubPayload({ action = 'opened', draft = false, merged = false } = {}) {
+function githubPayload({ action = 'opened', draft = false, merged = false, state = 'open' } = {}) {
   return {
     action,
     repository: { full_name: 'acme/widgets' },
     pull_request: {
       number: 42,
       html_url: 'https://github.com/acme/widgets/pull/42',
+      state,
       draft,
       merged,
       updated_at: '2026-11-30T10:00:00Z',
@@ -24,12 +25,13 @@ function githubPayload({ action = 'opened', draft = false, merged = false } = {}
   };
 }
 
-function gitlabPayload({ action = 'open', draft = false, workInProgress = false } = {}) {
+function gitlabPayload({ action = 'open', draft = false, workInProgress = false, state = null } = {}) {
   return {
     object_kind: 'merge_request',
     project: { path_with_namespace: 'group/sub/app' },
     object_attributes: {
       action,
+      ...(state ? { state } : {}),
       iid: 7,
       url: 'https://gitlab.example.com/group/sub/app/-/merge_requests/7',
       draft,
@@ -72,6 +74,20 @@ describe('GitHub webhook contract', () => {
     expect(normalize(githubPayload({ action: 'closed', merged: true }))).toMatchObject({ state: 'merged' });
     expect(normalize(githubPayload({ action: 'closed' }))).toMatchObject({ state: 'closed' });
     expect(normalize(githubPayload({ action: 'edited' }))).toBeNull();
+  });
+
+  it('never reopens a closed or merged PR on a later sync or edit', () => {
+    const normalize = payload => provider.normalizeWebhookEvent(headers, payload);
+    expect(normalize(githubPayload({ action: 'synchronize', state: 'closed' }))).toBeNull();
+    expect(normalize(githubPayload({ action: 'ready_for_review', state: 'closed' }))).toBeNull();
+    expect(normalize(githubPayload({ action: 'synchronize', state: 'closed', merged: true })))
+      .toBeNull();
+    expect(normalize(githubPayload({ action: 'converted_to_draft', state: 'closed', draft: true })))
+      .toBeNull();
+    expect(normalize(githubPayload({ action: 'reopened', state: 'open' })))
+      .toMatchObject({ state: 'open' });
+    expect(normalize(githubPayload({ action: 'closed', state: 'closed', merged: true })))
+      .toMatchObject({ state: 'merged' });
   });
 
   it('uses review.commit_id as reviewedSha, never the newer head', () => {
@@ -133,6 +149,19 @@ describe('GitLab webhook contract', () => {
     expect(normalize(fallback)).toMatchObject({ reviewedSha: 'mr-sha' });
     expect(normalize(gitlabPayload({ action: 'merge' }))).toMatchObject({ state: 'merged' });
     expect(normalize(gitlabPayload({ action: 'close' }))).toMatchObject({ state: 'closed' });
+  });
+
+  it('never reopens a closed or merged MR on a later edit', () => {
+    const normalize = payload => provider.normalizeWebhookEvent(headers, payload);
+    expect(normalize(gitlabPayload({ action: 'update', state: 'closed' }))).toBeNull();
+    expect(normalize(gitlabPayload({ action: 'update', state: 'merged' }))).toBeNull();
+    expect(normalize(gitlabPayload({ action: 'update', state: 'closed', draft: true }))).toBeNull();
+    expect(normalize(gitlabPayload({ action: 'update', state: 'opened' })))
+      .toMatchObject({ state: 'open' });
+    expect(normalize(gitlabPayload({ action: 'close', state: 'closed' })))
+      .toMatchObject({ state: 'closed' });
+    expect(normalize(gitlabPayload({ action: 'merge', state: 'merged' })))
+      .toMatchObject({ state: 'merged' });
   });
 
   it('maps approval actions to review, with unapproved as a comment', () => {
