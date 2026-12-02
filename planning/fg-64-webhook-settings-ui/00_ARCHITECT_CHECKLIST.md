@@ -78,7 +78,7 @@ duplicating it.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #334 — plan and implementation merge together | ☐ |
-| Implementation completed | slice A `57119358` (PR #334); slice B `0bd3784c` (#342) | ☐ |
+| Implementation completed | slice A `57119358` (PR #334); slice B `7d36bc74` (#342) | ☐ |
 | Verification results | `03` → Results (slice A: frontend 72/645; contract 40; typecheck/build/lint clean) | ☑ |
 
 ## Deferred register (canonical)
