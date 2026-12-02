@@ -255,6 +255,24 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     })).resolves.toEqual({ status: 'skipped', reason: 'no_merge_commit' });
   });
 
+  it('skips a provider without a commit-check API', async () => {
+    const { db, state } = fakeDb();
+    const { service } = fakeService({ db });
+
+    await expect(service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      provider: 'forgejo',
+      mergeCommitSha: MERGE_SHA,
+    })).resolves.toEqual({
+      status: 'skipped',
+      reason: 'unsupported_provider',
+    });
+    expect(state.verification).toBeNull();
+    expect(service.git.getCommitChecks).not.toHaveBeenCalled();
+  });
+
   it('records a green verification and audits it', async () => {
     const { db, state } = fakeDb();
     const { service } = fakeService({ db });

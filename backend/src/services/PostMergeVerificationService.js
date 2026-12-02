@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
+const { getCapabilities } = require('../providers/git/GitProvider');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
 const {
@@ -50,6 +51,14 @@ function normalizeChecksRequired(value) {
     }
   }
   return [];
+}
+
+function providerSupportsCommitChecks(providerId) {
+  try {
+    return getCapabilities(providerId).supportsCommitChecks === true;
+  } catch {
+    return false;
+  }
 }
 
 function pollSeconds() {
@@ -276,6 +285,11 @@ class PostMergeVerificationService {
     }
     if (!mergeCommitSha) {
       return { status: 'skipped', reason: 'no_merge_commit' };
+    }
+    if (!providerSupportsCommitChecks(provider || 'github')) {
+      // A provider without a commit-check API cannot be verified; skip rather
+      // than open a false incident after the deadline.
+      return { status: 'skipped', reason: 'unsupported_provider' };
     }
 
     const inserted = await this.db.pool.query(

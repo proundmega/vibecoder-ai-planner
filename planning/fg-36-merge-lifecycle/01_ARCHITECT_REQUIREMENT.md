@@ -58,7 +58,7 @@ Current gaps:
 | ID | Assumption | Impact if wrong | Validation/evidence |
 |---|---|---|---|
 | A1 | Post-merge verification can read the provider checks attached to the merge commit SHA | A project whose smoke suite is not a provider check needs the deferred command/deploy path (D13) | GitHub `checks.listForRef` + commit statuses; GitLab commit statuses for the merge commit |
-| A2 | The merge commit recorded by the merge queue is the commit whose checks represent the merged result | A provider that does not return `merge_commit_sha` skips verification with an explicit reason | `merge_queue.merge_commit_sha`; `start()` returns `skipped/no_merge_commit` |
+| A2 | The merge commit recorded by the merge queue is the commit whose checks represent the merged result | A provider that does not return `merge_commit_sha` or has no commit-check API skips verification with an explicit reason | `merge_queue.merge_commit_sha`; `start()` returns `skipped/no_merge_commit` or `skipped/unsupported_provider` |
 | A3 | Verification is opt-in per project and off by default | Enabling it globally would change merge behavior for existing projects | `projects.post_merge_verify` default `FALSE`; started only from the queue after a confirmed merge |
 | A4 | A pending/absent check is not a failure before the deadline | Failing immediately would incident every merge whose base CI is still starting | `deadline_at = merged_at + timeout`; only a real failure/unknown state fails immediately |
 | A5 | Rollback is a separate, explicit action | Auto-reverting from a verification failure could revert unrelated later merges | fg-36d1 only opens an incident and notifies; fg-36d2 owns rollback |

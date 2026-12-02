@@ -105,8 +105,9 @@ command or polling a deploy preview remains D13.
 
 - **Policy:** `post_merge_verify` (default off), `post_merge_verify_timeout_seconds`
   (default 900) and `post_merge_verify_required_checks` (default all reported).
-- **Start:** idempotent per `merge_queue_id`; a disabled project or a merge
-  without a commit SHA returns `skipped` with a reason and writes no row.
+- **Start:** idempotent per `merge_queue_id`; a disabled project, a merge
+  without a commit SHA or a provider without a commit-check API (Forgejo/Gitea)
+  returns `skipped` with a reason and writes no row.
 - **Evaluation:** a real failure or an unknown state fails immediately; a
   pending check, a missing required name or no evidence stays pending until
   `deadline_at`; a green result passes. A timeout fails with `VERIFY_TIMEOUT`.
