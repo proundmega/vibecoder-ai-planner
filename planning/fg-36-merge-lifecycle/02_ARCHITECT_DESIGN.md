@@ -179,6 +179,7 @@ deadline that is a scale limit (D15).
 | Revert opens for the wrong merge | Incident points at a different merge or the PR was retargeted | `expectedMergeCommitSha`/incident SHA mismatch | 409 before the claim; integration test | Refresh the incident; re-verify the merge |
 | Two reverts for one incident | Concurrent rollback requests | Claim update + fresh claim returns `inProgress` | Real-PG concurrency test | None |
 | Crashed after the claim | No revert URL yet | Claim age > 15 minutes | Stale claim can be retried | Call rollback again |
+| Crashed after the provider call | Revert PR/branch exists but the incident has no URL | Stale claim + opportunistic MR lookup / provider conflict | Retry returns the existing MR or a conflict; D16 reconciles the merge | Inspect the revert branch/PR and close or retry |
 | Revert PR never merges | Normal review gate blocks it | Incident stays `rollback_requested` | D16 reconciler | Resolve/merge the revert PR/MR |
 | Provider lacks revert | Forgejo/Gitea | `supportsRevert` false | 409 `revert_unsupported`; incident restored to open | Revert manually |
 | Ticket cannot reopen | Dependencies/readiness or phase changed | Phase transition error | Warning; rollback evidence is kept | Resolve and reopen manually |
