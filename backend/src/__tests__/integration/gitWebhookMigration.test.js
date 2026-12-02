@@ -9,13 +9,19 @@ const TICKET_LOOKUP = path.join(__dirname, '../../migrations/071_git_webhook_tic
 const TICKET_LOOKUP_ROLLBACK = path.join(
   __dirname, '../../migrations/071_git_webhook_ticket_lookup_rollback.sql'
 );
+const RETENTION = path.join(
+  __dirname, '../../migrations/074_git_webhook_delivery_retention.sql'
+);
+const RETENTION_ROLLBACK = path.join(
+  __dirname, '../../migrations/074_git_webhook_delivery_retention_rollback.sql'
+);
 
 function clientPool(client) {
   return { query: (...args) => client.query(...args) };
 }
 
 describe('Migration 069 git webhooks (real DB)', () => {
-  test('registers 069 after 068 and 071 after 069', () => {
+  test('registers 069 after 068, 071 after 069 and 074 after 073', () => {
     const names = SQL_FILES.map(file => path.basename(file));
     expect(names.indexOf('069_git_webhooks.sql')).toBeGreaterThan(
       names.indexOf('067_repo_profile_events.sql')
@@ -23,6 +29,35 @@ describe('Migration 069 git webhooks (real DB)', () => {
     expect(names.indexOf('071_git_webhook_ticket_lookup.sql')).toBeGreaterThan(
       names.indexOf('069_git_webhooks.sql')
     );
+    expect(names.indexOf('074_git_webhook_delivery_retention.sql')).toBeGreaterThan(
+      names.indexOf('073_merge_revert.sql')
+    );
+  });
+
+  test('adds and rolls back the delivery retention index', async () => {
+    await global.withTransaction(async (client) => {
+      const db = clientPool(client);
+      // 074 targets the table created by 069 (already in the chain); run 069
+      // first so this test is also valid against a fresh schema.
+      await runMigrationFile(MIGRATION, db);
+      await runMigrationFile(RETENTION, db);
+
+      const index = await client.query(
+        `SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'public'
+            AND indexname = 'idx_git_webhook_deliveries_received_at'`
+      );
+      expect(index.rows).toHaveLength(1);
+      expect(index.rows[0].indexdef).toContain('received_at');
+
+      await runMigrationFile(RETENTION_ROLLBACK, db);
+      const after = await client.query(
+        `SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'public'
+            AND indexname = 'idx_git_webhook_deliveries_received_at'`
+      );
+      expect(after.rows).toEqual([]);
+    });
   });
 
   test('adds and rolls back the indexed ticket PR lookup', async () => {

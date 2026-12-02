@@ -1,0 +1,70 @@
+# 03 — Implementation (fg-66)
+
+> Requirements live in `01`; design and failure modes in `02`; status,
+> evidence and deferred scope in `00`. This document owns the work order,
+> per-file changes, verification matrix, review record and results.
+
+## Work order
+
+1. **Migration** — add the `received_at` index and its rollback; register 074
+   after 073 in array order.
+2. **Metrics** — add the delivery retention counters/gauges.
+3. **Service** — resolve the window, run the capped delete loop, sample the
+   inventory and record metrics; expose `start`/`stop` scheduling.
+4. **Wiring** — validate `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` and start the
+   job in the non-test API startup path.
+5. **Tests** — unit (window, batching, cap, metrics, scheduler, failure),
+   real-DB pruning and migration index; env validation.
+6. **Docs/indexes** — this suite, `PENDING.txt`, `HARNESS_ROADMAP.md`, and the
+   `fg-63` D8 row.
+
+## Per-file changes
+
+| File | Action | Phase | Change |
+|---|---|---|---|
+| `backend/src/migrations/074_git_webhook_delivery_retention.sql` | CREATE | M | `received_at` index for the global cutoff |
+| `backend/src/migrations/074_git_webhook_delivery_retention_rollback.sql` | CREATE | M | Drop the index |
+| `backend/src/migrations/apply.js` | MODIFY | M | Register 074 after 073 |
+| `backend/src/services/GitWebhookDeliveryMetrics.js` | CREATE | S | Counters/gauges and record helpers |
+| `backend/src/services/GitWebhookDeliveryRetentionService.js` | CREATE | S | Cutoff, capped batching, inventory sampling, `start`/`stop` |
+| `backend/src/index.js` | MODIFY | W | Start the retention job in the non-test startup block |
+| `backend/src/utils/envValidation.js` | MODIFY | W | Validate `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` (default 90, non-negative) |
+| `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | CREATE | T | FR1–FR4/NFR1–NFR4 unit and scheduler cases |
+| `backend/src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js` | CREATE | T | FR1/FR2/FR5 real-DB pruning, cap and idempotency |
+| `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 074 registration, apply and rollback |
+| `backend/src/__tests__/envValidation.test.js` | MODIFY | T | Retention env default/zero/negative |
+| `planning/fg-66-webhook-delivery-retention/*` | CREATE | D | This suite |
+| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D8 at fg-66 once merged |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | fg-66 index row |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | default 90 days; env override; strict cutoff; `0` disables deletion but refreshes metrics | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| FR2 | Backend unit + integration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookDeliveryRetention.integration.test.js` | 1000-row statements, partial batch stops, 20-statement cap, capped remainder, second run is a no-op | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
+| FR3 | Backend unit | `gitWebhookDeliveryRetention.test.js` | purged counter, all four outcome gauges, oldest gauge, last-success gauge, failure counter | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| FR4 | Backend unit | `gitWebhookDeliveryRetention.test.js` | start runs immediately, interval fires, stop clears, rejection is logged and does not throw | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| FR5 | Backend integration | `integration/gitWebhookDeliveryRetention.integration.test.js` | two projects are pruned in one run; deleting a delivery leaves its ticket and notification rows | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
+| NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | SQL never selects `payload_sha256`, body, signature or secret | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand` |
+| NFR2 | Backend unit + integration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookDeliveryRetention.integration.test.js` | a failed statement rejects, increments failures, earlier batch remains, next run resumes | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js --runInBand` |
+| NFR3 | Backend unit + migration | `gitWebhookDeliveryRetention.test.js`, `integration/gitWebhookMigration.test.js` | `LIMIT` and max statements bound the pass; 074 creates and rolls back the `received_at` index | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
+| NFR4 | Backend unit + env | `gitWebhookDeliveryRetention.test.js`, `envValidation.test.js` | injected `now`/window/batch/cap; scheduler not started by the test module; env default/zero/negative | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js src/__tests__/envValidation.test.js --runInBand` |
+
+Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
+
+## Verification commands
+
+```bash
+node planning/check-planning.js
+cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js src/__tests__/envValidation.test.js --runInBand
+cd backend && npm test
+cd backend && npm run lint
+cd backend && npm run test:integration
+```
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | pending | | |

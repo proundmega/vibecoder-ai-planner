@@ -1,0 +1,268 @@
+jest.mock('../db', () => ({ pool: { query: jest.fn() } }));
+
+const { pool } = require('../db');
+const ServiceModule = require('../services/GitWebhookDeliveryRetentionService');
+const Metrics = require('../services/GitWebhookDeliveryMetrics');
+
+const service = new ServiceModule.GitWebhookDeliveryRetentionService();
+const NOW = new Date('2026-12-02T12:00:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function inventory(overrides = {}) {
+  return {
+    rows: [{
+      received: 0,
+      applied: 0,
+      ignored: 0,
+      failed: 0,
+      oldest: null,
+      ...overrides,
+    }],
+  };
+}
+
+async function counterTotal(counter) {
+  const snapshot = await counter.get();
+  return (snapshot.values || []).reduce((sum, value) => sum + value.value, 0);
+}
+
+async function gaugeMap(gauge) {
+  const snapshot = await gauge.get();
+  return Object.fromEntries(
+    (snapshot.values || []).map((value) => [value.labels.outcome, value.value])
+  );
+}
+
+async function gaugeValue(gauge) {
+  const snapshot = await gauge.get();
+  const first = (snapshot.values || [])[0];
+  return first ? first.value : 0;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useRealTimers();
+  pool.query.mockReset();
+  for (const counter of Object.values(Metrics.counters)) counter.reset();
+  for (const gauge of Object.values(Metrics.gauges)) gauge.reset();
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+});
+
+describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
+  it('FR1: defaults to a 90-day window and deletes only older rows', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce(inventory({
+        applied: 2,
+        oldest: new Date('2026-11-01T00:00:00.000Z'),
+      }));
+
+    const result = await service.purgeExpired({ now: NOW });
+
+    expect(result.disabled).toBe(false);
+    expect(result.retentionDays).toBe(90);
+    expect(result.deleted).toBe(2);
+    const [deleteSql, params] = pool.query.mock.calls[0];
+    expect(deleteSql).toContain('received_at < $1');
+    expect(deleteSql).toContain('ORDER BY received_at, id');
+    expect(params).toEqual([new Date(NOW.getTime() - 90 * DAY_MS), 1000]);
+    expect(await counterTotal(Metrics.counters.purged)).toBe(2);
+  });
+
+  it('FR1: honors the env window and 0 disables deletion but refreshes metrics', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '30';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce(inventory({ applied: 1 }));
+    await service.purgeExpired({ now: NOW });
+    expect(pool.query.mock.calls[0][1][0]).toEqual(new Date(NOW.getTime() - 30 * DAY_MS));
+    expect(await counterTotal(Metrics.counters.purged)).toBe(1);
+
+    pool.query.mockReset();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '0';
+    pool.query.mockResolvedValueOnce(inventory({ applied: 1 }));
+    const disabled = await service.purgeExpired({ now: NOW });
+
+    expect(disabled).toMatchObject({
+      disabled: true,
+      retentionDays: 0,
+      cutoff: null,
+      deleted: 0,
+      batches: 0,
+    });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect((await gaugeMap(Metrics.gauges.rows)).applied).toBe(1);
+  });
+
+  it('FR1: falls back to 90 days for a negative window', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '-5';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 0 })
+      .mockResolvedValueOnce(inventory());
+
+    const result = await service.purgeExpired({ now: NOW });
+
+    expect(result.retentionDays).toBe(90);
+  });
+
+  it('FR2: deletes in batches until a partial batch', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 1000 })
+      .mockResolvedValueOnce({ rowCount: 3 })
+      .mockResolvedValueOnce(inventory({ applied: 3 }));
+
+    const result = await service.purgeExpired({
+      now: NOW,
+      batchSize: 1000,
+      maxBatches: 20,
+    });
+
+    expect(result).toMatchObject({ deleted: 1003, batches: 2, capped: false });
+    expect(pool.query).toHaveBeenCalledTimes(3);
+    expect(pool.query.mock.calls[1][1]).toEqual([
+      new Date(NOW.getTime() - 90 * DAY_MS),
+      1000,
+    ]);
+    expect(await counterTotal(Metrics.counters.purged)).toBe(1003);
+  });
+
+  it('FR2/NFR3: stops at the batch cap and reports the remainder', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 1000 })
+      .mockResolvedValueOnce({ rowCount: 1000 })
+      .mockResolvedValueOnce(inventory({ applied: 1 }));
+
+    const result = await service.purgeExpired({
+      now: NOW,
+      batchSize: 1000,
+      maxBatches: 2,
+    });
+
+    expect(result).toMatchObject({ deleted: 2000, batches: 2, capped: true });
+    expect(pool.query).toHaveBeenCalledTimes(3);
+  });
+
+  it('FR3: sets all outcome gauges, oldest, success and purged', async () => {
+    const oldest = new Date('2026-10-01T00:00:00.000Z');
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 4 })
+      .mockResolvedValueOnce(inventory({
+        received: 1,
+        applied: 2,
+        ignored: 3,
+        failed: 4,
+        oldest,
+      }));
+
+    await service.purgeExpired({ now: NOW });
+
+    expect(await gaugeMap(Metrics.gauges.rows)).toEqual({
+      received: 1,
+      applied: 2,
+      ignored: 3,
+      failed: 4,
+    });
+    expect(await gaugeValue(Metrics.gauges.oldest))
+      .toBe(Math.floor(oldest.getTime() / 1000));
+    expect(await gaugeValue(Metrics.gauges.lastSuccess))
+      .toBe(Math.floor(NOW.getTime() / 1000));
+    expect(await counterTotal(Metrics.counters.purged)).toBe(4);
+  });
+
+  it('FR3: resets every outcome gauge to 0 when the table is empty', async () => {
+    pool.query.mockResolvedValueOnce(inventory());
+
+    const result = await service.purgeExpired({ now: NOW, retentionDays: 0 });
+
+    expect(result.disabled).toBe(true);
+    expect(await gaugeMap(Metrics.gauges.rows)).toEqual({
+      received: 0,
+      applied: 0,
+      ignored: 0,
+      failed: 0,
+    });
+    expect(await gaugeValue(Metrics.gauges.oldest)).toBe(0);
+  });
+
+  it('NFR1: reads only receipt and outcome columns', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 0 })
+      .mockResolvedValueOnce(inventory());
+
+    await service.purgeExpired({ now: NOW });
+
+    const sql = pool.query.mock.calls.map(([text]) => text).join('\n').toLowerCase();
+    for (const forbidden of ['payload_sha256', 'body', 'signature', 'secret']) {
+      expect(sql).not.toContain(forbidden);
+    }
+  });
+
+  it('NFR2: a failed statement increments failures and rejects', async () => {
+    pool.query.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(service.purgeExpired({ now: NOW })).rejects.toThrow('db down');
+
+    expect(await counterTotal(Metrics.counters.failures)).toBe(1);
+    expect(await gaugeValue(Metrics.gauges.lastSuccess)).toBe(0);
+  });
+
+  it('NFR2: a later batch failure keeps earlier deletions counted', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 1000 })
+      .mockRejectedValueOnce(new Error('db down'));
+
+    await expect(service.purgeExpired({ now: NOW, batchSize: 1000 }))
+      .rejects.toThrow('db down');
+
+    expect(await counterTotal(Metrics.counters.purged)).toBe(1000);
+    expect(await counterTotal(Metrics.counters.failures)).toBe(1);
+  });
+
+  it('FR4/NFR4: starts immediately, ticks, stops and logs rejections', async () => {
+    jest.useFakeTimers();
+    const purgeExpired = jest.fn().mockResolvedValue({});
+    const log = { error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      intervalMs: 1000,
+      service: { purgeExpired },
+      log,
+    });
+
+    expect(jest.getTimerCount()).toBe(1);
+    expect(purgeExpired).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(3000);
+    expect(purgeExpired).toHaveBeenCalledTimes(4);
+
+    stop();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(3000);
+    expect(purgeExpired).toHaveBeenCalledTimes(4);
+  });
+
+  it('FR4: logs a rejected pass without throwing', async () => {
+    jest.useFakeTimers();
+    const purgeExpired = jest.fn().mockRejectedValue(new Error('boom'));
+    const log = { error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      intervalMs: 1000,
+      service: { purgeExpired },
+      log,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(log.error).toHaveBeenCalledWith(
+      'Git webhook delivery retention failed:',
+      'boom'
+    );
+    stop();
+  });
+});
