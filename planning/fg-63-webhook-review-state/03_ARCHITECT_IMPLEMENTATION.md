@@ -23,7 +23,7 @@ and notifications.
 | B2a | Delivery-service core: resolve/verify/parse/normalize, delivery audit/idempotency, `supportsWebhookIngestion` gate | 2 | ~399 | Signed deliveries are verified and audited; route and ticket application next |
 | B2b | Raw-body mount, receiver route/controller, repository/ticket binding, transactional `pr_state` ordering, indexed PR lookup, stale-received recovery, env validation and composition tests | 13 | ~1100 | Signed fixtures apply `pr_state`; unsigned/other-repo requests do nothing |
 | B2b-guard | GitHub/GitLab terminal-edit guards, provider fixtures and a Compose-render regression test | 4 | ~120 | A post-close edit never regresses `pr_state`; the three webhook variables cannot silently stop reaching the API |
-| B2c | Delivery-id body-hash fallback, rejected-signature no-row, `_finish`/second-read DB failures and the GitLab service path (D13 follow-up) | 2 | ~60 | The deferred B2a/B2b cases are covered without new production code |
+| B2c | Delivery-id body-hash fallback, rejected-signature no-row, `_finish`/second-read DB failures and the GitLab service path (D13 follow-up) | 2 | ~130 | The deferred B2a/B2b cases are covered without new production code |
 | C | Changes-requested handoff, notification type/service, retry/ordering edges, Forgejo smoke | 4 | ~300 | Human verdict starts a fix only under policy; merge/close notify |
 
 B2 was split after the full receiver (service, route, binding and tests)
