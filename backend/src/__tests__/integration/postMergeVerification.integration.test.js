@@ -347,6 +347,75 @@ describe('PostMergeVerificationService integration (fg-36d1)', () => {
     expect(rows[0].status).toBe('passed');
   });
 
+  it('does not reconcile a soft-deleted project', async () => {
+    await global.db.query(
+      'UPDATE projects SET post_merge_verify = TRUE WHERE id = $1',
+      [fixture.projectId]
+    );
+    await global.db.query(
+      'UPDATE projects SET deleted_at = NOW() WHERE id = $1',
+      [fixture.projectId]
+    );
+    const service = serviceWith([{ name: 'build', state: 'success' }]);
+
+    const sweep = await service.sweep({ projectId: fixture.projectId });
+
+    expect(sweep.reconciled).toBe(0);
+    expect(sweep.errors).toBe(0);
+    const { rows } = await global.db.query(
+      'SELECT * FROM merge_verifications WHERE merge_queue_id = $1',
+      [fixture.queueId]
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it('recovers an incident whose notification was lost', async () => {
+    await global.db.query(
+      'UPDATE projects SET post_merge_verify = TRUE WHERE id = $1',
+      [fixture.projectId]
+    );
+    const first = serviceWith([{ name: 'build', state: 'failure' }]);
+    const verification = await first.start({
+      projectId: fixture.projectId,
+      ticketId: fixture.ticketId,
+      mergeQueueId: fixture.queueId,
+      mergeCommitSha: MERGE_SHA,
+    });
+    expect(verification.incident.notifiedAt).toBeTruthy();
+
+    await global.db.query(
+      'UPDATE merge_incidents SET notified_at = NULL WHERE id = $1',
+      [verification.incident.id]
+    );
+    const notifications = {
+      createForMergeVerification: jest.fn().mockResolvedValue([]),
+    };
+    const recovered = new PostMergeVerificationService({
+      git: {
+        getCommitChecks: jest.fn().mockResolvedValue({
+          state: 'failure',
+          checks: [{ name: 'build', state: 'failure' }],
+          total: 1,
+        }),
+      },
+      audit: { recordMerge: jest.fn().mockResolvedValue({}) },
+      notifications,
+      log: { warn: jest.fn() },
+    });
+
+    const result = await recovered.reconcileIncidents({
+      projectId: fixture.projectId,
+    });
+
+    expect(result).toEqual({ notified: 1, errors: 0 });
+    expect(notifications.createForMergeVerification).toHaveBeenCalledTimes(1);
+    const { rows } = await global.db.query(
+      'SELECT notified_at FROM merge_incidents WHERE id = $1',
+      [verification.incident.id]
+    );
+    expect(rows[0].notified_at).not.toBeNull();
+  });
+
   it('returns the latest verification for the ticket', async () => {
     await global.db.query(
       'UPDATE projects SET post_merge_verify = TRUE WHERE id = $1',

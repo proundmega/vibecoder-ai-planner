@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS merge_incidents (
     CHECK (severity IN ('critical', 'high', 'medium', 'low')),
   checks JSONB,
   rollback_url TEXT,
+  notified_at TIMESTAMPTZ,
   opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   closed_at TIMESTAMPTZ

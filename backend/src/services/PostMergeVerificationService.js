@@ -146,6 +146,7 @@ function mapIncident(row) {
     severity: row.severity,
     checks: row.checks || null,
     rollbackUrl: row.rollback_url || null,
+    notifiedAt: row.notified_at || null,
     openedAt: row.opened_at,
     updatedAt: row.updated_at,
     closedAt: row.closed_at || null,
@@ -192,6 +193,7 @@ function incidentFromJoin(row) {
     severity: row.incident_severity,
     checks: row.incident_checks || null,
     rollback_url: row.incident_rollback_url,
+    notified_at: row.incident_notified_at || null,
     opened_at: row.incident_opened_at,
     updated_at: row.incident_opened_at,
     closed_at: null,
@@ -236,6 +238,7 @@ class PostMergeVerificationService {
               i.reason AS incident_reason, i.severity AS incident_severity,
               i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
+              i.notified_at AS incident_notified_at,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
          LEFT JOIN merge_incidents i ON i.verification_id = v.id
@@ -253,6 +256,7 @@ class PostMergeVerificationService {
               i.reason AS incident_reason, i.severity AS incident_severity,
               i.checks AS incident_checks,
               i.rollback_url AS incident_rollback_url,
+              i.notified_at AS incident_notified_at,
               i.opened_at AS incident_opened_at
          FROM merge_verifications v
          LEFT JOIN merge_incidents i ON i.verification_id = v.id
@@ -486,6 +490,7 @@ class PostMergeVerificationService {
               incident.severity AS incident_severity,
               incident.checks AS incident_checks,
               incident.rollback_url AS incident_rollback_url,
+              incident.notified_at AS incident_notified_at,
               incident.opened_at AS incident_opened_at
          FROM updated
          LEFT JOIN incident ON incident.verification_id = updated.id`,
@@ -523,7 +528,11 @@ class PostMergeVerificationService {
     // incident_id is set only when this statement inserted the incident; a
     // pre-existing incident was already notified by its creator.
     if (finalRow.incident_id) {
-      await this.notify(finalRow, incident);
+      const notified = await this.notify(finalRow, incident);
+      if (notified && incident) {
+        const marked = await this.markIncidentNotified(incident.id);
+        if (marked) incident.notified_at = marked.notified_at;
+      }
     }
     return mapRow(finalRow, incident);
   }
@@ -567,10 +576,88 @@ class PostMergeVerificationService {
   async notify(row, incident) {
     try {
       await this.notifications.createForMergeVerification(row, incident);
+      return true;
     } catch (error) {
       this.log.warn(
         `Post-merge verification notification failed for ${row.id}: ${error.message}`);
+      return false;
     }
+  }
+
+  async markIncidentNotified(incidentId) {
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_incidents
+          SET notified_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND notified_at IS NULL
+        RETURNING *`,
+      [incidentId]
+    );
+    return rows[0] || null;
+  }
+
+  /**
+   * Recover an incident whose audit/notification side effects were lost (for
+   * example a crash between the atomic transition and the fan-out). The audit
+   * is idempotent via its dedupe key; a notification row for the incident is
+   * the guard against a second fan-out.
+   */
+  async reconcileIncidents({ projectId = null, limit = DEFAULT_LIMIT } = {}) {
+    const { rows } = await this.db.pool.query(
+      `SELECT i.*, v.status AS v_status, v.error_code AS v_error_code,
+              v.error AS v_error, v.attempts AS v_attempts,
+              v.checks AS v_checks
+         FROM merge_incidents i
+         JOIN merge_verifications v ON v.id = i.verification_id
+        WHERE i.notified_at IS NULL
+          AND i.status IN ('open', 'acknowledged', 'rollback_requested')
+          AND i.opened_at > NOW() - INTERVAL '1 day'
+          AND ($1::bigint IS NULL OR i.project_id = $1)
+        ORDER BY i.opened_at ASC
+        LIMIT $2`,
+      [projectId == null ? null : Number(projectId), clampLimit(limit)]
+    );
+    let notified = 0;
+    let errors = 0;
+    for (const incident of rows) {
+      const verification = {
+        id: incident.verification_id,
+        project_id: incident.project_id,
+        ticket_id: incident.ticket_id,
+        merge_queue_id: incident.merge_queue_id,
+        provider: incident.provider,
+        merge_commit_sha: incident.merge_commit_sha,
+        status: incident.v_status,
+        error_code: incident.v_error_code,
+        error: incident.v_error,
+        attempts: incident.v_attempts,
+        checks: incident.v_checks,
+      };
+      try {
+        await this.recordAudit(
+          verification, verification.status, incident, null);
+        const existing = await this.db.pool.query(
+          `SELECT 1 FROM notifications
+            WHERE type = 'merge_verification_failed'
+              AND payload->>'incidentId' = $1
+            LIMIT 1`,
+          [incident.id]
+        );
+        if (existing.rows.length === 0) {
+          const ok = await this.notify(verification, incident);
+          if (!ok) {
+            errors += 1;
+            continue;
+          }
+        }
+        await this.markIncidentNotified(incident.id);
+        notified += 1;
+      } catch (error) {
+        errors += 1;
+        this.log.warn(
+          `Post-merge incident recovery failed for ${incident.id}: ${error.message}`);
+      }
+    }
+    return { notified, errors };
   }
 
   /**
@@ -586,6 +673,7 @@ class PostMergeVerificationService {
          FROM merge_queue q
          JOIN projects p ON p.id = q.project_id
         WHERE q.status = 'merged'
+          AND p.deleted_at IS NULL
           AND p.post_merge_verify = TRUE
           AND q.provider IN ('github', 'gitlab')
           AND q.merge_commit_sha IS NOT NULL
@@ -649,10 +737,12 @@ class PostMergeVerificationService {
       }
     }
     const recovered = await this.reconcileMerged({ projectId, limit });
+    const incidents = await this.reconcileIncidents({ projectId, limit });
     return {
       processed: verifications.length,
-      errors: errors + recovered.errors,
+      errors: errors + recovered.errors + incidents.errors,
       reconciled: recovered.reconciled,
+      notified: incidents.notified,
       verifications: [...verifications, ...recovered.verifications],
     };
   }

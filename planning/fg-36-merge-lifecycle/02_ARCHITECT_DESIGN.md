@@ -121,7 +121,9 @@ command or polling a deploy preview remains D13.
   `merge_verification_failed` notification, redacted/capped by
   `NotificationService`. Only the run that wins the pending->terminal
   transition notifies, so concurrent verify/sweep calls produce one fan-out per
-  recipient.
+  recipient. If the process dies after the incident commit but before the
+  fan-out, the sweep retries the incident; an existing notification row for the
+  incident is the idempotency guard.
 - **Audit:** a verification outcome is recorded as an `audit.merge` event with
   a `verification` payload and a dedupe key, so a sweep retry cannot duplicate
   it.
@@ -133,7 +135,10 @@ command or polling a deploy preview remains D13.
 `MERGE_VERIFY_POLL_SECONDS` (default 15) is the minimum delay between attempts.
 The sweep also reconciles a merged queue row (last 24h, enabled project,
 commit-check provider, merge SHA) that has no verification row, recovering a
-transient failure between `markMerged` and the verification insert.
+transient failure between `markMerged` and the verification insert, and retries
+an incident whose notification was lost. It processes at most `limit`
+(default 20) pending rows per interval; at a 300s interval against a 900s
+deadline that is a scale limit (D15).
 
 ## Failure modes and recovery
 

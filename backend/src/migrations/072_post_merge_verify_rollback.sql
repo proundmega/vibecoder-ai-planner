@@ -4,6 +4,7 @@
 -- The extended notification check is kept (as 069 does), because existing
 -- merge_verification_failed rows would fail the old constraint.
 
+DROP INDEX IF EXISTS idx_merge_queue_merged_recent;
 DROP TABLE IF EXISTS merge_incidents;
 DROP TABLE IF EXISTS merge_verifications;
 

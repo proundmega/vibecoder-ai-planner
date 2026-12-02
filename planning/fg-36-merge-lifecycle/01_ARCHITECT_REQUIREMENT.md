@@ -68,7 +68,7 @@ Current gaps:
 
 | Area | Impact | Evidence/owner |
 |---|---|---|
-| Database | New `merge_verifications`/`merge_incidents` tables, project verification policy columns, extended notification type; rollback included | `071_post_merge_verify.sql` |
+| Database | New `merge_verifications`/`merge_incidents` tables, project verification policy columns, extended notification type; rollback included | `072_post_merge_verify.sql` |
 | Backend API | `GET /git/:ticketId/review/verification`, `POST /git/:ticketId/review/verify`, `POST /git/:projectId/merge-verify/process`; merge/queue responses gain `verification` | `api/git.js`, `gitController.js` |
 | Backend services | New `PostMergeVerificationService`; the queue starts verification after `markMerged`; provider commit-check readers for GitHub/GitLab; `NotificationService` type; audit uses `audit.merge` with a verification payload | `PostMergeVerificationService.js`, `MergeQueueService.js`, providers |
 | Background jobs | `MERGE_VERIFY_INTERVAL_SECONDS` sweep (default 300, 0 disables) polls pending verifications | `index.js` |

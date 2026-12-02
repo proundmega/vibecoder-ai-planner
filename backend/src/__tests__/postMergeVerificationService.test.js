@@ -48,6 +48,8 @@ function fakeDb({
   incident = null,
   mergedEntry = null,
   unreconciled = [],
+  unnotified = [],
+  notificationExists = false,
   dueIds = null,
   claimErrorFor = null,
 } = {}) {
@@ -57,6 +59,8 @@ function fakeDb({
     incident: incident ? { ...incident } : null,
     mergedEntry,
     unreconciled,
+    unnotified,
+    notificationExists,
     dueIds,
     claimErrorFor,
   };
@@ -195,6 +199,17 @@ function fakeDb({
         updated_at: new Date().toISOString(),
         closed_at: null,
       };
+      return { rows: [clone(state.incident)] };
+    }
+    if (text.startsWith('SELECT i.*, v.status AS v_status')) {
+      return { rows: state.unnotified.filter(row => !row.notified_at) };
+    }
+    if (text.startsWith('SELECT 1 FROM notifications')) {
+      return { rows: state.notificationExists ? [{ exists: 1 }] : [] };
+    }
+    if (text.startsWith('UPDATE merge_incidents SET notified_at')) {
+      if (!state.incident || state.incident.notified_at) return { rows: [] };
+      state.incident.notified_at = new Date().toISOString();
       return { rows: [clone(state.incident)] };
     }
     if (text.startsWith('SELECT * FROM merge_incidents WHERE verification_id')) {
@@ -574,6 +589,85 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(sweep.errors).toBe(1);
     expect(sweep.processed).toBe(1);
     expect(sweep.verifications[0].status).toBe('passed');
+  });
+
+  it('recovers an incident whose notification was lost', async () => {
+    const incident = {
+      id: 'i1',
+      project_id: PROJECT_ID,
+      ticket_id: TICKET_ID,
+      merge_queue_id: QUEUE_ID,
+      verification_id: 'v1',
+      provider: 'github',
+      merge_commit_sha: MERGE_SHA,
+      status: 'open',
+      reason: 'VERIFY_FAILED: post-merge verification failed',
+      severity: 'high',
+      checks: null,
+      rollback_url: null,
+      notified_at: null,
+      opened_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      closed_at: null,
+    };
+    const unnotified = [{
+      ...incident,
+      v_status: 'failed',
+      v_error_code: 'VERIFY_FAILED',
+      v_error: 'Post-merge verification failed: check_failed',
+      v_attempts: 1,
+      v_checks: null,
+    }];
+    const { db, state } = fakeDb({ incident, unnotified });
+    const { service } = fakeService({ db });
+
+    const recovered = await service.reconcileIncidents({ projectId: PROJECT_ID });
+
+    expect(recovered).toEqual({ notified: 1, errors: 0 });
+    expect(service.notifications.createForMergeVerification)
+      .toHaveBeenCalledTimes(1);
+    expect(state.incident.notified_at).toBeTruthy();
+  });
+
+  it('does not re-notify an incident that already has a notification', async () => {
+    const incident = {
+      id: 'i1',
+      project_id: PROJECT_ID,
+      ticket_id: TICKET_ID,
+      merge_queue_id: QUEUE_ID,
+      verification_id: 'v1',
+      provider: 'github',
+      merge_commit_sha: MERGE_SHA,
+      status: 'open',
+      reason: 'VERIFY_FAILED',
+      severity: 'high',
+      checks: null,
+      rollback_url: null,
+      notified_at: null,
+      opened_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      closed_at: null,
+    };
+    const { db, state } = fakeDb({
+      incident,
+      unnotified: [{
+        ...incident,
+        v_status: 'failed',
+        v_error_code: 'VERIFY_FAILED',
+        v_error: 'failed',
+        v_attempts: 1,
+        v_checks: null,
+      }],
+      notificationExists: true,
+    });
+    const { service } = fakeService({ db });
+
+    const recovered = await service.reconcileIncidents({ projectId: PROJECT_ID });
+
+    expect(recovered).toEqual({ notified: 1, errors: 0 });
+    expect(service.notifications.createForMergeVerification)
+      .not.toHaveBeenCalled();
+    expect(state.incident.notified_at).toBeTruthy();
   });
 
   it('reconciles a merged row that has no verification row', async () => {
