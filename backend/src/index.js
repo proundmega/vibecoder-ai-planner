@@ -202,7 +202,8 @@ if (process.env.NODE_ENV !== 'test') {
   // fg-67: the same tick reconciles active rollback incidents with the revert
   // PR/MR, so a merged revert closes the incident and a closed one can retry.
   // fg-68: it also confirms expired merge-queue attempts with the provider.
-  // MERGE_VERIFY_INTERVAL_SECONDS=0 disables the background passes.
+  // fg-69: each verification pass drains up to MERGE_VERIFY_MAX_BATCHES full
+  // batches. MERGE_VERIFY_INTERVAL_SECONDS=0 disables the background passes.
   const PostMergeVerificationService = require('./services/PostMergeVerificationService');
   const PostMergeRollbackService = require('./services/PostMergeRollbackService');
   const MergeQueueService = require('./services/MergeQueueService');
@@ -211,8 +212,15 @@ if (process.env.NODE_ENV !== 'test') {
       ? 300
       : process.env.MERGE_VERIFY_INTERVAL_SECONDS
   );
+  const mergeVerifyBatches = Number(
+    process.env.MERGE_VERIFY_MAX_BATCHES === undefined
+      ? 5
+      : process.env.MERGE_VERIFY_MAX_BATCHES
+  );
   const mergeVerifyTick = () => {
-    PostMergeVerificationService.sweep().catch(err => {
+    PostMergeVerificationService.sweep({
+      maxBatches: mergeVerifyBatches,
+    }).catch(err => {
       logger.error('Post-merge verification sweep failed:', err.message);
     });
     PostMergeRollbackService.reconcile().catch(err => {

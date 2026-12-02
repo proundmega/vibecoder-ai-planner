@@ -29,6 +29,8 @@ const DEFAULT_POLL_SECONDS = 15;
 const MIN_POLL_SECONDS = 5;
 const MAX_POLL_SECONDS = 300;
 const DEFAULT_LIMIT = 20;
+const MAX_SWEEP_BATCHES = 5;
+const MAX_SWEEP_BATCHES_LIMIT = 20;
 const MAX_LIMIT = 100;
 const MAX_ERROR_CHARS = 1000;
 const GREEN = new Set(['success']);
@@ -67,6 +69,12 @@ function pollSeconds() {
     return DEFAULT_POLL_SECONDS;
   }
   return Math.min(value, MAX_POLL_SECONDS);
+}
+
+function clampBatches(value) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return MAX_SWEEP_BATCHES;
+  return Math.max(1, Math.min(MAX_SWEEP_BATCHES_LIMIT, parsed));
 }
 
 function clampLimit(value) {
@@ -746,31 +754,46 @@ class PostMergeVerificationService {
    * recover merged rows that have no verification row. A per-row failure
    * never aborts the sweep.
    */
-  async sweep({ projectId = null, limit = DEFAULT_LIMIT } = {}) {
-    const { rows } = await this.db.pool.query(
-      `SELECT id FROM merge_verifications
-        WHERE status = 'pending' AND next_check_at <= NOW()
-          AND ($1::bigint IS NULL OR project_id = $1)
-        ORDER BY next_check_at ASC
-        LIMIT $2`,
-      [projectId == null ? null : Number(projectId), clampLimit(limit)]
-    );
+  async sweep({
+    projectId = null,
+    limit = DEFAULT_LIMIT,
+    maxBatches = MAX_SWEEP_BATCHES,
+  } = {}) {
+    const batchLimit = clampLimit(limit);
+    const batches = clampBatches(maxBatches);
     const verifications = [];
     let errors = 0;
-    for (const row of rows) {
-      try {
-        verifications.push(await this.runOne(row.id));
-      } catch (error) {
-        errors += 1;
-        this.log.warn(
-          `Post-merge verification sweep failed for ${row.id}: ${error.message}`);
+    let batchesRun = 0;
+    // fg-69 (fg-36 D15): drain up to a bounded number of full batches per tick
+    // instead of one, so a backlog does not outlive the verification deadline.
+    for (let index = 0; index < batches; index += 1) {
+      const { rows } = await this.db.pool.query(
+        `SELECT id FROM merge_verifications
+          WHERE status = 'pending' AND next_check_at <= NOW()
+            AND ($1::bigint IS NULL OR project_id = $1)
+          ORDER BY next_check_at ASC
+          LIMIT $2`,
+        [projectId == null ? null : Number(projectId), batchLimit]
+      );
+      if (rows.length === 0) break;
+      batchesRun += 1;
+      for (const row of rows) {
+        try {
+          verifications.push(await this.runOne(row.id));
+        } catch (error) {
+          errors += 1;
+          this.log.warn(
+            `Post-merge verification sweep failed for ${row.id}: ${error.message}`);
+        }
       }
+      if (rows.length < batchLimit) break;
     }
     const recovered = await this.reconcileMerged({ projectId, limit });
     const incidents = await this.reconcileIncidents({ projectId, limit });
     return {
       processed: verifications.length,
       errors: errors + recovered.errors + incidents.errors,
+      batches: batchesRun,
       reconciled: recovered.reconciled,
       notified: incidents.notified,
       verifications: [...verifications, ...recovered.verifications],
