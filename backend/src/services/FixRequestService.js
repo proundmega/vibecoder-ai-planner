@@ -293,14 +293,20 @@ class FixRequestService {
 
     let branchResolution = options.branchResolution;
     if (branchResolution) {
-      if (resolved.reviewedSha != null
-          && branchResolution.reviewedSha !== resolved.reviewedSha) {
-        throw new ConflictError(
-          'The review base changed while creating the fix request; retry');
-      }
-      if (branchResolution.round !== resolved.round) {
-        throw new ConflictError(
-          'The review round changed while creating the fix request; retry');
+      // fg-63 phase C: a trusted provider review may be a newer round than the
+      // latest completed attempt. The webhook has already verified the review
+      // is on the current PR head and newer than any competing attempt, so the
+      // caller-supplied SHA/round are authoritative.
+      if (!options.trustedBranchResolution) {
+        if (resolved.reviewedSha != null
+            && branchResolution.reviewedSha !== resolved.reviewedSha) {
+          throw new ConflictError(
+            'The review base changed while creating the fix request; retry');
+        }
+        if (branchResolution.round !== resolved.round) {
+          throw new ConflictError(
+            'The review round changed while creating the fix request; retry');
+        }
       }
       const lockedBranch = firstText(ticket.branch_name, ticket.fix_branch);
       if (lockedBranch && lockedBranch !== branchResolution.branch) {

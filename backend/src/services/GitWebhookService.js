@@ -683,7 +683,9 @@ class GitWebhookService {
         throw error;
       }
 
-      const lockedResolution = await this._resolveHandoff(ticketId, locked, event, client);
+      const lockedResolution = await this._resolveHandoff(
+        ticketId, locked, event, eventAt, client
+      );
       if (lockedResolution.reason) {
         return this._ignoreHandoffInTransaction(client, {
           repo, row, ticket: locked, event, eventAt, providerId,
@@ -699,6 +701,7 @@ class GitWebhookService {
           { feedback: reviewFeedback(providerId, event, reviewUrl, reviewNumber) },
           {
             branchResolution: lockedResolution.branchResolution,
+            trustedBranchResolution: true,
             actorId: null,
             phaseMetadata: {
               source: 'webhook',
@@ -761,15 +764,22 @@ class GitWebhookService {
     }
   }
 
-  async _resolveHandoff(ticketId, ticket, event, runner = pool) {
+  async _resolveHandoff(ticketId, ticket, event, eventAt, runner = pool) {
     const branch = firstText(event.headBranch, ticket.branch_name, ticket.fix_branch);
-    let round = roundValue(ticket.review_round);
-    let cachedSha = firstText(ticket.reviewed_sha);
+    const eventSha = firstText(event.reviewedSha);
+    const headSha = firstText(event.headSha);
+    if (eventSha && !SHA_RE.test(eventSha)) return { reason: 'missing_review_head' };
+
+    // A review must be on the current PR head. A review of an older commit is
+    // already superseded; it is not a new round to fix.
+    if (eventSha && headSha && eventSha.toLowerCase() !== headSha.toLowerCase()) {
+      return { reason: 'review_base_moved' };
+    }
 
     let latest;
     try {
       latest = await runner.query(
-        `SELECT reviewed_sha, round
+        `SELECT reviewed_sha, round, completed_at
            FROM ticket_review_attempts
           WHERE ticket_id = $1 AND status = 'completed'
           ORDER BY completed_at DESC NULLS LAST, created_at DESC
@@ -779,25 +789,51 @@ class GitWebhookService {
     } catch {
       throw failed('Webhook review lookup failed');
     }
-    const eventSha = firstText(event.reviewedSha);
-    if (eventSha && !SHA_RE.test(eventSha)) return { reason: 'missing_review_head' };
-    const latestSha = latest.rows[0]
-      ? firstText(latest.rows[0].reviewed_sha)
-      : firstText(ticket.reviewed_sha);
-    if (eventSha && latestSha && eventSha.toLowerCase() !== latestSha.toLowerCase()) {
-      // A newer review round or base is already recorded. Do not dispatch a
-      // fix against the stale commit the webhook names.
-      return { reason: 'review_base_moved' };
-    }
-    if (latest.rows[0]) {
-      cachedSha = firstText(latest.rows[0].reviewed_sha, cachedSha);
-      round = roundValue(latest.rows[0].round);
+    const latestRow = latest.rows[0] || null;
+    const latestSha = latestRow ? firstText(latestRow.reviewed_sha) : null;
+    const latestCompletedAt = latestRow && latestRow.completed_at
+      ? new Date(latestRow.completed_at).getTime()
+      : null;
+
+    let round = roundValue(ticket.review_round);
+    let reviewedSha = eventSha;
+
+    if (eventSha) {
+      // Prefer the completed attempt that matches this review so a new round
+      // uses its own round, not the previous attempt's.
+      try {
+        const matching = await runner.query(
+          `SELECT reviewed_sha, round, completed_at
+             FROM ticket_review_attempts
+            WHERE ticket_id = $1 AND status = 'completed' AND reviewed_sha = $2
+            LIMIT 1`,
+          [ticketId, eventSha.toLowerCase()]
+        );
+        if (matching.rows[0]) round = roundValue(matching.rows[0].round);
+      } catch {
+        throw failed('Webhook review lookup failed');
+      }
+
+      // A different completed attempt newer than this event means the webhook
+      // is stale. An attempt on the same SHA is the current review even when
+      // its completed_at is slightly after the provider event time.
+      const latestIsCurrent = latestSha
+        && latestSha.toLowerCase() === eventSha.toLowerCase();
+      if (!latestIsCurrent && latestCompletedAt != null && eventAt
+          && eventAt.getTime() < latestCompletedAt) {
+        return { reason: 'review_base_moved' };
+      }
+    } else {
+      // The provider omitted the reviewed SHA: use the latest attempt/ticket
+      // cache, as the original handoff did.
+      reviewedSha = latestSha || firstText(ticket.reviewed_sha);
+      if (latestRow) round = roundValue(latestRow.round);
+      if (latestCompletedAt != null && eventAt
+          && eventAt.getTime() < latestCompletedAt) {
+        return { reason: 'review_base_moved' };
+      }
     }
 
-    // A review event must use its review commit, never the newer PR head. The
-    // latest completed attempt / ticket cache is the fallback when the
-    // provider omits the reviewed SHA.
-    const reviewedSha = firstText(event.reviewedSha, cachedSha);
     if (!branch || branch.length > 255) return { reason: 'missing_review_head' };
     if (!reviewedSha || !SHA_RE.test(reviewedSha)) {
       return { reason: 'missing_review_head' };

@@ -82,6 +82,7 @@ function pullBody({
 function reviewBody(decision = 'changes_requested', {
   commitId = 'b'.repeat(40),
   body = 'Please add input validation.\nUse the existing helper.',
+  headSha = commitId || HEAD,
 } = {}) {
   return JSON.stringify({
     action: 'submitted',
@@ -96,7 +97,7 @@ function reviewBody(decision = 'changes_requested', {
       number: 42,
       html_url: 'https://github.com/acme/widgets/pull/42',
       updated_at: '2026-12-01T12:00:00Z',
-      head: { ref: 'feat/login', sha: HEAD },
+      head: { ref: 'feat/login', sha: headSha },
       base: { ref: 'main' },
     },
   });
@@ -166,6 +167,14 @@ function makeDb({
     }
 
     if (text.includes('FROM ticket_review_attempts')) {
+      if (text.includes('reviewed_sha = $2')) {
+        return {
+          rows: state.latestAttempt
+            && String(state.latestAttempt.reviewed_sha).toLowerCase() === String(params[1]).toLowerCase()
+            ? [{ ...state.latestAttempt }]
+            : [],
+        };
+      }
       return { rows: state.latestAttempt ? [{ ...state.latestAttempt }] : [] };
     }
 
@@ -415,13 +424,39 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(input.feedback.length).toBeLessThan(5000);
   });
 
-  it('verifies the review commit against the latest completed attempt', async () => {
+  it('starts a fix for a newer review round on a new commit', async () => {
+    const newSha = 'b'.repeat(40);
     makeDb({
-      latestAttempt: { reviewed_sha: 'd'.repeat(40), round: 1 },
+      latestAttempt: {
+        reviewed_sha: 'd'.repeat(40),
+        round: 0,
+        completed_at: '2026-12-01T10:00:00Z',
+      },
     });
-    const body = reviewBody('changes_requested', {
-      commitId: 'b'.repeat(40),
+    const body = reviewBody('changes_requested', { commitId: newSha });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
     });
+    const options = FixRequestService.createOrEnsureWithClient.mock.calls[0][3];
+    expect(options.branchResolution.reviewedSha).toBe(newSha);
+    expect(options.trustedBranchResolution).toBe(true);
+  });
+
+  it('ignores a review older than the latest completed attempt', async () => {
+    makeDb({
+      latestAttempt: {
+        reviewed_sha: 'd'.repeat(40),
+        round: 1,
+        completed_at: '2026-12-01T13:00:00Z',
+      },
+    });
+    const body = reviewBody('changes_requested', { commitId: 'b'.repeat(40) });
 
     const result = await service.receiveAndBind('1', 'github', headers(body, {
       event: 'pull_request_review',
@@ -436,6 +471,24 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
       expect.objectContaining({ reason: 'review_base_moved' }),
       { client: expect.anything() }
     );
+  });
+
+  it('ignores a review that is not on the current PR head', async () => {
+    makeDb();
+    const body = reviewBody('changes_requested', {
+      commitId: 'b'.repeat(40),
+      headSha: 'c'.repeat(40),
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body, {
+      event: 'pull_request_review',
+    }), body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'review_base_moved',
+    });
+    expect(FixRequestService.createOrEnsureWithClient).not.toHaveBeenCalled();
   });
 
   it('classifies an active-request conflict distinctly from a moved base', async () => {

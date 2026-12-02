@@ -102,6 +102,22 @@ async function addTicket(ctx, {
   return result.rows[0].id;
 }
 
+async function addAttempt(ctx, ticketId, {
+  reviewedSha,
+  round = 0,
+  completedAt = '2026-12-01T09:00:00Z',
+  verdict = 'request_changes',
+} = {}) {
+  const result = await global.db.query(
+    `INSERT INTO ticket_review_attempts
+       (ticket_id, reviewed_sha, status, round, verdict, completed_at)
+     VALUES ($1, $2, 'completed', $3, $4, $5)
+     RETURNING id`,
+    [ticketId, reviewedSha, round, verdict, completedAt]
+  );
+  return result.rows[0].id;
+}
+
 async function cleanup(ctx) {
   await global.db.query('DELETE FROM git_webhook_deliveries WHERE project_id = $1', [ctx.projectId]);
   await global.db.query('DELETE FROM notifications WHERE project_id = $1', [ctx.projectId]);
@@ -277,6 +293,7 @@ function reviewPayload({
   submittedAt = '2026-12-01T10:00:00Z',
   url = `https://github.com/${GITHUB_REPO}/pull/${number}`,
   body = 'Please add input validation to the login form.',
+  headSha = commitId || HEAD,
 } = {}) {
   return {
     action: 'submitted',
@@ -291,7 +308,7 @@ function reviewPayload({
       number,
       html_url: url,
       updated_at: submittedAt,
-      head: { ref: branch, sha: HEAD },
+      head: { ref: branch, sha: headSha },
       base: { ref: 'main' },
     },
   };
@@ -549,6 +566,81 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
     });
   });
 
+  test('starts a new fix from a second changes-requested review on a new commit', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const oldSha = 'd'.repeat(40);
+    const newSha = 'e'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: oldSha,
+      reviewRound: 0,
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: oldSha,
+      round: 0,
+      completedAt: '2026-12-01T09:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: newSha,
+      headSha: newSha,
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-round2', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      state: 'changes_requested',
+      ticketId: String(ticketId),
+      fixRequestCreated: true,
+    });
+    const requests = await readFixRequests(ticketId);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].reviewed_sha).toBe(newSha);
+    expect((await readTicket(ticketId)).reviewed_sha).toBe(newSha);
+  });
+
+  test('uses the completed attempt that matches the current review round', async () => {
+    await addRepo(ctx, 'github');
+    await setFixLoopMode(ctx, 'manual');
+    const oldSha = 'd'.repeat(40);
+    const newSha = 'f'.repeat(40);
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+      reviewedSha: oldSha,
+      reviewRound: 0,
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: oldSha,
+      round: 0,
+      completedAt: '2026-12-01T09:00:00Z',
+    });
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: newSha,
+      round: 1,
+      completedAt: '2026-12-01T12:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: newSha,
+      headSha: newSha,
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
+
+    const result = await receive(
+      ctx, 'github', body, githubHeaders(body, 'gh-review-round3', 'pull_request_review')
+    );
+
+    expect(result).toMatchObject({ outcome: 'applied', fixRequestCreated: true });
+    const ticket = await readTicket(ticketId);
+    expect(ticket.reviewed_sha).toBe(newSha);
+    expect(ticket.review_round).toBe(1);
+  });
+
   test('starts an automatic-project fix from a changes-requested review', async () => {
     await addRepo(ctx, 'github');
     await setFixLoopMode(ctx, 'auto');
@@ -673,7 +765,15 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
       branch: 'feat/github',
       reviewedSha: 'd'.repeat(40),
     });
-    const body = JSON.stringify(reviewPayload({ commitId: 'e'.repeat(40) }));
+    await addAttempt(ctx, ticketId, {
+      reviewedSha: 'd'.repeat(40),
+      round: 1,
+      completedAt: '2026-12-01T13:00:00Z',
+    });
+    const body = JSON.stringify(reviewPayload({
+      commitId: 'e'.repeat(40),
+      submittedAt: '2026-12-01T12:00:00Z',
+    }));
 
     const result = await receive(
       ctx, 'github', body, githubHeaders(body, 'gh-review-moved', 'pull_request_review')
