@@ -33,6 +33,14 @@ const updateProjectSchema = Joi.object({
     .max(50)
     .unique()
     .optional(),
+  // fg-36d1: post-merge verification policy. Omitted keeps the current value.
+  postMergeVerify: Joi.boolean().optional(),
+  postMergeVerifyTimeoutSeconds: Joi.number().integer().min(30).max(86400).optional(),
+  postMergeVerifyRequiredChecks: Joi.array()
+    .items(Joi.string().trim().min(1).max(200))
+    .max(50)
+    .unique()
+    .optional(),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };

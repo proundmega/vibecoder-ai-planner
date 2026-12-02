@@ -107,7 +107,13 @@ const schemas: Record<string, SchemaDefinition> = {
       question_id: { type: 'string', format: 'int64', nullable: true },
       type: {
         type: 'string',
-        enum: ['question', 'run_succeeded', 'run_failed', 'budget_exceeded'],
+        enum: [
+          'question',
+          'run_succeeded',
+          'run_failed',
+          'budget_exceeded',
+          'merge_verification_failed',
+        ],
       },
       payload: { type: 'object' },
       read_at: { type: 'string', format: 'date-time', nullable: true },

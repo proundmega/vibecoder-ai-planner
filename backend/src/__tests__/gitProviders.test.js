@@ -28,6 +28,7 @@ describe('Git provider contract', () => {
     expect(getCapabilities('github')).toMatchObject({
       supportsReviewRequests: true,
       supportsInstallations: true,
+      supportsCommitChecks: true,
       reviewRequestName: 'pull request',
     });
     expect(getCapabilities('gitlab')).toMatchObject({
@@ -1060,6 +1061,7 @@ describe('GitLab provider', () => {
     expect(getCapabilities('gitlab')).toMatchObject({
       supportsChecks: true,
       supportsMerge: true,
+      supportsCommitChecks: true,
       mergeMethods: ['merge', 'squash'],
     });
   });
@@ -1118,6 +1120,112 @@ describe('GitLab provider', () => {
         expect(result.checks[0].state).toBe(expected);
         expect(result.state).not.toBe('success');
       }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('reads and dedupes the statuses attached to a commit', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn().mockResolvedValue(response(200, [
+        {
+          name: 'build',
+          status: 'success',
+          target_url: 'https://ci/1',
+          created_at: '2026-12-01T12:00:00Z',
+        },
+        {
+          name: 'build',
+          status: 'failed',
+          created_at: '2026-12-01T11:00:00Z',
+        },
+        { name: 'lint', status: 'pending' },
+      ]));
+
+      const result = await provider().getCommitChecks(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40));
+
+      expect(result).toMatchObject({
+        commitSha: 'c'.repeat(40),
+        state: 'pending',
+        total: 2,
+      });
+      expect(result.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'build', state: 'success' }),
+        expect.objectContaining({ name: 'lint', state: 'pending' }),
+      ]));
+      expect(global.fetch.mock.calls[0][0]).toContain('/repository/commits/');
+      expect(global.fetch.mock.calls[0][0]).toContain('/statuses?per_page=100&page=1');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('fails closed on an unrecognized commit status', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn().mockResolvedValue(response(200, [
+        { name: 'future', status: 'some_future_status' },
+      ]));
+
+      const result = await provider().getCommitChecks(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40));
+
+      expect(result.state).toBe('failure');
+      expect(result.checks[0].state).toBe('failure');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('follows the commit-status next page and stops at the end', async () => {
+    const original = global.fetch;
+    const page = (body, next) => ({
+      ok: true,
+      status: 200,
+      headers: { get: name => (name.toLowerCase() === 'x-next-page' ? next : null) },
+      text: async () => JSON.stringify(body),
+    });
+    try {
+      global.fetch = jest.fn()
+        .mockResolvedValueOnce(page([{ name: 'build', status: 'success' }], '2'))
+        .mockResolvedValueOnce(page([{ name: 'lint', status: 'success' }], ''));
+
+      const result = await provider().getCommitChecks(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40));
+
+      expect(result.total).toBe(2);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('returns none for a commit without statuses', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn().mockResolvedValue(response(200, []));
+
+      await expect(provider().getCommitChecks(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40))).resolves.toMatchObject({
+        state: 'none',
+        total: 0,
+        checks: [],
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('rejects an invalid commit SHA before calling GitLab', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn();
+    try {
+      await expect(provider().getCommitChecks(
+        { repoUrl: 'group/sub/repo' }, 'nope'))
+        .rejects.toMatchObject({ statusCode: 400 });
+      expect(global.fetch).not.toHaveBeenCalled();
     } finally {
       global.fetch = original;
     }

@@ -1,6 +1,7 @@
 const { pool, transaction } = require('../db');
 const MergeabilityService = require('./MergeabilityService');
 const MergeService = require('./MergeService');
+const PostMergeVerificationService = require('./PostMergeVerificationService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
 const {
@@ -102,6 +103,7 @@ class MergeQueueService {
   constructor(options = {}) {
     this.mergeability = options.mergeability || MergeabilityService;
     this.merge = options.merge || MergeService;
+    this.verification = options.verification || PostMergeVerificationService;
     this.db = options.db || { pool, transaction };
   }
 
@@ -384,12 +386,30 @@ class MergeQueueService {
         checks: merged.checks || null,
         baseSha: review.baseSha,
       });
+      // fg-36d1: a confirmed merge may start post-merge verification. A
+      // verifier failure must never undo or fail the merge.
+      let verification = null;
+      try {
+        verification = await this.verification.start({
+          projectId,
+          ticketId: entry.ticketId,
+          mergeQueueId: entry.id,
+          provider: entry.provider || provider,
+          mergeCommitSha: merged.mergeCommitSha || null,
+          baseBranch: review.baseBranch || entry.baseBranch,
+          actorId: entry.actorId,
+        });
+      } catch (error) {
+        logger.warn(
+          `Post-merge verification could not start for ticket ${entry.ticketId}: ${error.message}`);
+      }
       return {
         processed: true,
         merged: true,
         entry: mapRow(row),
         checks: merged.checks || null,
         merge: merged,
+        verification,
       };
     } catch (error) {
       const failure = error instanceof AppError
@@ -459,6 +479,7 @@ class MergeQueueService {
         queued: false,
         checks: result.checks,
         merge: result.merge || null,
+        verification: result.verification || null,
       };
     }
 

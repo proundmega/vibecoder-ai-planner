@@ -266,6 +266,48 @@ function pipelineState(status) {
   }
 }
 
+function statusTime(status) {
+  const value = Date.parse(status.finished_at || status.created_at);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * GitLab's commit statuses are the post-merge equivalent of GitHub's check
+ * runs. Keep the newest entry per name (the API can return several attempts)
+ * and normalize unknown states to failure so the verification gate fails
+ * closed.
+ */
+function dedupeCommitStatuses(statuses) {
+  const byName = new Map();
+  for (const status of statuses) {
+    const name = String(status.name || status.stage || 'status');
+    const entry = {
+      name,
+      state: pipelineState(status.status),
+      source: 'status',
+      url: status.target_url || null,
+    };
+    const key = name.toLowerCase();
+    const current = byName.get(key);
+    if (!current) {
+      byName.set(key, { entry, time: statusTime(status) });
+      continue;
+    }
+    const time = statusTime(status);
+    if (time != null && current.time != null && time > current.time) {
+      byName.set(key, { entry, time });
+    }
+  }
+  return [...byName.values()].map(value => value.entry);
+}
+
+function aggregateStates(checks) {
+  if (!checks.length) return 'none';
+  if (checks.some(check => check.state === 'failure')) return 'failure';
+  if (checks.some(check => check.state === 'pending')) return 'pending';
+  return 'success';
+}
+
 function mergeErrorText(status, text) {
   let message = text;
   try {
@@ -594,6 +636,61 @@ class GitLabGitProvider {
    * squash method. Rebase is not a GitLab merge method, so it fails as an
    * unsupported policy rather than silently using a different method.
    */
+  /**
+   * fg-36d1: read the commit statuses attached to an arbitrary commit (the
+   * recorded merge commit). GitLab exposes per-commit statuses rather than
+   * GitHub-style check runs; the aggregate blocks on a failure or pending.
+   */
+  async getCommitChecks(projectRepo, commitSha) {
+    const sha = String(commitSha || '').trim();
+    if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+      throw new ValidationError('A valid commit SHA is required');
+    }
+    const statuses = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      let response;
+      let text;
+      try {
+        ({ response, text } = await this.request(
+          'GET',
+          `/projects/${this._projectId(projectRepo)}/repository/commits/`
+            + `${encodeURIComponent(sha)}/statuses?per_page=100&page=${page}`
+        ));
+      } catch (error) {
+        throw new MergeError(
+          `GitLab could not read commit checks: ${error.message || 'network error'}`,
+          { retryable: true }
+        );
+      }
+      if (!response.ok) {
+        throw new MergeError(
+          `Failed to read commit checks: HTTP ${response.status}`,
+          {
+            retryable: response.status === 429 || response.status >= 500,
+            providerStatus: response.status,
+          }
+        );
+      }
+      const batch = JSON.parse(text);
+      if (Array.isArray(batch)) statuses.push(...batch);
+      const next = response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('x-next-page')
+        : null;
+      if (!next || !String(next).trim()) break;
+      if (page === MAX_PAGES) {
+        throw new ValidationError(
+          'GitLab returned too many commit statuses; refusing to truncate');
+      }
+    }
+    const checks = dedupeCommitStatuses(statuses);
+    return {
+      commitSha: sha,
+      state: aggregateStates(checks),
+      checks,
+      total: checks.length,
+    };
+  }
+
   async mergeReview(projectRepo, reviewNumber, {
     method = 'squash',
     expectedHeadSha = null,

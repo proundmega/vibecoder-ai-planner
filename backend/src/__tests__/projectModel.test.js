@@ -219,6 +219,24 @@ describe('Project Model - JOIN Behavior', () => {
       expect(defaults.mergeChecksRequired).toEqual([]);
     });
 
+    it('maps the post-merge verification policy and defaults it off', () => {
+      const project = Project.fromRow({
+        id: 1,
+        name: 'T',
+        post_merge_verify: true,
+        post_merge_verify_timeout_seconds: 1800,
+        post_merge_verify_required_checks: ['smoke'],
+      });
+      expect(project.postMergeVerify).toBe(true);
+      expect(project.postMergeVerifyTimeoutSeconds).toBe(1800);
+      expect(project.postMergeVerifyRequiredChecks).toEqual(['smoke']);
+
+      const defaults = Project.fromRow({ id: 2, name: 'T' });
+      expect(defaults.postMergeVerify).toBe(false);
+      expect(defaults.postMergeVerifyTimeoutSeconds).toBe(900);
+      expect(defaults.postMergeVerifyRequiredChecks).toEqual([]);
+    });
+
     it('parses a JSONB check list that arrived as a string', () => {
       expect(Project.fromRow({
         id: 1, name: 'T', merge_checks_required: '["build"]',
@@ -283,7 +301,8 @@ describe('Project.update merge settings (fg-36c)', () => {
     expect(sql).toContain('merge_method = $4');
     expect(sql).toContain('merge_checks_required = $6::jsonb');
     expect(params).toEqual([
-      'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']), 1,
+      'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']),
+      false, 900, '[]', 1,
     ]);
     expect(result).toMatchObject({
       mergeMethod: 'rebase',

@@ -197,6 +197,25 @@ if (process.env.NODE_ENV !== 'test') {
     readinessSweepTick();
   }
 
+  // fg-36d1: retry pending post-merge verifications. The merge itself runs the
+  // first pass; this sweep handles base CI that was still starting.
+  // MERGE_VERIFY_INTERVAL_SECONDS=0 disables it.
+  const PostMergeVerificationService = require('./services/PostMergeVerificationService');
+  const mergeVerifySeconds = Number(
+    process.env.MERGE_VERIFY_INTERVAL_SECONDS === undefined
+      ? 300
+      : process.env.MERGE_VERIFY_INTERVAL_SECONDS
+  );
+  const mergeVerifyTick = () => {
+    PostMergeVerificationService.sweep().catch(err => {
+      logger.error('Post-merge verification sweep failed:', err.message);
+    });
+  };
+  const mergeVerifyInterval = mergeVerifySeconds > 0
+    ? setInterval(mergeVerifyTick, mergeVerifySeconds * 1000)
+    : null;
+  if (mergeVerifyInterval) mergeVerifyInterval.unref();
+
   // Bounded retention for the append-only event store (fg-41 FR5). Retention
   // is the only delete path and opts in to the trigger guard inside the
   // service transaction. Audit events keep a longer window.
@@ -234,6 +253,9 @@ if (process.env.NODE_ENV !== 'test') {
     },
     () => {
       if (readinessSweepInterval) clearInterval(readinessSweepInterval);
+    },
+    () => {
+      if (mergeVerifyInterval) clearInterval(mergeVerifyInterval);
     },
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),

@@ -20,6 +20,7 @@ const TYPES = Object.freeze([
   'run_failed',
   'budget_exceeded',
   'git_review',
+  'merge_verification_failed',
 ]);
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -113,6 +114,53 @@ class NotificationService {
           payload: {
             kind: question.kind,
             preview: preview(question.prompt),
+          },
+        }));
+      }
+      if (ownTransaction) await tx.query('COMMIT');
+      return rows;
+    } catch (error) {
+      if (ownTransaction) await tx.query('ROLLBACK');
+      throw error;
+    } finally {
+      if (ownTransaction) tx.release();
+    }
+  }
+
+  /**
+   * fg-36d1: fan out one notification per project recipient when post-merge
+   * verification fails or times out. The payload is preview-only: it never
+   * carries check logs or repository content.
+   */
+  async createForMergeVerification(verification, incident = null, {
+    recipients = null,
+    client = null,
+  } = {}) {
+    if (!verification || !verification.id) {
+      throw new ValidationError('verification is required');
+    }
+    const tx = client || (await pool.connect());
+    const ownTransaction = !client;
+    try {
+      if (ownTransaction) await tx.query('BEGIN');
+      const users = recipients
+        || await this.recipientsForProject(verification.project_id, { client: tx });
+      const rows = [];
+      for (const userId of users) {
+        rows.push(await insertOne(tx, {
+          userId,
+          projectId: verification.project_id,
+          ticketId: verification.ticket_id,
+          runId: null,
+          questionId: null,
+          type: 'merge_verification_failed',
+          payload: {
+            verificationId: verification.id,
+            incidentId: incident ? incident.id : null,
+            provider: verification.provider,
+            mergeCommitSha: verification.merge_commit_sha,
+            errorCode: verification.error_code || null,
+            reason: preview(verification.error),
           },
         }));
       }

@@ -379,6 +379,27 @@ describe('Project Schemas', () => {
       });
     });
 
+    it('accepts post-merge verification settings and bounds the timeout', () => {
+      const { error, value } = updateProjectSchema.validate({
+        name: 'Project',
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 1800,
+        postMergeVerifyRequiredChecks: ['smoke'],
+      });
+      expect(error).toBeUndefined();
+      expect(value).toMatchObject({
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 1800,
+        postMergeVerifyRequiredChecks: ['smoke'],
+      });
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeVerifyTimeoutSeconds: 10,
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeVerifyRequiredChecks: 'smoke',
+      }).error).toBeDefined();
+    });
+
     it('rejects an unknown merge method, duplicate checks and non-boolean flags', () => {
       expect(updateProjectSchema.validate({
         name: 'Project', mergeMethod: 'fast-forward',
