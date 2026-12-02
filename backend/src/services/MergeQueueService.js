@@ -1,6 +1,7 @@
 const { pool, transaction } = require('../db');
 const MergeabilityService = require('./MergeabilityService');
 const MergeService = require('./MergeService');
+const GitProjectService = require('./GitProjectService');
 const PostMergeVerificationService = require('./PostMergeVerificationService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
@@ -103,6 +104,7 @@ class MergeQueueService {
   constructor(options = {}) {
     this.mergeability = options.mergeability || MergeabilityService;
     this.merge = options.merge || MergeService;
+    this.git = options.git || GitProjectService;
     this.verification = options.verification || PostMergeVerificationService;
     this.db = options.db || { pool, transaction };
   }
@@ -252,26 +254,14 @@ class MergeQueueService {
   }
 
   /**
-   * Claim one queued entry under the per-project advisory lock. A `merging`
-   * row older than the lease is failed first; a live one means the project is
-   * busy. The caller performs the provider merge after this transaction
-   * commits.
+   * Claim one queued entry under the per-project advisory lock. An expired
+   * `merging` row is reconciled by `reconcileStale` (outside this transaction,
+   * because it calls the provider); a live one means the project is busy. The
+   * caller performs the provider merge after this transaction commits.
    */
   async claimNext(projectId) {
-    const lease = leaseSeconds();
     return this.db.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock($1)', [projectId]);
-      const stale = await client.query(
-        `UPDATE merge_queue
-            SET status = 'failed',
-                error_code = 'MERGE_TIMEOUT',
-                error = 'The merge attempt exceeded its lease',
-                updated_at = NOW()
-          WHERE project_id = $1 AND status = 'merging'
-            AND updated_at < NOW() - make_interval(secs => $2)
-          RETURNING id`,
-        [projectId, lease]
-      );
       const busy = await client.query(
         `SELECT id FROM merge_queue
           WHERE project_id = $1 AND status = 'merging' LIMIT 1`,
@@ -281,7 +271,7 @@ class MergeQueueService {
         return {
           row: null,
           reason: 'busy',
-          stale: stale.rows.map((row) => row.id),
+          stale: [],
         };
       }
       const next = await client.query(
@@ -295,7 +285,7 @@ class MergeQueueService {
         return {
           row: null,
           reason: 'empty',
-          stale: stale.rows.map((row) => row.id),
+          stale: [],
         };
       }
       const claimed = await client.query(
@@ -308,9 +298,181 @@ class MergeQueueService {
       return {
         row: claimed.rows[0],
         reason: null,
-        stale: stale.rows.map((row) => row.id),
+        stale: [],
       };
     });
+  }
+
+  /**
+   * fg-68 (fg-36 D12): confirm the provider before failing an expired merge.
+   * Expired rows are re-claimed with `FOR UPDATE SKIP LOCKED` and a refreshed
+   * lease, then checked against the pinned review head. A real merge is
+   * recorded (and the ticket finalized when it is still awaiting approval);
+   * an unmerged attempt fails; an unreadable provider is retried next sweep.
+   */
+  async reconcileStale({ projectId = null, limit = 5 } = {}) {
+    const lease = leaseSeconds();
+    const capped = Math.max(
+      1,
+      Math.min(50, Math.floor(Number(limit)) || 5)
+    );
+    const params = [lease, capped];
+    let projectFilter = '';
+    if (projectId != null) {
+      params.push(Number(projectId));
+      projectFilter = 'AND project_id = $3';
+    }
+    const { rows } = await this.db.pool.query(
+      `WITH stale AS (
+         SELECT id FROM merge_queue
+          WHERE status = 'merging'
+            AND updated_at < NOW() - make_interval(secs => $1)
+            ${projectFilter}
+          ORDER BY updated_at ASC
+          LIMIT $2
+          FOR UPDATE SKIP LOCKED
+       )
+       UPDATE merge_queue q
+          SET updated_at = NOW()
+         FROM stale
+        WHERE q.id = stale.id
+        RETURNING q.*`,
+      params
+    );
+    const summary = {
+      processed: 0,
+      merged: 0,
+      failed: 0,
+      errors: 0,
+      entries: [],
+    };
+    for (const row of rows) {
+      summary.processed += 1;
+      try {
+        const outcome = await this._reconcileEntry(row);
+        if (outcome.status === 'merged') summary.merged += 1;
+        if (outcome.status === 'failed') summary.failed += 1;
+        if (outcome.status === 'error') summary.errors += 1;
+        summary.entries.push({
+          entry: mapRow(outcome.row || row),
+          status: outcome.status,
+          warning: outcome.warning || null,
+          error: outcome.error || null,
+        });
+      } catch (error) {
+        summary.errors += 1;
+        logger.warn(
+          'Merge queue reconciliation failed for {}: {}',
+          row.id,
+          error.message
+        );
+        summary.entries.push({
+          entry: mapRow(row),
+          status: 'error',
+          error: error.message,
+        });
+      }
+    }
+    return summary;
+  }
+
+  async _reconcileEntry(row) {
+    const entry = mapRow(row);
+    let review;
+    try {
+      review = await this.git.getReviewRequestByNumber(
+        entry.projectId,
+        entry.prNumber,
+        { provider: entry.provider }
+      );
+    } catch (error) {
+      logger.warn(
+        'Merge queue {} could not read review {}: {}',
+        entry.id,
+        entry.prNumber,
+        error.message
+      );
+      return { status: 'error', row, error: error.message };
+    }
+    if (!review || !review.headSha) {
+      logger.warn('Merge queue {} has no readable review head', entry.id);
+      return { status: 'error', row, error: 'The review head could not be read' };
+    }
+    if (!sameSha(review.headSha, entry.headSha)) {
+      const failed = await this.markFailed(
+        entry.id,
+        'MERGE_HEAD_MOVED',
+        'The merge attempt exceeded its lease and the review head moved; enqueue the new head'
+      );
+      return { status: 'failed', row: failed };
+    }
+    if (!(review.merged === true || review.state === 'merged')) {
+      const failed = await this.markFailed(
+        entry.id,
+        'MERGE_TIMEOUT',
+        'The merge attempt exceeded its lease and the provider confirmed it was not merged'
+      );
+      return { status: 'failed', row: failed };
+    }
+
+    let merge = null;
+    let warning = null;
+    try {
+      const ticket = await this.db.pool.query(
+        'SELECT phase FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+        [entry.ticketId]
+      );
+      const phase = ticket.rows[0] ? ticket.rows[0].phase : null;
+      if (phase === 'human_approval') {
+        const settings = await this.settings(entry.projectId);
+        merge = await this.merge.merge(entry.projectId, entry.ticketId, {
+          method: entry.mergeMethod,
+          expectedHeadSha: entry.headSha,
+          provider: entry.provider,
+          actorId: entry.actorId,
+          requireChecks: settings.mergeRequireChecks,
+          requiredChecks: settings.mergeChecksRequired,
+        });
+      } else if (phase !== 'done' && phase !== 'deployed') {
+        warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} is in ${phase || 'unknown'}; not finalized`;
+        logger.warn(warning);
+      }
+    } catch (error) {
+      warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} could not be finalized: ${error.message}`;
+      logger.warn(warning);
+    }
+
+    const mergeCommitSha = (merge && merge.mergeCommitSha)
+      || review.mergeCommitSha
+      || null;
+    const updated = await this.markMerged(entry.id, mergeCommitSha, {
+      checks: merge && merge.checks ? merge.checks : null,
+      baseSha: review.baseSha || entry.baseSha,
+    });
+    let verification = null;
+    try {
+      verification = await this.verification.start({
+        projectId: entry.projectId,
+        ticketId: entry.ticketId,
+        mergeQueueId: entry.id,
+        provider: entry.provider,
+        mergeCommitSha,
+        baseBranch: review.baseBranch || entry.baseBranch,
+        actorId: entry.actorId,
+      });
+    } catch (error) {
+      warning = warning || `Queue row ${entry.id} merged but verification could not start: ${error.message}`;
+      logger.warn(
+        `Post-merge verification could not start for reconciled queue ${entry.id}: ${error.message}`
+      );
+    }
+    return {
+      status: 'merged',
+      row: updated,
+      merge,
+      verification,
+      warning,
+    };
   }
 
   /**
@@ -319,12 +481,22 @@ class MergeQueueService {
    * ticket does not receive someone else's failure.
    */
   async processNext(projectId, { provider = null } = {}) {
+    // fg-68: confirm an expired attempt before letting it block the project.
+    // A provider/DB error here must not prevent a normal claim attempt.
+    let reconciliation = null;
+    try {
+      reconciliation = await this.reconcileStale({ projectId, limit: 1 });
+    } catch (error) {
+      logger.warn(
+        `Merge queue reconciliation failed for project ${projectId}: ${error.message}`);
+    }
     const claim = await this.claimNext(projectId);
     if (!claim.row) {
       return {
         processed: false,
         reason: claim.reason,
         stale: claim.stale,
+        reconciliation,
       };
     }
     const entry = mapRow(claim.row);
@@ -410,6 +582,7 @@ class MergeQueueService {
         checks: merged.checks || null,
         merge: merged,
         verification,
+        reconciliation,
       };
     } catch (error) {
       const failure = error instanceof AppError
@@ -423,15 +596,15 @@ class MergeQueueService {
         );
       if (merged) {
         // MergeService confirmed the merge. A recording failure must not mark
-        // the merge failed; report the evidence for reconciliation. A lost
-        // lease or DB failure leaves the row `merging`; D12/fg-36d owns the
-        // provider-confirmation reconciler.
+        // the merge failed; report the evidence. A lost lease or DB failure
+        // leaves the row `merging` for fg-68's provider-confirmation reconciler.
         return {
           processed: true,
           merged: true,
           entry,
           error: failure,
           merge: merged,
+          reconciliation,
         };
       }
       const checks = failure.details
@@ -451,7 +624,12 @@ class MergeQueueService {
         failure.message || 'The merge failed',
         { checks, retryable }
       );
-      return { processed: true, entry: mapRow(row), error: failure };
+      return {
+        processed: true,
+        entry: mapRow(row),
+        error: failure,
+        reconciliation,
+      };
     }
   }
 
@@ -461,6 +639,14 @@ class MergeQueueService {
    * `processNext` again once the active entry finishes.
    */
   async request(projectId, ticketId, options = {}) {
+    // fg-68: clear an expired attempt before the active-row check, so a stale
+    // row (including one for a different head) cannot block this request.
+    try {
+      await this.reconcileStale({ projectId, limit: 1 });
+    } catch (error) {
+      logger.warn(
+        `Merge queue reconciliation failed for project ${projectId}: ${error.message}`);
+    }
     const { entry } = await this.enqueue(projectId, ticketId, options);
     if (entry.status === 'merged') {
       return { entry, queued: false };
