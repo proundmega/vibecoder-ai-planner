@@ -7,7 +7,8 @@
 
 ## Work order
 
-Eight implementation lanes targeting the repo's 8-file/400-line review budget.
+Ten implementation lanes plus the manual D9 smoke, targeting the repo's
+8-file/400-line review budget.
 The planning suite itself is documentation; the cap applies to these code
 lanes. Phase A1/A2 can merge without exposing the receiver; B1a/B1b add
 verification; B2a adds the delivery-service core, B2b the HTTP route plus
@@ -27,14 +28,16 @@ carried in the same slice; the remaining B2c hardening stays deferred (D13).
 | B2b-guard | GitHub/GitLab terminal-edit guards, provider fixtures and a Compose-render regression test | 4 | ~120 | A post-close edit never regresses `pr_state`; the three webhook variables cannot silently stop reaching the API |
 | B2c | Delivery-id body-hash fallback, rejected-signature no-row, `_finish`/second-read DB failures and the GitLab service path, transactional finish failure (D13 follow-up) | 2 | 213 | The deferred B2a/B2b cases are covered without new production code |
 | C | Changes-requested handoff with review context, `git_review` notification type/service, newer-round handoff, unit + real-DB coverage, retry/ordering edges | 10 | ~1150 | Human verdict starts a fix only under policy; merge/close notify; live Forgejo smoke remains |
+| D14 | Notification-bell `git_review` label, preview and review link; API type/validator alignment | 5 | ~120 | A `git_review` notification is readable and links to the review |
+| D9 | Live Forgejo 9.0.3 webhook smoke with a disposable container and scratch DB | 0 | 0 | Signed changes-requested review starts the fix and writes the `git_review` notification; polling unchanged |
 
 B2 was split after the full receiver (service, route, binding and tests)
 crossed 400 lines: B2a is the service core, B2b the HTTP route plus repository/ticket binding
 and B2c the deferred hardening. B2b grew past the 8-file/400-line lane because it now carries the
 receiver route, the transaction/ordering fix, the indexed lookup migration and a real-provider
 composition suite requested in review; `stale-received` (D11) and the env docs moved from B2c into
-B2b with the crash-recovery fix. C now implements FR6/FR7; B2c is the remaining
-hardening (D13) and the live Forgejo smoke remains D9.
+B2b with the crash-recovery fix. C implements FR6/FR7; B2c is the hardening
+(D13), D14 is the notification bell, and D9 is the live Forgejo smoke.
 
 ## Per-file changes
 
@@ -71,6 +74,11 @@ hardening (D13) and the live Forgejo smoke remains D9.
 | `backend/src/middleware/errorHandler.js` | MODIFY | B2b | Generic 413 `PAYLOAD_TOO_LARGE` error for the raw-body limit |
 | `backend/src/services/NotificationService.js` | MODIFY | C | `git_review` type and `createForGitEvent` (project-audience fanout, caller-owned transaction) |
 | `backend/src/__tests__/notificationService.test.js` | MODIFY | C | `git_review` fanout/payload and failure propagation |
+| `frontend/src/api/notifications.ts` | MODIFY | D14 | `git_review` type and `reviewUrl`/`state`/`action` payload fields |
+| `frontend/src/api/validator.ts` | MODIFY | D14 | Accept the `git_review` notification type |
+| `frontend/src/components/NotificationBell.vue` | MODIFY | D14 | State-aware `git_review` label, preview and http(s)-only review link |
+| `frontend/src/__tests__/notificationBell.test.ts` | MODIFY | D14 | `git_review` label/preview/link tests |
+| `frontend/src/__tests__/api-contract.test.ts` | MODIFY | D14 | `git_review` notification contract |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | CREATE | A1/B2b/C | Real-DB apply: columns/table/unique, 071 lookup index, git_review row, rollback keeps row/check |
 
 ## Verification matrix (canonical)
@@ -84,6 +92,8 @@ hardening (D13) and the live Forgejo smoke remains D9.
 | FR5 | Backend service | `backend/src/__tests__/gitWebhookBinding.test.js`, `integration/gitWebhookReceiver.integration.test.js` | `pr_state` open/draft/close/merge mapping; status/phase/review_state unchanged; approved/commented reviews stay audit-only (`review_audit_only`); changes-requested is FR6 | `cd backend && npx jest src/__tests__/gitWebhookBinding.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |
 | FR6 | Backend service | `backend/src/__tests__/gitWebhookBinding.test.js`, `integration/gitWebhookReceiver.integration.test.js`, `gitWebhookProviders.test.js`, `gitWebhookForgejo.test.js` | changes-requested calls the fix services under `manual` and `auto`; `off` makes no request and notifies `fix_loop_off`; approval/comment make no request; the review commit is trusted when it equals the current PR head, so a second changes-requested review on a new commit starts a new fix round; a review on an older head, or an event older than a newer completed attempt, is `review_base_moved`; the latest attempt/ticket cache is only the fallback when the provider omits the SHA, and a matching completed attempt supplies its round; the handoff passes a precomputed `branchResolution` (no provider call); the feedback contains the redacted, bounded review body plus the review URL/number; `ticket_not_in_review`, `missing_review_head`, `review_base_moved` and `fix_request_exists` are ignored with a notification; status/phase/review_state change only through `FixRequestService` | `cd backend && npx jest src/__tests__/gitWebhookBinding.test.js src/__tests__/gitWebhookProviders.test.js src/__tests__/gitWebhookForgejo.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |
 | FR7 | Backend service | `backend/src/__tests__/notificationService.test.js`, `gitWebhookBinding.test.js`, `integration/gitWebhookReceiver.integration.test.js` | merge/close/changes-requested create one project-audience `git_review` notification per recipient with only `{provider, reviewUrl, state, action, reason}`; ignored handoffs notify once with the reason (including `fix_request_exists`) and no state/fix write; a notification failure rolls back the state/handoff and marks the delivery `failed` | `cd backend && npx jest src/__tests__/notificationService.test.js src/__tests__/gitWebhookBinding.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |
+| D14 | Frontend | `frontend/src/__tests__/notificationBell.test.ts`, `api-contract.test.ts` | a `git_review` notification shows a state-aware label, state/reason/URL preview, opens an absolute http(s) review URL in a new tab, never opens `javascript:`/`data:`/relative URLs, and passes the validator | `cd frontend && npx vitest run src/__tests__/notificationBell.test.ts src/__tests__/api-contract.test.ts` |
+| D9 | Integration/manual | disposable Forgejo 9.0.3 + scratch DB | a signed changes-requested review applies the delivery, moves the ticket to in_progress/changes_requested, creates one human fix request with the review body/URL and writes the project `git_review` notification; polling is unchanged; Forgejo must allow the receiver host (`webhook.ALLOWED_HOST_LIST`) | manual smoke; reproduction in §D9 live smoke reproduction; evidence in Results |
 | FR8 | Backend/migration | `backend/src/__tests__/integration/gitWebhookMigration.test.js`, `gitWebhooks.test.js`, `integration/gitWebhookReceiver.integration.test.js` | real-DB apply: delivery fields/outcomes, no raw-body column, unique `(repo_id, delivery_id)`; 071 adds and rolls back the normalized PR lookup index; rollback drops table/columns while keeping the `git_review` row/check; a signature-valid unsupported event is `ignored` and invalid JSON is `failed` | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |
 | NFR1 | Backend route/service | `backend/src/__tests__/gitWebhookReceiver.test.js`, `gitWebhookBinding.test.js`, `gitWebhooks.test.js` | 1 MiB+ body 413 before parse; bad signature never parses/applies; constant-time helper used; malformed JSON is recorded only after verification | `cd backend && npx jest src/__tests__/gitWebhookReceiver.test.js src/__tests__/gitWebhookBinding.test.js src/__tests__/gitWebhooks.test.js` |
 | NFR2 | Backend service/provider | `backend/src/__tests__/gitWebhookBinding.test.js`, `integration/gitWebhookReceiver.integration.test.js`, `gitWebhookProviders.test.js` | older non-terminal ignored; newer terminal merge/close wins sequentially and concurrently (ticket row lock); duplicate id idempotent (including in-flight `received`); abandoned `received` retries after the threshold; GitHub/GitLab post-close edit/sync ignored; body-hash delivery-id fallback dedupes a replay | `cd backend && npx jest src/__tests__/gitWebhookBinding.test.js src/__tests__/gitWebhookProviders.test.js`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookReceiver.integration.test.js --runInBand` |
@@ -113,6 +123,72 @@ The full integration command needs a clean database plus `JWT_SECRET` and
 `ENCRYPTION_KEY`. Without them the role-system, docker, ticket-dependencies and
 ticket-milestone suites fail on master too; that is an environment failure, not
 a B2b regression.
+
+## D9 live smoke reproduction
+
+Disposable only: a throwaway Forgejo container, volume, scratch database and
+tokens. Forgejo drops a webhook to a host outside its allow list, so the first
+attempt without `webhook.ALLOWED_HOST_LIST` produced no delivery at all; the
+receiver never saw it. Start the container with the receiver host allowed:
+
+```bash
+docker run -d --name forgejo-d9 --add-host=host.docker.internal:host-gateway \
+  -p 3300:3000 -v forgejo-d9-data:/data \
+  -e FORGEJO__database__DB_TYPE=sqlite3 \
+  -e FORGEJO__security__INSTALL_LOCK=true \
+  -e FORGEJO__server__ROOT_URL=http://localhost:3300/ \
+  -e FORGEJO__webhook__ALLOWED_HOST_LIST='*' \
+  codeberg.org/forgejo/forgejo:9.0.3
+
+docker exec -u git forgejo-d9 forgejo admin user create --admin \
+  --username d9admin --password '<password>' --email d9admin@example.test \
+  --must-change-password=false
+docker exec -u git forgejo-d9 forgejo admin user create \
+  --username d9reviewer --password '<password>' --email d9reviewer@example.test \
+  --must-change-password=false
+```
+
+Create `d9admin/d9-app`, a `feat/d9` commit and PR, add `d9reviewer` as a write
+collaborator, and generate admin/reviewer tokens
+(`forgejo admin user generate-access-token --scopes all --raw`). Start the API
+against a scratch database:
+
+```bash
+docker exec ... psql -c 'CREATE DATABASE fg63_d9;'
+cd backend && DATABASE_URL=postgresql://.../fg63_d9 npm run db:migrate
+DATABASE_URL=postgresql://.../fg63_d9 GIT_WEBHOOKS_ENABLED=true \
+  PORT=13002 node src/index.js
+```
+
+Insert the user/project/repo/ticket rows (`project_repos.webhook_secret_encrypted`
+is the app `encrypt('<secret>')` output; the ticket starts in `review` with
+`pr_url` and `reviewed_sha` set to the PR head). Register the hook with
+`POST /api/v1/repos/d9admin/d9-app/hooks`, URL
+`http://host.docker.internal:13002/api/v1/git/webhooks/<repo_id>/forgejo` and the
+same secret, then submit a real review:
+
+```bash
+curl -X POST -H "Authorization: token $REVIEWER_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"Please add input validation to the login form.","event":"REQUEST_CHANGES","commit_id":"<pr head>"}' \
+  http://localhost:3300/api/v1/repos/d9admin/d9-app/pulls/1/reviews
+```
+
+Verify the result in the scratch database:
+
+```sql
+SELECT event, action, outcome, error_code FROM git_webhook_deliveries;
+SELECT status, phase, review_state, reviewed_sha, fix_branch FROM tickets;
+SELECT source, reviewed_sha, state, feedback FROM ticket_fix_requests;
+SELECT type, payload FROM notifications;
+```
+
+Expected: one `pull_request_review`/`reviewed` delivery with outcome `applied`
+and no error; the ticket at `in_progress`/`in_progress` with
+`review_state=changes_requested`, `reviewed_sha` = PR head and
+`fix_branch=feat/d9`; one human fix request whose feedback contains the review
+body and URL; one `git_review` notification with `reason: null`. Remove the
+container, volume, scratch database and tokens afterwards.
 
 ## Review record
 
@@ -167,3 +243,6 @@ documented.
 | 2026-12-02 | `83739b0e` | Backend unit 193 suites / 2604 tests; full integration 29 suites / 249 tests (1 skipped); frontend 626; contract 39; lint 0 errors | Merge with #329 (B2c): the phase C handoff/notification lane plus the B2c delivery/DB tests on the post-#329 tree; no production conflict. |
 | 2026-12-02 | `feaae0e2` | Backend unit 193 suites / 2606 tests; full integration 29 suites / 249 tests (1 skipped); frontend 626; contract 39; lint 0 errors | Post-#329 verification: added the ticket-round fallback and same-SHA current-review tests, and documented `trustedBranchResolution` as a trusted-caller option that only `GitWebhookService` sets. D13 is done (`42cc0ced`, `4a35f8b0`); D9/D14 remain open. |
 | 2026-12-02 | `a6aafc32` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 627; contract 39; lint 0 errors | Merge with #326 (fg-36d1): kept both notification types (`git_review` + `merge_verification_failed`) and both notification test blocks; no production conflict beyond the type list. |
+| 2026-12-02 | `52261510` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 630; contract 40; lint 0 errors | D14: the notification bell now renders `git_review` with a state-aware label, a preview containing state/reason/URL, and an http(s)-only review link opened in a new tab. The API type, validator and contract test include `git_review`. |
+| 2026-12-02 | `092596de` (tested backend tree; the later bell/docs commits do not touch `backend/src`) | Forgejo 9.0.3 live smoke 1/1; backend 194/2646; full integration 30 suites/260 tests (1 skipped); frontend 630; contract 40; lint 0 errors | D9: disposable `codeberg.org/forgejo/forgejo:9.0.3` (9.0.3+gitea-1.22.0), scratch DB/project/repo/ticket and a real changes-requested review. Forgejo initially dropped the delivery because the receiver host was outside `webhook.ALLOWED_HOST_LIST`; after allowing it, the signed webhook was applied (`pull_request_review`/`reviewed`), the ticket moved to `in_progress`/`changes_requested`, `reviewed_sha`/`fix_branch` were set, one human fix request carried the review body and URL, and the project `git_review` notification was written with `reason: null`. Reproduction commands are in §D9 live smoke reproduction; polling remains the unchanged fg-57 fallback. |
+| 2026-12-02 | `43a60f7f` | Backend unit 194 suites / 2646 tests; full integration 30 suites / 260 tests (1 skipped); frontend 634; contract 40; lint 0 errors | D14 review follow-up: added a table-driven regression test proving `javascript:`, `data:` and relative review URLs are never passed to `window.open` (the item is still marked read), and added the D9 reproduction commands/SQL including the Forgejo `webhook.ALLOWED_HOST_LIST` requirement. |
