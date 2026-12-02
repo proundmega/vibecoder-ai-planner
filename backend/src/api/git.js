@@ -355,7 +355,14 @@ router.post(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Newest-first delivery page with a hasMore flag (schema typed in slice C)
+ *         description: Newest-first delivery page with a hasMore flag
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/GitWebhookDeliveryPage' }
  *       400:
  *         description: Invalid provider, limit or cursor, or webhooks unavailable
  *       403:
