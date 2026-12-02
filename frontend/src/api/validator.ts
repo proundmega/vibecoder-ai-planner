@@ -113,6 +113,7 @@ const schemas: Record<string, SchemaDefinition> = {
           'run_failed',
           'budget_exceeded',
           'merge_verification_failed',
+          'git_review',
         ],
       },
       payload: { type: 'object' },

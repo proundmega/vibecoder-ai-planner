@@ -55,6 +55,19 @@ const loading = ref(false)
 const error = ref('')
 let timer: ReturnType<typeof setInterval> | null = null
 
+function gitReviewLabel(state?: string | null): string {
+  switch (state) {
+    case 'changes_requested':
+      return 'Changes requested on a review'
+    case 'merged':
+      return 'Review merged'
+    case 'closed':
+      return 'Review closed'
+    default:
+      return 'Review update'
+  }
+}
+
 function labelFor(item: NotificationItem): string {
   switch (item.type) {
     case 'question':
@@ -67,6 +80,8 @@ function labelFor(item: NotificationItem): string {
       return 'Harness budget exceeded'
     case 'merge_verification_failed':
       return 'Post-merge verification failed'
+    case 'git_review':
+      return gitReviewLabel(item.payload?.state)
     default:
       return 'Notification'
   }
@@ -74,12 +89,25 @@ function labelFor(item: NotificationItem): string {
 
 function previewFor(item: NotificationItem): string {
   const payload = item.payload || {}
+  if (item.type === 'git_review') {
+    const parts: string[] = []
+    if (payload.state) parts.push(String(payload.state).replace(/_/g, ' '))
+    if (payload.reason) parts.push(payload.reason)
+    if (payload.reviewUrl) parts.push(payload.reviewUrl)
+    if (parts.length > 0) return parts.join(' · ')
+  }
   return payload.preview
     || payload.reason
     || payload.error
     || payload.prUrl
     || payload.status
     || 'Open the inbox for details.'
+}
+
+function reviewHref(item: NotificationItem): string | null {
+  if (item.type !== 'git_review') return null
+  const value = item.payload?.reviewUrl
+  return typeof value === 'string' && /^https?:\/\//i.test(value) ? value : null
 }
 
 async function refresh(): Promise<void> {
@@ -126,6 +154,10 @@ async function openItem(item: NotificationItem): Promise<void> {
     } catch {
       // A failed mark-read must not block navigation.
     }
+  }
+  const href = reviewHref(item)
+  if (href && typeof window !== 'undefined') {
+    window.open(href, '_blank', 'noopener,noreferrer')
   }
   open.value = false
 }
