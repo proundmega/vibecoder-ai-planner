@@ -87,7 +87,6 @@ Summarise only. The authoritative list with reasons, follow-ups and state is
 
 - GitHub Enterprise Server base URL (D2).
 - Forgejo/Gitea Actions CI, signed commits, mirroring (D4–D6).
-- Webhooks and merge-event ingestion (D10).
 - A local model provider (D9).
 
 ## Known unknowns

@@ -1,7 +1,7 @@
 ---
 id: "fg-63"
 title: "Webhook Review and Merge Ingestion"
-status: in_progress
+status: done
 priority: "P2"
 effort: "Large"
 scope: "Backend"
@@ -42,8 +42,9 @@ Forgejo/Gitea, GitLab or GitHub is invisible until the next poll, and a
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #299, merged `f633d03` | ☑ |
-| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; B2c `42cc0ced`, review fix `4a35f8b0`; C `1245cad2`, review fix `81428c13`, new-round fix `1338948e`, round-fallback test `feaae0e2`; D14 `52261510`; D9 live smoke | ☑ |
+| Implementation completed | A1 `a7cd99f`; A2 `5ce835a5`; B1a `c42a09cc`; B1b `2a015c84`, `776f2ff0`, `0970e02a`; B2a `d011eb4e`, `38cfd1c8`; B2b `cb81d164` (merged as `72cd8b80`, #323); B2b-guard `5cd87946`, review fix `5ee52b1a`; B2c `42cc0ced`, review fix `4a35f8b0`; C `1245cad2`, review fix `81428c13`, new-round fix `1338948e`, round-fallback test `feaae0e2`; D14 `52261510`, review fix `43a60f7f`; D9 `092596de` live smoke | ☑ |
 | Verification results | `03` → Results (C post-#326: 194/2646 unit; full integration 30 suites/260 tests, 1 skipped; frontend 634; contract 40; live Forgejo 9.0.3 smoke 1/1; lint 0 errors) | ☑ |
+| Suite closed | #333, merged `fd1a37c4`; D1–D8 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -59,12 +60,12 @@ Every deliberate omission and follow-up lives here exactly once.
 | D6 | Dedicated rate limiting and abuse controls beyond the 1 MiB body cap | self | Security | follow-up | open |
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | follow-up | open |
-| D9 | Live Forgejo 9.0.3 webhook evidence: a disposable `codeberg.org/forgejo/forgejo:9.0.3` container (9.0.3+gitea-1.22.0), scratch DB/project/repo/ticket, and a real changes-requested review delivered a signed webhook. Forgejo must allow the receiver host via `webhook.ALLOWED_HOST_LIST`; without it the delivery is dropped before the receiver and no row is written. The receiver applied the delivery (`pull_request_review`/`reviewed`), moved the ticket to `in_progress`/`changes_requested`, set `reviewed_sha`/`fix_branch`, created one human fix request with the review body and URL, and wrote the project `git_review` notification (`reason: null`). Polling remains the unchanged fg-57 fallback. | self | Integration | phase C smoke | done (live smoke) |
+| D9 | Live Forgejo 9.0.3 webhook evidence: a disposable `codeberg.org/forgejo/forgejo:9.0.3` container (9.0.3+gitea-1.22.0), scratch DB/project/repo/ticket, and a real changes-requested review delivered a signed webhook. Forgejo must allow the receiver host via `webhook.ALLOWED_HOST_LIST`; without it the delivery is dropped before the receiver and no row is written. The receiver applied the delivery (`pull_request_review`/`reviewed`), moved the ticket to `in_progress`/`changes_requested`, set `reviewed_sha`/`fix_branch`, created one human fix request with the review body and URL, and wrote the project `git_review` notification (`reason: null`). Polling remains the unchanged fg-57 fallback. | self | Integration | phase C smoke | done (`092596de`) |
 | D10 | Regenerate the tracked frontend client (`frontend/src/api/generated`) for the new webhook routes; unused until the D2 form | self | Developer experience | with D2 | done (B2b) |
 | D11 | A crash after the delivery insert leaves `received`; the duplicate path returns it forever, so that delivery is lost. B2b treats a `received` row older than `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` (default 300) as abandoned and reprocesses it, and marks a processing failure `failed` so the normal retry path applies. Polling remains the fallback. | review | Reliability | monitor in production | done (B2b) |
 | D12 | A changes-requested review has no review body on the delivery row. Phase C includes the provider review body/findings in the fix request feedback, redacted with `redactText` and bounded (`MAX_REVIEW_FEEDBACK`), plus the review URL/number; when the provider omits the body, the URL/number and an open-the-review instruction are still passed. No raw body is stored on the delivery row. | review | Integration | phase C | done (C) |
-| D13 | B2c hardening is a follow-up: delivery-id body-hash fallback, `_finish`/second-read DB failure cases, 401 no-row assertions and the GitLab service path. Keeping it out of the B2b lane is the lane-size control the review recommended. | review | Testing | B2c | done (`42cc0ced`) |
-| D14 | The notification bell renders `git_review` with a state-aware label, preview and review link; the API, validator and inbox row are aligned. | review | UX | with D2 | done (`52261510`) |
+| D13 | B2c hardening is a follow-up: delivery-id body-hash fallback, `_finish`/second-read DB failure cases, 401 no-row assertions and the GitLab service path. Keeping it out of the B2b lane is the lane-size control the review recommended. | review | Testing | B2c | done (`42cc0ced`, `4a35f8b0`) |
+| D14 | The notification bell renders `git_review` with a state-aware label, preview and review link; the API, validator and inbox row are aligned. | review | UX | with D2 | done (`52261510`, `43a60f7f`) |
 
 ## Decisions needed from the user
 
