@@ -112,7 +112,7 @@ class PostMergeRollbackService {
   }
 
   /**
-   * fg-64 (fg-36 D16): reconcile active rollback incidents with the provider.
+   * fg-67 (fg-36 D16): reconcile active rollback incidents with the provider.
    * A merged revert completes the incident; a revert closed without merging
    * returns it to `open` so a new rollback can be requested. Provider errors
    * leave the incident untouched for the next sweep.

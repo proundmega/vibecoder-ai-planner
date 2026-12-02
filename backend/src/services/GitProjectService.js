@@ -490,7 +490,7 @@ class GitProjectService {
   }
 
   /**
-   * fg-64: read any review in the project repository by number. The rollback
+   * fg-67: read any review in the project repository by number. The rollback
    * reconciler uses it for the revert PR/MR, which is not the ticket's PR.
    */
   async getReviewRequestByNumber(projectId, reviewNumber, {

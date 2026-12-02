@@ -312,7 +312,7 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
   });
 });
 
-describe('PostMergeRollbackService reconcile (fg-64)', () => {
+describe('PostMergeRollbackService reconcile (fg-67)', () => {
   const pendingIncident = (overrides = {}) => incidentRow({
     status: 'rollback_requested',
     rollback_url: 'https://github.com/acme/gtd/pull/9',

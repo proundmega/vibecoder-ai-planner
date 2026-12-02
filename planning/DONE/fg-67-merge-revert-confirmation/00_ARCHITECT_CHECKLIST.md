@@ -1,7 +1,7 @@
 ---
-id: "fg-64"
+id: "fg-67"
 title: "Confirm a Revert Merge and Close the Incident"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -12,11 +12,18 @@ branch: "feat/fg-64-revert-confirmation"
 depends_on: ["fg-36", "fg-63"]
 ---
 
-# 00 — Confirm a Revert Merge and Close the Incident (fg-64)
+# 00 — Confirm a Revert Merge and Close the Incident (fg-67)
 
 > Lightweight suite: a small backend follow-up with no API/DB migration,
 > auth/permission, or agent-boundary change. Use the full templates when any of
 > those apply.
+
+> Renumbered from `fg-64` to `fg-67` in the closeout to avoid a collision with
+> the webhook settings suite (PR #334), which was then at `fg-64`. PR #334 later
+> renumbered to `fg-66`; that series now has its own `fg-66` collision with
+> #339 and needs separate coordination. This closeout still frees `fg-64` and
+> leaves `fg-67` unique. The implementation branch and the merged PR retain
+> their historical `fg-64` names.
 
 ## Why this ticket exists
 
@@ -64,9 +71,10 @@ the existing post-merge sweep.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#338) | ☐ |
-| Implementation completed | `2c596c0b` | ☑ |
+| Plan merged | #338 | ☑ |
+| Implementation completed | `2c596c0b`, reviewed at `cce891c`, squash-merged as `91c5b1c8` (#338) | ☑ |
 | Verification results | `03` Results (backend 2678; real PG 272, 1 skipped; frontend 636) | ☑ |
+| Suite closeout | #341; renumbered `fg-64` → `fg-67` and moved to `DONE/` | ☑ |
 
 ## Deferred register (canonical)
 
@@ -78,6 +86,9 @@ Every deliberate omission and follow-up lives here exactly once.
 | D2 | Webhook-driven immediate completion instead of polling | self | Operations | bind the revert PR/MR to the incident in `GitWebhookService`; polling remains the fallback | open |
 | D3 | Automatic ticket cleanup after the revert merges | self | Product | keep `reverted`/`in_progress` until a human rewrites or closes the ticket | open |
 | D4 | Reconcile throughput and provider backoff (20 sequential reads per tick) | self | Operations | parallelize with a bounded pool or add backoff if the active-incident backlog grows | open |
+| D5 | Ticket `pr_state` after a revert closes unmerged | review | Product | the incident reopens but the ticket keeps `pr_state='reverted'`; restore/clear it or document it as intentional | open |
+| D6 | Shared sweep documentation | review | Developer experience | mention in `.env.example` that `MERGE_VERIFY_INTERVAL_SECONDS=0` also stops rollback reconciliation | open |
+| D7 | Null provider read test | review | Testing | cover `getReviewRequestByNumber` returning `null` in `reconcile` (handled but only the throw path is tested) | open |
 
 ## Decisions needed from the user
 

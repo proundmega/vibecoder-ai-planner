@@ -1398,7 +1398,7 @@ describe('GitProjectService', () => {
   });
 });
 
-describe('GitProjectService.getReviewRequestByNumber (fg-64)', () => {
+describe('GitProjectService.getReviewRequestByNumber (fg-67)', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });

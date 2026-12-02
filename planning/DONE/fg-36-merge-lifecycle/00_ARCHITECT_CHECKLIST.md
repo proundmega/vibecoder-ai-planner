@@ -29,7 +29,7 @@ The harness opens a PR and stops. It does not handle a moving base branch, merge
 |---|---|---|
 | Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
 | Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
-| Suite closed | #331 merged; D12–D16 remain deferred in the register below | ☑ |
+| Suite closed | #331 merged; D12–D15 remain deferred in the register below; D16 closed by fg-67 (#338) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -53,4 +53,4 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D13 | Command/deploy-preview smoke verification after merge | fg-36d1 | Reliability | fg-36d1 verifies the provider checks attached to the merge commit; running a project smoke command or polling a deploy preview needs agent/sandbox or deploy wiring | open |
 | D14 | Automatic merge-queue worker, retry/backoff and stale-approval supersede (salvaged from #321) | fg-36c2 (#321, superseded by #319) | Reliability | GitHub issue #330: an interval worker drains due rows automatically, bounded retries with backoff, and a newer approval supersedes a queued entry; keep the manual process route | open |
 | D15 | Verification sweep throughput (default 20 rows per 300s against a 900s deadline) | fg-36d1 | Reliability | Increase the batch/interval, loop bounded batches, or let the D14 worker drain both queues under load | open |
-| D16 | Confirm the revert PR/MR merged and close/complete the incident | fg-36d2 | Operations | `fg-64` reconciles active incidents on the post-merge sweep: a merged revert closes the incident, a closed revert returns it to `open` | in progress (fg-64) |
+| D16 | Confirm the revert PR/MR merged and close/complete the incident | fg-36d2 | Operations | `fg-67` reconciles active incidents on the post-merge sweep: a merged revert closes the incident, a closed revert returns it to `open` | done (#338) |
