@@ -51,7 +51,7 @@ continues to run the full pipeline.
 | API, DB, auth, permissions, agent | n/a — CI only | readiness gate |
 | Jenkins | classify changes; docs-only check stage; `when` guards | `Jenkinsfile`, `scripts/ci-docs-only.sh` |
 | Tests | classifier unit test; Jenkinsfile wiring test | `backend/src/__tests__/ciDocsOnly.test.js`, `agent/.../JenkinsfileCiCleanupTest.java` |
-| Policy | `AGENTS.md`, `README.md` CI sections | this PR |
+| Policy | `AGENTS.md`, `README.md` CI sections | #359 |
 
 ## Readiness gate (before implementation)
 
@@ -67,7 +67,7 @@ continues to run the full pipeline.
 |---|---|---|
 | Plan merged | #359, merged `691cf788` | ☑ |
 | Implementation completed | #359; reviewed at `d505c27f` | ☑ |
-| Verification results | `03` Results: classifier 5/5; Jenkinsfile 13/13; planning 14; full Jenkins #2 SUCCESS; docs-only closeout smoke | ☑ |
+| Verification results | `03` Results: classifier 5/5; Jenkinsfile 13/13; planning 14; PR #359 build #2 SUCCESS; PR #360 build #1 SUCCESS (22s, docs-only) | ☑ |
 | Suite closed | #359, merged `691cf788`; D1–D4 remain deferred | ☑ |
 
 ## Deferred register (canonical)

@@ -26,8 +26,10 @@
 | `backend/src/__tests__/ciDocsOnly.test.js` | CREATE | Classifier cases: docs, code, CI, scripts, test-asserted docs, mixed, empty (5). |
 | `agent/src/test/java/com/vibecode/agent/harness/JenkinsfileCiCleanupTest.java` | MODIFY | Assert the fast-path stages and checks are wired. |
 | `AGENTS.md`, `README.md` | MODIFY | CI policy: docs-only fast path; full pipeline for code/config/CI and test-asserted docs. |
-| `planning/DONE/bp-136-docs-only-ci-fastpath/00_ARCHITECT_CHECKLIST.md` | CREATE | Requirements, assumptions and status. |
-| `planning/DONE/bp-136-docs-only-ci-fastpath/03_ARCHITECT_IMPLEMENTATION.md` | CREATE | Plan, matrix and results. |
+| `planning/bp-136-docs-only-ci-fastpath/00_ARCHITECT_CHECKLIST.md` | CREATE | Requirements, assumptions and status (#359). |
+| `planning/bp-136-docs-only-ci-fastpath/03_ARCHITECT_IMPLEMENTATION.md` | CREATE | Plan, matrix and results (#359). |
+| `planning/DONE/bp-136-docs-only-ci-fastpath/00_ARCHITECT_CHECKLIST.md` | MOVE | Closeout move (#360). |
+| `planning/DONE/bp-136-docs-only-ci-fastpath/03_ARCHITECT_IMPLEMENTATION.md` | MOVE | Closeout move (#360). |
 | `PENDING.txt` | MODIFY | Index bp-136. |
 
 ## Verification matrix (canonical)
@@ -60,5 +62,5 @@ git diff --check
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-02 | #359 first head | Classifier Jest 4/4; `JenkinsfileCiCleanupTest` 13/13; planning check 14 | Classifier + Jenkinsfile wiring added; full Jenkins build #1 green. |
-| 2026-12-03 | review fix `d505c27f` (merged `691cf788`) | Classifier Jest 5/5; `JenkinsfileCiCleanupTest` 13/13; planning check 14 | Excluded test-asserted docs, added `--no-renames`, diff-based whitespace check and the always-on planning check; full Jenkins build #2 SUCCESS. |
-| 2026-12-03 | bp-136 closeout (this PR) | Docs only; `node planning/check-planning.js` | Docs-only smoke: this closeout should run the fast path, not the heavy stages; suite moved to DONE. |
+| 2026-12-03 | review fix `d505c27f` (merged `691cf788`) | Classifier Jest 5/5; `JenkinsfileCiCleanupTest` 13/13; planning check 14 | Excluded test-asserted docs, added `--no-renames`, diff-based whitespace check and the always-on planning check; PR #359 build #2 SUCCESS. |
+| 2026-12-03 | bp-136 closeout (PR #360) | Docs only; `node planning/check-planning.js`; `git diff --check` | Docs-only fast path verified: PR #360 build #1 SUCCESS in 22s; only Planning/Docs checks ran; heavy stages skipped; suite moved to DONE. |
