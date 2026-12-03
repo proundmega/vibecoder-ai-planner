@@ -65,3 +65,4 @@
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `ce9eeda3` | Backend 2807; real PG 296 (1 skipped, 33 suites); migration rollback 5; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2/NFR3 pass: a retryable failure requeues with a 60s first delay and a future `next_attempt_at`, is not claimable until due, reaches attempts 1→2→3 and then fails terminally; clamps and non-retryable behavior hold; the migration applies and its rollback drops only the new columns/index. Each attempt re-runs the mergeability gate. No route, auth, frontend or agent change. |
+| 2026-12-03 | `78f91a0c` | `mergeQueueService` 50/50; real PG 16/16; planning 13 | Review fix: status alignment, future `next_attempt_at` and `dueProjects()` assertions, four gate-call assertions, fg-80 comment leftovers, validated assumption states and the claim/due index wording. |
