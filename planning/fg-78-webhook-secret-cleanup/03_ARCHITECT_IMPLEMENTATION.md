@@ -46,4 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | pending | — | — |
+| 2026-12-03 | `45b4fab9` | Backend 199 suites / 2782 tests; `gitWebhooks` 33/33; rotation integration 5/5; lint 0 errors | Expired-only cleanup bound to the fg-72 columns; exported starter runs at startup and daily with `.unref()` and a stop function; live grace and current secret untouched. |
