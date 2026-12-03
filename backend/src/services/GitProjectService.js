@@ -11,6 +11,7 @@ const { NotFoundError, ForbiddenError, ValidationError } = require('../errors/Ht
 const logger = require('../utils/logger');
 const gitProviders = require('../providers/git');
 const BaseBranchResolver = require('./BaseBranchResolver');
+const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 
 /**
  * Provider-neutral repository connection and publish service.
@@ -245,14 +246,28 @@ class GitProjectService {
     if (!project) throw new NotFoundError('Project not found');
 
     const secret = crypto.randomBytes(32).toString('hex');
+    const graceSeconds = webhookSecretGraceSeconds();
+    const expiresAt = graceSeconds > 0
+      ? new Date(Date.now() + graceSeconds * 1000)
+      : null;
     const result = await pool.query(
       `UPDATE project_repos
-          SET webhook_secret_encrypted = $3,
+          SET webhook_previous_secret_encrypted = CASE
+                WHEN $4::int > 0 AND webhook_secret_encrypted IS NOT NULL
+                  THEN webhook_secret_encrypted
+                ELSE NULL
+              END,
+              webhook_previous_secret_expires_at = CASE
+                WHEN $4::int > 0 AND webhook_secret_encrypted IS NOT NULL
+                  THEN $5::timestamptz
+                ELSE NULL
+              END,
+              webhook_secret_encrypted = $3,
               webhook_secret_created_at = NOW(),
               updated_at = NOW()
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
         RETURNING provider, webhook_secret_created_at`,
-      [projectId, providerId, encrypt(secret)]
+      [projectId, providerId, encrypt(secret), graceSeconds, expiresAt]
     );
     const row = result.rows[0];
     if (!row) {

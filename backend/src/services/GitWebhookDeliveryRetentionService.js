@@ -40,8 +40,8 @@ function clampInt(value, fallback, min, max) {
 
 function resolveIntEnv(name, fallback, min, max) {
   const raw = process.env[name];
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  const parsed = Number(raw);
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const parsed = Number(String(raw).trim());
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, Math.floor(parsed)));
 }

@@ -32,10 +32,10 @@ Lane size: **6 code/config files / 199 changed lines**; planning docs are exempt
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | env batch/cap reach the `DELETE` params; interval env schedules the tick; defaults and clamps hold | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js` |
+| FR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | env batch/cap reach the `DELETE` params; interval env schedules the tick; defaults and clamps hold; whitespace values fall back | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js` |
 | FR1 | Deploy/compose | `gitWebhookComposeWiring.test.js` | the API service forwards and interpolates all three vars; unset renders the defaults | `cd backend && npx jest src/__tests__/gitWebhookComposeWiring.test.js` |
 | FR2 | Docs | `.env.example`, `README.md` | three keys with defaults/bounds are present | manual review |
-| NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | invalid values fall back; explicit `batchSize`/`maxBatches`/`intervalMs` win; existing tests unchanged | same |
+| NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | invalid/whitespace values fall back; explicit `batchSize`/`maxBatches`/`intervalMs` win, including a full-batch `maxBatches` case; existing tests unchanged | same |
 
 Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
 
@@ -53,10 +53,11 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: defaults pinned, clamps, explicit-arg precedence. | — | — |
+| 1 | independent reviewer | `fg-74/00` checked “Plan merged” while #366 was open; whitespace-only env values clamped instead of falling back; the explicit `maxBatches` test stopped after one partial batch. | Unchecked “Plan merged”; trim env values and add the whitespace fallback test; add a full-batch explicit-cap test; update the stale evidence hashes and the index comment. | pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `e849a96a` | Backend 198 suites / 2738 tests (retention 19); lint 0 errors | Env interval/batch/cap resolvers with defaults and clamps, env values reach the `DELETE` parameters, explicit arguments win, and `start()` schedules from the env interval. |
+| 2026-12-03 | `24e973c1` | Backend 198 suites / 2738 tests (retention 19); lint 0 errors | Env interval/batch/cap resolvers with defaults and clamps, env values reach the `DELETE` parameters, explicit arguments win, and `start()` schedules from the env interval. |
 | 2026-12-03 | `1863927f` | Backend 198 suites / 2740 tests (retention 20, compose wiring 5); lint 0 errors | Deployment follow-up: Compose forwards the three vars with the defaults, the wiring test asserts forwarding/interpolation/defaults, explicit `intervalMs` precedence is covered, and the README env table documents the vars. `fg-65` D2 now records the live tail as done. |

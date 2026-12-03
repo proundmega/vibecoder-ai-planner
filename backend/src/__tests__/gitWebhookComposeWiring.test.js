@@ -57,6 +57,7 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '',
     });
     if (!environment) return;
     expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
@@ -66,6 +67,7 @@ describe('git webhook compose wiring', () => {
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS');
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE');
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_GRACE_SECONDS');
   });
 
   it('interpolates the rollout flag, base URL and stale threshold', () => {
@@ -77,6 +79,7 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '600',
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '250',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '3',
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '3600',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
@@ -86,6 +89,7 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('600');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('250');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('3');
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('3600');
   });
 
   it('preserves an explicit 0 retention window', () => {
@@ -114,5 +118,21 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('21600');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('1000');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('20');
+  });
+
+  it('preserves an explicit 0 grace window', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '0',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('0');
+  });
+
+  it('defaults the grace window to 86400 when unset', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('86400');
   });
 });

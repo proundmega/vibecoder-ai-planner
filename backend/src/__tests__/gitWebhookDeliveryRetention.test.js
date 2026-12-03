@@ -46,11 +46,17 @@ beforeEach(() => {
   for (const counter of Object.values(Metrics.counters)) counter.reset();
   for (const gauge of Object.values(Metrics.gauges)) gauge.reset();
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
 });
 
 afterEach(() => {
   jest.useRealTimers();
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
 });
 
 describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
@@ -338,6 +344,13 @@ describe('fg-74 retention tuning', () => {
     expect(ServiceModule.resolveMaxBatches()).toBe(20);
   });
 
+  it('FR1/NFR1: whitespace-only env values fall back to the defaults', () => {
+    for (const key of KEYS) process.env[key] = '   ';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(6 * 60 * 60 * 1000);
+    expect(ServiceModule.resolveBatchSize()).toBe(1000);
+    expect(ServiceModule.resolveMaxBatches()).toBe(20);
+  });
+
   it('FR1: purgeExpired applies the env batch size and cap', async () => {
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '1';
@@ -368,6 +381,22 @@ describe('fg-74 retention tuning', () => {
       5,
     ]);
     expect(result).toMatchObject({ deleted: 3, batches: 1, capped: false });
+  });
+
+  it('NFR1: explicit maxBatches wins over the env cap with full batches', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '1';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 5 })
+      .mockResolvedValueOnce({ rowCount: 5 })
+      .mockResolvedValueOnce(inventory({ applied: 10 }));
+
+    const result = await service.purgeExpired({ now: NOW, batchSize: 5, maxBatches: 2 });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      new Date(NOW.getTime() - 90 * DAY_MS),
+      5,
+    ]);
+    expect(result).toMatchObject({ deleted: 10, batches: 2, capped: true });
   });
 
   it('FR1: start uses the env interval unless an explicit one is passed', () => {
