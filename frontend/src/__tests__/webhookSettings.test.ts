@@ -63,6 +63,21 @@ function delivery(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function mockDeliveriesRect(wrapper: ReturnType<typeof mountCard>, visible: boolean) {
+  const section = wrapper.get('[data-testid="webhook-deliveries"]').element as HTMLElement
+  vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
+    top: visible ? 10 : -500,
+    bottom: visible ? 200 : -10,
+    height: visible ? 190 : 490,
+    width: 300,
+    left: 0,
+    right: 300,
+    x: 0,
+    y: visible ? 10 : -500,
+    toJSON: () => ({}),
+  } as DOMRect)
+}
+
 describe('WebhookSettingsCard (fg-64)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -978,18 +993,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
     })
     const wrapper = mountCard()
     await flushPromises()
-    const section = wrapper.get('[data-testid="webhook-deliveries"]').element as HTMLElement
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
-      top: 10,
-      bottom: 200,
-      height: 190,
-      width: 300,
-      left: 0,
-      right: 300,
-      x: 0,
-      y: 10,
-      toJSON: () => ({}),
-    } as DOMRect)
+    mockDeliveriesRect(wrapper, true)
     api.listWebhookDeliveries.mockClear()
     api.listWebhookDeliveries.mockResolvedValue({
       provider: 'forgejo',
@@ -1016,29 +1020,18 @@ describe('WebhookSettingsCard (fg-64)', () => {
     api.getWebhookInfo.mockResolvedValue(configured())
     api.listWebhookDeliveries.mockResolvedValueOnce({
       provider: 'forgejo',
-      deliveries: [delivery({ id: '12' })],
+      deliveries: [delivery({ id: '12', outcome: 'received' })],
       hasMore: false,
     })
     const wrapper = mountCard()
     await flushPromises()
-    const section = wrapper.get('[data-testid="webhook-deliveries"]').element as HTMLElement
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
-      top: -500,
-      bottom: -10,
-      height: 490,
-      width: 300,
-      left: 0,
-      right: 300,
-      x: 0,
-      y: -500,
-      toJSON: () => ({}),
-    } as DOMRect)
+    mockDeliveriesRect(wrapper, false)
     api.listWebhookDeliveries.mockClear()
     api.listWebhookDeliveries.mockResolvedValue({
       provider: 'forgejo',
       deliveries: [
         delivery({ id: '13', deliveryId: 'delivery-3', ticketId: '99' }),
-        delivery({ id: '12' }),
+        delivery({ id: '12', outcome: 'applied' }),
       ],
       hasMore: false,
     })
@@ -1049,6 +1042,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
       .toBe('1 new delivery')
+    expect(wrapper.get('[data-testid="webhook-delivery"]').text()).toContain('applied')
 
     await vi.advanceTimersByTimeAsync(10000)
     expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
@@ -1060,7 +1054,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
       deliveries: [
         delivery({ id: '14', deliveryId: 'delivery-4', ticketId: '98' }),
         delivery({ id: '13', deliveryId: 'delivery-3', ticketId: '99' }),
-        delivery({ id: '12' }),
+        delivery({ id: '12', outcome: 'applied' }),
       ],
       hasMore: false,
     })
@@ -1081,18 +1075,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
     })
     const wrapper = mountCard()
     await flushPromises()
-    const section = wrapper.get('[data-testid="webhook-deliveries"]').element as HTMLElement
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
-      top: -500,
-      bottom: -10,
-      height: 490,
-      width: 300,
-      left: 0,
-      right: 300,
-      x: 0,
-      y: -500,
-      toJSON: () => ({}),
-    } as DOMRect)
+    mockDeliveriesRect(wrapper, false)
     api.listWebhookDeliveries.mockClear()
     api.listWebhookDeliveries.mockResolvedValue({
       provider: 'forgejo',
@@ -1166,18 +1149,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
     })
     const wrapper = mountCard()
     await flushPromises()
-    const section = wrapper.get('[data-testid="webhook-deliveries"]').element as HTMLElement
-    vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({
-      top: -500,
-      bottom: -10,
-      height: 490,
-      width: 300,
-      left: 0,
-      right: 300,
-      x: 0,
-      y: -500,
-      toJSON: () => ({}),
-    } as DOMRect)
+    mockDeliveriesRect(wrapper, false)
     api.listWebhookDeliveries.mockClear()
     api.listWebhookDeliveries.mockResolvedValue({
       provider: 'forgejo',
@@ -1199,6 +1171,140 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
       .toBe('99+ new deliveries')
+    wrapper.unmount()
+  })
+
+  // fg-80 B1
+  it('reloads the newest page on apply and keeps older pending rows reachable', async () => {
+    vi.useFakeTimers()
+    const page = (start: number, end: number) => Array.from(
+      { length: start - end + 1 },
+      (_, index) => delivery({
+        id: String(start - index),
+        deliveryId: `delivery-${start - index}`,
+        ticketId: String(start - index),
+      }),
+    )
+    api.getWebhookInfo.mockResolvedValue(configured())
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '0', deliveryId: 'delivery-0' })],
+      hasMore: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+    mockDeliveriesRect(wrapper, false)
+    api.listWebhookDeliveries.mockClear()
+    api.listWebhookDeliveries
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: page(10, 1), hasMore: false })
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: page(20, 11), hasMore: false })
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: page(20, 11), hasMore: true })
+      .mockResolvedValueOnce({ provider: 'forgejo', deliveries: page(10, 1), hasMore: false })
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
+      .toBe('20 new deliveries')
+
+    await wrapper.get('[data-testid="webhook-new-deliveries"]').trigger('click')
+    await flushPromises()
+
+    let rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(10)
+    expect(rows[0].text()).toContain('ticket 20')
+    expect(wrapper.find('[data-testid="webhook-new-deliveries"]').exists()).toBe(false)
+    const more = wrapper.get('[data-testid="webhook-deliveries-more"]')
+    expect(more.text()).toBe('Load more')
+
+    await more.trigger('click')
+    await flushPromises()
+    rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(20)
+    expect(api.listWebhookDeliveries).toHaveBeenLastCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: '11',
+      outcome: null,
+      event: null,
+      ticketId: null,
+    })
+    wrapper.unmount()
+  })
+
+  // fg-80 FR3/NFR1
+  it('hides the empty state for a pending badge and applies with Live off', async () => {
+    vi.useFakeTimers()
+    api.getWebhookInfo.mockResolvedValue(configured())
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [],
+      hasMore: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="webhook-deliveries-empty"]').exists()).toBe(true)
+    mockDeliveriesRect(wrapper, false)
+    api.listWebhookDeliveries.mockClear()
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' })],
+      hasMore: false,
+    })
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
+      .toBe('1 new delivery')
+    expect(wrapper.find('[data-testid="webhook-deliveries-empty"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' })],
+      hasMore: false,
+    })
+    await wrapper.get('[data-testid="webhook-new-deliveries"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="webhook-new-deliveries"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-deliveries-empty"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  // fg-80 N1/N2
+  it('clears an accumulated badge and error when Retry reloads successfully', async () => {
+    vi.useFakeTimers()
+    api.getWebhookInfo.mockResolvedValue(configured())
+    api.listWebhookDeliveries.mockRejectedValueOnce(new Error('deliveries unavailable'))
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="webhook-deliveries-error"]').text())
+      .toBe('deliveries unavailable')
+    mockDeliveriesRect(wrapper, false)
+    api.listWebhookDeliveries.mockClear()
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' })],
+      hasMore: false,
+    })
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
+      .toBe('1 new delivery')
+
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' })],
+      hasMore: false,
+    })
+    await wrapper.get('[data-testid="webhook-deliveries-more"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="webhook-new-deliveries"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-deliveries-error"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

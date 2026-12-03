@@ -155,7 +155,7 @@
             {{ deliveriesError }}
           </p>
           <p
-            v-if="deliveries.length === 0 && !deliveriesError"
+            v-if="deliveries.length === 0 && pendingNewCount === 0 && !deliveriesError"
             class="webhook-note"
             data-testid="webhook-deliveries-empty"
           >
@@ -310,7 +310,7 @@ function deliveryFilters() {
   }
 }
 
-async function loadDeliveries(append = false) {
+async function loadDeliveries(append = false): Promise<boolean> {
   const seq = ++deliverySeq
   deliveriesLoading.value = true
   deliveriesError.value = ''
@@ -320,14 +320,18 @@ async function loadDeliveries(append = false) {
       before: append ? deliveries.value[deliveries.value.length - 1]?.id : null,
       ...deliveryFilters(),
     })
-    if (seq !== deliverySeq) return
+    if (seq !== deliverySeq) return false
     deliveries.value = append
       ? [...deliveries.value, ...page.deliveries]
       : page.deliveries
     hasMore.value = page.hasMore
+    // Reloading from the top replaces any buffered badge; paging appends keep it.
+    if (!append) resetPendingNew()
+    return true
   } catch (err) {
-    if (seq !== deliverySeq) return
+    if (seq !== deliverySeq) return false
     deliveriesError.value = messageFor(err, 'Could not load webhook deliveries')
+    return false
   } finally {
     if (seq === deliverySeq) deliveriesLoading.value = false
   }
@@ -354,8 +358,8 @@ function toggleLive() {
   else startLive()
 }
 
-async function fetchNewest({ forcePrepend = false, requireLive = false } = {}): Promise<boolean> {
-  if (liveInFlight || !info.value) return false
+async function fetchNewest(): Promise<boolean> {
+  if (liveInFlight || !liveEnabled.value || !info.value) return false
   liveInFlight = true
   // A filter change or reload bumps deliverySeq; a response started before it
   // must not prepend rows for the previous filter set.
@@ -370,7 +374,7 @@ async function fetchNewest({ forcePrepend = false, requireLive = false } = {}): 
     })
     if (
       seq !== deliverySeq
-      || (requireLive && !liveEnabled.value)
+      || !liveEnabled.value
       || projectId !== props.projectId
       || provider !== props.provider
     ) return false
@@ -385,10 +389,8 @@ async function fetchNewest({ forcePrepend = false, requireLive = false } = {}): 
       updated = true
       return next
     })
-    const visible = forcePrepend || deliveriesAreVisible()
-    if (visible) {
-      // The list is in view (or the user asked to apply): show new rows and
-      // drop any badge that accumulated while it was off-screen.
+    if (deliveriesAreVisible()) {
+      // The list is in view: show new rows and drop any accumulated badge.
       if (pendingNewCount.value > 0) resetPendingNew()
       if (fresh.length > 0 || updated) {
         deliveries.value = [...fresh, ...merged]
@@ -408,13 +410,14 @@ async function fetchNewest({ forcePrepend = false, requireLive = false } = {}): 
 }
 
 async function pollLive() {
-  if (!liveEnabled.value) return
-  await fetchNewest({ requireLive: true })
+  await fetchNewest()
 }
 
 async function applyNewDeliveries() {
-  const applied = await fetchNewest({ forcePrepend: true })
-  if (applied) resetPendingNew()
+  // Reload from the newest row instead of prepending a bounded page: this makes
+  // every counted delivery reachable through the normal Load more cursor and
+  // sets hasMore from the fresh page. The badge clears only on success.
+  await loadDeliveries(false)
 }
 
 function retryDeliveries() {
