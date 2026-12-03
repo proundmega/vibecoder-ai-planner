@@ -7,7 +7,7 @@ effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: 345
+pr: "337, 345"
 branch: "feat/fg-65-webhook-delivery-api"
 depends_on: ["fg-63"]
 ---
