@@ -388,4 +388,19 @@ describe('fg-74 retention tuning', () => {
     expect(purgeExpired).toHaveBeenCalledTimes(3);
     jest.useRealTimers();
   });
+
+  it('NFR1: an explicit intervalMs wins over the env interval', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    const purgeExpired = jest.fn().mockResolvedValue({});
+
+    const stop = ServiceModule.start({ intervalMs: 5000, service: { purgeExpired } });
+    jest.advanceTimersByTime(5000);
+    expect(purgeExpired).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(5000);
+    expect(purgeExpired).toHaveBeenCalledTimes(3);
+
+    stop();
+    jest.useRealTimers();
+  });
 });

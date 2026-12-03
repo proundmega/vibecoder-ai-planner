@@ -54,12 +54,18 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_BASE_URL: '',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
     });
     if (!environment) return;
     expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
     expect(environment).toHaveProperty('GIT_WEBHOOK_BASE_URL');
     expect(environment).toHaveProperty('GIT_WEBHOOK_RECEIVED_STALE_SECONDS');
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_DAYS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES');
   });
 
   it('interpolates the rollout flag, base URL and stale threshold', () => {
@@ -68,12 +74,18 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_BASE_URL: 'https://hooks.example.test',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '120',
       GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '7',
+      GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '600',
+      GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '250',
+      GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '3',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
     expect(environment.GIT_WEBHOOK_BASE_URL).toBe('https://hooks.example.test');
     expect(environment.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('120');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('7');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('600');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('250');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('3');
   });
 
   it('preserves an explicit 0 retention window', () => {
@@ -90,5 +102,17 @@ describe('git webhook compose wiring', () => {
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
+  });
+
+  it('defaults the retention cadence and batches when unset', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('21600');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('1000');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('20');
   });
 });

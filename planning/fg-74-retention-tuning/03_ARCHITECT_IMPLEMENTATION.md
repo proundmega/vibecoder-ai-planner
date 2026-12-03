@@ -9,7 +9,9 @@
 2. **Use them in the sweep** — `purgeExpired` defaults to the env batch/cap and
    `start` defaults to the env interval; explicit arguments still win —
    verify: retention unit tests.
-3. **Document** — `.env.example` lists the vars next to the window —
+3. **Wire the deployment** — `docker-compose.yml` forwards the three vars to
+   the API with the same defaults — verify: compose wiring test.
+4. **Document** — `.env.example` and the README env table list the vars —
    verify: file review.
 
 ## Per-file changes
@@ -17,19 +19,23 @@
 | File | Action | Change |
 |---|---|---|
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | MODIFY | `resolveRetentionIntervalMs`/`resolveBatchSize`/`resolveMaxBatches`; env defaults in `purgeExpired`/`start`; export the resolvers. |
-| `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Env defaults/clamps, sweep parameters and interval scheduling. |
-| `.env.example` | MODIFY | Document the three vars. |
+| `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Env defaults/clamps, sweep parameters, interval scheduling and explicit-`intervalMs` precedence. |
+| `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | Forwarding, interpolation and defaults for the three vars. |
+| `docker-compose.yml` | MODIFY | Forward the three vars to the API service. |
+| `.env.example`, `README.md` | MODIFY | Document the three vars and bounds. |
+| `planning/DONE/fg-65-webhook-delivery-api/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 records the live tail as done (#362). |
 | `planning/fg-74-retention-tuning/*` | CREATE | This suite. |
 
-Lane size: **3 code/config files / 154 changed lines**; planning docs are exempt.
+Lane size: **6 code/config files / 199 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | env batch/cap reach the `DELETE` params; interval env schedules the tick; defaults and clamps hold | `cd backend && npx jest src/__tests__/gitWebhookDeliveryRetention.test.js` |
-| FR2 | Docs | `.env.example` | three keys with defaults/bounds are present | manual review |
-| NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | invalid values fall back; explicit args win; existing tests unchanged | same |
+| FR1 | Deploy/compose | `gitWebhookComposeWiring.test.js` | the API service forwards and interpolates all three vars; unset renders the defaults | `cd backend && npx jest src/__tests__/gitWebhookComposeWiring.test.js` |
+| FR2 | Docs | `.env.example`, `README.md` | three keys with defaults/bounds are present | manual review |
+| NFR1 | Backend unit | `gitWebhookDeliveryRetention.test.js` | invalid values fall back; explicit `batchSize`/`maxBatches`/`intervalMs` win; existing tests unchanged | same |
 
 Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
 

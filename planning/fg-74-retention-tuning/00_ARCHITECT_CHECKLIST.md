@@ -28,7 +28,7 @@ ticket reads all three from env vars with the existing defaults and bounds.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | The retention interval, batch size and batch cap come from `GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS`, `..._BATCH_SIZE` and `..._MAX_BATCHES`, defaulting to 21600s / 1000 / 20 and clamped to 60s–7d / 1–1000 / 1–20. | Unit tests set each var and assert the resolver value and the `DELETE` parameters; unset/invalid values keep the defaults. |
+| FR1 | The retention interval, batch size and batch cap come from `GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS`, `..._BATCH_SIZE` and `..._MAX_BATCHES`, defaulting to 21600s / 1000 / 20 and clamped to 60s–7d / 1–1000 / 1–20; Compose forwards all three to the API container. | Unit tests set each var and assert the resolver value and the `DELETE` parameters; the compose wiring test renders the file and asserts forwarding and interpolation; unset/invalid values keep the defaults. |
 | FR2 | `.env.example` documents the three vars with their defaults and bounds. | The file lists the keys next to `..._RETENTION_DAYS`. |
 | NFR1 | Unset/invalid env values preserve today’s behavior; explicit `purgeExpired`/`start` arguments still win. | Existing retention tests pass unchanged; new fallback tests pass. |
 
@@ -44,6 +44,8 @@ ticket reads all three from env vars with the existing defaults and bounds.
 | Area | Impact | Evidence / owner |
 |---|---|---|
 | Backend config | Read three env vars in the retention service; no API/DB change | `GitWebhookDeliveryRetentionService.js`, `.env.example` |
+| Deploy/compose | Forward the three vars to the API service with the same defaults | `docker-compose.yml`, `gitWebhookComposeWiring.test.js` |
+| Docs | README env table lists the vars | `README.md` |
 | Scheduling | `start()` resolves the interval from env unless an explicit value is passed | `index.js` call is unchanged |
 | Rollback | revert the resolver change | git revert |
 

@@ -134,6 +134,9 @@ Required for `docker compose --env-file .env.local up`:
 | `GIT_WEBHOOK_BASE_URL` | Public receiver base URL used in rotate/read responses | _(request host)_ |
 | `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` | Age before an unprocessed `received` delivery is retried | `300` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` | Days to retain accepted webhook deliveries (`0` keeps them) | `90` |
+| `GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS` | Seconds between retention passes (60–604800) | `21600` |
+| `GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE` | Rows deleted per batch (1–1000) | `1000` |
+| `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |
 | `METRICS_TOKEN` | Auth token for `/metrics` endpoint | _(none = no auth)_ |
