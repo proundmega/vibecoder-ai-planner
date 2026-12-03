@@ -323,13 +323,32 @@ function normalizeDeliveryPage(raw: RawWebhookDeliveryPage | null): GitWebhookDe
   }
 }
 
+export interface GitWebhookDeliveryFilters {
+  limit?: number
+  before?: string | null
+  outcome?: GitWebhookDelivery['outcome'] | null
+  event?: string | null
+  ticketId?: string | null
+}
+
 export function listWebhookDeliveries(
   projectId: string,
   provider: string,
-  { limit = 20, before = null }: { limit?: number; before?: string | null } = {},
+  {
+    limit = 20,
+    before = null,
+    outcome = null,
+    event = null,
+    ticketId = null,
+  }: GitWebhookDeliveryFilters = {},
 ): Promise<GitWebhookDeliveryPage> {
   const query = new URLSearchParams({ limit: String(limit) })
   if (before) query.set('before', before)
+  // fg-70: optional filters; an empty value is omitted so the API keeps the
+  // unfiltered listing.
+  if (outcome) query.set('outcome', outcome)
+  if (event) query.set('event', event)
+  if (ticketId) query.set('ticketId', ticketId)
   return get<RawWebhookDeliveryPage>(
     `/api/v1/git/${projectId}/repo/${provider}/webhook/deliveries?${query.toString()}`,
   ).then(normalizeDeliveryPage)

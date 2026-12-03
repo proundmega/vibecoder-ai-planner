@@ -310,4 +310,21 @@ describe('git API', () => {
     await expect(git.listWebhookDeliveries('42', 'forgejo'))
       .rejects.toThrow(/Unknown webhook delivery outcome/)
   })
+
+  it('passes delivery filters and omits empty ones', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({ provider: 'forgejo', deliveries: [], hasMore: false })
+
+    await git.listWebhookDeliveries('42', 'forgejo', {
+      limit: 10,
+      outcome: 'ignored',
+      event: 'pull_request_review',
+      ticketId: '42',
+    })
+
+    expect(get).toHaveBeenCalledWith(
+      '/api/v1/git/42/repo/forgejo/webhook/deliveries'
+      + '?limit=10&outcome=ignored&event=pull_request_review&ticketId=42',
+    )
+  })
 })

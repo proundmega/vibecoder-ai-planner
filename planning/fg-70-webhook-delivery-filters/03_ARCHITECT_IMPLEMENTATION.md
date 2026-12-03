@@ -21,7 +21,7 @@ Slices A→C are stacked (each later slice builds on the earlier one).
 |---|---|---|---|
 | A | 6 (service, validator, controller, route, service test, route test) | 167 | ≤ 8 files / 400 lines |
 | B | 3 (integration test, generated spec, generated client) | 97 | ≤ 8 files / 400 lines |
-| C | 4 (client, card, card tests, client tests) | 286 | ≤ 8 files / 400 lines |
+| C | 4 (client, card, card tests, client tests) | 328 | ≤ 8 files / 400 lines |
 
 Planning documents are the only exemption. Slice B counts the regenerated
 artifacts because they change with the route.
