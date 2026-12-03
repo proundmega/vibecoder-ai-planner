@@ -70,7 +70,7 @@ caller (`fg-73` D2).
 |---|---|---|
 | Plan merged | this PR (#372) | ☐ |
 | Implementation completed | `85b47ac4`; review fix `f9e22e82` | ☑ |
-| Verification results | `03` Results (backend 2783; real PG 294, 1 skipped; frontend 681) | ☑ |
+| Verification results | `03` Results (backend 2796; real PG 294, 1 skipped; frontend 681) | ☑ |
 
 ## Deferred register (canonical)
 
