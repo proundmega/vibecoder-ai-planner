@@ -1,7 +1,7 @@
 ---
 id: "fg-75"
 title: "Retention Cadence Visibility"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -64,9 +64,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `c12c7704` (feature); this PR | ☑ |
-| Verification results | `03` → Results (backend 199/2776; retention 24; env validation 23; lint 0 errors) | ☑ |
+| Plan merged | #370 (plan and implementation together), merged `d51f98ce` | ☑ |
+| Implementation completed | `d51f98ce` (feature `c12c7704`, review fix `4f12fe7e`) | ☑ |
+| Verification results | `03` → Results (backend 199/2777; retention 25; env validation 23; lint 0; Jenkins PR-370/3 SUCCESS) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -81,10 +81,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

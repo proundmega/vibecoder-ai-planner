@@ -51,3 +51,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `c12c7704` | Backend 199 suites / 2776 tests; retention 24/24; env validation 23/23; lint 0 errors | Startup validation of the three tuning vars with their defaults; `start()` logs the effective interval, batch, cap and retention days once, including clamped values; explicit arguments and resolver fallbacks unchanged. |
 | 2026-12-03 | `4f12fe7e` | Backend 199 suites / 2777 tests; retention 25/25; env validation 23/23; lint 0 errors | Review nits: `.env.example` states malformed/negative values fail startup, per-key negative assertions, `check-templates` and the index/register edits listed in `03`, a sub-second interval logs as `0.5s`, and the review round is recorded. |
+| 2026-12-03 | `d51f98ce` | Jenkins PR-370/3 SUCCESS; backend 199/2777; retention 25/25; env 23/23; lint 0 | Merged as #370; closes fg-74 D1. |
