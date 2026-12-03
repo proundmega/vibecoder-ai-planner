@@ -13,6 +13,8 @@ Slices A→C are stacked (each later slice builds on the earlier one).
   pass-through, route JSDoc and the service/route unit tests.
 - **Slice B:** real-DB filter coverage, regenerated spec and generated client.
 - **Slice C:** card filter controls, paging reset and the initial-load Retry.
+- **Review follow-up:** delivery-page Retry for a failed first/filter
+  request and the stale 400 description.
 - **Slice D:** closeout.
 
 ## Lane accounting
@@ -22,6 +24,7 @@ Slices A→C are stacked (each later slice builds on the earlier one).
 | A | 6 (service, validator, controller, route, service test, route test) | 167 | ≤ 8 files / 400 lines |
 | B | 3 (integration test, generated spec, generated client) | 97 | ≤ 8 files / 400 lines |
 | C | 4 (client, card, card tests, client tests) | 328 | ≤ 8 files / 400 lines |
+| Follow-up | 5 (card, card tests, route JSDoc, generated spec, generated client) | 87 | ≤ 8 files / 400 lines |
 
 Planning documents are the only exemption. Slice B counts the regenerated
 artifacts because they change with the route.
@@ -91,6 +94,7 @@ cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests_
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: predicate order, parameterization, 400 ordering, paging reset. | — | — |
+| 1 | independent reviewer (post-merge) | Non-blocking: (1) a failed first delivery page or filter request had no Retry (the button needed rows or `hasMore`); (2) the 400 description still said “Invalid provider, limit or cursor”. | (1) the button renders on any `deliveriesError` and retries from the top when no rows are loaded; (2) the route/generated description now names the filters, both with tests/regeneration. | fixed in this PR |
 
 ## Results
 

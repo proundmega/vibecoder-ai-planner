@@ -640,4 +640,67 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(wrapper.find('[data-testid="webhook-error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-retry"]').exists()).toBe(false)
   })
+
+  it('offers Retry when the first delivery page fails', async () => {
+    api.listWebhookDeliveries
+      .mockRejectedValueOnce(new Error('deliveries unavailable'))
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [delivery()],
+        hasMore: false,
+      })
+
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-deliveries-error"]').text())
+      .toBe('deliveries unavailable')
+    const retry = wrapper.get('[data-testid="webhook-deliveries-more"]')
+    expect(retry.text()).toBe('Retry')
+
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(api.listWebhookDeliveries).toHaveBeenLastCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: null,
+      outcome: null,
+      event: null,
+      ticketId: null,
+    })
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="webhook-deliveries-error"]').exists()).toBe(false)
+  })
+
+  it('offers Retry when a filter request fails', async () => {
+    const wrapper = mountCard()
+    await flushPromises()
+
+    api.listWebhookDeliveries
+      .mockRejectedValueOnce(new Error('filter failed'))
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [delivery({ outcome: 'ignored' })],
+        hasMore: false,
+      })
+
+    await wrapper.get('[data-testid="webhook-filter-outcome"]').setValue('ignored')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-deliveries-error"]').text()).toBe('filter failed')
+    const retry = wrapper.get('[data-testid="webhook-deliveries-more"]')
+    expect(retry.text()).toBe('Retry')
+
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(api.listWebhookDeliveries).toHaveBeenLastCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: null,
+      outcome: 'ignored',
+      event: null,
+      ticketId: null,
+    })
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+  })
 })

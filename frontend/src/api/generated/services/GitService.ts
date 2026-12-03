@@ -296,7 +296,7 @@ export class GitService {
                 'ticketId': ticketId,
             },
             errors: {
-                400: `Invalid provider, limit or cursor, or webhooks unavailable`,
+                400: `Invalid provider, limit, cursor or filter, or webhooks unavailable`,
                 403: `Not the project owner or a super admin`,
                 404: `No active repository for the provider`,
             },

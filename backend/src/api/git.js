@@ -376,7 +376,7 @@ router.post(
  *                 success: { type: boolean }
  *                 data: { $ref: '#/components/schemas/GitWebhookDeliveryPage' }
  *       400:
- *         description: Invalid provider, limit or cursor, or webhooks unavailable
+ *         description: Invalid provider, limit, cursor or filter, or webhooks unavailable
  *       403:
  *         description: Not the project owner or a super admin
  *       404:
