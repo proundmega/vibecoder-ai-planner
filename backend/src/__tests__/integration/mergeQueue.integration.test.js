@@ -346,4 +346,32 @@ describe('MergeQueueService integration (fg-36c)', () => {
     const rows = await entryRows(fixture.ticketId);
     expect(rows[0].status).toBe('merged');
   });
+
+  it('drains a queued project on one worker tick', async () => {
+    const { service, merge } = serviceWith();
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+
+    const result = await service.processDue();
+
+    expect(result).toMatchObject({
+      projects: 1,
+      processed: 1,
+      merged: 1,
+      failed: 0,
+      errors: 0,
+    });
+    expect(merge.merge).toHaveBeenCalledTimes(1);
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows[0].status).toBe('merged');
+  });
+
+  it('reports no due projects for an empty queue', async () => {
+    const { service } = serviceWith();
+
+    await expect(service.processDue()).resolves.toMatchObject({
+      projects: 0,
+      processed: 0,
+      merged: 0,
+    });
+  });
 });

@@ -94,11 +94,15 @@ function mockPool({
   inserted = null,
   updated = null,
   staleRows = [],
+  queuedProjectRows = [],
   ticketPhase = 'human_approval',
 } = {}) {
   pool.query.mockImplementation(async (sql) => {
     if (sql.includes('WITH stale AS')) {
       return { rows: staleRows };
+    }
+    if (sql.includes('GROUP BY project_id')) {
+      return { rows: queuedProjectRows };
     }
     if (sql.includes('SELECT phase FROM tickets')) {
       return { rows: ticketPhase ? [{ phase: ticketPhase }] : [] };
@@ -265,6 +269,79 @@ describe('MergeQueueService (fg-36c)', () => {
         row: null,
         reason: 'empty',
       });
+    });
+  });
+
+  describe('processDue', () => {
+    it('drains due projects and isolates one project failure', async () => {
+      const service = fakeService();
+      service.dueProjects = jest.fn().mockResolvedValue([1, 2, 3]);
+      service.processNext = jest.fn()
+        .mockResolvedValueOnce({
+          processed: true,
+          merged: true,
+          entry: { id: 'e1' },
+        })
+        .mockResolvedValueOnce({
+          processed: true,
+          entry: { id: 'e2' },
+          error: new MergeError('blocked'),
+        })
+        .mockRejectedValueOnce(new Error('database unavailable'));
+
+      const result = await service.processDue();
+
+      expect(result).toMatchObject({
+        projects: 3,
+        processed: 2,
+        merged: 1,
+        failed: 1,
+        errors: 1,
+      });
+      expect(result.results[1]).toMatchObject({
+        projectId: 2,
+        error: 'blocked',
+      });
+      expect(result.results[2]).toMatchObject({
+        projectId: 3,
+        reason: 'error',
+        error: 'database unavailable',
+      });
+    });
+
+    it('skips a busy or empty project without counting an attempt', async () => {
+      const service = fakeService();
+      service.dueProjects = jest.fn().mockResolvedValue([1]);
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: false,
+        reason: 'busy',
+      });
+
+      const result = await service.processDue();
+
+      expect(result).toMatchObject({
+        projects: 1,
+        processed: 0,
+        merged: 0,
+        failed: 0,
+      });
+      expect(result.results[0]).toMatchObject({
+        projectId: 1,
+        reason: 'busy',
+      });
+    });
+
+    it('bounds and orders due projects by the oldest queued row', async () => {
+      const service = fakeService();
+      mockPool({
+        queuedProjectRows: [{ project_id: 3 }, { project_id: 1 }],
+      });
+
+      await expect(service.dueProjects({ limit: 99 }))
+        .resolves.toEqual([3, 1]);
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('GROUP BY project_id'),
+        [20]);
     });
   });
 

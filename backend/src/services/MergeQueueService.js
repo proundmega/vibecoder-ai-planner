@@ -36,6 +36,8 @@ const RETRYABLE_STATES = new Set(['unknown']);
 const METHODS = new Set(['squash', 'merge', 'rebase']);
 const DEFAULT_LEASE_SECONDS = 15 * 60;
 const MAX_PRIORITY = 1000;
+const DEFAULT_WORKER_PROJECTS = 5;
+const MAX_WORKER_PROJECTS = 20;
 
 function sameSha(left, right) {
   if (left == null || right == null) return false;
@@ -680,6 +682,81 @@ class MergeQueueService {
       entry: current,
       queued: current.status === 'queued' || current.status === 'merging',
     };
+  }
+
+  /**
+   * fg-70 (fg-36 D14): pick the projects with a queued entry, oldest first.
+   * The worker is deliberately project-scoped so one busy/large project cannot
+   * starve the rest in a single tick.
+   */
+  async dueProjects({ limit = DEFAULT_WORKER_PROJECTS } = {}) {
+    const capped = Math.max(
+      1,
+      Math.min(
+        MAX_WORKER_PROJECTS,
+        Math.floor(Number(limit)) || DEFAULT_WORKER_PROJECTS
+      )
+    );
+    const { rows } = await this.db.pool.query(
+      `SELECT project_id, MIN(enqueued_at) AS due_at
+         FROM merge_queue
+        WHERE status = 'queued'
+        GROUP BY project_id
+        ORDER BY due_at ASC
+        LIMIT $1`,
+      [capped]
+    );
+    return rows.map(row => Number(row.project_id));
+  }
+
+  /**
+   * fg-70: one opt-in worker pass. Each due project goes through the normal
+   * `processNext` path (stale reconciliation, approval, checks, provider merge,
+   * audit, ticket transition); an exception in one project does not stop the
+   * others.
+   */
+  async processDue({ limit = DEFAULT_WORKER_PROJECTS } = {}) {
+    const projects = await this.dueProjects({ limit });
+    const summary = {
+      projects: projects.length,
+      processed: 0,
+      merged: 0,
+      failed: 0,
+      errors: 0,
+      results: [],
+    };
+    for (const projectId of projects) {
+      try {
+        const result = await this.processNext(projectId);
+        if (result.processed) summary.processed += 1;
+        if (result.merged) summary.merged += 1;
+        if (result.error) summary.failed += 1;
+        summary.results.push({
+          projectId,
+          processed: result.processed === true,
+          merged: result.merged === true,
+          reason: result.reason || null,
+          entryId: result.entry ? result.entry.id : null,
+          error: result.error ? result.error.message : null,
+        });
+      } catch (error) {
+        summary.errors += 1;
+        summary.results.push({
+          projectId,
+          processed: false,
+          merged: false,
+          reason: 'error',
+          entryId: null,
+          error: error.message,
+        });
+        logger.error(
+          'Merge queue worker failed for project {}: {}',
+          projectId,
+          error.message
+        );
+      }
+    }
+    return summary;
   }
 
   errorFor(entry) {
