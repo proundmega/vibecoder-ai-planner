@@ -223,7 +223,11 @@ class GitWebhookService {
    * fg-65: owner-facing delivery audit. Reads the newest rows for the active
    * repository of one provider; the payload hash and body are never selected.
    */
-  async listDeliveries(projectId, providerParam, { limit = 20, before = null } = {}) {
+  async listDeliveries(
+    projectId,
+    providerParam,
+    { limit = 20, before = null, outcome = null, event = null, ticketId = null } = {}
+  ) {
     const providerId = gitProviders.normalizeProviderId(providerParam);
     const capabilities = gitProviders.getCapabilities(providerId);
     if (!capabilities.supportsWebhooks) {
@@ -248,6 +252,20 @@ class GitWebhookService {
 
     const params = [projectId, repoRow.id];
     let where = 'project_id = $1 AND repo_id = $2';
+    // fg-70: additive filters, always bind parameters and always scoped by
+    // project/repo above. An unknown outcome is rejected by Joi, not here.
+    if (outcome !== null && outcome !== undefined && outcome !== '') {
+      params.push(outcome);
+      where += ` AND outcome = $${params.length}`;
+    }
+    if (event !== null && event !== undefined && event !== '') {
+      params.push(event);
+      where += ` AND event = $${params.length}`;
+    }
+    if (ticketId !== null && ticketId !== undefined && ticketId !== '') {
+      params.push(String(ticketId));
+      where += ` AND ticket_id = $${params.length}::bigint`;
+    }
     if (cursor !== null) {
       params.push(cursor);
       where += ` AND id < $${params.length}::bigint`;
