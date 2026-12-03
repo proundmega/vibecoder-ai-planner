@@ -4,6 +4,7 @@
 
 Status: planned | in progress | in review | done
 Risk: low | medium | high
+Template: light | full
 
 ## Why
 
@@ -51,6 +52,14 @@ Every requirement gets at least one row. Name tests with the requirement ID.
 | D1 | <deliberate omission> | <owner or ticket> | open |
 
 States: `open`, `scheduled`, `done`, `dropped`.
+
+## Waivers
+
+| Req | Reason | Expiry | Approver |
+|---|---|---|---|
+| | | | |
+
+If none: *None.*
 
 ## Decisions
 

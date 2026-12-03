@@ -420,6 +420,8 @@ Each suite uses the **light** `00_ARCHITECT_CHECKLIST.md` + `03_ARCHITECT_IMPLEM
 
 The review policy defines the target formal gates before merge: deterministic check → **pre-implementation risk review** (assumptions, failure modes, security considerations, change impact) → independent review → fixer → **requirement traceability** (requirement → code → test → verification evidence) → human approval. The risk review is owned by `fg-45`; traceability is owned by `fg-51`. Layers 2 and 6 are policy targets until those tickets land; until then they are applied manually.
 
+Portable `SKILL.md` versions of the same plan → code → review loop live in `skills/`; they are dependency-free and intended for distribution.
+
 ## Migration System
 
 Migrations are SQL files in `backend/src/migrations/`, applied by `src/migrations/apply.js` in **array order** (not numeric). 59 SQL files are registered plus one data migration (`migrate_provider_api_keys.js`). Applied files are recorded in the `schema_migrations` ledger, so a re-run executes only files that are not recorded and each SQL file is recorded in the same transaction as its statements. A ledger-less post-cut database is baselined only through 059, so newer additive migrations (060+) still run. Notable ordering:

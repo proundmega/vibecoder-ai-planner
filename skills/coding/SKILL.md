@@ -14,7 +14,8 @@ Do not start if:
 
 - the plan has no testable requirements or verification matrix;
 - a high-risk area is unplanned (API or database contract, auth, migration,
-  secrets, concurrency, security, CI or infrastructure);
+  agent or automation boundary, secrets, concurrency, security, CI or
+  infrastructure);
 - a blocking decision is unanswered;
 - the plan conflicts with the code.
 
@@ -87,8 +88,8 @@ Escalation is cheaper than guessing. Record the question and the options.
 - [ ] Deferred work is in the register; no hidden gaps.
 - [ ] The diff contains no unrelated changes.
 
-A missing or partial requirement needs an explicit, scoped waiver with a reason
-and expiry; otherwise the work is not done.
+A missing or partial requirement needs an explicit, scoped waiver with a
+reason, expiry and human approver; otherwise the work is not done.
 
 ## 7. Handoff to review
 

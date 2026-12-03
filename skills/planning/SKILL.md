@@ -36,6 +36,8 @@ Every plan, light or full, needs:
   downstream work.
 - **Verification** — at least one test or command per requirement.
 - **Deferred work** — deliberate omissions and follow-ups in one register.
+- **Waivers** — any missing or partial requirement with a reason, expiry and
+  human approver.
 - **Decisions** — anything that blocks implementation, with options and a
   recommendation.
 - **Gates** — what must be true before code starts and before the work is done.
@@ -62,6 +64,10 @@ per-file change list. Add exact test cases when they remove ambiguity.
 Assumptions table: assumption, impact if wrong, validation or evidence.
 
 Change impact table: area, impact, evidence or owner.
+
+If the change alters a shared contract (identity, schema, roles, deployment
+shape or provider config), list the affected plans and update them or add a
+relationship note.
 
 If there are none, write “None — <reason>”; do not leave blanks. An assumption
 that cannot be validated becomes an accepted risk in the deferred register, not

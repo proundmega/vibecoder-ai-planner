@@ -27,8 +27,9 @@ If the plan or evidence is missing, that is a finding, not a reason to guess.
    scope; no requirement silently dropped.
 2. **Correctness** — logic, edge cases, error paths, concurrency, idempotency
    and data integrity.
-3. **Tests** — regression test for the bug, negative and error cases,
-   meaningful assertions, deterministic behavior, requirement IDs.
+3. **Tests** — regression test for the bug (it should fail without the fix),
+   negative and error cases, meaningful assertions, deterministic behavior,
+   requirement IDs.
 4. **Security** — authentication, authorization, tenant or project scoping,
    input validation, secrets, injection and data exposure in logs or errors.
 5. **Data and contracts** — migration rollback and backfill, API compatibility,
