@@ -566,3 +566,93 @@ describe('fg-63 webhook receiver transport', () => {
     expect(GitWebhookService.parseEnabled('nonsense', 'development')).toBe(false);
   });
 });
+
+describe('fg-78 expired webhook secret cleanup', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('FR1: clears only expired previous secrets and returns the count', async () => {
+    pool.query.mockResolvedValue({ rowCount: 2 });
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    const cleared = await GitProjectService.cleanupExpiredWebhookSecrets({ now });
+
+    expect(cleared).toBe(2);
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain('webhook_previous_secret_expires_at <= $1');
+    expect(sql).toContain('SET webhook_previous_secret_encrypted = NULL');
+    expect(sql).not.toContain('SET webhook_secret_encrypted');
+    expect(params).toEqual([now]);
+  });
+
+  it('FR1: returns 0 when no previous secret is expired', async () => {
+    pool.query.mockResolvedValue({ rowCount: 0 });
+
+    await expect(GitProjectService.cleanupExpiredWebhookSecrets()).resolves.toBe(0);
+  });
+
+  it('FR1: rejects an invalid clock', async () => {
+    await expect(
+      GitProjectService.cleanupExpiredWebhookSecrets({ now: new Date('nope') })
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('FR2: runs at start, logs only non-zero clears, schedules and stops', async () => {
+    jest.useFakeTimers();
+    const cleanup = jest.fn().mockResolvedValueOnce(2).mockResolvedValue(0);
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = GitProjectService.startWebhookSecretCleanup({
+      intervalMs: 1000,
+      service: { cleanupExpiredWebhookSecrets: cleanup },
+      log,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(log.info).toHaveBeenCalledWith('Cleared 2 expired webhook previous secret(s).');
+
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(log.info).toHaveBeenCalledTimes(1);
+
+    stop();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(3000);
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  it('NFR1: a failed cleanup is logged without stopping the schedule', async () => {
+    jest.useFakeTimers();
+    const cleanup = jest.fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(0);
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = GitProjectService.startWebhookSecretCleanup({
+      intervalMs: 1000,
+      service: { cleanupExpiredWebhookSecrets: cleanup },
+      log,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(log.error).toHaveBeenCalledWith('Webhook secret cleanup failed:', 'boom');
+
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    stop();
+  });
+});
