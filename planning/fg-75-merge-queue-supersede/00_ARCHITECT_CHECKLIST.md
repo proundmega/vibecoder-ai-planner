@@ -1,7 +1,7 @@
 ---
 id: "fg-75"
 title: "Supersede a Queued Merge on a Newer Head"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 372
 branch: "feat/fg-75-merge-queue-supersede"
 depends_on: ["fg-36", "fg-73"]
 ---
@@ -63,7 +63,7 @@ while never touching a merge already in progress (`fg-73` D2).
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#372) | ☐ |
 | Implementation completed | `85b47ac4` | ☑ |
 | Verification results | `03` Results (backend 2775; real PG 291, 1 skipped; frontend 681) | ☑ |
 
