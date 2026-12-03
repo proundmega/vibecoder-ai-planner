@@ -28,6 +28,7 @@ const optionalEnvVars = {
   LOG_AGGREGATION_SOURCE: { type: 'string', default: 'vibecode-api' },
   GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300 },
   GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: { type: 'int', default: 90 },
+  GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400 },
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);

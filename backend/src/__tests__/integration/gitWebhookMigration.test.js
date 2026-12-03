@@ -15,13 +15,19 @@ const RETENTION = path.join(
 const RETENTION_ROLLBACK = path.join(
   __dirname, '../../migrations/074_git_webhook_delivery_retention_rollback.sql'
 );
+const ROTATION_GRACE = path.join(
+  __dirname, '../../migrations/075_git_webhook_rotation_grace.sql'
+);
+const ROTATION_GRACE_ROLLBACK = path.join(
+  __dirname, '../../migrations/075_git_webhook_rotation_grace_rollback.sql'
+);
 
 function clientPool(client) {
   return { query: (...args) => client.query(...args) };
 }
 
 describe('Migration 069 git webhooks (real DB)', () => {
-  test('registers 069 after 068, 071 after 069 and 074 after 073', () => {
+  test('registers 069 after 068, 071 after 069, 074 after 073 and 075 after 074', () => {
     const names = SQL_FILES.map(file => path.basename(file));
     expect(names.indexOf('069_git_webhooks.sql')).toBeGreaterThan(
       names.indexOf('067_repo_profile_events.sql')
@@ -32,6 +38,37 @@ describe('Migration 069 git webhooks (real DB)', () => {
     expect(names.indexOf('074_git_webhook_delivery_retention.sql')).toBeGreaterThan(
       names.indexOf('073_merge_revert.sql')
     );
+    expect(names.indexOf('075_git_webhook_rotation_grace.sql')).toBeGreaterThan(
+      names.indexOf('074_git_webhook_delivery_retention.sql')
+    );
+  });
+
+  test('adds and rolls back the rotation grace columns', async () => {
+    await global.withTransaction(async (client) => {
+      const db = clientPool(client);
+      await runMigrationFile(ROTATION_GRACE, db);
+
+      const columns = await client.query(
+        `SELECT column_name
+           FROM information_schema.columns
+          WHERE table_name = 'project_repos'
+            AND column_name LIKE 'webhook_previous_secret%'
+          ORDER BY column_name`
+      );
+      expect(columns.rows.map(row => row.column_name)).toEqual([
+        'webhook_previous_secret_encrypted',
+        'webhook_previous_secret_expires_at',
+      ]);
+
+      await runMigrationFile(ROTATION_GRACE_ROLLBACK, db);
+      const after = await client.query(
+        `SELECT column_name
+           FROM information_schema.columns
+          WHERE table_name = 'project_repos'
+            AND column_name LIKE 'webhook_previous_secret%'`
+      );
+      expect(after.rows).toEqual([]);
+    });
   });
 
   test('adds and rolls back the delivery retention index', async () => {

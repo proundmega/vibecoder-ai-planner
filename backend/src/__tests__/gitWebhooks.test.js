@@ -22,6 +22,7 @@ const GitProjectService = require('../services/GitProjectService');
 const { pool } = require('../db');
 const { encrypt } = require('../utils/crypto');
 const Project = require('../models/project');
+const logger = require('../utils/logger');
 
 describe('fg-63 webhook secret service', () => {
   beforeEach(() => {
@@ -32,6 +33,7 @@ describe('fg-63 webhook secret service', () => {
 
   afterEach(() => {
     delete process.env.GIT_WEBHOOK_BASE_URL;
+    delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
   });
 
   it('FR1: stores an encrypted 64-character secret and returns the URL once', async () => {
@@ -49,8 +51,53 @@ describe('fg-63 webhook secret service', () => {
       .toBe('https://api.example.com/api/v1/git/webhooks/1/forgejo');
     expect(encrypt).toHaveBeenCalledWith(result.secret);
     const [sql, params] = pool.query.mock.calls[0];
-    expect(sql).toContain('webhook_secret_encrypted');
-    expect(params).toEqual([1, 'forgejo', `enc:${result.secret}`]);
+    expect(sql).toContain('webhook_previous_secret_encrypted');
+    expect(sql).toContain('webhook_previous_secret_expires_at');
+    expect(params.slice(0, 4)).toEqual([1, 'forgejo', `enc:${result.secret}`, 86400]);
+    expect(params[4]).toBeInstanceOf(Date);
+    const expectedExpiry = Date.now() + 86400 * 1000;
+    expect(params[4].getTime()).toBeGreaterThanOrEqual(expectedExpiry - 2000);
+    expect(params[4].getTime()).toBeLessThanOrEqual(expectedExpiry + 2000);
+    expect(result).not.toHaveProperty('previousSecret');
+    expect(result).not.toHaveProperty('previousSecretExpiresAt');
+  });
+
+  it('FR1: rotation can disable the grace window with 0', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    pool.query.mockResolvedValue({
+      rows: [{ provider: 'forgejo', webhook_secret_created_at: new Date() }],
+    });
+
+    await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [, params] = pool.query.mock.calls[0];
+    expect(params[3]).toBe(0);
+    expect(params[4]).toBeNull();
+    delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
+  });
+
+  it('FR1: treats an empty grace env as the 86400 default', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '';
+    pool.query.mockResolvedValue({
+      rows: [{ provider: 'forgejo', webhook_secret_created_at: new Date() }],
+    });
+
+    await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [, params] = pool.query.mock.calls[0];
+    expect(params[3]).toBe(86400);
+  });
+
+  it('FR1: clamps an oversized grace window to 30 days', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '99999999999';
+    pool.query.mockResolvedValue({
+      rows: [{ provider: 'forgejo', webhook_secret_created_at: new Date() }],
+    });
+
+    await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [, params] = pool.query.mock.calls[0];
+    expect(params[3]).toBe(30 * 24 * 60 * 60);
   });
 
   it('FR1: reports configured without returning the secret', async () => {
@@ -151,7 +198,9 @@ const GitWebhookService = require('../services/GitWebhookService');
 const { decrypt } = require('../utils/crypto');
 
 const SECRET = 'super-secret';
-const sign = body => crypto.createHmac('sha256', SECRET).update(body).digest('hex');
+const PREVIOUS_SECRET = 'previous-secret';
+const sign = body => signWith(SECRET, body);
+const signWith = (secret, body) => crypto.createHmac('sha256', secret).update(body).digest('hex');
 
 function repoRow(overrides = {}) {
   return {
@@ -162,6 +211,8 @@ function repoRow(overrides = {}) {
     provider_base_url: 'https://git.example.test',
     auth_mode: 'pat',
     webhook_secret_encrypted: 'enc:super-secret',
+    webhook_previous_secret_encrypted: null,
+    webhook_previous_secret_expires_at: null,
     ...overrides,
   };
 }
@@ -184,10 +235,14 @@ function bodyFor(overrides = {}) {
 }
 
 function headersFor(body, event = 'pull_request') {
+  return headersForSecret(SECRET, body, event, 'delivery-1');
+}
+
+function headersForSecret(secret, body, event = 'pull_request', delivery = 'delivery-1') {
   return {
     'x-forgejo-event': event,
-    'x-forgejo-delivery': 'delivery-1',
-    'x-forgejo-signature': sign(body),
+    'x-forgejo-delivery': delivery,
+    'x-forgejo-signature': signWith(secret, body),
   };
 }
 
@@ -245,6 +300,7 @@ describe('fg-63 webhook receiver transport', () => {
 
   afterEach(() => {
     delete process.env.GIT_WEBHOOKS_ENABLED;
+    delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
   });
 
   it('FR2/FR8: verifies and audits a normalized delivery without applying it', async () => {
@@ -328,6 +384,109 @@ describe('fg-63 webhook receiver transport', () => {
       .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
     expect(calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
       .toBe(false);
+  });
+
+  it('FR2: accepts the previous secret during the rotation grace', async () => {
+    const body = bodyFor();
+    const { deliveries } = mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60_000),
+      }),
+    });
+    const headers = headersForSecret(PREVIOUS_SECRET, body, 'pull_request', 'delivery-old');
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headers, body);
+
+    expect(result).toMatchObject({
+      outcome: 'ignored',
+      reason: 'ticket_binding_pending',
+    });
+    expect(deliveries.get('delivery-old')).toMatchObject({ outcome: 'ignored' });
+    expect(JSON.stringify(result)).not.toContain(PREVIOUS_SECRET);
+    const logged = JSON.stringify([
+      logger.info.mock.calls, logger.warn.mock.calls, logger.error.mock.calls,
+    ]);
+    expect(logged).not.toContain(PREVIOUS_SECRET);
+    expect(logged).not.toContain(SECRET);
+  });
+
+  it('FR2/NFR2: rejects the previous secret after the grace expires', async () => {
+    const body = bodyFor();
+    const { calls } = mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: new Date(Date.now() - 1_000),
+      }),
+    });
+    const headers = headersForSecret(PREVIOUS_SECRET, body, 'pull_request', 'delivery-expired');
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headers, body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
+  });
+
+  it('FR1: grace 0 revokes a stored previous secret immediately', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    const body = bodyFor();
+    const { calls } = mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60_000),
+      }),
+    });
+    const headers = headersForSecret(PREVIOUS_SECRET, body, 'pull_request', 'delivery-kill');
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headers, body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(calls.some(call => call.sql.includes('INSERT INTO git_webhook_deliveries')))
+      .toBe(false);
+  });
+
+  it('FR1: grace 0 keeps the current secret authoritative', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    const body = bodyFor();
+    const { deliveries } = mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60_000),
+      }),
+    });
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({ outcome: 'ignored' });
+    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'ignored' });
+  });
+
+  it('FR2: rejects the previous secret when no grace expiry is set', async () => {
+    const body = bodyFor();
+    mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: null,
+      }),
+    });
+    const headers = headersForSecret(PREVIOUS_SECRET, body, 'pull_request', 'delivery-no-grace');
+
+    await expect(GitWebhookService.receive('1', 'forgejo', headers, body))
+      .rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+  });
+
+  it('FR2: keeps the current secret authoritative while a previous secret is valid', async () => {
+    const body = bodyFor();
+    const { deliveries } = mockDb({
+      repo: repoRow({
+        webhook_previous_secret_encrypted: `enc:${PREVIOUS_SECRET}`,
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60_000),
+      }),
+    });
+
+    const result = await GitWebhookService.receive('1', 'forgejo', headersFor(body), body);
+
+    expect(result).toMatchObject({ outcome: 'ignored' });
+    expect(deliveries.get('delivery-1')).toMatchObject({ outcome: 'ignored' });
   });
 
   it('NFR3: the B2a invalid-JSON path wraps a delivery-update failure as 500', async () => {
