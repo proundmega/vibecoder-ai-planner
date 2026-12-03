@@ -45,8 +45,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Implementation merged | `ce9eeda3` (this PR) | ☑ |
+| Verification results | `03` Results (backend 2807; real PG 296, 1 skipped; migration rollback 5; lint 0 errors) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
