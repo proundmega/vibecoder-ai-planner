@@ -61,7 +61,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
 | fg-73 | `DONE/fg-73-merge-queue-worker` | Merged (#354) | Opt-in merge-queue worker: drain up to 5 queued projects per tick through the normal gate; off by default; renumbered from fg-70 | fg-36 |
 | fg-77 | `DONE/fg-77-merge-queue-supersede` | Merged (#372) | Supersede a still-queued merge only for a newer approved head, in one transaction; never cancel an in-flight merge; return the replaced row | fg-36, fg-73 |
-| fg-82 | `fg-82-merge-queue-retry` | In progress | Bounded retry/backoff for retryable merge failures: attempt cap, `next_attempt_at`, due filters; non-retryable stays terminal | fg-36, fg-73 |
+| fg-82 | `fg-82-merge-queue-retry` | In review (#385) | Bounded retry/backoff for retryable merge failures: attempt cap, `next_attempt_at`, due filters; non-retryable stays terminal | fg-36, fg-73 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

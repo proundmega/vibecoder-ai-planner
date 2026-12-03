@@ -1,7 +1,7 @@
 ---
 id: "fg-82"
 title: "Bounded Retry and Backoff for the Merge Queue"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: full
 risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 385
 branch: "feat/fg-82-merge-queue-retry"
 depends_on: ["fg-36", "fg-73"]
 ---
@@ -44,7 +44,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#385) | ☐ |
 | Implementation merged | `ce9eeda3` (this PR) | ☑ |
 | Verification results | `03` Results (backend 2807; real PG 296, 1 skipped; migration rollback 5; lint 0 errors) | ☑ |
 
