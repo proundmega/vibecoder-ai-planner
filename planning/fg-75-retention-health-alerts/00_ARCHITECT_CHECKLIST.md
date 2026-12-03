@@ -1,7 +1,7 @@
 ---
 id: "fg-75"
 title: "Webhook Retention Health Alerts"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 371
 branch: "feat/fg-75-retention-health-alerts"
 depends_on: ["fg-66", "fg-74"]
 ---
@@ -62,9 +62,9 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #PR (with the implementation) | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Plan merged | #371 (with the implementation) | ☑ |
+| Implementation completed | `ac6895e3` (#371, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2779; retention 28; wiring 7) | ☑ |
 
 ## Deferred register (canonical)
 
