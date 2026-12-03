@@ -69,7 +69,7 @@ ticket reads all three from env vars with the existing defaults and bounds.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Validate the env values at startup and log the effective cadence | self | Observability | fg-75 | in review (fg-75 #370) |
+| D1 | Validate the env values at startup and log the effective cadence | self | Observability | fg-75 | done (fg-75 #370) |
 | D2 | Per-project retention overrides | fg-66 D1 | Operations | follow-up | open |
 
 ## Decisions needed from the user
