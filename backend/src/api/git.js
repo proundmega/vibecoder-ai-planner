@@ -894,8 +894,10 @@ router.get(
  *       head and is re-checked before the provider call. `method` overrides
  *       the project `merge_method` (`squash` by default). One merge runs per
  *       project at a time; if another entry is active the request returns
- *       `202` with the queued entry. The merge is audited and the ticket moves
- *       to `done`.
+ *       `202` with the queued entry. When a newer approved head replaces a
+ *       still-queued entry, the replaced row is returned in `superseded`; an
+ *       unapproved head never cancels a valid queued merge. The merge is
+ *       audited and the ticket moves to `done`.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -941,6 +943,7 @@ router.get(
  *                     warning: { type: string, nullable: true }
  *                     queueEntry: { type: object, description: The merge queue row }
  *                     verification: { type: object, nullable: true, description: Post-merge verification row when started }
+ *                     superseded: { type: object, nullable: true, description: The cancelled queue row when a newer approved head replaced it }
  *       202:
  *         description: Queued behind the project's active merge
  *         content:
@@ -954,6 +957,7 @@ router.get(
  *                   properties:
  *                     queued: { type: boolean }
  *                     entry: { type: object, description: The queued merge row }
+ *                     superseded: { type: object, nullable: true, description: The cancelled queue row when a newer approved head replaced it }
  *       400:
  *         description: The ticket has no review request or the body is invalid
  *       403:

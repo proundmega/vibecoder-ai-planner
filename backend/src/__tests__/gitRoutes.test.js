@@ -572,6 +572,11 @@ describe('Generic Git routes', () => {
         ticketPhase: 'done',
       },
       verification: { id: 'v1', status: 'passed' },
+      superseded: {
+        id: 'queue-0',
+        status: 'cancelled',
+        errorCode: 'QUEUE_SUPERSEDED',
+      },
     });
 
     const res = await auth(request(app)
@@ -588,6 +593,11 @@ describe('Generic Git routes', () => {
       ticketPhase: 'done',
       queueEntry: { id: 'queue-1', status: 'merged' },
       verification: { id: 'v1', status: 'passed' },
+      superseded: {
+        id: 'queue-0',
+        status: 'cancelled',
+        errorCode: 'QUEUE_SUPERSEDED',
+      },
     });
     expect(MergeQueueService.request).toHaveBeenCalledWith(1, '42', {
       method: 'squash',
@@ -602,6 +612,11 @@ describe('Generic Git routes', () => {
     MergeQueueService.request.mockResolvedValue({
       queued: true,
       entry: { id: 'queue-1', status: 'queued' },
+      superseded: {
+        id: 'queue-0',
+        status: 'cancelled',
+        errorCode: 'QUEUE_SUPERSEDED',
+      },
     });
 
     const res = await auth(request(app)
@@ -612,6 +627,29 @@ describe('Generic Git routes', () => {
     expect(res.body.data).toEqual({
       queued: true,
       entry: { id: 'queue-1', status: 'queued' },
+      superseded: {
+        id: 'queue-0',
+        status: 'cancelled',
+        errorCode: 'QUEUE_SUPERSEDED',
+      },
+    });
+  });
+
+  it('returns superseded: null when no queued entry was replaced', async () => {
+    MergeQueueService.request.mockResolvedValue({
+      queued: true,
+      entry: { id: 'queue-1', status: 'queued' },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({}));
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body.data).toEqual({
+      queued: true,
+      entry: { id: 'queue-1', status: 'queued' },
+      superseded: null,
     });
   });
 

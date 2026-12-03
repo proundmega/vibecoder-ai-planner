@@ -1,5 +1,5 @@
 const { MergeQueueService } = require('../../services/MergeQueueService');
-const { ConflictError } = require('../../errors/HttpError');
+const { ConflictError, MergeQueueBusyError } = require('../../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -81,6 +81,29 @@ function serviceWith({
     merge,
     verification,
   };
+}
+
+async function approve(ticketId, headSha, actorId, fromPhase = 'review') {
+  await global.db.query(
+    `UPDATE tickets SET phase = 'human_approval', reviewed_sha = $2
+      WHERE id = $1`,
+    [ticketId, headSha]
+  );
+  await global.db.query(
+    `INSERT INTO ticket_phases
+       (ticket_id, from_phase, to_phase, actor_type, actor_id)
+     VALUES ($1, $2, 'human_approval', 'human', $3)`,
+    [ticketId, fromPhase, String(actorId)]
+  );
+}
+
+async function phaseRows(ticketId) {
+  const { rows } = await global.db.query(
+    `SELECT to_phase, actor_id FROM ticket_phases
+      WHERE ticket_id = $1 ORDER BY created_at, id`,
+    [ticketId]
+  );
+  return rows;
 }
 
 async function entryRows(ticketId) {
@@ -203,6 +226,116 @@ describe('MergeQueueService integration (fg-36c)', () => {
        VALUES ($1, $2, 7, 'github', $3, 'squash')`,
       [fixture.projectId, fixture.ticketId, OTHER]
     )).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('FR1 supersedes a still-queued entry when a newer head is approved', async () => {
+    const { service, merge } = serviceWith({
+      reviews: [
+        review({ headSha: HEAD }),
+        review({ headSha: OTHER }),
+        review({ headSha: OTHER }),
+      ],
+    });
+    const first = await service.enqueue(fixture.projectId, fixture.ticketId, {
+      actorId: fixture.userId,
+    });
+    await approve(fixture.ticketId, HEAD, fixture.userId);
+    await approve(fixture.ticketId, OTHER, fixture.userId, 'human_approval');
+    const second = await service.enqueue(fixture.projectId, fixture.ticketId, {
+      actorId: fixture.userId,
+    });
+
+    expect(first).toMatchObject({ created: true, superseded: null });
+    expect(second.created).toBe(true);
+    expect(second.entry).toMatchObject({ status: 'queued', headSha: OTHER });
+    expect(second.superseded).toMatchObject({
+      headSha: HEAD,
+      status: 'cancelled',
+      errorCode: 'QUEUE_SUPERSEDED',
+      actorId: String(fixture.userId),
+    });
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(2);
+    expect(rows.find(row => row.head_sha === HEAD)).toMatchObject({
+      status: 'cancelled',
+      error_code: 'QUEUE_SUPERSEDED',
+    });
+    expect(rows.find(row => row.head_sha === OTHER)).toMatchObject({
+      status: 'queued',
+    });
+    expect(await phaseRows(fixture.ticketId)).toHaveLength(2);
+
+    // The replacement still runs the normal gate, pinned to the new head.
+    const processed = await service.processNext(fixture.projectId);
+    expect(processed).toMatchObject({ processed: true, merged: true });
+    expect(merge.merge).toHaveBeenCalledWith(
+      fixture.projectId,
+      Number(fixture.ticketId),
+      expect.objectContaining({ expectedHeadSha: OTHER, method: 'squash' })
+    );
+  });
+
+  it('FR1 leaves the queued entry when the request is not in human_approval', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+
+    // The concrete regression: a direct POST /review/merge for an unapproved
+    // new head used to cancel the valid queued entry before the gate ran.
+    await expect(service.request(fixture.projectId, fixture.ticketId))
+      .rejects.toBeInstanceOf(ConflictError);
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'queued' });
+  });
+
+  it('FR1 leaves the queued entry when the new head is not approved', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+    await approve(fixture.ticketId, HEAD, fixture.userId);
+
+    await expect(service.enqueue(fixture.projectId, fixture.ticketId))
+      .rejects.toBeInstanceOf(ConflictError);
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'queued' });
+  });
+
+  it('NFR1 rolls back the cancel when the new row cannot be inserted', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+    await approve(fixture.ticketId, OTHER, fixture.userId);
+
+    await expect(service.enqueue(fixture.projectId, fixture.ticketId, {
+      actorId: 987654321,
+    })).rejects.toMatchObject({ code: '23503' });
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'queued' });
+  });
+
+  it('FR2 never supersedes a merge already in progress', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+    await service.claimNext(fixture.projectId);
+
+    await expect(service.enqueue(fixture.projectId, fixture.ticketId))
+      .rejects.toBeInstanceOf(MergeQueueBusyError);
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'merging' });
   });
 
   it('allows only one merging row per project and reclaims it after the lease', async () => {
