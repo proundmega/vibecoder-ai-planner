@@ -17,7 +17,7 @@
 | `docker-compose.yml`, `.env.example`, `README.md` | MODIFY | Forward (default `3`) and document the var. |
 | `planning/check-planning.js` | MODIFY | Reject duplicate suite ids across active and DONE/archived suites. |
 | `planning/fg-76-retention-health-alerts/*` | CREATE | This suite. |
-Lane: **8 code/config files / ~370 changed lines**; planning docs exempt.
+Lane: **8 code/config files / 379 changed lines**; planning docs exempt.
 
 ## Verification matrix (canonical)
 

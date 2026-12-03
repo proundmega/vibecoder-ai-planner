@@ -512,6 +512,24 @@ describe('fg-76 retention health alerts', () => {
     await Promise.resolve();
     await Promise.resolve();
   };
+  const messages = (log) => log.error.mock.calls.map(([message]) => String(message));
+  const alerts = (log, reason) => messages(log)
+    .filter((message) => message.includes(`alert (${reason})`));
+
+  function startLoop(purgeExpired, { threshold = 2, intervalMs = 60 * 1000 } = {}) {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+    const options = {
+      intervalMs,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+    };
+    if (threshold !== null) options.failureAlertThreshold = threshold;
+    const stop = ServiceModule.start(options);
+    return { log, recordHealth, stop };
+  }
 
   afterEach(() => {
     delete process.env[KEY];
@@ -531,28 +549,15 @@ describe('fg-76 retention health alerts', () => {
   });
 
   it('FR1: alerts once when the failure streak reaches the threshold', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
     const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
-
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 2,
-    });
+    const { log, recordHealth, stop } = startLoop(purgeExpired);
 
     await flush();
     expect(recordHealth).toHaveBeenLastCalledWith({
       consecutiveFailures: 1,
       reasons: [],
     });
-    const alertLogs = () => log.error.mock.calls
-      .map(([message]) => String(message))
-      .filter((message) => message.includes('alert ('));
-    expect(alertLogs()).toHaveLength(0);
+    expect(alerts(log, 'failures')).toHaveLength(0);
 
     jest.advanceTimersByTime(60 * 1000);
     await flush();
@@ -560,31 +565,20 @@ describe('fg-76 retention health alerts', () => {
       consecutiveFailures: 2,
       reasons: ['failures'],
     });
-    expect(alertLogs()).toHaveLength(1);
-    expect(alertLogs()[0]).toContain('failures');
-    expect(alertLogs()[0]).toContain('2 consecutive pass(es) failed');
+    expect(alerts(log, 'failures')).toHaveLength(1);
+    expect(alerts(log, 'failures')[0]).toContain('2 consecutive pass(es) failed');
 
     jest.advanceTimersByTime(60 * 1000);
     await flush();
-    expect(alertLogs().filter((message) => message.includes('failures'))).toHaveLength(1);
+    expect(alerts(log, 'failures')).toHaveLength(1);
     stop();
   });
 
   it('FR2: alerts stale when no pass succeeds for two intervals', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
     const purgeExpired = jest.fn()
       .mockResolvedValueOnce({})
       .mockRejectedValue(new Error('db down'));
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
-
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 99,
-    });
+    const { log, recordHealth, stop } = startLoop(purgeExpired, { threshold: 99 });
 
     await flush();
     expect(recordHealth).toHaveBeenLastCalledWith({
@@ -602,43 +596,43 @@ describe('fg-76 retention health alerts', () => {
       consecutiveFailures: 2,
       reasons: ['stale'],
     });
-    const stale = log.error.mock.calls
-      .map(([message]) => String(message))
-      .filter((message) => message.includes('alert (stale)'));
-    expect(stale).toHaveLength(1);
-    expect(stale[0]).toContain('120s');
+    expect(alerts(log, 'stale')).toHaveLength(1);
+    expect(alerts(log, 'stale')[0]).toContain('120s');
+    stop();
+  });
+
+  it('FR2: a loop that never succeeded reports failures, not stale', async () => {
+    const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
+    const { log, recordHealth, stop } = startLoop(purgeExpired);
+
+    await flush();
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+
+    expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
+    expect(alerts(log, 'stale')).toHaveLength(0);
+    expect(alerts(log, 'failures')).toHaveLength(1);
     stop();
   });
 
   it('FR3: a success clears the streak and alerts and logs one recovery', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
     const purgeExpired = jest.fn()
       .mockRejectedValueOnce(new Error('db down'))
       .mockRejectedValueOnce(new Error('db down'))
       .mockResolvedValueOnce({})
       .mockRejectedValue(new Error('db down'));
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
+    const { log, recordHealth, stop } = startLoop(purgeExpired);
     const recoveryLogs = () => log.info.mock.calls
       .map(([message]) => String(message))
       .filter((message) => message.includes('recovered'));
-    const failureAlerts = () => log.error.mock.calls
-      .map(([message]) => String(message))
-      .filter((message) => message.includes('alert (failures)'));
-
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 2,
-    });
 
     await flush();
     jest.advanceTimersByTime(60 * 1000);
     await flush();
     expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
-    expect(failureAlerts()).toHaveLength(1);
+    expect(alerts(log, 'failures')).toHaveLength(1);
 
     jest.advanceTimersByTime(60 * 1000);
     await flush();
@@ -653,12 +647,12 @@ describe('fg-76 retention health alerts', () => {
     jest.advanceTimersByTime(60 * 1000);
     await flush();
     expect(recoveryLogs()).toHaveLength(1);
-    expect(failureAlerts()).toHaveLength(1);
+    expect(alerts(log, 'failures')).toHaveLength(1);
 
     // A later streak must alert again, not stay suppressed by the recovery.
     jest.advanceTimersByTime(60 * 1000);
     await flush();
-    expect(failureAlerts()).toHaveLength(2);
+    expect(alerts(log, 'failures')).toHaveLength(2);
     const health = recordHealth.mock.calls.at(-1)[0];
     expect(health.consecutiveFailures).toBe(2);
     expect(health.reasons).toContain('failures');
@@ -679,82 +673,31 @@ describe('fg-76 retention health alerts', () => {
   });
 
   it('NFR1: start reads the threshold from env unless an explicit one is passed', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
     process.env[KEY] = '1';
     const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
 
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-    });
-
+    const fromEnv = startLoop(purgeExpired, { threshold: null });
     await flush();
-    expect(recordHealth).toHaveBeenLastCalledWith({
+    expect(fromEnv.recordHealth).toHaveBeenLastCalledWith({
       consecutiveFailures: 1,
       reasons: ['failures'],
     });
-    stop();
+    fromEnv.stop();
 
-    const explicit = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 5,
-    });
+    const explicit = startLoop(purgeExpired, { threshold: 5 });
     await flush();
-    expect(recordHealth).toHaveBeenLastCalledWith({
+    expect(explicit.recordHealth).toHaveBeenLastCalledWith({
       consecutiveFailures: 1,
       reasons: [],
     });
-    explicit();
-  });
-
-  it('FR2: a loop that never succeeded reports failures, not stale', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
-    const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
-
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 2,
-    });
-
-    await flush();
-    jest.advanceTimersByTime(60 * 1000);
-    await flush();
-    jest.advanceTimersByTime(60 * 1000);
-    await flush();
-
-    expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
-    const messages = log.error.mock.calls.map(([message]) => String(message));
-    expect(messages.filter((message) => message.includes('alert (stale)'))).toHaveLength(0);
-    expect(messages.filter((message) => message.includes('alert (failures)'))).toHaveLength(1);
-    stop();
+    explicit.stop();
   });
 
   it('NFR2: a synchronous throw is caught and the next tick still runs', async () => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
     const purgeExpired = jest.fn()
       .mockImplementationOnce(() => { throw new Error('sync boom'); })
       .mockResolvedValue({});
-    const log = { error: jest.fn(), info: jest.fn() };
-    const recordHealth = jest.fn();
-
-    const stop = ServiceModule.start({
-      intervalMs: 60 * 1000,
-      service: { purgeExpired, metrics: { recordHealth } },
-      log,
-      failureAlertThreshold: 2,
-    });
+    const { log, recordHealth, stop } = startLoop(purgeExpired);
 
     expect(purgeExpired).toHaveBeenCalledTimes(1);
     expect(recordHealth).toHaveBeenLastCalledWith({
