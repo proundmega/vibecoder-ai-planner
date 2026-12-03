@@ -212,8 +212,9 @@ full/light layout (`01` for full; no `01`/`02` for light), and checks
 light-suite requirement coverage. A `done` suite must have a PR, a dated Results
 row and no placeholders; a `planned` suite must not claim an implementation. It
 also checks that `PENDING.txt` and `HARNESS_ROADMAP.md` labels agree with `00`
-(`Plan merged` vs `Merged`). Legacy suites are skipped, so the historical
-backlog does not fail.
+(`Plan merged` vs `Merged`). Suite `id` values must be unique across active,
+`DONE/` and `archived/` suites; duplicates fail the check. Legacy suites are
+skipped, so the historical backlog does not fail.
 
 `check-templates.js` enforces the template line caps and required sections.
 
