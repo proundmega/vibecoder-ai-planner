@@ -7,7 +7,7 @@ effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: 345
+pr: "337, 345"
 branch: "feat/fg-65-webhook-delivery-api"
 depends_on: ["fg-63"]
 ---
@@ -69,7 +69,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Retention/pruning and delivery metrics; the table still grows unbounded | fg-63 D8 | Observability | fg-66 | done (fg-66 #339) |
-| D2 | Filter by outcome/event/ticket and a live tail of new deliveries | self | UX | follow-up | open |
+| D2 | Filter by outcome/event/ticket and a live tail of new deliveries | self | UX | fg-70 | filters in fg-70 (#355–#357); live tail open as fg-70 D1 |
 | D3 | A `(repo_id, id DESC)` index only if real volume makes the sort visible | self | Performance | follow-up | open |
 | D4 | UI slice (FR4): card list, load-more cursor, hand-written client and the contract row; it also depends on `fg-64` (#334) for the card | self | UX | this suite | done (#345; nits in #351) |
 | D5 | The 200 response schema and typed client are in place (C1); C2 adds the hand-written client, validator and contract row; C3 renders the card list. | self | Developer experience | slice C | done (#345) |
