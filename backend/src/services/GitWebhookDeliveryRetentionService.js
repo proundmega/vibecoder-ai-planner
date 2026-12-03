@@ -167,13 +167,21 @@ function start({
   service = instance,
   log = logger,
 } = {}) {
+  const interval = Math.max(1, Number(intervalMs) || RETENTION_INTERVAL_MS);
+  // fg-75 (fg-74 D1): show the cadence actually in effect, after the clamps.
+  log.info(
+    'Git webhook delivery retention scheduled: '
+    + `interval=${Math.round(interval / 1000)}s `
+    + `batch=${resolveBatchSize()} `
+    + `maxBatches=${resolveMaxBatches()} `
+    + `retentionDays=${resolveRetentionDays()}`
+  );
   const tick = () => {
     service.purgeExpired().catch((error) => {
       log.error('Git webhook delivery retention failed:', error.message);
     });
   };
   tick();
-  const interval = Math.max(1, Number(intervalMs) || RETENTION_INTERVAL_MS);
   const timer = setInterval(tick, interval);
   if (timer && typeof timer.unref === 'function') timer.unref();
   return () => clearInterval(timer);

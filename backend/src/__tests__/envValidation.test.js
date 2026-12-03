@@ -169,6 +169,42 @@ describe('BP-10: Environment Variable Validation', () => {
       }));
     });
 
+    it('FG-75 FR1: defaults and validates the retention tuning vars', () => {
+      const keys = [
+        'GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS',
+        'GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE',
+        'GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES',
+      ];
+      const defaults = ['21600', '1000', '20'];
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      keys.forEach((key) => delete process.env[key]);
+
+      expect(validateEnv().valid).toBe(true);
+      keys.forEach((key, index) => expect(process.env[key]).toBe(defaults[index]));
+
+      ['600', '250', '5'].forEach((value, index) => {
+        process.env[keys[index]] = value;
+      });
+      expect(validateEnv().valid).toBe(true);
+
+      for (const [index, key] of keys.entries()) {
+        process.env[key] = 'abc';
+        const result = validateEnv();
+        expect(result.valid).toBe(false);
+        expect(result.invalid).toContainEqual(expect.objectContaining({ key }));
+        process.env[key] = ['600', '250', '5'][index];
+      }
+
+      process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '-1';
+      const negative = validateEnv();
+      expect(negative.valid).toBe(false);
+      expect(negative.invalid).toContainEqual(expect.objectContaining({
+        key: 'GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES',
+      }));
+    });
+
     it('should accept valid LOG_LEVEL values', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
