@@ -81,6 +81,8 @@ describe('WebhookSettingsCard (fg-64)', () => {
   })
 
   afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
     vi.restoreAllMocks()
     document.body.innerHTML = ''
   })
@@ -702,5 +704,153 @@ describe('WebhookSettingsCard (fg-64)', () => {
       ticketId: null,
     })
     expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+  })
+
+  // FR1
+  it('polls the newest page with the filters and prepends unseen rows once', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    api.listWebhookDeliveries
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' })],
+        hasMore: false,
+      })
+      .mockResolvedValue({
+        provider: 'forgejo',
+        deliveries: [
+          delivery({ id: '14', deliveryId: 'delivery-4', ticketId: '99' }),
+          delivery({ id: '13', deliveryId: 'delivery-3' }),
+        ],
+        hasMore: false,
+      })
+
+    await wrapper.get('[data-testid="webhook-filter-outcome"]').setValue('applied')
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-live-toggle"]').text()).toBe('Stop live')
+
+    await vi.advanceTimersByTimeAsync(10000)
+
+    expect(api.listWebhookDeliveries).toHaveBeenCalledWith('42', 'forgejo', {
+      limit: 10,
+      before: null,
+      outcome: 'applied',
+      event: null,
+      ticketId: null,
+    })
+    let rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('ticket 99')
+
+    await vi.advanceTimersByTimeAsync(10000)
+
+    rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('ticket 99')
+    wrapper.unmount()
+  })
+
+  it('stops polling when toggled off', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-live-toggle"]').text()).toBe('Live')
+    await vi.advanceTimersByTimeAsync(20000)
+
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('stops polling on a provider change and on unmount', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await wrapper.setProps({ provider: 'github', providerLabel: 'GitHub' })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-live-toggle"]').text()).toBe('Live')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    wrapper.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps the rows and shows no error when a poll fails', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    api.listWebhookDeliveries
+      .mockRejectedValueOnce(new Error('poll failed'))
+      .mockResolvedValueOnce({
+        provider: 'forgejo',
+        deliveries: [delivery()],
+        hasMore: false,
+      })
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+
+    expect(wrapper.find('[data-testid="webhook-deliveries-error"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  // NFR1
+  it('keeps at most one poll in flight and never changes hasMore', async () => {
+    vi.useFakeTimers()
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery()],
+      hasMore: true,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="webhook-deliveries-more"]').exists()).toBe(true)
+    api.listWebhookDeliveries.mockClear()
+
+    let resolvePoll: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePoll = resolve }),
+    )
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    resolvePoll({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13' })],
+      hasMore: false,
+    })
+    await flushPromises()
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="webhook-deliveries-more"]').exists()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 })
