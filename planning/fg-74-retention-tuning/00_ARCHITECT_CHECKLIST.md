@@ -63,7 +63,7 @@ ticket reads all three from env vars with the existing defaults and bounds.
 |---|---|---|
 | Plan merged | #366 (with the implementation) | ☑ |
 | Implementation completed | `e849a96a` (#366, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 198/2738; retention 19) | ☑ |
+| Verification results | `03` → Results (backend 198/2740; retention 20; compose wiring 5) | ☑ |
 
 ## Deferred register (canonical)
 

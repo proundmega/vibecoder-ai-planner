@@ -59,3 +59,4 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `e849a96a` | Backend 198 suites / 2738 tests (retention 19); lint 0 errors | Env interval/batch/cap resolvers with defaults and clamps, env values reach the `DELETE` parameters, explicit arguments win, and `start()` schedules from the env interval. |
+| 2026-12-03 | `1863927f` | Backend 198 suites / 2740 tests (retention 20, compose wiring 5); lint 0 errors | Deployment follow-up: Compose forwards the three vars with the defaults, the wiring test asserts forwarding/interpolation/defaults, explicit `intervalMs` precedence is covered, and the README env table documents the vars. `fg-65` D2 now records the live tail as done. |
