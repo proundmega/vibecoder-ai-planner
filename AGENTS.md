@@ -428,10 +428,12 @@ Create new planning suites in `planning/bp-XX-name/` for multi-file changes requ
 
 **Single-source rule**: each fact has one owner. Status lives only in `00`
 frontmatter; deferred scope lives only in `00`'s Deferred register;
-requirements are numbered `FR*`/`NFR*` in `01`; the requirement-to-test matrix
-lives only in `03`. Other documents link to the owner instead of copying the
-table. Do not add a "Pending Scope" section to `02`, `03` or `04`. Run
-`node planning/check-planning.js` before opening a planning PR.
+requirements are numbered `FR*`/`NFR*` in `01` for a full suite, or in `00` for
+a light suite; the requirement-to-test matrix lives only in `03`. Other
+documents link to the owner instead of copying the table. Do not add a
+"Pending Scope" section to `02`, `03` or `04`. Run
+`node planning/check-planning.js` and `node planning/check-templates.js` before
+opening a planning PR.
 
 **Review policy**: the reviewer must be a separate session/agent from the
 author and read-only; findings need file:line/command evidence; only blocking

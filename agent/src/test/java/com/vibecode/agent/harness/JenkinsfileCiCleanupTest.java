@@ -183,6 +183,8 @@ class JenkinsfileCiCleanupTest {
         assertTrue(guards >= 7, "expected the heavy-stage guards, found " + guards);
         assertTrue(text.contains("node planning/check-planning.js"),
             "planning check is missing");
+        assertTrue(text.contains("node planning/check-templates.js"),
+            "planning template check is missing");
         assertTrue(text.contains("git diff --check"),
             "docs-only whitespace check is missing");
         assertTrue(text.contains("Change classification failed"),

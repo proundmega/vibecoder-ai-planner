@@ -5,6 +5,8 @@ status: planned
 priority: "{{P2}}"
 effort: "Small"
 scope: "{{Frontend | Backend | Both | Agent | Infra}}"
+template: light          # light | full
+risk: "{{low | medium}}"  # high always uses the full template
 created: "{{YYYY-MM-DD}}"
 updated: "{{YYYY-MM-DD}}"
 pr: null
@@ -14,13 +16,15 @@ depends_on: []
 
 # 00 — {{Title}} ({{id}})
 
-> Lightweight suite: a small, single-layer change with no API/DB contract,
-> auth/permission, migration, or agent-boundary change. Use the full templates
-> when any of those apply.
+> **Light suite (default for a small single-layer ticket).** Owns status,
+> requirements, assumptions, change impact, gates, deferred scope and decisions.
+> Design lives in `03` only when a step needs it. Use the full `00`–`03` when the
+> change touches an API/DB contract, auth/permissions, a migration, an agent
+> boundary, or more than one layer.
 
 ## Why this ticket exists
 
-{{2–4 sentences: the failure or gap, who it affects, what changes.}}
+{{2–3 sentences: the failure or gap, who it affects, what changes.}}
 
 ## Requirements
 
@@ -39,22 +43,19 @@ If none: *No material assumptions — {{one-line reason}}.*
 
 ## Change impact
 
-For a lightweight suite this is normally `n/a`: there is no API, database,
-auth/permission, migration or agent-boundary change. If any of those apply, use
-the full `01` template instead.
-
-| Area | Impact | Evidence / owner |
-|---|---|---|
-| API, DB, frontend, agent, permissions, jobs | n/a — single-layer change | readiness gate |
-| Rollback | revert the change | git revert |
+`n/a` for this template (single-layer). If any API/DB/auth/migration/
+agent-boundary area is affected, use the full `planning/01_ARCHITECT_REQUIREMENT.md`
+instead.
 
 ## Readiness gate (before implementation)
 
-- [ ] Scope is one layer and the root cause is understood
-- [ ] Every requirement above has a testable acceptance statement
-- [ ] Assumptions are listed (or explicitly none) with a validation path
-- [ ] The verification command/test is identified
-- [ ] No API, database, auth, migration or agent-boundary change is involved
+- [ ] Scope is one layer and the root cause is understood.
+- [ ] Every requirement has a testable acceptance statement.
+- [ ] Assumptions are listed (or explicitly none) with a validation path.
+- [ ] The verification command/test is identified.
+- [ ] No API, database, auth, migration or agent-boundary change is involved.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
 ## Status evidence
 
@@ -74,22 +75,15 @@ Every deliberate omission and follow-up lives here exactly once.
 
 ## Decisions needed from the user
 
-| # | Decision | Options | Recommendation | Answer |
-|---|---|---|---|---|
-| 1 | {{question}} | {{A / B}} | {{A}} | |
-
-If none: *No decisions require user input; the change follows existing
-patterns.*
+*None.* {{If a decision blocks implementation, add it here and answer it before
+starting.}}
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] Tests carry the requirement ID; a lightweight ticket has no non-waived
-      `missing`/`partial` traceability gaps
-- [ ] `status` is `done` only after the implementation PR is merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [ ] Every requirement is met.
+- [ ] `03` Results has a dated, non-placeholder row.
+- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
-## Notes
-
-{{Anything that does not belong in the owned sections above. Keep it short.}}
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

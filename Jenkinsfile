@@ -84,6 +84,7 @@ pipeline {
             steps {
                 nodejs('Node') {
                     sh 'node planning/check-planning.js'
+                    sh 'node planning/check-templates.js'
                 }
             }
         }
