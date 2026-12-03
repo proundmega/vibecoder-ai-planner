@@ -13,6 +13,8 @@ pipeline {
     parameters {
         booleanParam(name: 'CI_SMOKE_FAIL', defaultValue: false,
             description: 'Force a failure after the integration stack is up (cleanup smoke test)')
+        string(name: 'VITEST_MAX_WORKERS', defaultValue: '8',
+            description: 'Maximum Vitest workers for the frontend suite; empty uses the runner default')
     }
 
     environment {
@@ -134,7 +136,10 @@ pipeline {
                             dir('frontend') {
                                 sh 'npm run lint'
                                 sh 'npm run typecheck'
-                                sh 'npm test -- --run --coverage'
+                                script {
+                                    def maxWorkers = params.VITEST_MAX_WORKERS?.trim()
+                                    sh "npm test -- --run --coverage${maxWorkers ? ' --maxWorkers=' + maxWorkers : ''}"
+                                }
                                 sh 'npm run build'
                             }
                         }

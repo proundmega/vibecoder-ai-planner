@@ -192,6 +192,17 @@ class JenkinsfileCiCleanupTest {
     }
 
     @Test
+    void vitestWorkerCapIsWired() throws IOException {
+        String text = Files.readString(JENKINSFILE, StandardCharsets.UTF_8);
+        assertTrue(text.contains("string(name: 'VITEST_MAX_WORKERS', defaultValue: '8'"),
+            "Vitest worker parameter or its 8-worker default is missing");
+        assertTrue(text.contains("params.VITEST_MAX_WORKERS"),
+            "Vitest worker parameter is not read");
+        assertTrue(text.contains("--maxWorkers="),
+            "Vitest worker cap is not passed to the test command");
+    }
+
+    @Test
     void nfr1ScheduledCleanupDefaultsToDryRun() throws IOException {
         String text = Files.readString(CLEANUP_PIPELINE, StandardCharsets.UTF_8);
         assertTrue(text.contains("booleanParam(name: 'DRY_RUN', defaultValue: true"));
