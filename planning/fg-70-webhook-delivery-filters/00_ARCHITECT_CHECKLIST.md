@@ -7,7 +7,7 @@ effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 355
 branch: "feat/fg-70a-delivery-filters"
 depends_on: ["fg-63", "fg-65"]
 ---
@@ -51,13 +51,13 @@ retryable (a `fg-65` #351 review note). A live tail stays deferred (`D1`).
 - [x] No fact is duplicated across documents
 - [x] Code lanes are split under 8 files / 400 lines each (`03` → Lane accounting)
 - [x] Review policy applies: independent reviewer, evidence-backed findings, blocking-only fix rounds
-- [ ] Status evidence below matches the intended status (plan merges with slice A)
+- [x] Status evidence below matches the intended status (plan merges with slice A)
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | #355 (with slice A) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` → Results | ☐ |
 
