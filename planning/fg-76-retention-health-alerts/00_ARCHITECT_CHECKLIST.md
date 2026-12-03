@@ -64,7 +64,7 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `ba8798eb` (#371, pending merge) | ☑ |
+| Implementation completed | `e1f335e3` (#371, pending merge) | ☑ |
 | Verification results | `03` → Results (backend 199/2781; retention 30; wiring 7) | ☑ |
 
 ## Deferred register (canonical)
