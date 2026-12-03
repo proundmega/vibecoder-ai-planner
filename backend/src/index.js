@@ -304,6 +304,9 @@ if (process.env.NODE_ENV !== 'test') {
     () => {
       if (mergeVerifyInterval) clearInterval(mergeVerifyInterval);
     },
+    () => {
+      if (mergeQueueWorkerInterval) clearInterval(mergeQueueWorkerInterval);
+    },
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
     () => stopGitWebhookDeliveryRetention(),

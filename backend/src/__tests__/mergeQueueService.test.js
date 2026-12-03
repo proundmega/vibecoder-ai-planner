@@ -309,6 +309,70 @@ describe('MergeQueueService (fg-36c)', () => {
       });
     });
 
+    it('continues with the next project after a thrown one', async () => {
+      const service = fakeService();
+      service.dueProjects = jest.fn().mockResolvedValue([1, 2]);
+      service.processNext = jest.fn()
+        .mockRejectedValueOnce(new Error('database unavailable'))
+        .mockResolvedValueOnce({
+          processed: true,
+          merged: true,
+          entry: { id: 'e2' },
+        });
+
+      const result = await service.processDue();
+
+      expect(result).toMatchObject({
+        projects: 2,
+        processed: 1,
+        merged: 1,
+        failed: 0,
+        errors: 1,
+      });
+      expect(result.results[0]).toMatchObject({
+        projectId: 1,
+        reason: 'error',
+        error: 'database unavailable',
+      });
+      expect(result.results[1]).toMatchObject({
+        projectId: 2,
+        merged: true,
+      });
+      expect(service.processNext).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not count a confirmed merge with a recording failure as failed', async () => {
+      const service = fakeService();
+      service.dueProjects = jest.fn().mockResolvedValue([1, 2]);
+      service.processNext = jest.fn()
+        .mockResolvedValueOnce({
+          processed: true,
+          merged: true,
+          entry: { id: 'e1' },
+          error: new MergeError('recording failed'),
+        })
+        .mockResolvedValueOnce({
+          processed: true,
+          merged: true,
+          entry: { id: 'e2' },
+        });
+
+      const result = await service.processDue();
+
+      expect(result).toMatchObject({
+        projects: 2,
+        processed: 2,
+        merged: 2,
+        failed: 0,
+        errors: 0,
+      });
+      expect(result.results[0]).toMatchObject({
+        projectId: 1,
+        merged: true,
+        error: 'recording failed',
+      });
+    });
+
     it('skips a busy or empty project without counting an attempt', async () => {
       const service = fakeService();
       service.dueProjects = jest.fn().mockResolvedValue([1]);
@@ -339,9 +403,11 @@ describe('MergeQueueService (fg-36c)', () => {
 
       await expect(service.dueProjects({ limit: 99 }))
         .resolves.toEqual([3, 1]);
-      expect(pool.query).toHaveBeenCalledWith(
-        expect.stringContaining('GROUP BY project_id'),
-        [20]);
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain("WHERE status = 'queued'");
+      expect(sql).toContain('GROUP BY project_id');
+      expect(sql).toContain('ORDER BY due_at ASC');
+      expect(params).toEqual([20]);
     });
   });
 

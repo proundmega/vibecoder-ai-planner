@@ -32,12 +32,12 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Service unit | `backend/src/__tests__/mergeQueueService.test.js` | due projects ordered oldest-first, capped at 20 | `cd backend && npx jest src/__tests__/mergeQueueService.test.js` |
-| FR1 | Service unit | `mergeQueueService.test.js` | merged/failed/busy counts from one pass | same |
-| FR2 | Real PG | `backend/src/__tests__/integration/mergeQueue.integration.test.js` | a queued project is drained through `processNext` and marked merged | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/mergeQueue.integration.test.js` |
-| FR3 | Service unit | `mergeQueueService.test.js` | one thrown project is counted and the next project still runs | same |
+| FR1 | Service unit | `backend/src/__tests__/mergeQueueService.test.js` | due projects ordered oldest-first and filtered to `queued` (SQL assertions), capped at 20 | `cd backend && npx jest src/__tests__/mergeQueueService.test.js` |
+| FR1 | Service unit | `mergeQueueService.test.js` | merged/failed counts from one pass and a per-project busy reason | same |
+| FR2 | Real PG | `backend/src/__tests__/integration/mergeQueue.integration.test.js` | a queued project is drained through `processNext` and marked merged; the human-approval/checks/audit gate is covered by `mergeService.test.js` | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/mergeQueue.integration.test.js` |
+| FR3 | Service unit | `mergeQueueService.test.js` | a thrown project is counted and the next project still runs; a confirmed merge with a recording failure is not counted as failed | same |
 | NFR1 | Service unit | `mergeQueueService.test.js` | one attempt per project; bounded selection; empty/busy skipped | same |
-| NFR2 | Real PG | `integration/mergeQueue.integration.test.js` | only queued projects are selected; the normal gate/merge/audit path runs | same |
+| NFR2 | Real PG | `integration/mergeQueue.integration.test.js` | only queued projects are selected (SQL assertion); the normal gate/merge/audit path is covered by `mergeService.test.js` | same |
 
 ## Verification commands
 
@@ -57,9 +57,11 @@ cd frontend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | pending | pending | pending |
+| 1 | independent reviewer | `processDue` counted a confirmed merge whose recording failed as both merged and failed; the verification matrix claimed coverage the tests did not provide (throw was the last project, no SQL order/status assertion, the real-PG test mocks the gate). | Count `failed` only when the merge did not succeed; add the after-throw and recording-failure tests and the SQL status/order assertions; point the gate/audit claim at `mergeService.test.js`. | pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `d0135911` | Backend 2723; real PG 283 (1 skipped); frontend 665; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2 pass: due projects are ordered oldest-first and capped at 20, one `processNext` runs per project, merged/failed/busy outcomes are counted, one project error is isolated, and a real queued project is drained while an empty queue reports zero. The worker is off by default; the manual route and every merge gate are unchanged. No migration, API or auth change. |
+| 2026-12-02 | `d0135911` | Backend 2723; real PG 283 (1 skipped); frontend 665; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2 pass: due projects are ordered oldest-first and capped at 20, one `processNext` runs per project, merged/failed counts and per-project busy reasons are returned, one project error is isolated, and a real queued project is drained while an empty queue reports zero. The worker is off by default; the manual route and every merge gate are unchanged. No migration, API or auth change. |
+| 2026-12-03 | review fix | `mergeQueueService.test.js` 37/37; lint clean | Confirmed merges are not double-counted as failures; a throw before the last project, a recording failure, and the queued/order SQL are covered; the gate/audit evidence points at the existing `mergeService.test.js`. |

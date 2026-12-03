@@ -730,7 +730,9 @@ class MergeQueueService {
         const result = await this.processNext(projectId);
         if (result.processed) summary.processed += 1;
         if (result.merged) summary.merged += 1;
-        if (result.error) summary.failed += 1;
+        // A confirmed merge whose recording failed still merged; do not also
+        // count it as a failed merge.
+        if (result.error && !result.merged) summary.failed += 1;
         summary.results.push({
           projectId,
           processed: result.processed === true,
