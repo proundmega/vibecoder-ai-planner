@@ -44,8 +44,8 @@ most of the diff.
 | `backend/src/__tests__/integration/gitWebhookDeliveryRetention.integration.test.js` | CREATE | T | FR1/FR2/FR5 real-DB pruning, cap and idempotency |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 074 registration, apply and rollback |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | T | Retention env default/zero/negative |
-| `planning/fg-66-webhook-delivery-retention/*` | CREATE | D | This suite |
-| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D8 at fg-66 once merged |
+| `planning/DONE/fg-66-webhook-delivery-retention/*` | CREATE | D | This suite (moved to `DONE/` on closeout) |
+| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D8 at fg-66 (#339) |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | Point fg-63 D8 at fg-66 and add the fg-66 index row |
 
 ## Verification matrix (canonical)
@@ -79,7 +79,7 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; deployment wiring and lane size documented. | — |
-| 1 | reviewer | Blocking: `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` was not forwarded by Compose, so the documented `0` rollback and configurable window never reached the API. Non-blocking: NFR3 scan wording, NFR2 integration overstatement, migration headers said 073, the scheduler stop was discarded, fg-63 D8/fg-65 D1 sequencing, and the `capped`/index/`log` notes. | Added Compose/.env.example/README wiring and the forward/default/0 wiring tests; captured the stop in `gracefulShutdown`; scoped NFR3; narrowed NFR2 and added the next-tick test; fixed the headers; documented `capped`, the non-concurrent index and `log`; recorded the merge order and the D8 in-review state. Rebased onto `712f8215` (after #344/#349) and refreshed the counts; `fg-65` D1 is reconciled to this PR. | this PR |
+| 1 | reviewer | Blocking: `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` was not forwarded by Compose, so the documented `0` rollback and configurable window never reached the API. Non-blocking: NFR3 scan wording, NFR2 integration overstatement, migration headers said 073, the scheduler stop was discarded, fg-63 D8/fg-65 D1 sequencing, and the `capped`/index/`log` notes. | Added Compose/.env.example/README wiring and the forward/default/0 wiring tests; captured the stop in `gracefulShutdown`; scoped NFR3; narrowed NFR2 and added the next-tick test; fixed the headers; documented `capped`, the non-concurrent index and `log`; recorded the merge order and the D8 in-review state. Rebased onto `712f8215` (after #344/#349) and refreshed the counts; `fg-65` D1 is reconciled to #339. | #339 |
 
 ## Results
 

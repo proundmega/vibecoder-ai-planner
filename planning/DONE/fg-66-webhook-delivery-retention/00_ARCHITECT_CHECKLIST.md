@@ -83,7 +83,7 @@ Every deliberate omission and follow-up lives here exactly once.
 ## Relationship to other suites
 
 - `fg-63` D8 is implemented here; the done suite's deferred row points at this
-  suite once it merges.
+  suite.
 - `fg-65` D1 (retention/pruning and delivery metrics) is implemented here; the
   `fg-65` audit viewer shows only the retained window. `fg-65` D1 is
   reconciled here to `done (fg-66 #339)`; #337/#340 merged first.
