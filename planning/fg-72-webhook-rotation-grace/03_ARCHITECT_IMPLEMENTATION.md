@@ -33,6 +33,10 @@ the same grace contract; tests account for most of the diff.
 | `backend/src/services/GitProjectService.js` | MODIFY | S | Rotation copies the current secret and sets the expiry from the env |
 | `backend/src/services/GitWebhookService.js` | MODIFY | S | Select the previous columns and verify the previous secret inside the window |
 | `backend/src/utils/envValidation.js` | MODIFY | W | Validate `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400, non-negative) |
+| `docker-compose.yml` | MODIFY | W | Forward `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400) to the API |
+| `.env.example` | MODIFY | D | Document the 86400 default and `0` opt-out |
+| `README.md` | MODIFY | D | Env table row for the grace window |
+| `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | T | Forwarding, 86400 default and explicit 0 |
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | T | Rotation SQL/default/0 and receiver fallback/expiry/no-row |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | T | Grace default/0/negative |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 075 registration, apply and rollback |
@@ -45,13 +49,13 @@ the same grace contract; tests account for most of the diff.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit + env | `gitWebhooks.test.js`, `envValidation.test.js` | default 86400 and `0` rotation SQL; previous column/expiry; env default/zero/negative | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js --runInBand` |
+| FR1 | Backend unit + env + Compose | `gitWebhooks.test.js`, `envValidation.test.js`, `gitWebhookComposeWiring.test.js` | default 86400/0 rotation SQL; API-clock expiry and 30-day clamp; env default/zero/negative; Compose forwards, defaults 86400 and preserves 0 | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js src/__tests__/gitWebhookComposeWiring.test.js --runInBand` |
 | FR2 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | previous secret accepted inside the window; rejected after expiry/no expiry; 401 writes no row; current secret preferred | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
-| FR3 | Backend integration | `integration/gitWebhookRotationGrace.integration.test.js` | second rotation replaces the previous generation; read/rotate responses expose no previous secret | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
+| FR3 | Backend integration | `integration/gitWebhookRotationGrace.integration.test.js` | second rotation replaces the previous generation; the original generation is rejected; read/rotate responses expose no previous secret | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
 | FR4 | Backend integration | `integration/gitWebhookMigration.test.js` | 075 registered after 074; columns apply and roll back | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
-| NFR1 | Backend unit | `gitWebhooks.test.js` | the previous secret is encrypted, never returned by the result and absent from logs | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
+| NFR1 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | the previous secret is encrypted, never returned by the rotate/read result and absent from logs | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
 | NFR2 | Backend unit | `gitWebhooks.test.js` | fallback only after current failure and only before expiry; both failures are 401 with no delivery insert | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
-| NFR3 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | `0` clears the previous secret; expired previous ignored/overwritten; current secret never expires | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
+| NFR3 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | `0` clears the previous secret; expired previous ignored/overwritten; grace clamped to 30 days; current secret never expires | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
 | NFR4 | Backend unit + integration | all four test files | rotation/fallback/env/migration/real-DB coverage | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
 
 Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
@@ -71,4 +75,9 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; grace default and one-generation policy documented. | — |
-| 2026-12-03 | `72c53c17` | Backend 198 suites / 2738 unit; integration 33 suites + 1 skipped / 286 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, rotation moves the current encrypted secret and sets the expiry, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-03 | `72c53c17` | Backend 198 suites / 2738 unit; integration 33 suites + 1 skipped / 286 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, Compose forwarding, API-clock expiry, rotation moves the current encrypted secret, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |

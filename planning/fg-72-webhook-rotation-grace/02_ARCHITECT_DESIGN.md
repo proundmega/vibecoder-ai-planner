@@ -42,7 +42,7 @@ UPDATE project_repos
        END,
        webhook_previous_secret_expires_at = CASE
          WHEN $4::int > 0 AND webhook_secret_encrypted IS NOT NULL
-           THEN NOW() + ($4::int * INTERVAL '1 second')
+           THEN $5::timestamptz
          ELSE NULL
        END,
        webhook_secret_encrypted = $3,
@@ -53,7 +53,8 @@ UPDATE project_repos
 ```
 
 - `$3` is the new encrypted secret; `$4` is
-  `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400, `0` disables).
+  `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400, `0` disables, clamped
+  to 30 days); `$5` is the API-computed expiry (`now + grace`).
 - PostgreSQL evaluates all `SET` expressions against the old row, so the
   previous column receives the pre-rotation secret.
 - A second rotation before expiry overwrites the previous column with the
@@ -90,7 +91,7 @@ and overwritten on the next rotation; no cleanup job is needed.
 | Second rotation before expiry | The previous column is replaced by the current secret; the earliest key is no longer accepted |
 | Migration 075 not applied | The receiver's `SELECT` fails until migrations run; deploy migrations before the new code |
 | Rotate SQL failure | The transaction/statement fails; the current secret is unchanged |
-| Clock skew | Irrelevant: the API writes and compares its own expiry timestamp |
+| Clock skew | The API computes `$5` and compares it with `Date.now()`; the database clock does not shift the window |
 
 ## Security considerations
 
@@ -102,8 +103,8 @@ and overwritten on the next rotation; no cleanup job is needed.
   non-constant-time comparison.
 - A failed old-secret attempt still returns the same 401/no-row response, so it
   cannot be distinguished from a bad current signature by the caller.
-- The grace window is bounded by the environment setting; `0` is the immediate
-  invalidation path.
+- The grace window is bounded by the environment setting (clamped to 30
+days) and `0` is the immediate invalidation path.
 - The columns are owner/super-admin-only data via the existing rotate/read
   gate; the receiver uses the service role.
 

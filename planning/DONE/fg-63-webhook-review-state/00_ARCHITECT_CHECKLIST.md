@@ -56,7 +56,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D2 | Frontend webhook setup/rotate form and a delivery audit viewer | self | UX | fg-64 (form), fg-65 (viewer) | done (form fg-64 #334/#342; viewer fg-65 #337/#345) |
 | D3 | Automatic ticket status/phase transition on merge | self | Integration | fg-36 owns the merge lifecycle | open |
 | D4 | Bitbucket Cloud/Server provider and its webhook signature scheme | self | Integration | only if a project needs it | open |
-| D5 | Webhook secret rotation grace window (accept the previous secret briefly) | self | Security | fg-72 | done (fg-72 #363; fg-72 in review) |
+| D5 | Webhook secret rotation grace window (accept the previous secret briefly) | self | Security | fg-72 | in review (fg-72 #363) |
 | D6 | Dedicated rate limiting and abuse controls beyond the 1 MiB body cap | self | Security | follow-up | open |
 | D7 | Signed webhook replay window for providers whose signature has no timestamp | self | Security | document and revisit with provider headers | open |
 | D8 | Delivery-table retention/pruning job and metrics | self | Observability | fg-66 | done (fg-66 #339) |

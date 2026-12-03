@@ -54,12 +54,14 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_BASE_URL: '',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '',
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '',
     });
     if (!environment) return;
     expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
     expect(environment).toHaveProperty('GIT_WEBHOOK_BASE_URL');
     expect(environment).toHaveProperty('GIT_WEBHOOK_RECEIVED_STALE_SECONDS');
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_DAYS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_GRACE_SECONDS');
   });
 
   it('interpolates the rollout flag, base URL and stale threshold', () => {
@@ -68,12 +70,14 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_BASE_URL: 'https://hooks.example.test',
       GIT_WEBHOOK_RECEIVED_STALE_SECONDS: '120',
       GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: '7',
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '3600',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
     expect(environment.GIT_WEBHOOK_BASE_URL).toBe('https://hooks.example.test');
     expect(environment.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('120');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('7');
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('3600');
   });
 
   it('preserves an explicit 0 retention window', () => {
@@ -90,5 +94,21 @@ describe('git webhook compose wiring', () => {
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
+  });
+
+  it('preserves an explicit 0 grace window', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '0',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('0');
+  });
+
+  it('defaults the grace window to 86400 when unset', () => {
+    const environment = apiEnvironment({
+      GIT_WEBHOOK_SECRET_GRACE_SECONDS: '',
+    });
+    if (!environment) return;
+    expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('86400');
   });
 });

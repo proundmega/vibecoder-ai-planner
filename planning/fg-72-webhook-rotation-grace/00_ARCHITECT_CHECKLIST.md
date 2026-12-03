@@ -90,7 +90,7 @@ suite, so this suite is `fg-72`. The branch name retains the historical
 
 - `fg-63` D5 (rotation grace window) is implemented here; the done suite's D5
   row points at this suite.
-- `fg-63` A2 added the rotate/read endpoints and `fg-66b` added the one-time
+- `fg-63` A2 added the rotate/read endpoints and `fg-64` slice B (#342) added the one-time
   reveal; this suite changes only the server-side verification/rotation
   internals, not the response shape.
 - `fg-64`/`fg-65`/`fg-70` settings/delivery UI work is independent; the grace

@@ -102,6 +102,11 @@ describe('git webhook rotation grace (real DB)', () => {
     expect(decrypt(row.webhook_previous_secret_encrypted)).toBe(OLD_SECRET);
     expect(new Date(row.webhook_previous_secret_expires_at).getTime())
       .toBeGreaterThan(Date.now());
+    expect(rotated).not.toHaveProperty('previousSecret');
+    expect(rotated).not.toHaveProperty('previousSecretExpiresAt');
+    const info = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
+    expect(info).not.toHaveProperty('previousSecret');
+    expect(info).not.toHaveProperty('previousSecretExpiresAt');
 
     const body = bodyFor(1);
     const result = await GitWebhookService.receive(
@@ -157,5 +162,54 @@ describe('git webhook rotation grace (real DB)', () => {
     const row = await secretRow(ctx.repoId);
     expect(decrypt(row.webhook_secret_encrypted)).toBe(second.secret);
     expect(decrypt(row.webhook_previous_secret_encrypted)).toBe(first.secret);
+
+    const originalBody = bodyFor(4);
+    await expect(
+      GitWebhookService.receive(
+        ctx.projectId,
+        'forgejo',
+        headersFor(OLD_SECRET, 'fg71-original-after-second', originalBody),
+        originalBody
+      )
+    ).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(await deliveryOutcome(ctx.repoId, 'fg71-original-after-second')).toBeNull();
+
+    const previousBody = bodyFor(5);
+    const previousAccepted = await GitWebhookService.receive(
+      ctx.projectId,
+      'forgejo',
+      headersFor(first.secret, 'fg71-previous-after-second', previousBody),
+      previousBody
+    );
+    expect(previousAccepted).toMatchObject({ outcome: 'ignored' });
+  });
+
+  test('NFR3: grace 0 clears the previous secret and rejects the old key', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    const ctx = await createProjectRepo();
+
+    const rotated = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+    const row = await secretRow(ctx.repoId);
+    expect(row.webhook_previous_secret_encrypted).toBeNull();
+    expect(row.webhook_previous_secret_expires_at).toBeNull();
+
+    const body = bodyFor(6);
+    await expect(
+      GitWebhookService.receive(
+        ctx.projectId,
+        'forgejo',
+        headersFor(OLD_SECRET, 'fg71-zero-old', body),
+        body
+      )
+    ).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(await deliveryOutcome(ctx.repoId, 'fg71-zero-old')).toBeNull();
+
+    const accepted = await GitWebhookService.receive(
+      ctx.projectId,
+      'forgejo',
+      headersFor(rotated.secret, 'fg71-zero-new', body),
+      body
+    );
+    expect(accepted).toMatchObject({ outcome: 'ignored' });
   });
 });

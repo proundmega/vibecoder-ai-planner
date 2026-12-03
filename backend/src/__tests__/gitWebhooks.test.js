@@ -52,7 +52,11 @@ describe('fg-63 webhook secret service', () => {
     const [sql, params] = pool.query.mock.calls[0];
     expect(sql).toContain('webhook_previous_secret_encrypted');
     expect(sql).toContain('webhook_previous_secret_expires_at');
-    expect(params).toEqual([1, 'forgejo', `enc:${result.secret}`, 86400]);
+    expect(params.slice(0, 4)).toEqual([1, 'forgejo', `enc:${result.secret}`, 86400]);
+    expect(params[4]).toBeInstanceOf(Date);
+    expect(params[4].getTime()).toBeGreaterThan(Date.now());
+    expect(result).not.toHaveProperty('previousSecret');
+    expect(result).not.toHaveProperty('previousSecretExpiresAt');
   });
 
   it('FR1: rotation can disable the grace window with 0', async () => {
@@ -65,7 +69,32 @@ describe('fg-63 webhook secret service', () => {
 
     const [, params] = pool.query.mock.calls[0];
     expect(params[3]).toBe(0);
+    expect(params[4]).toBeNull();
     delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
+  });
+
+  it('FR1: treats an empty grace env as the 86400 default', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '';
+    pool.query.mockResolvedValue({
+      rows: [{ provider: 'forgejo', webhook_secret_created_at: new Date() }],
+    });
+
+    await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [, params] = pool.query.mock.calls[0];
+    expect(params[3]).toBe(86400);
+  });
+
+  it('FR1: clamps an oversized grace window to 30 days', async () => {
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '99999999999';
+    pool.query.mockResolvedValue({
+      rows: [{ provider: 'forgejo', webhook_secret_created_at: new Date() }],
+    });
+
+    await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [, params] = pool.query.mock.calls[0];
+    expect(params[3]).toBe(30 * 24 * 60 * 60);
   });
 
   it('FR1: reports configured without returning the secret', async () => {

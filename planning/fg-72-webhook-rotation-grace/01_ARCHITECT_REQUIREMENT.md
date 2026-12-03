@@ -31,7 +31,7 @@ merges.
 
 | ID | Requirement | Acceptance statement |
 |---|---|---|
-| FR1 | Rotation keeps a previous secret for a bounded window. | `GIT_WEBHOOK_SECRET_GRACE_SECONDS` defaults to 86400 and is validated as a non-negative integer; rotation moves the current encrypted secret to the previous column, sets `webhook_previous_secret_expires_at = NOW() + grace`, returns the new secret once, and `0` clears the previous secret (no grace). |
+| FR1 | Rotation keeps a previous secret for a bounded window. | `GIT_WEBHOOK_SECRET_GRACE_SECONDS` defaults to 86400, is forwarded by the Compose API service, validated as a non-negative integer and clamped to 30 days; rotation moves the current encrypted secret to the previous column, sets the expiry from the API clock, returns the new secret once, and `0` clears the previous secret (no grace). |
 | FR2 | The receiver accepts the previous secret only during the grace. | A valid delivery signed with the previous secret is accepted while the expiry is in the future; after expiry, with no expiry, or with `0` grace it is rejected with 401 and writes no delivery row; the current secret is always tried first. |
 | FR3 | Rotation remains single-generation and one-time. | A second rotation before expiry replaces the previous secret with the current one and resets the expiry; only the immediately previous generation is accepted; the read endpoint never returns either secret. |
 | FR4 | The schema and environment are explicit and reversible. | Migration 075 adds `webhook_previous_secret_encrypted` and `webhook_previous_secret_expires_at` with a rollback that drops them; 075 is registered after 074; `GIT_WEBHOOK_SECRET_GRACE_SECONDS` is in env validation. |
@@ -72,9 +72,9 @@ merges.
 | DB | Migration 075 adds two nullable columns; rollback drops them; no backfill | `backend/src/migrations/075_*` |
 | Auth/permissions | Unchanged; rotation remains owner/super-admin only | `gitController.rotateWebhookSecret` |
 | Frontend | None; the fg-64 card keeps its current fields | `00` decision 3 |
-| Jobs | None; expired previous secrets are ignored and overwritten on rotation | `02` failure modes |
+| Jobs/deployment | `docker-compose.yml` forwards `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400); `.env.example`/README document it and `0`; env validation covers default/zero/negative. Expired previous secrets are ignored and overwritten on rotation. | `02` failure modes, `gitWebhookComposeWiring.test.js` |
 | Security | The previous secret is encrypted and never exposed; verification remains timing-safe through the provider helpers | `02` security |
-| Downstream | `fg-63` D5 is resolved; `fg-66b` one-time reveal is unchanged; no new delivery/audit fields | `00` relationship |
+| Downstream | `fg-63` D5 is resolved; the `fg-64` slice B (#342) one-time reveal is unchanged; no new delivery/audit fields | `00` relationship |
 | Rollback | Set grace `0` to invalidate the previous secret immediately, or revert the service; migration rollback drops the columns | `02` rollout |
 
 ## Out of scope

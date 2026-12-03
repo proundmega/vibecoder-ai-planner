@@ -13,11 +13,17 @@ const gitProviders = require('../providers/git');
 const BaseBranchResolver = require('./BaseBranchResolver');
 
 const DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS = 24 * 60 * 60;
+const MAX_WEBHOOK_SECRET_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
 function webhookSecretGraceSeconds() {
-  const parsed = Number(process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS);
-  if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
-  return DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS;
+  const raw = process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS;
+  // Keep the value inside PostgreSQL int range and bound the exposure window.
+  return Math.min(MAX_WEBHOOK_SECRET_GRACE_SECONDS, Math.floor(parsed));
 }
 
 /**
@@ -254,6 +260,9 @@ class GitProjectService {
 
     const secret = crypto.randomBytes(32).toString('hex');
     const graceSeconds = webhookSecretGraceSeconds();
+    const expiresAt = graceSeconds > 0
+      ? new Date(Date.now() + graceSeconds * 1000)
+      : null;
     const result = await pool.query(
       `UPDATE project_repos
           SET webhook_previous_secret_encrypted = CASE
@@ -263,7 +272,7 @@ class GitProjectService {
               END,
               webhook_previous_secret_expires_at = CASE
                 WHEN $4::int > 0 AND webhook_secret_encrypted IS NOT NULL
-                  THEN NOW() + ($4::int * INTERVAL '1 second')
+                  THEN $5::timestamptz
                 ELSE NULL
               END,
               webhook_secret_encrypted = $3,
@@ -271,7 +280,7 @@ class GitProjectService {
               updated_at = NOW()
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
         RETURNING provider, webhook_secret_created_at`,
-      [projectId, providerId, encrypt(secret), graceSeconds]
+      [projectId, providerId, encrypt(secret), graceSeconds, expiresAt]
     );
     const row = result.rows[0];
     if (!row) {
