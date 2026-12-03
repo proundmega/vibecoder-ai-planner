@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `c323bbea` (#384, pending merge) | ☑ |
-| Verification results | `03` → Results (frontend 72/686; card 39; typecheck/build/lint clean) | ☑ |
+| Implementation completed | `c323bbea`, liveness fix `afb76fb4` (#384, pending merge) | ☑ |
+| Verification results | `03` → Results (frontend 72/687; card 40; typecheck/build/lint clean) | ☑ |
 
 ## Deferred register (canonical)
 
