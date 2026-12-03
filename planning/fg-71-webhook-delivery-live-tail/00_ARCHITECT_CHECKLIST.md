@@ -60,7 +60,7 @@ newest page and prepends unseen rows, without changing the API.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #362 (with the implementation) | ☑ |
-| Implementation completed | `77bc2a4b` (#362, pending merge) | ☑ |
+| Implementation completed | `10fd89fe` (#362, pending merge) | ☑ |
 | Verification results | `03` → Results (frontend 72/678) | ☑ |
 
 ## Deferred register (canonical)

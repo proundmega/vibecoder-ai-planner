@@ -49,4 +49,4 @@ cd frontend && npm test -- --run
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `77bc2a4b` | Frontend 72 files / 678 tests; typecheck/build clean; lint 0 errors | Live toggle polls the newest page with the filters, prepends unseen rows once, stops on toggle off/provider change/unmount, keeps rows on a failed poll and never changes `hasMore`. |
+| 2026-12-02 | `10fd89fe` | Frontend 72 files / 678 tests; typecheck/build clean; lint 0 errors | Live toggle polls the newest page with the filters, prepends unseen rows once, stops on toggle off/provider change/unmount, keeps rows on a failed poll and never changes `hasMore`. |
