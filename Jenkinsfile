@@ -37,9 +37,59 @@ pipeline {
     }
 
     stages {
-        // The full pipeline runs on every build. Change detection is
-        // intentionally not used, so no stage is skipped by a `when` block.
+        // Code/config/CI changes run the full pipeline. A planning/docs-only
+        // PR runs the classification plus the planning and diff checks; an
+        // unknown base or any non-doc path falls back to the full pipeline.
+        stage('Classify Changes') {
+            steps {
+                script {
+                    env.DOCS_ONLY = 'false'
+                    if (env.CHANGE_ID && env.CHANGE_TARGET) {
+                        try {
+                            sh '''
+                                set -eu
+                                export GIT_TERMINAL_PROMPT=0
+                                target="${CHANGE_TARGET}"
+                                if ! git rev-parse --verify "origin/${target}" >/dev/null 2>&1; then
+                                    git fetch --no-tags --depth=1 origin "+refs/heads/${target}:refs/remotes/origin/${target}"
+                                fi
+                                git diff --name-only "origin/${target}" HEAD > .ci-changed-files
+                            '''
+                            def changed = sh(
+                                script: 'cat .ci-changed-files',
+                                returnStdout: true
+                            ).trim()
+                            if (changed) {
+                                def kind = sh(
+                                    script: 'bash scripts/ci-docs-only.sh .ci-changed-files',
+                                    returnStdout: true
+                                ).trim()
+                                if (kind == 'docs') {
+                                    env.DOCS_ONLY = 'true'
+                                }
+                            }
+                        } catch (Exception e) {
+                            echo "Change classification failed (${e.getMessage()}); running the full pipeline."
+                            env.DOCS_ONLY = 'false'
+                        }
+                    }
+                    echo "Docs-only pipeline: ${env.DOCS_ONLY}"
+                }
+            }
+        }
+
+        stage('Docs Check') {
+            when { expression { env.DOCS_ONLY == 'true' } }
+            steps {
+                nodejs('Node') {
+                    sh 'node planning/check-planning.js'
+                    sh 'git diff --check'
+                }
+            }
+        }
+
         stage('Setup') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 script {
                     nodejs('Node') {
@@ -59,6 +109,7 @@ pipeline {
         // Independent checks run concurrently. Coverage commands execute the
         // full unit suites, so there is no separate unit-test invocation.
         stage('Checks') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             parallel {
                 stage('Backend') {
                     steps {
@@ -124,6 +175,7 @@ pipeline {
         }
 
         stage('Cypress') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 script {
                     // The API needs the same secrets as the Integration stage.
@@ -185,6 +237,7 @@ EOF
         }
 
         stage('Sandbox Integration') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 dir('agent') {
                     // Build the real sandbox and proxy images and run the
@@ -218,6 +271,7 @@ EOF
         }
 
         stage('Sandbox Supply Chain') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 dir('agent') {
                     sh 'bash scripts/sandbox-image-security.sh --check-pins'
@@ -251,6 +305,7 @@ EOF
         }
 
         stage('Integration Tests') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 nodejs('Node') {
                     script {
@@ -483,6 +538,7 @@ EOF
         }
 
         stage('Fleet Clean Cut') {
+            when { expression { env.DOCS_ONLY != 'true' } }
             steps {
                 sh '''
                     set -euo pipefail
@@ -509,7 +565,7 @@ EOF
 
         stage('CI Smoke Failure') {
             when {
-                expression { params.CI_SMOKE_FAIL }
+                expression { env.DOCS_ONLY != 'true' && params.CI_SMOKE_FAIL }
             }
             steps {
                 error('CI_SMOKE_FAIL requested; exercising the failure cleanup path.')
