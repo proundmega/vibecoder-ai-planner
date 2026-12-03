@@ -232,7 +232,7 @@ describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
   it('FR4/NFR4: starts immediately, ticks, stops and logs rejections', async () => {
     jest.useFakeTimers();
     const purgeExpired = jest.fn().mockResolvedValue({});
-    const log = { error: jest.fn() };
+    const log = { error: jest.fn(), info: jest.fn() };
 
     const stop = ServiceModule.start({
       intervalMs: 1000,
@@ -255,7 +255,7 @@ describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
   it('FR4: logs a rejected pass without throwing', async () => {
     jest.useFakeTimers();
     const purgeExpired = jest.fn().mockRejectedValue(new Error('boom'));
-    const log = { error: jest.fn() };
+    const log = { error: jest.fn(), info: jest.fn() };
 
     const stop = ServiceModule.start({
       intervalMs: 1000,
@@ -277,7 +277,7 @@ describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
     const purgeExpired = jest.fn()
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({});
-    const log = { error: jest.fn() };
+    const log = { error: jest.fn(), info: jest.fn() };
 
     const stop = ServiceModule.start({
       intervalMs: 1000,
@@ -429,6 +429,69 @@ describe('fg-74 retention tuning', () => {
     jest.advanceTimersByTime(5000);
     expect(purgeExpired).toHaveBeenCalledTimes(3);
 
+    stop();
+    jest.useRealTimers();
+  });
+});
+
+describe('fg-75 retention cadence visibility', () => {
+  it('FR2: start logs the effective cadence once', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '5';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '30';
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      service: { purgeExpired: jest.fn().mockResolvedValue({}) },
+      log,
+    });
+
+    expect(log.info).toHaveBeenCalledTimes(1);
+    expect(log.info).toHaveBeenCalledWith(
+      'Git webhook delivery retention scheduled: '
+      + 'interval=600s batch=250 maxBatches=5 retentionDays=30'
+    );
+    stop();
+    jest.useRealTimers();
+  });
+
+  it('FR2: start logs the clamped values actually used', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '1';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '999999';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '0';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '-3';
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      service: { purgeExpired: jest.fn().mockResolvedValue({}) },
+      log,
+    });
+
+    expect(log.info).toHaveBeenCalledWith(
+      'Git webhook delivery retention scheduled: '
+      + 'interval=60s batch=1000 maxBatches=1 retentionDays=90'
+    );
+    stop();
+    jest.useRealTimers();
+  });
+
+  it('FR2: start logs a sub-second explicit interval without rounding it', () => {
+    jest.useFakeTimers();
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      intervalMs: 500,
+      service: { purgeExpired: jest.fn().mockResolvedValue({}) },
+      log,
+    });
+
+    expect(log.info).toHaveBeenCalledWith(
+      'Git webhook delivery retention scheduled: '
+      + 'interval=0.5s batch=1000 maxBatches=20 retentionDays=90'
+    );
     stop();
     jest.useRealTimers();
   });

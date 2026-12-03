@@ -28,6 +28,9 @@ const optionalEnvVars = {
   LOG_AGGREGATION_SOURCE: { type: 'string', default: 'vibecode-api' },
   GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300 },
   GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: { type: 'int', default: 90 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20 },
   GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400 },
 };
 
