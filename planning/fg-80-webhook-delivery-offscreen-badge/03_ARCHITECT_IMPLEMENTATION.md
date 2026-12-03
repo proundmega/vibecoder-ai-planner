@@ -40,4 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | Pending | Pending | Pending |
+| 2026-12-03 | `c323bbea` | Frontend 72 files / 686 tests (card 39); typecheck and build clean; lint 0 errors | Off-screen polls keep rows in place and show a bounded badge; applying it merges the newest page and clears it; filter/reload paths reset; zero-rect fallback, dedupe and failed apply covered. |

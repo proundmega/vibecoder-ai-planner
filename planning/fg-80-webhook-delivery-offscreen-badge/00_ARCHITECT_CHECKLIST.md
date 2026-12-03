@@ -1,7 +1,7 @@
 ---
 id: "fg-80"
 title: "Webhook Delivery Off-Screen Badge"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 384
 branch: "feat/fg-80-offscreen-badge"
 depends_on: ["fg-71"]
 ---
@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `c323bbea` (#384, pending merge) | ☑ |
+| Verification results | `03` → Results (frontend 72/686; card 39; typecheck/build/lint clean) | ☑ |
 
 ## Deferred register (canonical)
 
