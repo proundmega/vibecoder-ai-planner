@@ -97,4 +97,5 @@ cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests_
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-02 | `8e0e3b49` | Backend 197 suites / 2727 tests; lint 0 errors | Slice A: additive outcome/event/ticketId filters as bind parameters, Joi 400s before the query, route JSDoc; unit/route coverage for predicate order, independence, parameterization and audit-only columns. |
-| 2026-12-02 | `pending` | Integration 20 tests (real DB); frontend typecheck + contract 42; lint 0 errors | Slice B: real-DB filtered listing (outcome/event/ticket, combined, empty and filtered cursor), regenerated spec/generated client for the additive query options. |
+| 2026-12-02 | `9de6cdb4` | Integration 20 tests (real DB); frontend typecheck + contract 42; lint 0 errors | Slice B: real-DB filtered listing (outcome/event/ticket, combined, empty and filtered cursor), regenerated spec/generated client for the additive query options. |
+| 2026-12-02 | `0f009108` | Frontend 72 files / 671 tests; contract 42; typecheck/build clean; lint 0 errors | Slice C: outcome/event/ticket filters with cursor reset, filters kept on Load more, filter-aware empty state, and the initial-read Retry; client options omit empty filters. |
