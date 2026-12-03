@@ -53,7 +53,7 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: defaults pinned, clamps, explicit-arg precedence. | — | — |
-| 1 | independent reviewer | `fg-74/00` checked “Plan merged” while #366 was open; whitespace-only env values clamped instead of falling back; the explicit `maxBatches` test stopped after one partial batch. | Unchecked “Plan merged”; trim env values and add the whitespace fallback test; add a full-batch explicit-cap test; update the stale evidence hashes and the index comment. | pending |
+| 1 | independent reviewer | `fg-74/00` checked “Plan merged” while #366 was open; whitespace-only env values clamped instead of falling back; the explicit `maxBatches` test stopped after one partial batch. | Unchecked “Plan merged”; trim env values and add the whitespace fallback test; add a full-batch explicit-cap test; update the stale evidence hashes and the index comment. | passed at `7b6a874d`; merged `929b5f55` (#366) |
 
 ## Results
 
@@ -61,3 +61,5 @@ cd backend && npm run lint
 |---|---|---|---|
 | 2026-12-03 | `24e973c1` | Backend 198 suites / 2738 tests (retention 19); lint 0 errors | Env interval/batch/cap resolvers with defaults and clamps, env values reach the `DELETE` parameters, explicit arguments win, and `start()` schedules from the env interval. |
 | 2026-12-03 | `1863927f` | Backend 198 suites / 2740 tests (retention 20, compose wiring 5); lint 0 errors | Deployment follow-up: Compose forwards the three vars with the defaults, the wiring test asserts forwarding/interpolation/defaults, explicit `intervalMs` precedence is covered, and the README env table documents the vars. `fg-65` D2 now records the live tail as done. |
+| 2026-12-03 | `7b6a874d` | Retention 22/22; compose 7/7; lint clean | Trimmed whitespace fallback, full-batch explicit maxBatches, plan-merged checkbox corrected; merged master (fg-72) with both env sets. |
+| 2026-12-03 | `929b5f55` | Jenkins PR-366 #4 SUCCESS; retention 22/22; compose 7/7; lint 0 | Merged as #366; closes fg-66 D4. |

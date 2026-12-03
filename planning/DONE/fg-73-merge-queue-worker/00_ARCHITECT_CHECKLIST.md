@@ -1,12 +1,12 @@
 ---
 id: "fg-73"
 title: "Automatic Merge-Queue Worker"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
-updated: "2026-12-02"
+updated: "2026-12-03"
 pr: 354
 branch: "feat/fg-70-merge-queue-worker"
 depends_on: ["fg-36"]
@@ -67,9 +67,9 @@ this suite. Renumbered from fg-70 because the merged webhook filter suite
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#354) | ☐ |
-| Implementation completed | `d0135911` | ☑ |
-| Verification results | `03` Results (backend 2723; real PG 283, 1 skipped; frontend 665) | ☑ |
+| Plan merged | #354, merged `e7ab5ccc` | ☑ |
+| Implementation completed | `d0135911`; review fix `a81be996` | ☑ |
+| Verification results | `03` Results (mergeQueue 37/37; Jenkins PR-354 #6 SUCCESS; lint 0) | ☑ |
 
 ## Deferred register (canonical)
 

@@ -1,7 +1,7 @@
 ---
 id: "fg-72"
 title: "Webhook Secret Rotation Grace Window"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Backend"
@@ -56,9 +56,9 @@ bounded window and accepts it only when the new secret does not verify.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #363 (plan and implementation together) | ☐ |
-| Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (backend 198/2742 unit; integration 33 suites/287 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
+| Plan merged | #363, merged `2bb85e71` | ☑ |
+| Implementation merged | `641a5a61` (review fix), merged `2bb85e71` | ☑ |
+| Verification results | `03` → Results (backend 198/2744 unit; integration 33 suites/287 tests, 1 skipped; lint 0 errors; Jenkins PR-363 #10 SUCCESS) | ☑ |
 
 ## Deferred register (canonical)
 
