@@ -756,6 +756,33 @@ describe('WebhookSettingsCard (fg-64)', () => {
     wrapper.unmount()
   })
 
+  it('drops a poll that resolves after live is turned off', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    let resolvePoll: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePoll = resolve }),
+    )
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    resolvePoll({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13' })],
+      hasMore: false,
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="webhook-delivery"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="webhook-new-deliveries"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('stops polling when toggled off', async () => {
     vi.useFakeTimers()
     const wrapper = mountCard()

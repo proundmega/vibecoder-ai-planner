@@ -354,7 +354,7 @@ function toggleLive() {
   else startLive()
 }
 
-async function fetchNewest({ forcePrepend = false } = {}): Promise<boolean> {
+async function fetchNewest({ forcePrepend = false, requireLive = false } = {}): Promise<boolean> {
   if (liveInFlight || !info.value) return false
   liveInFlight = true
   // A filter change or reload bumps deliverySeq; a response started before it
@@ -370,6 +370,7 @@ async function fetchNewest({ forcePrepend = false } = {}): Promise<boolean> {
     })
     if (
       seq !== deliverySeq
+      || (requireLive && !liveEnabled.value)
       || projectId !== props.projectId
       || provider !== props.provider
     ) return false
@@ -408,7 +409,7 @@ async function fetchNewest({ forcePrepend = false } = {}): Promise<boolean> {
 
 async function pollLive() {
   if (!liveEnabled.value) return
-  await fetchNewest()
+  await fetchNewest({ requireLive: true })
 }
 
 async function applyNewDeliveries() {
