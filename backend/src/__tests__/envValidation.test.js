@@ -96,6 +96,50 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(result.valid).toBe(false);
     });
 
+    it('FG-81 FR1: rejects non-digit forms for every int env var', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const intKeys = Object.entries(optionalEnvVars)
+        .filter(([, config]) => config.type === 'int')
+        .map(([key]) => key);
+      expect(intKeys).toContain('GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD');
+
+      for (const key of intKeys) {
+        for (const bad of ['3abc', '3.5', '+3', '-3']) {
+          process.env[key] = bad;
+          const result = validateEnv();
+          expect(result.valid).toBe(false);
+          expect(result.invalid).toContainEqual(expect.objectContaining({ key }));
+        }
+        delete process.env[key];
+      }
+    });
+
+    it('FG-81 FR1: trims and normalizes accepted digits', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      process.env.PORT = ' 008080 ';
+
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.PORT).toBe('8080');
+
+      process.env.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD = '0003';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD).toBe('3');
+    });
+
+    it('FG-81 NFR1: whitespace-only integer uses the default', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      process.env.PORT = '   ';
+
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.PORT).toBe('3001');
+    });
+
     it('should normalize a valid GIT_WEBHOOKS_ENABLED flag and reject a typo', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
