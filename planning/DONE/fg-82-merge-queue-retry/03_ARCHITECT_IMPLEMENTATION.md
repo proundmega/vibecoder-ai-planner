@@ -58,7 +58,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the retry transition, cap, due filters and migration. | — | — |
-| 1 | independent reviewer | Status records contradicted each other (`00` claimed merged, PENDING said in progress, deferred rows used a non-canonical state); the NFR1 real-PG test never asserted the four gate calls; the review record was a placeholder. | `00` now says implementation completed, PENDING/roadmap say In review (#385), the deferred rows use `scheduled`; the real-PG test asserts four `mergeability.check` calls, a future `next_attempt_at` and `dueProjects()` empty/due; this record is filled. Also fixed the fg-80 comment leftovers, the overage number, the assumption states and the index performance claim. | pending re-review |
+| 1 | independent reviewer | Status records contradicted each other (`00` claimed merged, PENDING said in progress, deferred rows used a non-canonical state); the NFR1 real-PG test never asserted the four gate calls; the review record was a placeholder. | `00` now says implementation completed, PENDING/roadmap say In review (#385), the deferred rows use `scheduled`; the real-PG test asserts four `mergeability.check` calls, a future `next_attempt_at` and `dueProjects()` empty/due; this record is filled. Also fixed the fg-80 comment leftovers, the overage number, the assumption states and the index performance claim. | passed at `a47dc4d9`; merged `96eaf751` (#385) |
 
 ## Results
 
@@ -66,3 +66,4 @@
 |---|---|---|---|
 | 2026-12-03 | `ce9eeda3` | Backend 2807; real PG 296 (1 skipped, 33 suites); migration rollback 5; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2/NFR3 pass: a retryable failure requeues with a 60s first delay and a future `next_attempt_at`, is not claimable until due, reaches attempts 1→2→3 and then fails terminally; clamps and non-retryable behavior hold; the migration applies and its rollback drops only the new columns/index. Each attempt re-runs the mergeability gate. No route, auth, frontend or agent change. |
 | 2026-12-03 | `78f91a0c` | `mergeQueueService` 50/50; real PG 16/16; planning 13 | Review fix: status alignment, future `next_attempt_at` and `dueProjects()` assertions, four gate-call assertions, fg-80 comment leftovers, validated assumption states and the claim/due index wording. |
+| 2026-12-03 | merged `96eaf751` | Jenkins PR-385 SUCCESS (final head `a47dc4d9`) | Merged as #385; closes `fg-73` D1 and `fg-36` D14. D1 (broader retry classification), D2 (retry history) and D3 (manual bypass) remain deferred. |
