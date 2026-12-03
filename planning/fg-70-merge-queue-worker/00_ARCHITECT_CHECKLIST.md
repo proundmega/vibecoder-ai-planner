@@ -1,13 +1,13 @@
 ---
 id: "fg-70"
 title: "Automatic Merge-Queue Worker"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 354
 branch: "feat/fg-70-merge-queue-worker"
 depends_on: ["fg-36"]
 ---
@@ -66,7 +66,7 @@ this suite.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#354) | ☐ |
 | Implementation completed | `d0135911` | ☑ |
 | Verification results | `03` Results (backend 2723; real PG 283, 1 skipped; frontend 665) | ☑ |
 
