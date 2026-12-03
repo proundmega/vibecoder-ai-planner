@@ -197,12 +197,13 @@ describe('BP-10: Environment Variable Validation', () => {
         process.env[key] = ['600', '250', '5'][index];
       }
 
-      process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '-1';
-      const negative = validateEnv();
-      expect(negative.valid).toBe(false);
-      expect(negative.invalid).toContainEqual(expect.objectContaining({
-        key: 'GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES',
-      }));
+      for (const [index, key] of keys.entries()) {
+        process.env[key] = '-1';
+        const result = validateEnv();
+        expect(result.valid).toBe(false);
+        expect(result.invalid).toContainEqual(expect.objectContaining({ key }));
+        process.env[key] = ['600', '250', '5'][index];
+      }
     });
 
     it('should accept valid LOG_LEVEL values', () => {

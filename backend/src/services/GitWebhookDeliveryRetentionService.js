@@ -171,7 +171,7 @@ function start({
   // fg-75 (fg-74 D1): show the cadence actually in effect, after the clamps.
   log.info(
     'Git webhook delivery retention scheduled: '
-    + `interval=${Math.round(interval / 1000)}s `
+    + `interval=${interval / 1000}s `
     + `batch=${resolveBatchSize()} `
     + `maxBatches=${resolveMaxBatches()} `
     + `retentionDays=${resolveRetentionDays()}`

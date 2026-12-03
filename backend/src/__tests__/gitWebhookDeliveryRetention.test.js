@@ -477,4 +477,22 @@ describe('fg-75 retention cadence visibility', () => {
     stop();
     jest.useRealTimers();
   });
+
+  it('FR2: start logs a sub-second explicit interval without rounding it', () => {
+    jest.useFakeTimers();
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      intervalMs: 500,
+      service: { purgeExpired: jest.fn().mockResolvedValue({}) },
+      log,
+    });
+
+    expect(log.info).toHaveBeenCalledWith(
+      'Git webhook delivery retention scheduled: '
+      + 'interval=0.5s batch=1000 maxBatches=20 retentionDays=90'
+    );
+    stop();
+    jest.useRealTimers();
+  });
 });

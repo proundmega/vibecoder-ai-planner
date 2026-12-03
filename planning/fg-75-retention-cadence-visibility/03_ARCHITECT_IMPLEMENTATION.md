@@ -19,6 +19,9 @@
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | MODIFY | Log the effective cadence once in `start()`. |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Defaults and invalid values for the three keys. |
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Effective/clamped cadence log; existing `log` fakes gain `info`. |
+| `.env.example` | MODIFY | Comment states that malformed/negative values fail startup and out-of-range values clamp. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#370)`. |
+| `planning/DONE/fg-74-retention-tuning/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-75 as `in review`. |
 | `planning/fg-75-retention-cadence-visibility/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -30,7 +33,8 @@
 | NFR1 | Backend unit | both files | explicit arguments and resolver fallbacks unchanged | same |
 
 Name tests with the requirement ID (`FR1`) so evidence can be mapped. Run
-`node planning/check-planning.js` plus the matrix commands.
+`node planning/check-planning.js`, `node planning/check-templates.js` plus the
+matrix commands.
 
 ## Review record
 
