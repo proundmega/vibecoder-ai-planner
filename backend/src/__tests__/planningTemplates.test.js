@@ -93,13 +93,42 @@ describe('planning template check', () => {
 });
 
 describe('planning suite metadata', () => {
-  function suiteRoot({ template = 'light', requirement = false, matrix = 'FR1' } = {}) {
+  function suiteRoot({
+    template = 'light',
+    requirement = false,
+    design = false,
+    matrix = 'FR1',
+    assumptions = true,
+    changeImpact = 'n/a — fixture.',
+    fenced = false,
+  } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-suites-'));
     const planning = path.join(root, 'planning');
     const dir = path.join(planning, 'fg-99-test');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(root, 'PENDING.txt'), '');
     fs.writeFileSync(path.join(planning, 'HARNESS_ROADMAP.md'), '');
+
+    const assumptionsSection = assumptions
+      ? `## Assumptions
+
+| ID | Assumption | Impact if wrong | Validation / evidence |
+|---|---|---|---|
+| A1 | x | y | z |
+
+`
+      : '';
+    const changeImpactSection = changeImpact === null
+      ? ''
+      : `## Change impact
+
+${changeImpact}
+
+`;
+    const fencedSection = fenced
+      ? '```md\n| FR2 | example | not a requirement |\n```\n\n'
+      : '';
+
     fs.writeFileSync(
       path.join(dir, '00_ARCHITECT_CHECKLIST.md'),
       `---
@@ -118,7 +147,7 @@ risk: low
 |---|---|---|
 | FR1 | x | y |
 
-## Deferred register (canonical)
+${fencedSection}${assumptionsSection}${changeImpactSection}## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
@@ -142,6 +171,9 @@ risk: low
         '# 01 — Requirement\n\n| ID | Requirement | Acceptance |\n|---|---|---|\n| FR1 | x | y |\n'
       );
     }
+    if (design) {
+      fs.writeFileSync(path.join(dir, '02_ARCHITECT_DESIGN.md'), '# 02 — Design\n');
+    }
     return { root, planning };
   }
 
@@ -153,7 +185,7 @@ risk: low
     });
   }
 
-  it('passes a light suite with requirements and matrix coverage', () => {
+  it('passes a light suite with requirements, assumptions, change impact and matrix coverage', () => {
     const { root, planning } = suiteRoot();
     try {
       expect(runSuites(planning)).toContain('Planning check passed');
@@ -162,8 +194,44 @@ risk: low
     }
   });
 
+  it('fails a light suite without assumptions', () => {
+    const { root, planning } = suiteRoot({ assumptions: false });
+    try {
+      expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a light suite with an empty change impact', () => {
+    const { root, planning } = suiteRoot({ changeImpact: '' });
+    try {
+      expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('passes a full suite with 01 and 02', () => {
+    const { root, planning } = suiteRoot({ template: 'full', requirement: true, design: true });
+    try {
+      expect(runSuites(planning)).toContain('Planning check passed');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails a full suite without 01', () => {
-    const { root, planning } = suiteRoot({ template: 'full' });
+    const { root, planning } = suiteRoot({ template: 'full', design: true });
+    try {
+      expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a full suite without 02', () => {
+    const { root, planning } = suiteRoot({ template: 'full', requirement: true });
     try {
       expect(() => runSuites(planning)).toThrow();
     } finally {
@@ -175,6 +243,15 @@ risk: low
     const { root, planning } = suiteRoot({ requirement: true });
     try {
       expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores requirement-like examples in fenced code', () => {
+    const { root, planning } = suiteRoot({ fenced: true });
+    try {
+      expect(runSuites(planning)).toContain('Planning check passed');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

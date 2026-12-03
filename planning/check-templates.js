@@ -65,7 +65,7 @@ const templates = [
   {
     name: 'light 00',
     file: path.join('lightweight', '00_ARCHITECT_CHECKLIST.md'),
-    maxLines: 95,
+    maxLines: 90,
     required: [
       'template: light',
       'risk:',
@@ -81,7 +81,7 @@ const templates = [
   {
     name: 'light 03',
     file: path.join('lightweight', '03_ARCHITECT_IMPLEMENTATION.md'),
-    maxLines: 55,
+    maxLines: 50,
     required: ['## Verification matrix', '## Review record', '## Results'],
   },
 ];

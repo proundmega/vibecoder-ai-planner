@@ -32,11 +32,12 @@ function frontmatter(text) {
 }
 
 function collectRequirements(text) {
+  const clean = String(text || '').replace(/```[\s\S]*?```/g, '');
   const ids = new Set();
-  for (const m of text.matchAll(/^\|\s*((?:FR|NFR)\d+)\s*\|/gm)) ids.add(m[1]);
-  for (const m of text.matchAll(/^\s*-\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
-  for (const m of text.matchAll(/^#{2,4}\s*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
-  for (const m of text.matchAll(/^\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
+  for (const m of clean.matchAll(/^\|\s*((?:FR|NFR)\d+)\s*\|/gm)) ids.add(m[1]);
+  for (const m of clean.matchAll(/^\s*-\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
+  for (const m of clean.matchAll(/^#{2,4}\s*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
+  for (const m of clean.matchAll(/^\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
   return [...ids];
 }
 
@@ -94,11 +95,22 @@ for (const name of fs.readdirSync(ROOT)) {
   if (template === 'full' && !requirement) {
     fail('full suite is missing 01_ARCHITECT_REQUIREMENT.md');
   }
+  if (template === 'full' && !fs.existsSync(path.join(dir, '02_ARCHITECT_DESIGN.md'))) {
+    fail('full suite is missing 02_ARCHITECT_DESIGN.md');
+  }
   if (template === 'light' && requirement) {
     fail('light suite must not include 01_ARCHITECT_REQUIREMENT.md');
   }
   if (template === 'light' && fs.existsSync(path.join(dir, '02_ARCHITECT_DESIGN.md'))) {
     fail('light suite must not include 02_ARCHITECT_DESIGN.md');
+  }
+  if (template === 'light') {
+    for (const heading of ['## Assumptions', '## Change impact']) {
+      const body = section(zero, new RegExp(`^${heading}\\s*\\n`, 'm'));
+      if (body === null || !body.trim()) {
+        fail(`light 00 is missing or has an empty ${heading.slice(3)} section`);
+      }
+    }
   }
 
   if (!/^[a-z]{2}-\d+$/.test(fm.id || '')) fail('00 frontmatter is missing a valid id');
