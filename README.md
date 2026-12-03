@@ -137,6 +137,7 @@ Required for `docker compose --env-file .env.local up`:
 | `GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS` | Seconds between retention passes (60–604800) | `21600` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE` | Rows deleted per batch (1–1000) | `1000` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
+| `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` | Consecutive failed passes before alerting (1–100) | `3` |
 | `GIT_WEBHOOK_SECRET_GRACE_SECONDS` | Seconds the previous webhook secret remains valid after rotation (`0` disables) | `86400` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |

@@ -10,6 +10,9 @@ const MIN_INTERVAL_SECONDS = 60;
 const MAX_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
 const RETENTION_INTERVAL_MS = DEFAULT_INTERVAL_SECONDS * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_FAILURE_ALERT_THRESHOLD = 3;
+const MIN_FAILURE_ALERT_THRESHOLD = 1;
+const MAX_FAILURE_ALERT_THRESHOLD = 100;
 
 const DELETE_SQL = `
   DELETE FROM git_webhook_deliveries
@@ -71,6 +74,16 @@ function resolveMaxBatches() {
     MAX_BATCHES,
     1,
     MAX_BATCHES
+  );
+}
+
+/** fg-75 (fg-66 D3): failures in a row before the retention loop alerts. */
+function resolveFailureAlertThreshold() {
+  return resolveIntEnv(
+    'GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD',
+    DEFAULT_FAILURE_ALERT_THRESHOLD,
+    MIN_FAILURE_ALERT_THRESHOLD,
+    MAX_FAILURE_ALERT_THRESHOLD
   );
 }
 
@@ -161,11 +174,18 @@ const instance = new GitWebhookDeliveryRetentionService();
 /**
  * Start the retention loop. Runs once immediately, then on the interval.
  * Returns a stop function so tests can clear the timer.
+ *
+ * fg-75 (fg-66 D3): the loop tracks the failure streak and the age of the last
+ * success. A streak at the threshold, or no success for two intervals, raises
+ * one alert per reason (guarded by the active-reason set so a persistent
+ * failure is not logged every tick); a later success logs one recovery. The
+ * same state is published as gauges for external alerting.
  */
 function start({
   intervalMs = resolveRetentionIntervalMs(),
   service = instance,
   log = logger,
+  failureAlertThreshold = resolveFailureAlertThreshold(),
 } = {}) {
   const interval = Math.max(1, Number(intervalMs) || RETENTION_INTERVAL_MS);
   // fg-75 (fg-74 D1): show the cadence actually in effect, after the clamps.
@@ -176,10 +196,78 @@ function start({
     + `maxBatches=${resolveMaxBatches()} `
     + `retentionDays=${resolveRetentionDays()}`
   );
+  const threshold = clampInt(
+    failureAlertThreshold,
+    DEFAULT_FAILURE_ALERT_THRESHOLD,
+    MIN_FAILURE_ALERT_THRESHOLD,
+    MAX_FAILURE_ALERT_THRESHOLD
+  );
+  const staleAfterMs = interval * 2;
+  const deliveryMetrics = service.metrics;
+
+  let consecutiveFailures = 0;
+  let lastSuccessAt = null;
+  let activeReasons = new Set();
+
+  const publishHealth = () => {
+    if (deliveryMetrics && typeof deliveryMetrics.recordHealth === 'function') {
+      deliveryMetrics.recordHealth({
+        consecutiveFailures,
+        reasons: [...activeReasons],
+      });
+    }
+  };
+
+  const detail = (reason, at) => {
+    if (reason === 'failures') {
+      return `${consecutiveFailures} consecutive pass(es) failed`;
+    }
+    const age = lastSuccessAt
+      ? Math.max(0, Math.round((at.getTime() - lastSuccessAt.getTime()) / 1000))
+      : 0;
+    return `no successful pass in ${age}s (threshold `
+      + `${Math.round(staleAfterMs / 1000)}s)`;
+  };
+
+  const onSuccess = () => {
+    const recovered = [...activeReasons];
+    consecutiveFailures = 0;
+    lastSuccessAt = new Date();
+    activeReasons = new Set();
+    publishHealth();
+    if (recovered.length > 0 && typeof log.info === 'function') {
+      log.info(`Git webhook delivery retention recovered (${recovered.join(', ')})`);
+    }
+  };
+
+  const onFailure = (error) => {
+    const at = new Date();
+    consecutiveFailures += 1;
+    const reasons = new Set();
+    if (consecutiveFailures >= threshold) reasons.add('failures');
+    if (lastSuccessAt && at.getTime() - lastSuccessAt.getTime() >= staleAfterMs) {
+      reasons.add('stale');
+    }
+    const newly = [...reasons].filter((reason) => !activeReasons.has(reason));
+    activeReasons = reasons;
+    publishHealth();
+    log.error('Git webhook delivery retention failed:', error.message);
+    for (const reason of newly) {
+      log.error(
+        `Git webhook delivery retention alert (${reason}): ${detail(reason, at)}`
+      );
+    }
+  };
+
   const tick = () => {
-    service.purgeExpired().catch((error) => {
-      log.error('Git webhook delivery retention failed:', error.message);
-    });
+    let pass;
+    try {
+      pass = service.purgeExpired();
+    } catch (error) {
+      onFailure(error);
+      return;
+    }
+    Promise.resolve(pass).then(onSuccess, onFailure);
   };
   tick();
   const timer = setInterval(tick, interval);
@@ -197,3 +285,5 @@ module.exports.RETENTION_INTERVAL_MS = RETENTION_INTERVAL_MS;
 module.exports.resolveRetentionIntervalMs = resolveRetentionIntervalMs;
 module.exports.resolveBatchSize = resolveBatchSize;
 module.exports.resolveMaxBatches = resolveMaxBatches;
+module.exports.resolveFailureAlertThreshold = resolveFailureAlertThreshold;
+module.exports.DEFAULT_FAILURE_ALERT_THRESHOLD = DEFAULT_FAILURE_ALERT_THRESHOLD;

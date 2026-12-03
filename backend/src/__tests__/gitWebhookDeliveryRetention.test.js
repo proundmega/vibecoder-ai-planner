@@ -39,6 +39,13 @@ async function gaugeValue(gauge) {
   return first ? first.value : 0;
 }
 
+async function reasonGauge(gauge) {
+  const snapshot = await gauge.get();
+  return Object.fromEntries(
+    (snapshot.values || []).map((value) => [value.labels.reason, value.value])
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
@@ -49,6 +56,7 @@ beforeEach(() => {
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD;
 });
 
 afterEach(() => {
@@ -57,6 +65,7 @@ afterEach(() => {
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD;
 });
 
 describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
@@ -494,5 +503,199 @@ describe('fg-75 retention cadence visibility', () => {
     );
     stop();
     jest.useRealTimers();
+  });
+});
+
+describe('fg-75 retention health alerts', () => {
+  const KEY = 'GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD';
+  const flush = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  afterEach(() => {
+    delete process.env[KEY];
+    jest.useRealTimers();
+  });
+
+  it('NFR1: threshold defaults, clamps and falls back on invalid input', () => {
+    expect(ServiceModule.resolveFailureAlertThreshold()).toBe(3);
+    process.env[KEY] = '5';
+    expect(ServiceModule.resolveFailureAlertThreshold()).toBe(5);
+    process.env[KEY] = '0';
+    expect(ServiceModule.resolveFailureAlertThreshold()).toBe(1);
+    process.env[KEY] = '999';
+    expect(ServiceModule.resolveFailureAlertThreshold()).toBe(100);
+    process.env[KEY] = 'not-a-number';
+    expect(ServiceModule.resolveFailureAlertThreshold()).toBe(3);
+  });
+
+  it('FR1: alerts once when the failure streak reaches the threshold', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 2,
+    });
+
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 1,
+      reasons: [],
+    });
+    const alertLogs = () => log.error.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.includes('alert ('));
+    expect(alertLogs()).toHaveLength(0);
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 2,
+      reasons: ['failures'],
+    });
+    expect(alertLogs()).toHaveLength(1);
+    expect(alertLogs()[0]).toContain('failures');
+    expect(alertLogs()[0]).toContain('2 consecutive pass(es) failed');
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(alertLogs().filter((message) => message.includes('failures'))).toHaveLength(1);
+    stop();
+  });
+
+  it('FR2: alerts stale when no pass succeeds for two intervals', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const purgeExpired = jest.fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error('db down'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 99,
+    });
+
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 0,
+      reasons: [],
+    });
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual([]);
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 2,
+      reasons: ['stale'],
+    });
+    const stale = log.error.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.includes('alert (stale)'));
+    expect(stale).toHaveLength(1);
+    expect(stale[0]).toContain('120s');
+    stop();
+  });
+
+  it('FR3: a success clears the streak and alerts and logs one recovery', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const purgeExpired = jest.fn()
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error('db down'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+    const recoveryLogs = () => log.info.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.includes('recovered'));
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 2,
+    });
+
+    await flush();
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 0,
+      reasons: [],
+    });
+    expect(recoveryLogs()).toHaveLength(1);
+    expect(recoveryLogs()[0]).toContain('recovered (failures)');
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(recoveryLogs()).toHaveLength(1);
+    stop();
+  });
+
+  it('FR3: publishes the failure streak and active alert reasons as gauges', async () => {
+    Metrics.recordHealth({ consecutiveFailures: 4, reasons: ['failures'] });
+    expect(await gaugeValue(Metrics.gauges.consecutiveFailures)).toBe(4);
+    expect(await reasonGauge(Metrics.gauges.alert)).toEqual({ failures: 1, stale: 0 });
+
+    Metrics.recordHealth({ consecutiveFailures: 0, reasons: ['stale'] });
+    expect(await gaugeValue(Metrics.gauges.consecutiveFailures)).toBe(0);
+    expect(await reasonGauge(Metrics.gauges.alert)).toEqual({ failures: 0, stale: 1 });
+
+    Metrics.recordHealth();
+    expect(await reasonGauge(Metrics.gauges.alert)).toEqual({ failures: 0, stale: 0 });
+  });
+
+  it('NFR1: start reads the threshold from env unless an explicit one is passed', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    process.env[KEY] = '1';
+    const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+    });
+
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 1,
+      reasons: ['failures'],
+    });
+    stop();
+
+    const explicit = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 5,
+    });
+    await flush();
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 1,
+      reasons: [],
+    });
+    explicit();
   });
 });

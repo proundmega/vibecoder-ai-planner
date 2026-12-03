@@ -25,6 +25,17 @@ const lastSuccess = createGauge(
   'git_webhook_delivery_retention_last_success_timestamp_seconds',
   'Unix timestamp of the last successful git webhook delivery retention pass'
 );
+// fg-75 (fg-66 D3): health signals operators can alert on without parsing logs.
+const consecutiveFailures = createGauge(
+  'git_webhook_delivery_retention_consecutive_failures',
+  'Consecutive failed git webhook delivery retention passes'
+);
+const alert = createGauge(
+  'git_webhook_delivery_retention_alert',
+  'Active git webhook delivery retention alert by reason (1 active, 0 clear)',
+  ['reason']
+);
+const ALERT_REASONS = Object.freeze(['failures', 'stale']);
 
 function recordPurged(count) {
   const value = Number(count);
@@ -51,6 +62,18 @@ function recordOldest(value) {
   oldest.set(Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0);
 }
 
+/** Set the failure streak and the active alert reasons; clears the rest. */
+function recordHealth({ consecutiveFailures: streak = 0, reasons = [] } = {}) {
+  const value = Number(streak);
+  consecutiveFailures.set(Number.isFinite(value) && value > 0 ? value : 0);
+  const active = new Set(
+    reasons && typeof reasons[Symbol.iterator] === 'function' ? reasons : []
+  );
+  for (const reason of ALERT_REASONS) {
+    alert.labels(reason).set(active.has(reason) ? 1 : 0);
+  }
+}
+
 function recordSuccess(at = new Date()) {
   const date = at instanceof Date ? at : new Date(at);
   const ms = date.getTime();
@@ -61,11 +84,13 @@ function recordSuccess(at = new Date()) {
 
 module.exports = {
   counters: { purged, failures },
-  gauges: { rows, oldest, lastSuccess },
+  gauges: { rows, oldest, lastSuccess, consecutiveFailures, alert },
   OUTCOMES,
+  ALERT_REASONS,
   recordPurged,
   recordFailure,
   recordRows,
   recordOldest,
   recordSuccess,
+  recordHealth,
 };
