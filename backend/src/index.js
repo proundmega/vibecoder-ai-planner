@@ -288,9 +288,10 @@ if (process.env.NODE_ENV !== 'test') {
   // Purge once at startup so a restarted/upgraded API does not wait a day.
   agentTokenPurgeTick();
 
-  // fg-66: bound git_webhook_deliveries and expose the retained inventory.
-  // Runs once at startup and every 6h; GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0
-  // disables deletion while still refreshing the metrics.
+  // fg-66/fg-74: bound git_webhook_deliveries and expose the retained
+  // inventory. Runs once at startup and every configured interval (6h
+  // default); GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0 disables deletion while
+  // still refreshing the metrics.
   const GitWebhookDeliveryRetentionService = require('./services/GitWebhookDeliveryRetentionService');
   const stopGitWebhookDeliveryRetention = GitWebhookDeliveryRetentionService.start();
 

@@ -70,7 +70,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D1 | Per-project retention overrides; the first slice uses one global window | self | Operations | follow-up | open |
 | D2 | Archival to cold storage or export before deletion | self | Observability | follow-up | open |
 | D3 | Alerts when retention has not succeeded recently or failures accumulate | self | Observability | follow-up | open |
-| D4 | Operator-tunable interval and batch size env vars; the first slice hardcodes 6h/1000/20 | self | Developer experience | follow-up | open |
+| D4 | Operator-tunable interval and batch size env vars; the first slice hardcodes 6h/1000/20 | self | Developer experience | fg-74 | in review (fg-74 #366) |
 | D5 | Retention for other audit tables (`notifications`, `harness_events` already has its own) | self | Observability | follow-up | open |
 
 ## Decisions needed from the user

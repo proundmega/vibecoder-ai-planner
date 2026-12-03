@@ -46,11 +46,17 @@ beforeEach(() => {
   for (const counter of Object.values(Metrics.counters)) counter.reset();
   for (const gauge of Object.values(Metrics.gauges)) gauge.reset();
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
 });
 
 afterEach(() => {
   jest.useRealTimers();
   delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE;
+  delete process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES;
 });
 
 describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
@@ -288,5 +294,142 @@ describe('GitWebhookDeliveryRetentionService (fg-66)', () => {
     expect(purgeExpired).toHaveBeenCalledTimes(2);
     await Promise.resolve();
     stop();
+  });
+});
+
+describe('fg-74 retention tuning', () => {
+  const KEYS = [
+    'GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS',
+    'GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE',
+    'GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES',
+  ];
+
+  afterEach(() => {
+    for (const key of KEYS) delete process.env[key];
+  });
+
+  it('FR1: defaults the interval, batch size and cap', () => {
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(6 * 60 * 60 * 1000);
+    expect(ServiceModule.resolveBatchSize()).toBe(1000);
+    expect(ServiceModule.resolveMaxBatches()).toBe(20);
+  });
+
+  it('FR1: reads and clamps the env values', () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(600 * 1000);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '0';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(60 * 1000);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '9999999';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(7 * 24 * 60 * 60 * 1000);
+
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
+    expect(ServiceModule.resolveBatchSize()).toBe(250);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '0';
+    expect(ServiceModule.resolveBatchSize()).toBe(1);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '5000';
+    expect(ServiceModule.resolveBatchSize()).toBe(1000);
+
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '3';
+    expect(ServiceModule.resolveMaxBatches()).toBe(3);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '0';
+    expect(ServiceModule.resolveMaxBatches()).toBe(1);
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '999';
+    expect(ServiceModule.resolveMaxBatches()).toBe(20);
+  });
+
+  it('FR1/NFR1: invalid env values fall back to the defaults', () => {
+    for (const key of KEYS) process.env[key] = 'not-a-number';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(6 * 60 * 60 * 1000);
+    expect(ServiceModule.resolveBatchSize()).toBe(1000);
+    expect(ServiceModule.resolveMaxBatches()).toBe(20);
+  });
+
+  it('FR1/NFR1: whitespace-only env values fall back to the defaults', () => {
+    for (const key of KEYS) process.env[key] = '   ';
+    expect(ServiceModule.resolveRetentionIntervalMs()).toBe(6 * 60 * 60 * 1000);
+    expect(ServiceModule.resolveBatchSize()).toBe(1000);
+    expect(ServiceModule.resolveMaxBatches()).toBe(20);
+  });
+
+  it('FR1: purgeExpired applies the env batch size and cap', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '1';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 250 })
+      .mockResolvedValueOnce(inventory({ applied: 250 }));
+
+    const result = await service.purgeExpired({ now: NOW });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      new Date(NOW.getTime() - 90 * DAY_MS),
+      250,
+    ]);
+    expect(result).toMatchObject({ deleted: 250, batches: 1, capped: true });
+  });
+
+  it('NFR1: explicit arguments still win over the env values', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '1';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 3 })
+      .mockResolvedValueOnce(inventory({ applied: 3 }));
+
+    const result = await service.purgeExpired({ now: NOW, batchSize: 5, maxBatches: 2 });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      new Date(NOW.getTime() - 90 * DAY_MS),
+      5,
+    ]);
+    expect(result).toMatchObject({ deleted: 3, batches: 1, capped: false });
+  });
+
+  it('NFR1: explicit maxBatches wins over the env cap with full batches', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '1';
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 5 })
+      .mockResolvedValueOnce({ rowCount: 5 })
+      .mockResolvedValueOnce(inventory({ applied: 10 }));
+
+    const result = await service.purgeExpired({ now: NOW, batchSize: 5, maxBatches: 2 });
+
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      new Date(NOW.getTime() - 90 * DAY_MS),
+      5,
+    ]);
+    expect(result).toMatchObject({ deleted: 10, batches: 2, capped: true });
+  });
+
+  it('FR1: start uses the env interval unless an explicit one is passed', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    const purgeExpired = jest.fn().mockResolvedValue({});
+
+    const stop = ServiceModule.start({ service: { purgeExpired } });
+    expect(purgeExpired).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(600 * 1000);
+    expect(purgeExpired).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(600 * 1000);
+    expect(purgeExpired).toHaveBeenCalledTimes(3);
+
+    stop();
+    jest.advanceTimersByTime(600 * 1000);
+    expect(purgeExpired).toHaveBeenCalledTimes(3);
+    jest.useRealTimers();
+  });
+
+  it('NFR1: an explicit intervalMs wins over the env interval', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    const purgeExpired = jest.fn().mockResolvedValue({});
+
+    const stop = ServiceModule.start({ intervalMs: 5000, service: { purgeExpired } });
+    jest.advanceTimersByTime(5000);
+    expect(purgeExpired).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(5000);
+    expect(purgeExpired).toHaveBeenCalledTimes(3);
+
+    stop();
+    jest.useRealTimers();
   });
 });
