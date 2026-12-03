@@ -13,8 +13,8 @@ pipeline {
     parameters {
         booleanParam(name: 'CI_SMOKE_FAIL', defaultValue: false,
             description: 'Force a failure after the integration stack is up (cleanup smoke test)')
-        string(name: 'VITEST_MAX_WORKERS', defaultValue: '8',
-            description: 'Maximum Vitest workers for the frontend suite; empty uses the runner default')
+        string(name: 'VITEST_MAX_WORKERS', defaultValue: '4',
+            description: 'Maximum Vitest workers for the frontend suite; default 4 favors throughput over single-build latency; empty uses the runner default')
     }
 
     environment {
