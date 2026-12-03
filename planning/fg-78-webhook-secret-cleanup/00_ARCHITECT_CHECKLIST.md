@@ -1,7 +1,7 @@
 ---
 id: "fg-78"
 title: "Expired Webhook Secret Cleanup"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 375
 branch: "feat/fg-78-webhook-secret-cleanup"
 depends_on: ["fg-72"]
 ---
