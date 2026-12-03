@@ -76,11 +76,12 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; grace default and one-generation policy documented. | — |
-| 1 | independent reviewer | `GIT_WEBHOOK_SECRET_GRACE_SECONDS=0` was documented as an immediate kill switch, but the receiver only checked the stored expiry; an existing previous secret stayed valid until it expired. | Extracted the grace parser to `utils/webhookSecretGrace.js`; the receiver now skips the previous secret when grace is `0`, while the current secret still verifies. Added the after-rotation kill-switch and current-secret tests. | pending |
+| 1 | independent reviewer | `GIT_WEBHOOK_SECRET_GRACE_SECONDS=0` was documented as an immediate kill switch, but the receiver only checked the stored expiry; an existing previous secret stayed valid until it expired. | Extracted the grace parser to `utils/webhookSecretGrace.js`; the receiver now skips the previous secret when grace is `0`, while the current secret still verifies. Added the after-rotation kill-switch and current-secret tests. | passed at `641a5a61`; merged `2bb85e71` (#363) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `a354f904` | Backend 198 suites / 2742 unit; integration 33 suites + 1 skipped / 287 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, Compose forwarding, API-clock expiry, rotation moves the current encrypted secret, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
-| 2026-12-03 | review fix | `gitWebhooks.test.js` 28/28; lint clean | Independent review fix: grace `0` now skips a stored previous secret immediately, the current secret still verifies, and the logger assertion covers the previous secret. |
+| 2026-12-03 | `641a5a61` | `gitWebhooks.test.js` 28/28; lint clean | Independent review fix: grace `0` now skips a stored previous secret immediately, the current secret still verifies, and the logger assertion covers the previous secret. |
+| 2026-12-03 | `2bb85e71` | Jenkins PR-363 #10 SUCCESS; backend 198/2744; lint 0 | Merged as #363; the grace-0 kill switch and docs close fg-63 D5. |

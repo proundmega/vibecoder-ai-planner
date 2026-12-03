@@ -57,11 +57,12 @@ cd frontend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | pending | pending | pending |
-| 1 | independent reviewer | `processDue` counted a confirmed merge whose recording failed as both merged and failed; the verification matrix claimed coverage the tests did not provide (throw was the last project, no SQL order/status assertion, the real-PG test mocks the gate). | Count `failed` only when the merge did not succeed; add the after-throw and recording-failure tests and the SQL status/order assertions; point the gate/audit claim at `mergeService.test.js`. | pending |
+| 1 | independent reviewer | `processDue` counted a confirmed merge whose recording failed as both merged and failed; the verification matrix claimed coverage the tests did not provide (throw was the last project, no SQL order/status assertion, the real-PG test mocks the gate). | Count `failed` only when the merge did not succeed; add the after-throw and recording-failure tests and the SQL status/order assertions; point the gate/audit claim at `mergeService.test.js`. | passed at `a81be996`; merged `e7ab5ccc` (#354) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-02 | `d0135911` | Backend 2723; real PG 283 (1 skipped); frontend 665; lint 0 errors | FR1/FR2/FR3/NFR1/NFR2 pass: due projects are ordered oldest-first and capped at 20, one `processNext` runs per project, merged/failed counts and per-project busy reasons are returned, one project error is isolated, and a real queued project is drained while an empty queue reports zero. The worker is off by default; the manual route and every merge gate are unchanged. No migration, API or auth change. |
-| 2026-12-03 | review fix | `mergeQueueService.test.js` 37/37; lint clean | Confirmed merges are not double-counted as failures; a throw before the last project, a recording failure, and the queued/order SQL are covered; the gate/audit evidence points at the existing `mergeService.test.js`. |
+| 2026-12-03 | `a81be996` | `mergeQueueService.test.js` 37/37; lint clean | Confirmed merges are not double-counted as failures; a throw before the last project, a recording failure, and the queued/order SQL are covered; the gate/audit evidence points at the existing `mergeService.test.js`. |
+| 2026-12-03 | `e7ab5ccc` | Jenkins PR-354 #6 SUCCESS; mergeQueue 37/37 | Merged as #354; the worker slice of fg-36 D14 is complete, with D1/D2 still deferred. |

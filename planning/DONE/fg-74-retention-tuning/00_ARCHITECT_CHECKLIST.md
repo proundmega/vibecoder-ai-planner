@@ -1,7 +1,7 @@
 ---
 id: "fg-74"
 title: "Retention Tuning Env Vars"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -61,9 +61,9 @@ ticket reads all three from env vars with the existing defaults and bounds.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #366 (pending merge) | ☐ |
-| Implementation completed | `24e973c1` (feature), `1863927f` (compose) | ☑ |
-| Verification results | `03` → Results (backend 198/2740; retention 20; compose wiring 5) | ☑ |
+| Plan merged | #366, merged `929b5f55` | ☑ |
+| Implementation completed | `24e973c1` (feature), `1863927f` (compose), `7b6a874d` (review fix) | ☑ |
+| Verification results | `03` → Results (backend 198/2754; retention 22; compose wiring 7; Jenkins PR-366 #4 SUCCESS) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -79,12 +79,12 @@ ticket reads all three from env vars with the existing defaults and bounds.
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial`
+- [x] Every requirement is met
+- [x] `03` Results has a dated, non-placeholder row
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial`
       traceability gaps
-- [ ] `status` is `done` only after the implementation PR is merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [x] `status` is `done` only after the implementation PR is merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
 
 ## Notes
 
