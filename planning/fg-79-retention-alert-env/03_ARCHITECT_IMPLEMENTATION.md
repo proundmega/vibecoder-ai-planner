@@ -41,4 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | pending | — | — |
+| 2026-12-03 | `16756454` | Backend 199 suites / 2802 tests; env validation 24/24; retention 33/33; wiring 7/7; lint 0 errors | Startup validation of the alert threshold with default 3 and rejection of malformed/negative values; the runtime resolver, clamp and Compose wiring are unchanged. |
