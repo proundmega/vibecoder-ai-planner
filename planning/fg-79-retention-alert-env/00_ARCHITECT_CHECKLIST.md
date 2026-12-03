@@ -1,7 +1,7 @@
 ---
 id: "fg-79"
 title: "Validate the Retention Alert Threshold at Startup"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 380
 branch: "feat/fg-79-retention-alert-env"
 depends_on: ["fg-76"]
 ---
