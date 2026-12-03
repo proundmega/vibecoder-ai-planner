@@ -58,7 +58,7 @@ bounded window and accepts it only when the new secret does not verify.
 |---|---|---|
 | Plan merged | #363 (plan and implementation together) | ☐ |
 | Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (backend 198/2738 unit; integration 33 suites/286 tests, 1 skipped; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend 198/2742 unit; integration 33 suites/287 tests, 1 skipped; lint 0 errors; Compose render verified) | ☑ |
 
 ## Deferred register (canonical)
 
