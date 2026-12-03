@@ -38,12 +38,6 @@ const DEFAULT_LEASE_SECONDS = 15 * 60;
 const MAX_PRIORITY = 1000;
 const DEFAULT_WORKER_PROJECTS = 5;
 const MAX_WORKER_PROJECTS = 20;
-const DEFAULT_MAX_ATTEMPTS = 3;
-const MAX_MAX_ATTEMPTS = 10;
-const DEFAULT_RETRY_BASE_SECONDS = 60;
-const MIN_RETRY_BASE_SECONDS = 5;
-const MAX_RETRY_BASE_SECONDS = 60 * 60;
-const MAX_RETRY_DELAY_SECONDS = 60 * 60;
 
 function sameSha(left, right) {
   if (left == null || right == null) return false;
@@ -56,29 +50,6 @@ function leaseSeconds() {
   // A day is the upper bound: a longer lease would leave a crashed merge
   // blocking the project for too long.
   return Math.min(value, 24 * 60 * 60);
-}
-
-function maxAttempts() {
-  const value = parseInt(process.env.MERGE_QUEUE_MAX_ATTEMPTS, 10);
-  if (!Number.isFinite(value)) return DEFAULT_MAX_ATTEMPTS;
-  return Math.max(1, Math.min(MAX_MAX_ATTEMPTS, value));
-}
-
-function retryBaseSeconds() {
-  const value = parseInt(process.env.MERGE_QUEUE_RETRY_BASE_SECONDS, 10);
-  if (!Number.isFinite(value)) return DEFAULT_RETRY_BASE_SECONDS;
-  return Math.max(
-    MIN_RETRY_BASE_SECONDS,
-    Math.min(MAX_RETRY_BASE_SECONDS, value)
-  );
-}
-
-function retryDelaySeconds(attempts) {
-  const exponent = Math.max(0, (Number(attempts) || 1) - 1);
-  return Math.min(
-    MAX_RETRY_DELAY_SECONDS,
-    retryBaseSeconds() * (2 ** exponent)
-  );
 }
 
 function clampPriority(value) {
@@ -116,8 +87,6 @@ function mapRow(row) {
     checks: row.checks || null,
     mergeCommitSha: row.merge_commit_sha || null,
     retryable: row.retryable === true,
-    attempts: row.attempts == null ? 0 : Number(row.attempts),
-    nextAttemptAt: row.next_attempt_at || null,
     actorId: row.actor_id == null ? null : String(row.actor_id),
     errorCode: row.error_code || null,
     error: row.error || null,
@@ -499,7 +468,6 @@ class MergeQueueService {
       const next = await client.query(
         `SELECT * FROM merge_queue
           WHERE project_id = $1 AND status = 'queued'
-            AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
           ORDER BY priority DESC, enqueued_at ASC
           LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [projectId]
@@ -513,10 +481,7 @@ class MergeQueueService {
       }
       const claimed = await client.query(
         `UPDATE merge_queue
-            SET status = 'merging',
-                attempts = attempts + 1,
-                next_attempt_at = NULL,
-                updated_at = NOW()
+            SET status = 'merging', updated_at = NOW()
           WHERE id = $1
           RETURNING *`,
         [next.rows[0].id]
@@ -844,29 +809,10 @@ class MergeQueueService {
       const retryable = failure.details
         ? failure.details.retryable === true
         : false;
-      const code = failure.code || 'MERGE_FAILED';
-      const message = failure.message || 'The merge failed';
-      if (retryable && entry.attempts < maxAttempts()) {
-        const delaySeconds = retryDelaySeconds(entry.attempts);
-        const requeued = await this.markRetry(entry.id, code, message, {
-          checks,
-          delaySeconds,
-        });
-        if (requeued) {
-          return {
-            processed: true,
-            entry: mapRow(requeued),
-            error: failure,
-            retryScheduled: true,
-            retryDelaySeconds: delaySeconds,
-            reconciliation,
-          };
-        }
-      }
       const row = await this.markFailed(
         entry.id,
-        code,
-        message,
+        failure.code || 'MERGE_FAILED',
+        failure.message || 'The merge failed',
         { checks, retryable }
       );
       return {
@@ -947,7 +893,6 @@ class MergeQueueService {
       `SELECT project_id, MIN(enqueued_at) AS due_at
          FROM merge_queue
         WHERE status = 'queued'
-          AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
         GROUP BY project_id
         ORDER BY due_at ASC
         LIMIT $1`,
@@ -968,7 +913,6 @@ class MergeQueueService {
       projects: projects.length,
       processed: 0,
       merged: 0,
-      retried: 0,
       failed: 0,
       errors: 0,
       results: [],
@@ -978,16 +922,13 @@ class MergeQueueService {
         const result = await this.processNext(projectId);
         if (result.processed) summary.processed += 1;
         if (result.merged) summary.merged += 1;
-        // A retryable failure is not terminal; it is counted separately from
-        // a failed merge. A confirmed merge whose recording failed still
-        // merged, so it is not counted as failed either.
-        if (result.retryScheduled) summary.retried += 1;
-        else if (result.error && !result.merged) summary.failed += 1;
+        // A confirmed merge whose recording failed still merged; do not also
+        // count it as a failed merge.
+        if (result.error && !result.merged) summary.failed += 1;
         summary.results.push({
           projectId,
           processed: result.processed === true,
           merged: result.merged === true,
-          retryScheduled: result.retryScheduled === true,
           reason: result.reason || null,
           entryId: result.entry ? result.entry.id : null,
           error: result.error ? result.error.message : null,
@@ -1059,7 +1000,6 @@ class MergeQueueService {
               error_code = NULL,
               error = NULL,
               retryable = FALSE,
-              next_attempt_at = NULL,
               updated_at = NOW(),
               merged_at = NOW()
         WHERE id = $1 AND status = 'merging'
@@ -1077,33 +1017,6 @@ class MergeQueueService {
     return current.rows[0];
   }
 
-  /**
-   * fg-80: return a retryable failure to the queue with exponential backoff.
-   * The lease guard keeps a reclaimed/merged row from being overwritten.
-   */
-  async markRetry(id, code, message, { checks = null, delaySeconds = 60 } = {}) {
-    const { rows } = await this.db.pool.query(
-      `UPDATE merge_queue
-          SET status = 'queued',
-              error_code = $2,
-              error = $3,
-              checks = COALESCE($4::jsonb, checks),
-              retryable = TRUE,
-              next_attempt_at = NOW() + make_interval(secs => $5),
-              updated_at = NOW()
-        WHERE id = $1 AND status = 'merging'
-        RETURNING *`,
-      [
-        id,
-        code,
-        message,
-        checks ? JSON.stringify(checks) : null,
-        Math.max(0, Math.floor(Number(delaySeconds) || 0)),
-      ]
-    );
-    return rows[0] || null;
-  }
-
   async markFailed(id, code, message, { checks = null, retryable = false } = {}) {
     const { rows } = await this.db.pool.query(
       `UPDATE merge_queue
@@ -1112,7 +1025,6 @@ class MergeQueueService {
               error = $3,
               checks = COALESCE($4::jsonb, checks),
               retryable = $5,
-              next_attempt_at = NULL,
               updated_at = NOW()
         WHERE id = $1 AND status = 'merging'
         RETURNING *`,
@@ -1151,5 +1063,3 @@ module.exports = service;
 module.exports.MergeQueueService = MergeQueueService;
 module.exports.ACTIVE = ACTIVE;
 module.exports.mapRow = mapRow;
-module.exports.maxAttempts = maxAttempts;
-module.exports.retryDelaySeconds = retryDelaySeconds;
