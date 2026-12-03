@@ -295,6 +295,10 @@ if (process.env.NODE_ENV !== 'test') {
   const GitWebhookDeliveryRetentionService = require('./services/GitWebhookDeliveryRetentionService');
   const stopGitWebhookDeliveryRetention = GitWebhookDeliveryRetentionService.start();
 
+  // fg-78 (fg-72 D4): drop previous webhook secrets once their grace expires.
+  const GitProjectService = require('./services/GitProjectService');
+  const stopWebhookSecretCleanup = GitProjectService.startWebhookSecretCleanup();
+
   gracefulShutdown(server, pool, [
     () => {
       if (reaperInterval) clearInterval(reaperInterval);
@@ -311,6 +315,7 @@ if (process.env.NODE_ENV !== 'test') {
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
     () => stopGitWebhookDeliveryRetention(),
+    () => stopWebhookSecretCleanup(),
   ]);
 }
 

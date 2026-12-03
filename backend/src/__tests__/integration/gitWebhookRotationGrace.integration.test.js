@@ -212,4 +212,57 @@ describe('git webhook rotation grace (real DB)', () => {
     );
     expect(accepted).toMatchObject({ outcome: 'ignored' });
   });
+
+  test('FR1/NFR1: cleanup clears expired previous secrets and keeps a live grace', async () => {
+    const expired = await createProjectRepo();
+    const live = await createProjectRepo();
+
+    const expiredRotated = await GitProjectService.rotateWebhookSecret(
+      expired.projectId, 'forgejo');
+    await GitProjectService.rotateWebhookSecret(live.projectId, 'forgejo');
+
+    await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_expires_at = NOW() - INTERVAL '1 minute'
+        WHERE id = $1`,
+      [expired.repoId]
+    );
+    await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_expires_at = NOW() + INTERVAL '1 hour'
+        WHERE id = $1`,
+      [live.repoId]
+    );
+
+    const cleared = await GitProjectService.cleanupExpiredWebhookSecrets();
+    expect(cleared).toBeGreaterThanOrEqual(1);
+
+    const expiredRow = await secretRow(expired.repoId);
+    expect(expiredRow.webhook_previous_secret_encrypted).toBeNull();
+    expect(expiredRow.webhook_previous_secret_expires_at).toBeNull();
+    expect(decrypt(expiredRow.webhook_secret_encrypted)).toBe(expiredRotated.secret);
+
+    const liveRow = await secretRow(live.repoId);
+    expect(decrypt(liveRow.webhook_previous_secret_encrypted)).toBe(OLD_SECRET);
+    expect(liveRow.webhook_previous_secret_expires_at).not.toBeNull();
+
+    const liveBody = bodyFor(7);
+    const liveAccepted = await GitWebhookService.receive(
+      live.projectId,
+      'forgejo',
+      headersFor(OLD_SECRET, 'fg71-cleanup-live', liveBody),
+      liveBody
+    );
+    expect(liveAccepted).toMatchObject({ outcome: 'ignored' });
+
+    const expiredBody = bodyFor(8);
+    await expect(
+      GitWebhookService.receive(
+        expired.projectId,
+        'forgejo',
+        headersFor(OLD_SECRET, 'fg71-cleanup-expired', expiredBody),
+        expiredBody
+      )
+    ).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+  });
 });

@@ -13,6 +13,8 @@ const gitProviders = require('../providers/git');
 const BaseBranchResolver = require('./BaseBranchResolver');
 const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 
+const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Provider-neutral repository connection and publish service.
  *
@@ -307,6 +309,29 @@ class GitProjectService {
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at || null,
     };
+  }
+
+  /**
+   * fg-78 (fg-72 D4): clear previous webhook secrets after their grace expires.
+   * Expired values are already ignored at verification; this only removes the
+   * stored ciphertext and leaves the current secret untouched.
+   */
+  async cleanupExpiredWebhookSecrets({ now = new Date() } = {}) {
+    const at = now instanceof Date ? now : new Date(now);
+    if (Number.isNaN(at.getTime())) {
+      throw new TypeError('now must be a valid date');
+    }
+    const result = await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_encrypted = NULL,
+              webhook_previous_secret_expires_at = NULL,
+              updated_at = NOW()
+        WHERE webhook_previous_secret_expires_at IS NOT NULL
+          AND webhook_previous_secret_expires_at <= $1
+        RETURNING id`,
+      [at]
+    );
+    return result.rowCount || 0;
   }
 
   _webhookProvider(provider) {
@@ -851,5 +876,39 @@ class GitProjectService {
   }
 }
 
-module.exports = new GitProjectService();
+const instance = new GitProjectService();
+
+/**
+ * fg-78: run the expired previous-secret cleanup once immediately, then daily.
+ * Returns a stop function for graceful shutdown.
+ */
+function startWebhookSecretCleanup({
+  intervalMs = WEBHOOK_SECRET_CLEANUP_INTERVAL_MS,
+  service = instance,
+  log = logger,
+} = {}) {
+  const tick = () => {
+    service.cleanupExpiredWebhookSecrets()
+      .then((cleared) => {
+        if (cleared > 0) {
+          log.info(`Cleared ${cleared} expired webhook previous secret(s).`);
+        }
+      })
+      .catch((error) => {
+        log.error('Webhook secret cleanup failed:', error.message);
+      });
+  };
+  tick();
+  const interval = Math.max(
+    1,
+    Number(intervalMs) || WEBHOOK_SECRET_CLEANUP_INTERVAL_MS
+  );
+  const timer = setInterval(tick, interval);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  return () => clearInterval(timer);
+}
+
+module.exports = instance;
 module.exports.GitProjectService = GitProjectService;
+module.exports.startWebhookSecretCleanup = startWebhookSecretCleanup;
+module.exports.WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = WEBHOOK_SECRET_CLEANUP_INTERVAL_MS;
