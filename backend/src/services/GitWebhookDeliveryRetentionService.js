@@ -5,7 +5,10 @@ const metrics = require('./GitWebhookDeliveryMetrics');
 const DEFAULT_RETENTION_DAYS = 90;
 const BATCH_SIZE = 1000;
 const MAX_BATCHES = 20;
-const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_INTERVAL_SECONDS = 6 * 60 * 60;
+const MIN_INTERVAL_SECONDS = 60;
+const MAX_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
+const RETENTION_INTERVAL_MS = DEFAULT_INTERVAL_SECONDS * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DELETE_SQL = `
@@ -35,6 +38,42 @@ function clampInt(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.floor(parsed)));
 }
 
+function resolveIntEnv(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(parsed)));
+}
+
+/** fg-74 (fg-66 D4): operator-tunable cadence and batch bounds. */
+function resolveRetentionIntervalMs() {
+  return resolveIntEnv(
+    'GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS',
+    DEFAULT_INTERVAL_SECONDS,
+    MIN_INTERVAL_SECONDS,
+    MAX_INTERVAL_SECONDS
+  ) * 1000;
+}
+
+function resolveBatchSize() {
+  return resolveIntEnv(
+    'GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE',
+    BATCH_SIZE,
+    1,
+    BATCH_SIZE
+  );
+}
+
+function resolveMaxBatches() {
+  return resolveIntEnv(
+    'GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES',
+    MAX_BATCHES,
+    1,
+    MAX_BATCHES
+  );
+}
+
 function resolveRetentionDays(value) {
   const raw = value === undefined || value === null || value === ''
     ? process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS
@@ -59,8 +98,8 @@ class GitWebhookDeliveryRetentionService {
   async purgeExpired({
     now = new Date(),
     retentionDays,
-    batchSize = BATCH_SIZE,
-    maxBatches = MAX_BATCHES,
+    batchSize = resolveBatchSize(),
+    maxBatches = resolveMaxBatches(),
   } = {}) {
     const days = resolveRetentionDays(retentionDays);
     const batch = clampInt(batchSize, BATCH_SIZE, 1, BATCH_SIZE);
@@ -124,7 +163,7 @@ const instance = new GitWebhookDeliveryRetentionService();
  * Returns a stop function so tests can clear the timer.
  */
 function start({
-  intervalMs = RETENTION_INTERVAL_MS,
+  intervalMs = resolveRetentionIntervalMs(),
   service = instance,
   log = logger,
 } = {}) {
@@ -147,3 +186,6 @@ module.exports.DEFAULT_RETENTION_DAYS = DEFAULT_RETENTION_DAYS;
 module.exports.BATCH_SIZE = BATCH_SIZE;
 module.exports.MAX_BATCHES = MAX_BATCHES;
 module.exports.RETENTION_INTERVAL_MS = RETENTION_INTERVAL_MS;
+module.exports.resolveRetentionIntervalMs = resolveRetentionIntervalMs;
+module.exports.resolveBatchSize = resolveBatchSize;
+module.exports.resolveMaxBatches = resolveMaxBatches;
