@@ -159,20 +159,14 @@
             </li>
           </ul>
           <button
-            v-if="hasMore || (deliveriesError && deliveries.length > 0)"
+            v-if="hasMore || deliveriesError"
             type="button"
             class="btn-secondary"
             data-testid="webhook-deliveries-more"
             :disabled="deliveriesLoading"
-            @click="loadDeliveries(true)"
+            @click="retryDeliveries"
           >
-            {{
-              deliveriesLoading
-                ? 'Loading…'
-                : deliveriesError && deliveries.length > 0
-                  ? 'Retry'
-                  : 'Load more'
-            }}
+            {{ deliveriesLoading ? 'Loading…' : deliveriesError ? 'Retry' : 'Load more' }}
           </button>
         </template>
       </div>
@@ -265,6 +259,12 @@ async function loadDeliveries(append = false) {
   } finally {
     if (seq === deliverySeq) deliveriesLoading.value = false
   }
+}
+
+function retryDeliveries() {
+  // A paging failure keeps the rows and re-reads the next page; a failed
+  // first page or filter request reloads from the top.
+  void loadDeliveries(deliveries.value.length > 0 && hasMore.value)
 }
 
 function applyFilters() {

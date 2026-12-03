@@ -13,6 +13,8 @@ Slices A→C are stacked (each later slice builds on the earlier one).
   pass-through, route JSDoc and the service/route unit tests.
 - **Slice B:** real-DB filter coverage, regenerated spec and generated client.
 - **Slice C:** card filter controls, paging reset and the initial-load Retry.
+- **Review follow-up:** delivery-page Retry for a failed first/filter
+  request and the stale 400 description.
 - **Slice D:** closeout.
 
 ## Lane accounting
@@ -22,6 +24,7 @@ Slices A→C are stacked (each later slice builds on the earlier one).
 | A | 6 (service, validator, controller, route, service test, route test) | 167 | ≤ 8 files / 400 lines |
 | B | 3 (integration test, generated spec, generated client) | 97 | ≤ 8 files / 400 lines |
 | C | 4 (client, card, card tests, client tests) | 328 | ≤ 8 files / 400 lines |
+| Follow-up | 5 (card, card tests, route JSDoc, generated spec, generated client) | 87 | ≤ 8 files / 400 lines |
 
 Planning documents are the only exemption. Slice B counts the regenerated
 artifacts because they change with the route.
@@ -91,6 +94,7 @@ cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests_
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: predicate order, parameterization, 400 ordering, paging reset. | — | — |
+| 1 | independent reviewer (post-merge) | Non-blocking: (1) a failed first delivery page or filter request had no Retry (the button needed rows or `hasMore`); (2) the 400 description still said “Invalid provider, limit or cursor”. | (1) the button renders on any `deliveriesError` and retries from the top when no rows are loaded; (2) the route/generated description now names the filters, both with tests/regeneration. | fixed in this PR |
 
 ## Results
 
@@ -99,3 +103,4 @@ cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests_
 | 2026-12-02 | `8e0e3b49` | Backend 197 suites / 2727 tests; lint 0 errors | Slice A: additive outcome/event/ticketId filters as bind parameters, Joi 400s before the query, route JSDoc; unit/route coverage for predicate order, independence, parameterization and audit-only columns. |
 | 2026-12-02 | `9de6cdb4` | Integration 20 tests (real DB); frontend typecheck + contract 42; lint 0 errors | Slice B: real-DB filtered listing (outcome/event/ticket, combined, empty and filtered cursor), regenerated spec/generated client for the additive query options. |
 | 2026-12-02 | `0f009108` | Frontend 72 files / 671 tests; contract 42; typecheck/build clean; lint 0 errors | Slice C: outcome/event/ticket filters with cursor reset, filters kept on Load more, filter-aware empty state, and the initial-read Retry; client options omit empty filters. |
+| 2026-12-02 | `34e4e3d3` | Frontend 72 files / 673 tests; contract 42; typecheck/build clean; lint 0 errors | Review follow-up: Retry for a failed first delivery page or filter request (rows still kept on a paging failure) and the refreshed 400 description with regenerated spec/client. Suite closeout. |

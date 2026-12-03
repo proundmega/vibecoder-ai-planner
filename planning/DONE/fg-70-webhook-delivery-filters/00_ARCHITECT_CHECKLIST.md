@@ -1,13 +1,13 @@
 ---
 id: "fg-70"
 title: "Webhook Delivery Filters"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: "355, 356, 357"
+pr: "355, 357"
 branch: "feat/fg-70a-delivery-filters"
 depends_on: ["fg-63", "fg-65"]
 ---
@@ -58,8 +58,8 @@ retryable (a `fg-65` #351 review note). A live tail stays deferred (`D1`).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #355 (with slice A) | ☑ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation merged | `e1fe7ab6` (#355) and `524017ce` (#357, with #356 folded into the stack) | ☑ |
+| Verification results | `03` → Results (backend 197/2727; integration 20; frontend 72/673; contract 42) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -79,12 +79,16 @@ Every deliberate omission and follow-up lives here exactly once.
 
 ## Completion gate
 
-- [ ] `01` requirements all mapped and passing
-- [ ] `03` Results has a dated row with the merge commit
-- [ ] Deferred register reviewed; open items have owners
-- [ ] Status is `done` in frontmatter and the index rows agree
+- [x] `01` requirements all mapped and passing
+- [x] `03` Results has a dated row with the merge commit
+- [x] Deferred register reviewed; open items have owners
+- [x] Status is `done` in frontmatter and the index rows agree
 
 ## Notes
 
 Live tail is explicitly out of scope here so the filter contract can land under
 the lane budget; it is tracked in `D1`.
+
+The extra Jenkins branch job for #355 stayed pending for 40+ minutes and is not
+part of the active master ruleset; `jenkins/pr-head` was the required check and
+gated the merge.
