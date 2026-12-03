@@ -22,7 +22,7 @@ depends_on: ["fg-76"]
 ## Why this ticket exists
 
 `fg-76` added `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD`, but the
-value is read only when the retention loop ticks: a malformed value silently
+value is read only when the retention loop ticks: a non-numeric value silently
 falls back and a typo is invisible until alerting behaves unexpectedly.
 `fg-76` D3 asks for the same startup validation the other retention integers
 already have.
@@ -31,14 +31,14 @@ already have.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` is startup-validated as a non-negative integer with default 3; a malformed or negative value fails startup like the other retention integers. Out-of-range positives still clamp to 1–100 at runtime. | `envValidation` tests assert the default, an accepted value and a rejected negative/non-numeric value. |
+| FR1 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` is startup-validated as a non-negative integer with default 3; a non-numeric or negative value fails startup like the other retention integers. Out-of-range positives still clamp to 1–100 at runtime. | `envValidation` tests assert the default, an accepted value and a rejected negative/non-numeric value. |
 | NFR1 | The runtime resolver (`resolveFailureAlertThreshold`) keeps its default, clamp and fallback behavior; Compose forwarding is unchanged and `.env.example` only documents the startup/clamp behavior. | Existing retention tests pass unchanged; the Compose wiring test passes. |
 
 ## Assumptions
 
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
-| A1 | Failing startup on a malformed threshold matches the other retention variables. | A typo stops the API instead of silently using 3. | `fg-75` established the pattern; rollback reverts the entry. |
+| A1 | Failing startup on a non-numeric threshold matches the other retention variables. | A typo stops the API instead of silently using 3. | `fg-75` established the pattern; rollback reverts the entry. |
 | A2 | Compose already forwards the value, so no deployment change is needed. | Operators could not set it. | `docker-compose.yml` forwards it (default 3); the wiring test covers it. |
 
 ## Change impact
@@ -69,6 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Include the effective alert threshold in the startup cadence log | self | Observability | follow-up | open |
+| D2 | Strict integer parsing for env ints: `parseInt` accepts `3abc` as 3 and truncates `3.5`; reject them (ideally for every int variable) | review | Reliability | follow-up | open |
 
 ## Decisions needed from the user
 
