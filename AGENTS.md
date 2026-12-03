@@ -130,9 +130,11 @@ allowlist is owned by `scripts/ci-docs-only.sh` (planning Markdown,
 the full pipeline. The classifier fails closed to the full pipeline when the
 PR base cannot be resolved or any non-doc path is present. Backend CI uses a
 real PostgreSQL service container. The frontend Vitest stage is capped with
-`--maxWorkers` from the `VITEST_MAX_WORKERS` parameter (default 8; empty uses
+`--maxWorkers` from the `VITEST_MAX_WORKERS` parameter (default 4; empty uses
 the runner default) and `--minWorkers=1` so a full build cannot saturate the
-agent or hit Vitest's host-sized default minimum. Integration tests run in a dedicated `docker-compose.test.yml` test container. When Jenkins runs in a container, `agent/scripts/sandbox-ci-env.sh` maps its workspace to the Docker host path; set `JENKINS_HOST_HOME` if the mount cannot be discovered automatically (identity fallback warns). `JENKINS_HOST_HOME` only maps a workspace under `JENKINS_HOME`; a workspace outside that root is left unchanged.
+agent or hit Vitest's host-sized default minimum. The default favors throughput:
+4 workers keeps the per-build CPU cost near the knee; raise it per build (8 or
+12) for latency-sensitive runs. Integration tests run in a dedicated `docker-compose.test.yml` test container. When Jenkins runs in a container, `agent/scripts/sandbox-ci-env.sh` maps its workspace to the Docker host path; set `JENKINS_HOST_HOME` if the mount cannot be discovered automatically (identity fallback warns). `JENKINS_HOST_HOME` only maps a workspace under `JENKINS_HOME`; a workspace outside that root is left unchanged.
 
 BP-135 cleanup is scoped: the pipeline tears down its own Compose project before `cleanWs()` and removes only its job/build image tag; Compose project names include the branch, job and build, and post cleanup requires `CI_JOB` plus the build ID because build numbers are unique only within a job. `Jenkinsfile.cleanup` runs on the dedicated `vibecode-ci-docker` node, is job-agnostic, and removes only positively labelled, age-scoped resources. Never add a broad `docker system prune`, a name-prefix-only selector, or removal of `vibecoder-ai-planner`, the shared `postgres_data`/`uploads_data`/`vibecode_repos` volumes or the shared `:ci` aliases. Retention is `CI_IMAGE_GRACE_HOURS` (24), `CI_CONTAINER_GRACE_HOURS` (2) and `CI_BUILD_GRACE_HOURS` (6); see the bp-135 runbook.
 
