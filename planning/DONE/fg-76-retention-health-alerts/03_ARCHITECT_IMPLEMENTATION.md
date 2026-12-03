@@ -47,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `2750146b` | Backend 199 suites / 2779 tests (retention 28, wiring 7); lint 0 errors | Initial slice: failure/staleness alerts, recovery, gauges, threshold wiring (pre-#370 merge). |
 | 2026-12-03 | `0f5e3207` | Backend 199 suites / 2787 tests (retention 33, wiring 7, planning fixtures 16); lint 0 errors | Review fixes + rebase on #370: fg-76 renumber, later-streak re-alert, never-succeeded, sync-throw, duplicate-id gate with fixtures, cadence log coexists. |
+| 2026-12-03 | `64d64996` | Merged; final feature commit `0f5e3207` (backend 199/2787; retention 33; wiring 7; planning fixtures 16; lint 0) | Merged as #371; closes fg-66 D3. |
