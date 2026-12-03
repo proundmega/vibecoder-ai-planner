@@ -304,7 +304,7 @@ class MergeQueueService {
           };
         }
         throw new MergeQueueBusyError(
-          'A merge is already in progress for a different head SHA',
+          'A merge is already queued or in progress for a different head SHA',
           { entry: mapRow(current.rows[0] || null), headSha: review.headSha }
         );
       }
