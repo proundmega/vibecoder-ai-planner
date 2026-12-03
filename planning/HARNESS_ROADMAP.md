@@ -56,6 +56,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-68 | `DONE/fg-68-merge-queue-reconciliation` | Merged (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
 | fg-73 | `DONE/fg-73-merge-queue-worker` | Merged (#354) | Opt-in merge-queue worker: drain up to 5 queued projects per tick through the normal gate; off by default; renumbered from fg-70 | fg-36 |
+| fg-75 | `fg-75-merge-queue-supersede` | In progress | Supersede a still-queued merge when a newer head is approved; never cancel an in-flight merge | fg-36, fg-73 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

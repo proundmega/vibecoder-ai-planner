@@ -202,14 +202,52 @@ class MergeQueueService {
         ORDER BY enqueued_at DESC LIMIT 1`,
       [ticketId]
     );
+    let superseded = null;
     if (active.rows[0]) {
-      if (sameSha(active.rows[0].head_sha, review.headSha)) {
-        return { entry: mapRow(active.rows[0]), created: false };
+      const current = active.rows[0];
+      if (sameSha(current.head_sha, review.headSha)) {
+        return { entry: mapRow(current), created: false };
       }
-      throw new MergeQueueBusyError(
-        'A merge is already queued for a different head SHA',
-        { entry: mapRow(active.rows[0]), headSha: review.headSha }
-      );
+      // fg-75 (fg-73 D2): a newer approval replaces a still-queued entry.
+      // Nothing merged yet, so cancelling is safe; both approvals stay in the
+      // ticket phase history and the cancelled row keeps its head and actor.
+      // A merge already in progress is never cancelled.
+      if (current.status === 'queued') {
+        const cancelled = await this.db.pool.query(
+          `UPDATE merge_queue
+              SET status = 'cancelled',
+                  error_code = 'QUEUE_SUPERSEDED',
+                  error = $2,
+                  updated_at = NOW()
+            WHERE id = $1 AND status = 'queued'
+            RETURNING *`,
+          [
+            current.id,
+            `Superseded by a newer approval for head ${review.headSha}`,
+          ]
+        );
+        if (!cancelled.rows[0]) {
+          // A claim won the race between the read and the update. Re-read so
+          // the caller sees the in-flight entry rather than a stale queued one.
+          const latest = await this.db.pool.query(
+            'SELECT * FROM merge_queue WHERE id = $1',
+            [current.id]
+          );
+          throw new MergeQueueBusyError(
+            'A merge is already in progress for a different head SHA',
+            {
+              entry: mapRow(latest.rows[0] || current),
+              headSha: review.headSha,
+            }
+          );
+        }
+        superseded = mapRow(cancelled.rows[0]);
+      } else {
+        throw new MergeQueueBusyError(
+          'A merge is already in progress for a different head SHA',
+          { entry: mapRow(current), headSha: review.headSha }
+        );
+      }
     }
 
     try {
@@ -232,7 +270,7 @@ class MergeQueueService {
           actorId == null ? null : String(actorId),
         ]
       );
-      return { entry: mapRow(rows[0]), created: true };
+      return { entry: mapRow(rows[0]), created: true, superseded };
     } catch (error) {
       // A concurrent enqueue hit the partial unique index. Resolve it to the
       // same two outcomes as the pre-check above.

@@ -1,5 +1,5 @@
 const { MergeQueueService } = require('../../services/MergeQueueService');
-const { ConflictError } = require('../../errors/HttpError');
+const { ConflictError, MergeQueueBusyError } = require('../../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -203,6 +203,53 @@ describe('MergeQueueService integration (fg-36c)', () => {
        VALUES ($1, $2, 7, 'github', $3, 'squash')`,
       [fixture.projectId, fixture.ticketId, OTHER]
     )).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('FR1 supersedes a still-queued entry when a newer head is approved', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    const first = await service.enqueue(fixture.projectId, fixture.ticketId, {
+      actorId: fixture.userId,
+    });
+    const second = await service.enqueue(fixture.projectId, fixture.ticketId, {
+      actorId: fixture.userId,
+    });
+
+    expect(first).toMatchObject({ created: true, superseded: null });
+    expect(second.created).toBe(true);
+    expect(second.entry).toMatchObject({ status: 'queued', headSha: OTHER });
+    expect(second.superseded).toMatchObject({
+      headSha: HEAD,
+      status: 'cancelled',
+      errorCode: 'QUEUE_SUPERSEDED',
+      actorId: String(fixture.userId),
+    });
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(2);
+    expect(rows.find(row => row.head_sha === HEAD)).toMatchObject({
+      status: 'cancelled',
+      error_code: 'QUEUE_SUPERSEDED',
+    });
+    expect(rows.find(row => row.head_sha === OTHER)).toMatchObject({
+      status: 'queued',
+    });
+  });
+
+  it('FR2 never supersedes a merge already in progress', async () => {
+    const { service } = serviceWith({
+      reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+    await service.claimNext(fixture.projectId);
+
+    await expect(service.enqueue(fixture.projectId, fixture.ticketId))
+      .rejects.toBeInstanceOf(MergeQueueBusyError);
+
+    const rows = await entryRows(fixture.ticketId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'merging' });
   });
 
   it('allows only one merging row per project and reclaims it after the lease', async () => {

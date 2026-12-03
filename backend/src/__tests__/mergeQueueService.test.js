@@ -198,13 +198,69 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.entry.headSha).toBe(HEAD);
     });
 
-    it('refuses a different head while an entry is active', async () => {
+    it('refuses a different head while an entry is merging', async () => {
       const service = fakeService();
       service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
-      mockPool({ active: entryRow({ head_sha: HEAD }) });
+      mockPool({ active: entryRow({ head_sha: HEAD, status: 'merging' }) });
 
       await expect(service.enqueue(1, 42))
         .rejects.toBeInstanceOf(MergeQueueBusyError);
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'cancelled'"),
+        expect.anything()
+      );
+    });
+
+    it('FR1 supersedes a still-queued entry for a newer head', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({
+        active: entryRow({ head_sha: HEAD }),
+        updated: entryRow({
+          head_sha: HEAD,
+          status: 'cancelled',
+          error_code: 'QUEUE_SUPERSEDED',
+          error: `Superseded by a newer approval for head ${OTHER}`,
+        }),
+        inserted: entryRow({ head_sha: OTHER }),
+      });
+
+      const result = await service.enqueue(1, 42);
+
+      expect(result.created).toBe(true);
+      expect(result.entry.headSha).toBe(OTHER);
+      expect(result.superseded).toMatchObject({
+        headSha: HEAD,
+        status: 'cancelled',
+        errorCode: 'QUEUE_SUPERSEDED',
+      });
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'cancelled'"),
+        [
+          entryRow().id,
+          expect.stringContaining(OTHER),
+        ]
+      );
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO merge_queue'),
+        [1, 42, 7, 'github', OTHER, 'main', OTHER, 'squash', 0, null]
+      );
+    });
+
+    it('FR2 refuses to supersede when a claim wins the race', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({
+        active: entryRow({ head_sha: HEAD }),
+        updated: null,
+      });
+
+      await expect(service.enqueue(1, 42))
+        .rejects.toBeInstanceOf(MergeQueueBusyError);
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO merge_queue'),
+        expect.anything()
+      );
     });
 
     it('returns an already-merged entry for the same head', async () => {
