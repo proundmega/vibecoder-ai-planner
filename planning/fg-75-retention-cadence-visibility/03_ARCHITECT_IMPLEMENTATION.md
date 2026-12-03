@@ -41,6 +41,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of defaults, clamp values and log-once behavior. | — | — |
+| 1 | independent reviewer | None blocking. Nits: stale `.env.example` comment; the `03` verification line omitted `check-templates.js` and the per-file table omitted the index/register edits; the negative assertion covered only `MAX_BATCHES`; a rounded sub-second interval could be misreported. | Updated the env comment, looped a negative through all three keys, completed the `03` table/commands, and logged the fractional interval instead of rounding it. | `4f12fe7e` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -49,3 +50,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `c12c7704` | Backend 199 suites / 2776 tests; retention 24/24; env validation 23/23; lint 0 errors | Startup validation of the three tuning vars with their defaults; `start()` logs the effective interval, batch, cap and retention days once, including clamped values; explicit arguments and resolver fallbacks unchanged. |
+| 2026-12-03 | `4f12fe7e` | Backend 199 suites / 2777 tests; retention 25/25; env validation 23/23; lint 0 errors | Review nits: `.env.example` states malformed/negative values fail startup, per-key negative assertions, `check-templates` and the index/register edits listed in `03`, a sub-second interval logs as `0.5s`, and the review round is recorded. |
