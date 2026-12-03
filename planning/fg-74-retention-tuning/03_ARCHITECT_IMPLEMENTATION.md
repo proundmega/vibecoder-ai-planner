@@ -52,4 +52,4 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `pending` | Backend retention tests + full backend | Pending review. |
+| 2026-12-03 | `e849a96a` | Backend 198 suites / 2738 tests (retention 19); lint 0 errors | Env interval/batch/cap resolvers with defaults and clamps, env values reach the `DELETE` parameters, explicit arguments win, and `start()` schedules from the env interval. |

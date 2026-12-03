@@ -1,13 +1,13 @@
 ---
 id: "fg-74"
 title: "Retention Tuning Env Vars"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 366
 branch: "feat/fg-74-retention-tuning"
 depends_on: ["fg-66"]
 ---
@@ -59,9 +59,9 @@ ticket reads all three from env vars with the existing defaults and bounds.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Plan merged | #366 (with the implementation) | ☑ |
+| Implementation completed | `e849a96a` (#366, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 198/2738; retention 19) | ☑ |
 
 ## Deferred register (canonical)
 
