@@ -264,7 +264,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-68** | `DONE/fg-68-merge-queue-reconciliation` | P1 | fg-36, fg-67 | **Merged (#343, `a582c558`)** — confirm an expired merge-queue attempt with the provider before failing it: record a real merge, fail an unmerged attempt, retry a read error; reconcile before claiming and on the background sweep. |
 | **fg-69** | `DONE/fg-69-verify-sweep-throughput` | P1 | fg-36 | **Merged (#349, `712f8215`)** — drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) so a backlog does not outlive the deadline. |
 | **fg-73** | `DONE/fg-73-merge-queue-worker` | P1 | fg-36 | **Merged (#354, `e7ab5ccc`)** — opt-in interval worker drains up to 5 queued projects per tick through `processNext`; default off. Renumbered from fg-70 after the webhook filter suite took that ID. Retry/backoff and stale-approval supersede remain deferred. |
-| **fg-75** | `fg-75-merge-queue-supersede` | P1 | fg-36, fg-73 | **In review (#372)** — a newer approval supersedes a still-queued merge for a different head (`cancelled` / `QUEUE_SUPERSEDED`) and queues the new head; an in-flight merge is never cancelled. |
+| **fg-77** | `fg-77-merge-queue-supersede` | P1 | fg-36, fg-73 | **In review (#372)** — a newer **approved** head supersedes a still-queued merge for a different head (`cancelled` / `QUEUE_SUPERSEDED`) in one transaction; an unapproved head or an in-flight merge never cancels the queued row; `superseded` is returned on the merge response. |
 
 ## Other (pa-*)
 

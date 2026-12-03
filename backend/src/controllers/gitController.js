@@ -512,7 +512,11 @@ async function mergeReview(req, res, next) {
       }
     );
     if (result.queued) {
-      send(res, { queued: true, entry: result.entry }, 202);
+      send(res, {
+        queued: true,
+        entry: result.entry,
+        superseded: result.superseded || null,
+      }, 202);
       return;
     }
     // A replayed request returns the terminal queue row without re-running the
@@ -530,6 +534,7 @@ async function mergeReview(req, res, next) {
       ...merge,
       queueEntry: result.entry,
       verification: result.verification || null,
+      superseded: result.superseded || null,
     });
   } catch (error) {
     next(error);

@@ -96,6 +96,35 @@ function mapRow(row) {
   };
 }
 
+const ENQUEUE_SQL = `INSERT INTO merge_queue
+   (project_id, ticket_id, pr_number, provider, head_sha,
+    base_branch, base_sha, merge_method, priority, actor_id, status)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'queued')
+ RETURNING *`;
+
+function enqueueParams({
+  projectId,
+  ticketId,
+  review,
+  providerId,
+  requestedMethod,
+  priority,
+  actorId,
+}) {
+  return [
+    projectId,
+    ticketId,
+    review.reviewNumber,
+    providerId,
+    review.headSha,
+    review.baseBranch || null,
+    review.baseSha || null,
+    requestedMethod,
+    clampPriority(priority),
+    actorId == null ? null : String(actorId),
+  ];
+}
+
 function queueLimit(value) {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed)) return 20;
@@ -132,6 +161,12 @@ class MergeQueueService {
    * provider and pinned; a caller-supplied expected head that no longer
    * matches is a 409. A terminal `merged` row for the same head is returned as
    * the same result, so retrying a request does not create history.
+   *
+   * fg-77 (fg-73 D2): a newer approved head supersedes a still-queued entry.
+   * The supersede runs in one transaction that locks the ticket, re-checks the
+   * `human_approval` phase and the approved head, cancels the queued row and
+   * inserts the new one. An unapproved or in-flight request never cancels the
+   * existing entry; `superseded` reports the cancelled row to the caller.
    */
   async enqueue(projectId, ticketId, {
     expectedHeadSha = null,
@@ -193,7 +228,11 @@ class MergeQueueService {
       [projectId, review.reviewNumber, review.headSha]
     );
     if (alreadyMerged.rows[0]) {
-      return { entry: mapRow(alreadyMerged.rows[0]), created: false };
+      return {
+        entry: mapRow(alreadyMerged.rows[0]),
+        created: false,
+        superseded: null,
+      };
     }
 
     const active = await this.db.pool.query(
@@ -202,75 +241,51 @@ class MergeQueueService {
         ORDER BY enqueued_at DESC LIMIT 1`,
       [ticketId]
     );
-    let superseded = null;
     if (active.rows[0]) {
       const current = active.rows[0];
       if (sameSha(current.head_sha, review.headSha)) {
-        return { entry: mapRow(current), created: false };
+        return { entry: mapRow(current), created: false, superseded: null };
       }
-      // fg-75 (fg-73 D2): a newer approval replaces a still-queued entry.
-      // Nothing merged yet, so cancelling is safe; both approvals stay in the
-      // ticket phase history and the cancelled row keeps its head and actor.
-      // A merge already in progress is never cancelled.
-      if (current.status === 'queued') {
-        const cancelled = await this.db.pool.query(
-          `UPDATE merge_queue
-              SET status = 'cancelled',
-                  error_code = 'QUEUE_SUPERSEDED',
-                  error = $2,
-                  updated_at = NOW()
-            WHERE id = $1 AND status = 'queued'
-            RETURNING *`,
-          [
-            current.id,
-            `Superseded by a newer approval for head ${review.headSha}`,
-          ]
-        );
-        if (!cancelled.rows[0]) {
-          // A claim won the race between the read and the update. Re-read so
-          // the caller sees the in-flight entry rather than a stale queued one.
-          const latest = await this.db.pool.query(
-            'SELECT * FROM merge_queue WHERE id = $1',
-            [current.id]
-          );
-          throw new MergeQueueBusyError(
-            'A merge is already in progress for a different head SHA',
-            {
-              entry: mapRow(latest.rows[0] || current),
-              headSha: review.headSha,
-            }
-          );
-        }
-        superseded = mapRow(cancelled.rows[0]);
-      } else {
+      if (current.status !== 'queued') {
         throw new MergeQueueBusyError(
           'A merge is already in progress for a different head SHA',
           { entry: mapRow(current), headSha: review.headSha }
         );
       }
+      // A supersede removes the old head, so the new review must be mergeable
+      // and truly approved before it can replace a valid queued entry. The
+      // phase/head check runs under the ticket lock inside supersedeQueued.
+      if (review.state !== 'merged' && !MERGEABLE_STATES.has(review.state)) {
+        throw new MergeBlockedError(
+          `The review is ${review.state} and cannot be merged`,
+          { state: review.state }
+        );
+      }
+      return this.supersedeQueued({
+        projectId,
+        ticketId,
+        review,
+        providerId,
+        requestedMethod,
+        priority,
+        actorId,
+      });
     }
 
     try {
       const { rows } = await this.db.pool.query(
-        `INSERT INTO merge_queue
-           (project_id, ticket_id, pr_number, provider, head_sha,
-            base_branch, base_sha, merge_method, priority, actor_id, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'queued')
-         RETURNING *`,
-        [
+        ENQUEUE_SQL,
+        enqueueParams({
           projectId,
           ticketId,
-          review.reviewNumber,
+          review,
           providerId,
-          review.headSha,
-          review.baseBranch || null,
-          review.baseSha || null,
           requestedMethod,
-          clampPriority(priority),
-          actorId == null ? null : String(actorId),
-        ]
+          priority,
+          actorId,
+        })
       );
-      return { entry: mapRow(rows[0]), created: true, superseded };
+      return { entry: mapRow(rows[0]), created: true, superseded: null };
     } catch (error) {
       // A concurrent enqueue hit the partial unique index. Resolve it to the
       // same two outcomes as the pre-check above.
@@ -282,10 +297,146 @@ class MergeQueueService {
           [ticketId]
         );
         if (current.rows[0] && sameSha(current.rows[0].head_sha, review.headSha)) {
-          return { entry: mapRow(current.rows[0]), created: false };
+          return {
+            entry: mapRow(current.rows[0]),
+            created: false,
+            superseded: null,
+          };
         }
         throw new MergeQueueBusyError(
-          'A merge is already queued for this review',
+          'A merge is already in progress for a different head SHA',
+          { entry: mapRow(current.rows[0] || null), headSha: review.headSha }
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * fg-77: replace a still-queued entry with a newer approved head.
+   *
+   * One transaction locks the ticket, verifies the `human_approval` phase and
+   * `reviewed_sha` against the new head, re-reads the active row under the same
+   * lock, cancels it and inserts the new entry. An unapproved request or an
+   * in-flight merge leaves the existing row untouched; an insert failure rolls
+   * the cancel back.
+   */
+  async supersedeQueued({
+    projectId,
+    ticketId,
+    review,
+    providerId,
+    requestedMethod,
+    priority,
+    actorId,
+  }) {
+    const params = enqueueParams({
+      projectId,
+      ticketId,
+      review,
+      providerId,
+      requestedMethod,
+      priority,
+      actorId,
+    });
+    try {
+      return await this.db.transaction(async (client) => {
+        const ticket = await client.query(
+          `SELECT phase, reviewed_sha FROM tickets
+            WHERE id = $1 AND deleted_at IS NULL
+            FOR UPDATE`,
+          [ticketId]
+        );
+        if (!ticket.rows[0]) throw new NotFoundError('Ticket not found');
+        const phase = ticket.rows[0].phase;
+        const approvedHeadSha = ticket.rows[0].reviewed_sha;
+        if (phase !== 'human_approval') {
+          const error = new ConflictError(
+            `Ticket must be in human_approval before superseding a queued merge (is ${phase})`
+          );
+          error.details = { reason: 'phase_not_mergeable', phase };
+          throw error;
+        }
+        if (!sameSha(approvedHeadSha, review.headSha)) {
+          const error = new ConflictError(
+            'The review head is not the approved head; re-review before superseding the queued merge'
+          );
+          error.details = {
+            reason: 'head_not_approved',
+            approvedHeadSha: approvedHeadSha || null,
+            headSha: review.headSha,
+          };
+          throw error;
+        }
+
+        const active = await client.query(
+          `SELECT * FROM merge_queue
+            WHERE ticket_id = $1 AND status IN ('queued', 'merging')
+            ORDER BY enqueued_at DESC LIMIT 1
+            FOR UPDATE`,
+          [ticketId]
+        );
+        const current = active.rows[0];
+        if (current && sameSha(current.head_sha, review.headSha)) {
+          return {
+            entry: mapRow(current),
+            created: false,
+            superseded: null,
+          };
+        }
+        if (current && current.status !== 'queued') {
+          throw new MergeQueueBusyError(
+            'A merge is already in progress for a different head SHA',
+            { entry: mapRow(current), headSha: review.headSha }
+          );
+        }
+
+        let superseded = null;
+        if (current) {
+          const cancelled = await client.query(
+            `UPDATE merge_queue
+                SET status = 'cancelled',
+                    error_code = 'QUEUE_SUPERSEDED',
+                    error = $2,
+                    updated_at = NOW()
+              WHERE id = $1 AND status = 'queued'
+              RETURNING *`,
+            [
+              current.id,
+              `Superseded by a newer approval for head ${review.headSha}`,
+            ]
+          );
+          if (!cancelled.rows[0]) {
+            throw new MergeQueueBusyError(
+              'A merge is already in progress for a different head SHA',
+              { entry: mapRow(current), headSha: review.headSha }
+            );
+          }
+          superseded = mapRow(cancelled.rows[0]);
+        }
+
+        const { rows } = await client.query(ENQUEUE_SQL, params);
+        return { entry: mapRow(rows[0]), created: true, superseded };
+      });
+    } catch (error) {
+      // The transaction rolled back, including a cancelled row. Resolve a
+      // concurrent same-head insert to the active row; anything else is busy.
+      if (error && error.code === '23505') {
+        const current = await this.db.pool.query(
+          `SELECT * FROM merge_queue
+            WHERE ticket_id = $1 AND status IN ('queued', 'merging')
+            ORDER BY enqueued_at DESC LIMIT 1`,
+          [ticketId]
+        );
+        if (current.rows[0] && sameSha(current.rows[0].head_sha, review.headSha)) {
+          return {
+            entry: mapRow(current.rows[0]),
+            created: false,
+            superseded: null,
+          };
+        }
+        throw new MergeQueueBusyError(
+          'A merge is already in progress for a different head SHA',
           { entry: mapRow(current.rows[0] || null), headSha: review.headSha }
         );
       }
@@ -687,9 +838,10 @@ class MergeQueueService {
       logger.warn(
         `Merge queue reconciliation failed for project ${projectId}: ${error.message}`);
     }
-    const { entry } = await this.enqueue(projectId, ticketId, options);
+    const { entry, superseded } = await this.enqueue(
+      projectId, ticketId, options);
     if (entry.status === 'merged') {
-      return { entry, queued: false };
+      return { entry, queued: false, superseded };
     }
     if (entry.status === 'failed') {
       throw this.errorFor(entry);
@@ -703,6 +855,7 @@ class MergeQueueService {
       return {
         entry: result.entry,
         queued: false,
+        superseded,
         checks: result.checks,
         merge: result.merge || null,
         verification: result.verification || null,
@@ -711,7 +864,7 @@ class MergeQueueService {
 
     const current = await this.get(projectId, entry.id);
     if (current.status === 'merged') {
-      return { entry: current, queued: false };
+      return { entry: current, queued: false, superseded };
     }
     if (current.status === 'failed') {
       throw this.errorFor(current);
@@ -719,6 +872,7 @@ class MergeQueueService {
     return {
       entry: current,
       queued: current.status === 'queued' || current.status === 'merging',
+      superseded,
     };
   }
 
