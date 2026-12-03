@@ -13,7 +13,18 @@
     </div>
 
     <p v-if="loading" class="webhook-note">Loading webhook settings…</p>
-    <p v-if="error" class="webhook-error" data-testid="webhook-error">{{ error }}</p>
+    <div v-if="error" class="webhook-error-row">
+      <p class="webhook-error" data-testid="webhook-error">{{ error }}</p>
+      <button
+        v-if="!info && !loading"
+        type="button"
+        class="btn-secondary"
+        data-testid="webhook-retry"
+        @click="load"
+      >
+        Retry
+      </button>
+    </div>
 
     <template v-if="info">
       <div class="webhook-row">
@@ -61,6 +72,50 @@
 
       <div class="webhook-deliveries" data-testid="webhook-deliveries">
         <h3>Recent deliveries</h3>
+        <div class="webhook-filters">
+          <label class="webhook-filter">
+            <span>Outcome</span>
+            <select
+              v-model="filterOutcome"
+              data-testid="webhook-filter-outcome"
+              @change="applyFilters"
+            >
+              <option value="">All</option>
+              <option value="received">received</option>
+              <option value="applied">applied</option>
+              <option value="ignored">ignored</option>
+              <option value="failed">failed</option>
+            </select>
+          </label>
+          <label class="webhook-filter">
+            <span>Event</span>
+            <input
+              v-model="filterEvent"
+              data-testid="webhook-filter-event"
+              placeholder="e.g. pull_request_review"
+              @change="applyFilters"
+            >
+          </label>
+          <label class="webhook-filter">
+            <span>Ticket</span>
+            <input
+              v-model="filterTicket"
+              data-testid="webhook-filter-ticket"
+              inputmode="numeric"
+              placeholder="42"
+              @change="applyFilters"
+            >
+          </label>
+          <button
+            v-if="hasActiveFilters"
+            type="button"
+            class="btn-secondary"
+            data-testid="webhook-filter-clear"
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
+        </div>
         <p v-if="deliveriesLoading && deliveries.length === 0" class="webhook-note">
           Loading deliveries…
         </p>
@@ -77,7 +132,7 @@
             class="webhook-note"
             data-testid="webhook-deliveries-empty"
           >
-            No deliveries yet.
+            {{ hasActiveFilters ? 'No deliveries match these filters.' : 'No deliveries yet.' }}
           </p>
           <ul v-if="deliveries.length > 0" class="webhook-delivery-list">
             <li v-for="row in deliveries" :key="row.id" data-testid="webhook-delivery">
@@ -151,8 +206,17 @@ const deliveries = ref<GitWebhookDelivery[]>([])
 const deliveriesLoading = ref(false)
 const deliveriesError = ref('')
 const hasMore = ref(false)
+const filterOutcome = ref('')
+const filterEvent = ref('')
+const filterTicket = ref('')
 let requestSeq = 0
 let deliverySeq = 0
+
+const hasActiveFilters = computed(() => (
+  Boolean(filterOutcome.value)
+  || Boolean(filterEvent.value.trim())
+  || Boolean(filterTicket.value.trim())
+))
 
 const copyLabel = computed(() => {
   if (copyState.value === 'copied') return 'Copied'
@@ -186,6 +250,9 @@ async function loadDeliveries(append = false) {
     const page = await listWebhookDeliveries(props.projectId, props.provider, {
       limit: 10,
       before: append ? deliveries.value[deliveries.value.length - 1]?.id : null,
+      outcome: (filterOutcome.value || null) as GitWebhookDelivery['outcome'] | null,
+      event: filterEvent.value.trim() || null,
+      ticketId: filterTicket.value.trim() || null,
     })
     if (seq !== deliverySeq) return
     deliveries.value = append
@@ -200,6 +267,21 @@ async function loadDeliveries(append = false) {
   }
 }
 
+function applyFilters() {
+  if (!info.value) return
+  deliveries.value = []
+  hasMore.value = false
+  deliveriesError.value = ''
+  void loadDeliveries(false)
+}
+
+function clearFilters() {
+  filterOutcome.value = ''
+  filterEvent.value = ''
+  filterTicket.value = ''
+  applyFilters()
+}
+
 async function load() {
   const seq = ++requestSeq
   loading.value = true
@@ -212,6 +294,9 @@ async function load() {
   hasMore.value = false
   deliveriesError.value = ''
   deliveriesLoading.value = false
+  filterOutcome.value = ''
+  filterEvent.value = ''
+  filterTicket.value = ''
   deliverySeq++
   clearSecret()
   try {
@@ -351,6 +436,36 @@ onBeforeUnmount(clearSecret)
 .webhook-deliveries h3 {
   margin: 0 0 0.5rem;
   font-size: 0.95rem;
+}
+
+.webhook-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.webhook-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.webhook-filter {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted, #666);
+}
+
+.webhook-filter input,
+.webhook-filter select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--color-border, #ddd);
+  border-radius: 4px;
+  font-size: 0.85rem;
 }
 
 .webhook-delivery-list {

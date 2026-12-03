@@ -906,4 +906,60 @@ describe('fg-63 B2b receiver composition (real DB)', () => {
       await cleanup(other);
     }
   });
+
+  test('FR1: filters the listing by outcome, event and ticket in the database', async () => {
+    const repoId = await addRepo(ctx, 'github');
+    const ticketId = await addTicket(ctx, {
+      prUrl: `https://github.com/${GITHUB_REPO}/pull/42`,
+      branch: 'feat/github',
+    });
+    const insert = (deliveryId, event, outcome, ticket) => global.db.query(
+      `INSERT INTO git_webhook_deliveries
+         (repo_id, project_id, provider, delivery_id, event, outcome, ticket_id, payload_sha256)
+       VALUES ($1, $2, 'github', $3, $4, $5, $6, $7)`,
+      [repoId, ctx.projectId, deliveryId, event, outcome, ticket, 'a'.repeat(64)]
+    );
+    await insert('filter-1', 'pull_request', 'applied', ticketId);
+    await insert('filter-2', 'pull_request_review', 'ignored', ticketId);
+    await insert('filter-3', 'pull_request', 'applied', null);
+
+    const ignored = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github', { outcome: 'ignored' }
+    );
+    expect(ignored.deliveries.map(row => row.deliveryId)).toEqual(['filter-2']);
+
+    const reviews = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github', { event: 'pull_request_review' }
+    );
+    expect(reviews.deliveries.map(row => row.deliveryId)).toEqual(['filter-2']);
+
+    const ticketRows = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github', { ticketId: String(ticketId) }
+    );
+    expect(ticketRows.deliveries.map(row => row.deliveryId)).toEqual(['filter-2', 'filter-1']);
+
+    const combined = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github',
+      { outcome: 'applied', event: 'pull_request', ticketId: String(ticketId) }
+    );
+    expect(combined.deliveries.map(row => row.deliveryId)).toEqual(['filter-1']);
+    expect(combined.hasMore).toBe(false);
+
+    const none = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github', { outcome: 'failed' }
+    );
+    expect(none.deliveries).toEqual([]);
+    expect(none.hasMore).toBe(false);
+
+    const firstPage = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github', { event: 'pull_request', limit: 1 }
+    );
+    expect(firstPage.hasMore).toBe(true);
+    const secondPage = await GitWebhookService.listDeliveries(
+      ctx.projectId, 'github',
+      { event: 'pull_request', limit: 1, before: firstPage.deliveries[0].id }
+    );
+    expect(secondPage.deliveries.map(row => row.deliveryId)).toEqual(['filter-1']);
+    expect(secondPage.hasMore).toBe(false);
+  });
 });

@@ -1,13 +1,13 @@
 ---
 id: "fg-70"
 title: "Webhook Delivery Filters"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: 355
+pr: "355, 356, 357"
 branch: "feat/fg-70a-delivery-filters"
 depends_on: ["fg-63", "fg-65"]
 ---
