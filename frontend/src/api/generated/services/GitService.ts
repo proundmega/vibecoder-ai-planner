@@ -263,6 +263,9 @@ export class GitService {
      * @param provider
      * @param limit
      * @param before Exclusive delivery id cursor from the previous page
+     * @param outcome Filter by delivery outcome
+     * @param event Filter by stored event name (normalized or raw header)
+     * @param ticketId Filter by bound ticket id
      * @returns any Newest-first delivery page with a hasMore flag
      * @throws ApiError
      */
@@ -271,6 +274,9 @@ export class GitService {
         provider: string,
         limit: number = 20,
         before?: string,
+        outcome?: 'received' | 'applied' | 'ignored' | 'failed',
+        event?: string,
+        ticketId?: string,
     ): CancelablePromise<{
         success?: boolean;
         data?: GitWebhookDeliveryPage;
@@ -285,6 +291,9 @@ export class GitService {
             query: {
                 'limit': limit,
                 'before': before,
+                'outcome': outcome,
+                'event': event,
+                'ticketId': ticketId,
             },
             errors: {
                 400: `Invalid provider, limit or cursor, or webhooks unavailable`,
