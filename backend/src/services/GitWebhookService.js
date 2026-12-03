@@ -447,7 +447,24 @@ class GitWebhookService {
     } catch {
       throw unauthorized();
     }
-    if (!provider.verifyWebhook(headers, body, secret)) throw unauthorized();
+    let verified = provider.verifyWebhook(headers, body, secret);
+    if (!verified && repo.webhook_previous_secret_encrypted) {
+      // fg-71: a rotation keeps the previous secret for a bounded grace
+      // window so deliveries already signed before the provider receives the
+      // new secret still verify. Only one previous generation is kept.
+      const expiresAt = repo.webhook_previous_secret_expires_at
+        ? new Date(repo.webhook_previous_secret_expires_at).getTime()
+        : 0;
+      if (Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+        try {
+          const previous = decrypt(repo.webhook_previous_secret_encrypted);
+          verified = provider.verifyWebhook(headers, body, previous);
+        } catch {
+          verified = false;
+        }
+      }
+    }
+    if (!verified) throw unauthorized();
 
     const fallback = sha256(body);
     const rawEvent = eventHeader(headers) || 'unknown';
@@ -511,7 +528,9 @@ class GitWebhookService {
   async _resolveRepo(projectId, providerId) {
     const result = await pool.query(
       `SELECT id, project_id, provider, repo_url, provider_base_url, auth_mode,
-              webhook_secret_encrypted FROM project_repos
+              webhook_secret_encrypted, webhook_previous_secret_encrypted,
+              webhook_previous_secret_expires_at
+         FROM project_repos
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
         ORDER BY created_at DESC LIMIT 1`,
       [projectId, providerId]

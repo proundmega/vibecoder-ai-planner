@@ -1,0 +1,161 @@
+const crypto = require('crypto');
+
+const GitProjectService = require('../../services/GitProjectService');
+const GitWebhookService = require('../../services/GitWebhookService');
+const { encrypt, decrypt } = require('../../utils/crypto');
+const { pool } = require('../../db');
+
+const OLD_SECRET = 'old-rotation-secret';
+const created = [];
+
+function bodyFor(number = 1) {
+  return JSON.stringify({
+    action: 'opened',
+    number,
+    pull_request: {
+      number,
+      html_url: `https://git.example.test/fg71/app/pulls/${number}`,
+      state: 'open',
+      head: { ref: 'vibecode/ticket-71', sha: 'head-sha' },
+      base: { ref: 'main' },
+      updated_at: '2026-12-02T12:00:00Z',
+    },
+    repository: { full_name: 'fg71/app', owner: { login: 'fg71' }, name: 'app' },
+  });
+}
+
+function headersFor(secret, deliveryId, body) {
+  return {
+    'x-forgejo-event': 'pull_request',
+    'x-forgejo-delivery': deliveryId,
+    'x-forgejo-signature': crypto.createHmac('sha256', secret).update(body).digest('hex'),
+  };
+}
+
+async function createProjectRepo() {
+  const stamp = `${Date.now()}-${Math.random()}`;
+  const user = await pool.query(
+    `INSERT INTO users (email, password_hash, name, role)
+     VALUES ($1, 'hash', 'fg71 rotation', 'project_admin') RETURNING id`,
+    [`fg71-${stamp}@example.test`]
+  );
+  const project = await pool.query(
+    'INSERT INTO projects (name, owner_id) VALUES ($1, $2) RETURNING id',
+    [`fg71 ${stamp}`, user.rows[0].id]
+  );
+  const repo = await pool.query(
+    `INSERT INTO project_repos
+       (project_id, provider, repo_url, provider_base_url, auth_mode,
+        webhook_secret_encrypted, is_active)
+     VALUES ($1, 'forgejo', $2, 'https://git.example.test', 'pat', $3, TRUE)
+     RETURNING id`,
+    [
+      project.rows[0].id,
+      'https://git.example.test/fg71/app.git',
+      encrypt(OLD_SECRET),
+    ]
+  );
+  const ctx = {
+    userId: user.rows[0].id,
+    projectId: project.rows[0].id,
+    repoId: repo.rows[0].id,
+  };
+  created.push(ctx);
+  return ctx;
+}
+
+async function secretRow(repoId) {
+  const result = await pool.query(
+    `SELECT webhook_secret_encrypted, webhook_previous_secret_encrypted,
+            webhook_previous_secret_expires_at
+       FROM project_repos WHERE id = $1`,
+    [repoId]
+  );
+  return result.rows[0];
+}
+
+async function deliveryOutcome(repoId, deliveryId) {
+  const result = await pool.query(
+    `SELECT outcome FROM git_webhook_deliveries
+      WHERE repo_id = $1 AND delivery_id = $2`,
+    [repoId, deliveryId]
+  );
+  return result.rows[0] ? result.rows[0].outcome : null;
+}
+
+afterEach(async () => {
+  delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
+  while (created.length) {
+    const ctx = created.pop();
+    await pool.query('DELETE FROM projects WHERE id = $1', [ctx.projectId]);
+    await pool.query('DELETE FROM users WHERE id = $1', [ctx.userId]);
+  }
+});
+
+describe('git webhook rotation grace (real DB)', () => {
+  test('FR1/FR2: keeps the old secret for the grace and accepts its deliveries', async () => {
+    const ctx = await createProjectRepo();
+
+    const rotated = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+    const row = await secretRow(ctx.repoId);
+    expect(decrypt(row.webhook_secret_encrypted)).toBe(rotated.secret);
+    expect(decrypt(row.webhook_previous_secret_encrypted)).toBe(OLD_SECRET);
+    expect(new Date(row.webhook_previous_secret_expires_at).getTime())
+      .toBeGreaterThan(Date.now());
+
+    const body = bodyFor(1);
+    const result = await GitWebhookService.receive(
+      ctx.projectId,
+      'forgejo',
+      headersFor(OLD_SECRET, 'fg71-old-1', body),
+      body
+    );
+    expect(result).toMatchObject({ outcome: 'ignored', reason: 'ticket_binding_pending' });
+    expect(await deliveryOutcome(ctx.repoId, 'fg71-old-1')).toBe('ignored');
+  });
+
+  test('FR2/NFR2: rejects the old secret after the grace expires without a row', async () => {
+    const ctx = await createProjectRepo();
+    const rotated = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+    expect(decrypt((await secretRow(ctx.repoId)).webhook_secret_encrypted))
+      .toBe(rotated.secret);
+
+    await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_expires_at = NOW() - INTERVAL '1 second'
+        WHERE id = $1`,
+      [ctx.repoId]
+    );
+
+    const body = bodyFor(2);
+    await expect(
+      GitWebhookService.receive(
+        ctx.projectId,
+        'forgejo',
+        headersFor(OLD_SECRET, 'fg71-old-expired', body),
+        body
+      )
+    ).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
+    expect(await deliveryOutcome(ctx.repoId, 'fg71-old-expired')).toBeNull();
+  });
+
+  test('FR2: accepts the new secret and a second rotation replaces the previous one', async () => {
+    const ctx = await createProjectRepo();
+    const first = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+
+    const body = bodyFor(3);
+    const result = await GitWebhookService.receive(
+      ctx.projectId,
+      'forgejo',
+      headersFor(first.secret, 'fg71-new-1', body),
+      body
+    );
+    expect(result).toMatchObject({ outcome: 'ignored' });
+    expect(await deliveryOutcome(ctx.repoId, 'fg71-new-1')).toBe('ignored');
+
+    const second = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+    const row = await secretRow(ctx.repoId);
+    expect(decrypt(row.webhook_secret_encrypted)).toBe(second.secret);
+    expect(decrypt(row.webhook_previous_secret_encrypted)).toBe(first.secret);
+  });
+});
