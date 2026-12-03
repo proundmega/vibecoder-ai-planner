@@ -185,6 +185,19 @@ ${fencedSection}${assumptionsSection}${changeImpactSection}## Deferred register 
     });
   }
 
+  function duplicateError(planning) {
+    try {
+      runSuites(planning);
+    } catch (error) {
+      return error;
+    }
+    throw new Error('expected a duplicate-id failure');
+  }
+
+  function copySuite(planning, target) {
+    fs.cpSync(path.join(planning, 'fg-99-test'), target, { recursive: true });
+  }
+
   it('passes a light suite with requirements, assumptions, change impact and matrix coverage', () => {
     const { root, planning } = suiteRoot();
     try {
@@ -252,6 +265,30 @@ ${fencedSection}${assumptionsSection}${changeImpactSection}## Deferred register 
     const { root, planning } = suiteRoot({ fenced: true });
     try {
       expect(runSuites(planning)).toContain('Planning check passed');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when two active suites share an id', () => {
+    const { root, planning } = suiteRoot();
+    try {
+      copySuite(planning, path.join(planning, 'fg-99-copy'));
+      const error = duplicateError(planning);
+      expect(error.stderr || error.message).toContain('duplicate suite id fg-99');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when an active suite duplicates a DONE suite id', () => {
+    const { root, planning } = suiteRoot();
+    try {
+      const done = path.join(planning, 'DONE');
+      fs.mkdirSync(done, { recursive: true });
+      copySuite(planning, path.join(done, 'fg-99-copy'));
+      const error = duplicateError(planning);
+      expect(error.stderr || error.message).toContain('duplicate suite id fg-99');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
