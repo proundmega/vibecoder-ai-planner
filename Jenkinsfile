@@ -138,7 +138,9 @@ pipeline {
                                 sh 'npm run typecheck'
                                 script {
                                     def maxWorkers = params.VITEST_MAX_WORKERS?.trim()
-                                    sh "npm test -- --run --coverage${maxWorkers ? ' --maxWorkers=' + maxWorkers : ''}"
+                                    // Vitest defaults minThreads to the host CPU count; pin it
+                                    // below maxWorkers or the pool rejects the config.
+                                    sh "npm test -- --run --coverage${maxWorkers ? ' --maxWorkers=' + maxWorkers + ' --minWorkers=1' : ''}"
                                 }
                                 sh 'npm run build'
                             }

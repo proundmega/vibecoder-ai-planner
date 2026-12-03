@@ -200,6 +200,8 @@ class JenkinsfileCiCleanupTest {
             "Vitest worker parameter is not read");
         assertTrue(text.contains("--maxWorkers="),
             "Vitest worker cap is not passed to the test command");
+        assertTrue(text.contains("--minWorkers=1"),
+            "Vitest minimum worker must be pinned below the cap");
     }
 
     @Test
