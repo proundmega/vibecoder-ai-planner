@@ -166,18 +166,29 @@ class JenkinsfileCiCleanupTest {
         String text = Files.readString(JENKINSFILE, StandardCharsets.UTF_8);
         assertTrue(text.contains("stage('Classify Changes')"),
             "change classification stage is missing");
+        assertTrue(text.contains("stage('Planning Check')"),
+            "planning check stage is missing");
         assertTrue(text.contains("stage('Docs Check')"),
             "docs-only check stage is missing");
         assertTrue(text.contains("scripts/ci-docs-only.sh"),
             "docs-only classifier is not invoked");
+        assertTrue(text.contains("--no-renames"),
+            "change classification must not collapse renames");
         assertTrue(text.contains("env.DOCS_ONLY"),
             "DOCS_ONLY is not set");
         assertTrue(text.contains("when { expression { env.DOCS_ONLY != 'true' } }"),
             "heavy stages do not skip docs-only PRs");
+        int guards = text.split(
+            "when \\{ expression \\{ env.DOCS_ONLY != 'true' \\} \\}", -1).length - 1;
+        assertTrue(guards >= 7, "expected the heavy-stage guards, found " + guards);
         assertTrue(text.contains("node planning/check-planning.js"),
-            "docs-only planning check is missing");
+            "planning check is missing");
         assertTrue(text.contains("git diff --check"),
             "docs-only whitespace check is missing");
+        assertTrue(text.contains("Change classification failed"),
+            "classification failure fallback is missing");
+        assertTrue(text.contains("env.DOCS_ONLY = 'false'"),
+            "classification failure must run the full pipeline");
     }
 
     @Test

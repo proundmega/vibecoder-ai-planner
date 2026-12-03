@@ -366,8 +366,11 @@ sandbox job:     build sandbox/proxy images → real-Docker integration suite
 cleanup job:     Jenkinsfile.cleanup → label/age-scoped orphan GC (dedicated host)
 ```
 
-The full pipeline runs on every build; no stages are skipped by change
-detection. The backend job uses a real PostgreSQL service container. If Jenkins
+Code/config/CI changes run the full pipeline. A planning/docs-only PR (see
+`scripts/ci-docs-only.sh` for the allowlist) runs the planning and PR
+whitespace checks; docs asserted by tests (`README.md` and the fg-35/bp-135
+runbooks) run the full pipeline. The backend job uses a real PostgreSQL service
+container. If Jenkins
 runs in a container, `agent/scripts/sandbox-ci-env.sh` maps the workspace to the
 Docker host path; set `JENKINS_HOST_HOME` when the mount cannot be discovered
 (the identity fallback warns). It only maps workspaces under `JENKINS_HOME`; a

@@ -25,7 +25,7 @@ describe('ci-docs-only classifier (bp-136)', () => {
       'planning/bp-136-docs-only-ci-fastpath/00_ARCHITECT_CHECKLIST.md',
       'planning/THREE_WORKER_PLANS.md',
       'PENDING.txt',
-      'HARNESS_ROADMAP.md',
+      'planning/HARNESS_ROADMAP.md',
       'AGENTS.md',
       'architecture/system-design.md',
       'ai/CODING.md',
@@ -46,6 +46,16 @@ describe('ci-docs-only classifier (bp-136)', () => {
     expect(classify(['planning/check-planning.js'])).toBe('full');
     expect(classify(['planning/README.md', 'docker-compose.yml'])).toBe('full');
     expect(classify(['SOMETHING.md'])).toBe('full');
+  });
+
+  it('requires the full pipeline for docs asserted by tests', () => {
+    expect(classify(['README.md'])).toBe('full');
+    expect(classify([
+      'planning/DONE/fg-35-github-app-credentials/05_RUNBOOK.md',
+    ])).toBe('full');
+    expect(classify([
+      'planning/DONE/bp-135-ci-docker-resource-cleanup/05_RUNBOOK.md',
+    ])).toBe('full');
   });
 
   it('fails closed for an empty list', () => {

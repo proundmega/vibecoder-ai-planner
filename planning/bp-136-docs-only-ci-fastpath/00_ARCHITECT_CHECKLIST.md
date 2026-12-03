@@ -31,9 +31,9 @@ continues to run the full pipeline.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Classify a PR as docs-only only when every changed path is in the docs/planning allowlist. | `scripts/ci-docs-only.sh` returns `docs` for `planning/**/*.md`, `PENDING.txt`, `HARNESS_ROADMAP.md`, root docs, `architecture/**/*.md` and `ai/**/*.md`; a code/script path returns `full`. |
-| FR2 | A docs-only PR runs the planning and whitespace checks and skips heavy stages. | Jenkins runs `node planning/check-planning.js` and `git diff --check`; Setup/Checks/Cypress/Sandbox/Integration/Fleet are skipped. |
-| NFR1 | Classification fails closed to the full pipeline. | An empty/unknown change list, a code/config/CI/script/test path, a mixed list, or an unresolved PR base runs the full pipeline. |
+| FR1 | Classify a PR as docs-only only when every changed path is in the docs/planning allowlist. | `scripts/ci-docs-only.sh` returns `docs` for `planning/**/*.md`, `PENDING.txt`, `FUTURE_IDEAS.txt`, `DREAM*.md`, `AGENTS.md`, `architecture/**/*.md` and `ai/**/*.md`; code/script/CI paths and docs asserted by tests return `full`. |
+| FR2 | A docs-only PR runs the planning and whitespace checks and skips heavy stages. | Jenkins runs the always-on planning check and a PR whitespace check; Setup/Checks/Cypress/Sandbox/Integration/Fleet are skipped. |
+| NFR1 | Classification fails closed to the full pipeline. | An empty/unknown change list, a code/config/CI/script/test path, a test-asserted doc, a mixed list, or an unresolved PR base runs the full pipeline. |
 | NFR2 | Code/config/CI changes keep the full pipeline. | The existing full stages and their cleanup remain unchanged for non-doc changes. |
 
 ## Assumptions
@@ -42,7 +42,7 @@ continues to run the full pipeline.
 |---|---|---|---|
 | A1 | The Jenkins GitHub PR build exposes `CHANGE_ID`/`CHANGE_TARGET` and a target ref. | The classifier falls back to the full pipeline. | Jenkinsfile `Classify Changes`; classification failure is logged and `DOCS_ONLY=false`. |
 | A2 | The planning suite and root/index docs are the only files a closeout touches. | A closeout with code changes runs the full pipeline (safe). | Real docs-only PRs after rollout. |
-| A3 | The heavy stages do not produce evidence the planning check needs. | A docs-only PR could miss a code-derived check; the allowlist excludes code. | Classifier tests; full pipeline unchanged for code. |
+| A3 | The docs-only allowlist excludes documents asserted by existing tests. | A docs-only PR could skip a doc-contract test and merge green. | `README.md` and the fg-35/bp-135 runbooks are excluded; their PRs run the full pipeline. |
 
 ## Change impact
 
@@ -67,7 +67,7 @@ continues to run the full pipeline.
 |---|---|---|
 | Plan merged | #359 | ☐ |
 | Implementation completed | #359; classifier + Jenkinsfile wiring | ☑ |
-| Verification results | `03` Results (local tests; full Jenkins build; docs-only smoke after merge) | ☑ |
+| Verification results | `03` Results (local tests; full Jenkins build); docs-only smoke pending | ☐ |
 
 ## Deferred register (canonical)
 

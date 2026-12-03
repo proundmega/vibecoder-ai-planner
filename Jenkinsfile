@@ -53,7 +53,7 @@ pipeline {
                                 if ! git rev-parse --verify "origin/${target}" >/dev/null 2>&1; then
                                     git fetch --no-tags --depth=1 origin "+refs/heads/${target}:refs/remotes/origin/${target}"
                                 fi
-                                git diff --name-only "origin/${target}" HEAD > .ci-changed-files
+                                git diff --no-renames --name-only "origin/${target}" HEAD > .ci-changed-files
                             '''
                             def changed = sh(
                                 script: 'cat .ci-changed-files',
@@ -78,13 +78,18 @@ pipeline {
             }
         }
 
-        stage('Docs Check') {
-            when { expression { env.DOCS_ONLY == 'true' } }
+        stage('Planning Check') {
             steps {
                 nodejs('Node') {
                     sh 'node planning/check-planning.js'
-                    sh 'git diff --check'
                 }
+            }
+        }
+
+        stage('Docs Check') {
+            when { expression { env.DOCS_ONLY == 'true' } }
+            steps {
+                sh 'git diff --check "origin/${CHANGE_TARGET}" HEAD'
             }
         }
 

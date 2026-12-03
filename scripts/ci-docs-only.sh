@@ -15,10 +15,14 @@ while IFS= read -r path; do
   [ -z "$path" ] && continue
   saw=true
   case "$path" in
+    # Docs asserted by existing unit tests must run the full pipeline so those
+    # tests still execute. Keep this list in sync with the doc-contract tests.
+    README.md|planning/DONE/fg-35-github-app-credentials/05_RUNBOOK.md|planning/DONE/bp-135-ci-docker-resource-cleanup/05_RUNBOOK.md)
+      docs=false; break ;;
     # Planning suites and their metadata (any nested .md).
     planning/*.md) ;;
     # Top-level project/planning documents.
-    PENDING.txt|HARNESS_ROADMAP.md|FUTURE_IDEAS.txt|DREAM.md|DREAM_PENDING.md|AGENTS.md|README.md|AUDIT_REPORT.md|FRONTEND_BACKEND_DISCREPANCIES.md) ;;
+    PENDING.txt|FUTURE_IDEAS.txt|DREAM.md|DREAM_PENDING.md|AGENTS.md|AUDIT_REPORT.md|FRONTEND_BACKEND_DISCREPANCIES.md) ;;
     # Architecture and AI instruction documents.
     architecture/*.md|ai/*.md) ;;
     *) docs=false; break ;;
