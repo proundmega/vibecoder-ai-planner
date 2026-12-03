@@ -506,7 +506,7 @@ describe('fg-75 retention cadence visibility', () => {
   });
 });
 
-describe('fg-75 retention health alerts', () => {
+describe('fg-76 retention health alerts', () => {
   const KEY = 'GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD';
   const flush = async () => {
     await Promise.resolve();
@@ -623,6 +623,9 @@ describe('fg-75 retention health alerts', () => {
     const recoveryLogs = () => log.info.mock.calls
       .map(([message]) => String(message))
       .filter((message) => message.includes('recovered'));
+    const failureAlerts = () => log.error.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.includes('alert (failures)'));
 
     const stop = ServiceModule.start({
       intervalMs: 60 * 1000,
@@ -635,6 +638,7 @@ describe('fg-75 retention health alerts', () => {
     jest.advanceTimersByTime(60 * 1000);
     await flush();
     expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
+    expect(failureAlerts()).toHaveLength(1);
 
     jest.advanceTimersByTime(60 * 1000);
     await flush();
@@ -645,9 +649,19 @@ describe('fg-75 retention health alerts', () => {
     expect(recoveryLogs()).toHaveLength(1);
     expect(recoveryLogs()[0]).toContain('recovered (failures)');
 
+    // First failure after recovery: the streak restarts below the threshold.
     jest.advanceTimersByTime(60 * 1000);
     await flush();
     expect(recoveryLogs()).toHaveLength(1);
+    expect(failureAlerts()).toHaveLength(1);
+
+    // A later streak must alert again, not stay suppressed by the recovery.
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(failureAlerts()).toHaveLength(2);
+    const health = recordHealth.mock.calls.at(-1)[0];
+    expect(health.consecutiveFailures).toBe(2);
+    expect(health.reasons).toContain('failures');
     stop();
   });
 
@@ -697,5 +711,68 @@ describe('fg-75 retention health alerts', () => {
       reasons: [],
     });
     explicit();
+  });
+
+  it('FR2: a loop that never succeeded reports failures, not stale', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const purgeExpired = jest.fn().mockRejectedValue(new Error('db down'));
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 2,
+    });
+
+    await flush();
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+
+    expect(recordHealth.mock.calls.at(-1)[0].reasons).toEqual(['failures']);
+    const messages = log.error.mock.calls.map(([message]) => String(message));
+    expect(messages.filter((message) => message.includes('alert (stale)'))).toHaveLength(0);
+    expect(messages.filter((message) => message.includes('alert (failures)'))).toHaveLength(1);
+    stop();
+  });
+
+  it('NFR2: a synchronous throw is caught and the next tick still runs', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-03T00:00:00.000Z'));
+    const purgeExpired = jest.fn()
+      .mockImplementationOnce(() => { throw new Error('sync boom'); })
+      .mockResolvedValue({});
+    const log = { error: jest.fn(), info: jest.fn() };
+    const recordHealth = jest.fn();
+
+    const stop = ServiceModule.start({
+      intervalMs: 60 * 1000,
+      service: { purgeExpired, metrics: { recordHealth } },
+      log,
+      failureAlertThreshold: 2,
+    });
+
+    expect(purgeExpired).toHaveBeenCalledTimes(1);
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 1,
+      reasons: [],
+    });
+    expect(log.error).toHaveBeenCalledWith(
+      'Git webhook delivery retention failed:',
+      'sync boom'
+    );
+
+    jest.advanceTimersByTime(60 * 1000);
+    await flush();
+    expect(purgeExpired).toHaveBeenCalledTimes(2);
+    expect(recordHealth).toHaveBeenLastCalledWith({
+      consecutiveFailures: 0,
+      reasons: [],
+    });
+    stop();
   });
 });

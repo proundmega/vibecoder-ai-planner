@@ -1,12 +1,12 @@
 ---
-id: "fg-75"
+id: "fg-76"
 title: "Webhook Retention Health Alerts"
 status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 template: light
-risk: "low"
+risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
 pr: 371
@@ -14,7 +14,7 @@ branch: "feat/fg-75-retention-health-alerts"
 depends_on: ["fg-66", "fg-74"]
 ---
 
-# 00 — Webhook Retention Health Alerts (fg-75)
+# 00 — Webhook Retention Health Alerts (fg-76)
 
 > Light suite: one backend service plus its Compose/env wiring; no API, DB,
 > auth, migration or agent-boundary change.
@@ -33,6 +33,7 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 | FR2 | When the last success is at least two intervals old, a failed pass logs one `alert (stale)` line and sets `..._alert{reason="stale"}=1`. | One success then two failed ticks at 60s yields the stale alert on the second failure. |
 | FR3 | A successful pass resets the streak and every alert gauge to 0, logs one recovery, and a later streak alerts again. | Success after an alert clears the gauges and logs `recovered` once; a further failure logs a new alert. |
 | NFR1 | Read the threshold from env with default 3 and clamp 1–100; invalid values fall back. Compose forwards it with the default; `.env.example`/`README.md` document it. | Resolver default/clamp/fallback tests; wiring test asserts forwarding, interpolation and the `3` default. |
+| NFR2 | A pass that throws synchronously is caught; the loop still schedules and runs the next tick. | A first synchronous throw records a failure and the next interval still calls the service; a later success recovers. |
 
 ## Assumptions
 
@@ -62,9 +63,9 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #371 (with the implementation) | ☑ |
-| Implementation completed | `ac6895e3` (#371, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 199/2779; retention 28; wiring 7) | ☑ |
+| Plan merged | This PR (plan and implementation together) | ☐ |
+| Implementation completed | `ac6895e3` + review fixes (#371, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2781; retention 30; wiring 7) | ☑ |
 
 ## Deferred register (canonical)
 

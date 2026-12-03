@@ -62,6 +62,31 @@ function indexRow(file, id) {
   return text.slice(start, end === -1 ? undefined : end);
 }
 
+const suiteIds = new Map();
+
+function scanSuiteIds(base, prefix = '') {
+  if (!fs.existsSync(base)) return;
+  for (const name of fs.readdirSync(base)) {
+    const dir = path.join(base, name);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    const dirChecklist = path.join(dir, '00_ARCHITECT_CHECKLIST.md');
+    if (!fs.existsSync(dirChecklist)) continue;
+    const fm = frontmatter(read(dirChecklist));
+    if (!fm || !fm.id) continue;
+    const label = `${prefix}${name}`;
+    const previous = suiteIds.get(fm.id);
+    if (previous) {
+      failures.push(`duplicate suite id ${fm.id}: ${previous} and ${label}`);
+    } else {
+      suiteIds.set(fm.id, label);
+    }
+  }
+}
+
+scanSuiteIds(ROOT);
+scanSuiteIds(path.join(ROOT, 'DONE'), 'DONE/');
+scanSuiteIds(path.join(ROOT, 'archived'), 'archived/');
+
 for (const name of fs.readdirSync(ROOT)) {
   const dir = path.join(ROOT, name);
   if (SKIP.has(name) || !fs.statSync(dir).isDirectory()) continue;
