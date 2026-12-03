@@ -79,6 +79,7 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '600',
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '250',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '3',
+      GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: '5',
       GIT_WEBHOOK_SECRET_GRACE_SECONDS: '3600',
     });
     if (!environment) return;
@@ -89,6 +90,7 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('600');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('250');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('3');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD).toBe('5');
     expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('3600');
   });
 
@@ -108,16 +110,18 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
   });
 
-  it('defaults the retention cadence and batches when unset', () => {
+  it('defaults the retention cadence, batches and alert threshold when unset', () => {
     const environment = apiEnvironment({
       GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
+      GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: '',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('21600');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('1000');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('20');
+    expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD).toBe('3');
   });
 
   it('preserves an explicit 0 grace window', () => {
