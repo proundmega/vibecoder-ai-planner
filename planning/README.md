@@ -18,12 +18,12 @@ documents with **one owner per fact** — no fact is copied into a second file.
 layers, coverage, API conventions) and the canonical planning gates. Templates
 link to it instead of restating it.
 
-A light suite is the **default** for a small, single-layer ticket (one layer, no
-API/DB contract, auth, migration or agent-boundary change). Copy
+A light suite is the **default** for a small, single-layer ticket. Use the full
+`00`–`03` when the change is `high` risk (see
+`ENGINEERING_STANDARDS.md#planning-gates`) or spans layers. Copy
 `planning/lightweight/00` and `planning/lightweight/03`; requirements,
 assumptions and change impact live in the lightweight `00`, and `01`/`02` are
-intentionally omitted. Use the full `00`–`03` when the risk class is `high` or
-the change spans layers. New suites record `template: light|full` and
+intentionally omitted. New suites record `template: light|full` and
 `risk: low|medium|high` in `00`.
 
 ## The rules
@@ -57,8 +57,8 @@ The layers are independent: a change can pass one and fail another.
 | Layer | Owner | What it checks | Gate |
 |---|---|---|---|
 | 0. Deterministic | CI / `check-planning.js` + `check-templates.js` | structure, template caps, status, matrix coverage, results, tests, lint, paths | blocking |
-| 1. Author self-check | author | `03` review checklist, evidence, results | blocking |
-| 2. Pre-implementation risk review | `fg-45` (merged; `planning/DONE/fg-45-ticket-quality-gates/`) | assumptions, failure modes, security considerations, change impact present and actionable | blocking; readiness gate available (`READINESS_GATE_MODE=off\|warn\|enforce`, default `warn`, `enforce` opt-in) |
+| 1. Author self-check | author | ticket checks, `03` review record/results, evidence | blocking |
+| 2. Pre-implementation risk review | `fg-45` (merged; `planning/DONE/fg-45-ticket-quality-gates/`) | assumptions/change impact present; full medium/high suites also carry failure modes and security | blocking; readiness gate available (`READINESS_GATE_MODE=off\|warn\|enforce`, default `warn`, `enforce` opt-in) |
 | 3. Independent reviewer | reviewer agent (`fg-31`) | requirements/design/code against evidence | blocking findings |
 | 4. Second reviewer | `fg-47` (planned) | different model/provider/context; adversarial pass | blocking findings |
 | 5. Fixer | separate fixer (`fg-32`) | resolve blocking findings, hand back the new SHA | bounded rounds |
@@ -108,11 +108,13 @@ Rules:
 
 Before plan approval and pickup:
 
-- `01` carries an **Assumptions** table (assumption, impact if wrong,
-  validation/evidence) and a **Change impact** table (API, DB, frontend,
-  agent, permissions, jobs, downstream, rollback).
-- `02` carries **Failure modes and recovery** and **Security considerations**
-  for `architecture`, `technical` and `specification` tickets.
+- Full suite: `01` carries an **Assumptions** table (assumption, impact if
+  wrong, validation/evidence) and a **Change impact** table (API, DB, frontend,
+  agent, permissions, jobs, downstream, rollback). `02` carries **Failure modes
+  and recovery** and **Security considerations** for medium/high risk.
+- Light suite: `00` carries the assumptions and change-impact sections; there is
+  no `02`. A high-risk change escalates to the full template.
+- Canonical risk classes and gates: `ENGINEERING_STANDARDS.md#planning-gates`.
 - The deterministic check verifies that the sections exist, are non-empty and
   contain no placeholders. The independent reviewer and the human decide
   whether each row is real and testable.
@@ -205,14 +207,13 @@ for the rules above: a single deferred register, no `Status:` lines outside
 `00`, no legacy `Pending Scope` sections, status evidence, and index labels.
 Full suites must have numbered requirements in `01` and a verification-matrix
 row for every requirement; light suites own requirements in `00` and the matrix
-in `03`. A `done` suite must have a PR, a dated Results row and no placeholders;
-a `planned` suite must not claim an implementation. It also checks that
-`PENDING.txt` and `HARNESS_ROADMAP.md` labels agree with `00` (`Plan merged` vs
-`Merged`). Legacy suites are skipped, so the historical backlog does not fail.
+in `03`. It also validates `template`/`risk` metadata and light-suite
+requirement coverage. A `done` suite must have a PR, a dated Results row and no
+placeholders; a `planned` suite must not claim an implementation. It also checks
+that `PENDING.txt` and `HARNESS_ROADMAP.md` labels agree with `00` (`Plan merged`
+vs `Merged`). Legacy suites are skipped, so the historical backlog does not fail.
 
 `check-templates.js` enforces the template line caps and required sections.
-A dedicated light-suite requirement-coverage check is the next follow-up; until
-then, the author and reviewer verify the light matrix manually.
 
 `fg-48` plans a richer `check-claims` script for structured evidence tables
 and PR/commit references. It is deliberately separate: `check-planning.js`

@@ -10,6 +10,14 @@ const path = require('path');
 const ROOT = process.env.TEMPLATES_ROOT || __dirname;
 const failures = [];
 
+function hasRequired(text, required) {
+  if (required.startsWith('## ')) {
+    const heading = required.slice(3).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`^##\\s+${heading}(?:\\s|$)`, 'm').test(text);
+  }
+  return text.includes(required);
+}
+
 const templates = [
   {
     name: '00',
@@ -45,23 +53,25 @@ const templates = [
   {
     name: '04',
     file: '04_SPECIFICATION.md',
-    maxLines: 90,
+    maxLines: 95,
     required: ['## File operations', '## Test expectations'],
   },
   {
     name: '05',
     file: '05_RUNBOOK.md',
-    maxLines: 60,
+    maxLines: 65,
     required: ['## Health signals', '## Recover', '## Rollback'],
   },
   {
     name: 'light 00',
     file: path.join('lightweight', '00_ARCHITECT_CHECKLIST.md'),
-    maxLines: 90,
+    maxLines: 95,
     required: [
       'template: light',
       'risk:',
       '## Requirements',
+      '## Assumptions',
+      '## Change impact',
       '## Readiness gate',
       '## Status evidence',
       '## Deferred register (canonical)',
@@ -71,7 +81,7 @@ const templates = [
   {
     name: 'light 03',
     file: path.join('lightweight', '03_ARCHITECT_IMPLEMENTATION.md'),
-    maxLines: 50,
+    maxLines: 55,
     required: ['## Verification matrix', '## Review record', '## Results'],
   },
 ];
@@ -83,14 +93,14 @@ for (const template of templates) {
     continue;
   }
   const text = fs.readFileSync(file, 'utf8');
-  const lines = text.split('\n').length;
+  const lines = text.replace(/\r?\n$/, '').split('\n').length;
   if (lines > template.maxLines) {
     failures.push(
       `${template.name}: ${lines} lines (limit ${template.maxLines}); delete a section or link to another doc`
     );
   }
   for (const heading of template.required) {
-    if (!text.includes(heading)) {
+    if (!hasRequired(text, heading)) {
       failures.push(`${template.name}: missing required section ${heading}`);
     }
   }

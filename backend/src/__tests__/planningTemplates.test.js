@@ -4,6 +4,7 @@ const os = require('os');
 const path = require('path');
 
 const SCRIPT = path.resolve(__dirname, '../../../planning/check-templates.js');
+const CHECK_SUITES = path.resolve(__dirname, '../../../planning/check-planning.js');
 const TEMPLATES = path.resolve(__dirname, '../../../planning');
 
 function run(root = '') {
@@ -57,6 +58,132 @@ describe('planning template check', () => {
       const file = path.join(root, 'lightweight', '03_ARCHITECT_IMPLEMENTATION.md');
       fs.writeFileSync(file, '# 03\n\nNo matrix here.\n');
       expect(() => run(root)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when the light 00 assumptions section is removed', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-templates-'));
+    try {
+      copyTemplates(root);
+      const file = path.join(root, 'lightweight', '00_ARCHITECT_CHECKLIST.md');
+      const text = fs.readFileSync(file, 'utf8').replace('## Assumptions', '## Removed');
+      fs.writeFileSync(file, text);
+      expect(() => run(root)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not accept a heading mentioned only in prose', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-templates-'));
+    try {
+      copyTemplates(root);
+      const file = path.join(root, 'lightweight', '03_ARCHITECT_IMPLEMENTATION.md');
+      const text = fs
+        .readFileSync(file, 'utf8')
+        .replace('## Review record', 'A prose mention of ## Review record');
+      fs.writeFileSync(file, text);
+      expect(() => run(root)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('planning suite metadata', () => {
+  function suiteRoot({ template = 'light', requirement = false, matrix = 'FR1' } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-suites-'));
+    const planning = path.join(root, 'planning');
+    const dir = path.join(planning, 'fg-99-test');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(root, 'PENDING.txt'), '');
+    fs.writeFileSync(path.join(planning, 'HARNESS_ROADMAP.md'), '');
+    fs.writeFileSync(
+      path.join(dir, '00_ARCHITECT_CHECKLIST.md'),
+      `---
+id: "fg-99"
+title: "Fixture"
+status: planned
+template: ${template}
+risk: low
+---
+
+# 00 — Fixture
+
+## Requirements
+
+| ID | Requirement | Acceptance |
+|---|---|---|
+| FR1 | x | y |
+
+## Deferred register (canonical)
+
+| ID | Item | Source | Category | Follow-up | State |
+|---|---|---|---|---|---|
+| D1 | none | self | Tooling | none | open |
+`
+    );
+    fs.writeFileSync(
+      path.join(dir, '03_ARCHITECT_IMPLEMENTATION.md'),
+      `# 03 — Implementation
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| ${matrix} | unit | test.js | case | cmd |
+`
+    );
+    if (requirement) {
+      fs.writeFileSync(
+        path.join(dir, '01_ARCHITECT_REQUIREMENT.md'),
+        '# 01 — Requirement\n\n| ID | Requirement | Acceptance |\n|---|---|---|\n| FR1 | x | y |\n'
+      );
+    }
+    return { root, planning };
+  }
+
+  function runSuites(planning) {
+    return execFileSync(process.execPath, [CHECK_SUITES], {
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, PLANNING_ROOT: planning },
+    });
+  }
+
+  it('passes a light suite with requirements and matrix coverage', () => {
+    const { root, planning } = suiteRoot();
+    try {
+      expect(runSuites(planning)).toContain('Planning check passed');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a full suite without 01', () => {
+    const { root, planning } = suiteRoot({ template: 'full' });
+    try {
+      expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a light suite that includes 01', () => {
+    const { root, planning } = suiteRoot({ requirement: true });
+    try {
+      expect(() => runSuites(planning)).toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a light suite with no matrix row for its requirement', () => {
+    const { root, planning } = suiteRoot({ matrix: 'FR2' });
+    try {
+      expect(() => runSuites(planning)).toThrow();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -19,8 +19,8 @@ depends_on: []
 > **Light suite (default for a small single-layer ticket).** Owns status,
 > requirements, assumptions, change impact, gates, deferred scope and decisions.
 > Design lives in `03` only when a step needs it. Use the full `00`–`03` when the
-> change touches an API/DB contract, auth/permissions, a migration, an agent
-> boundary, or more than one layer.
+> change is `high` risk (`ENGINEERING_STANDARDS.md#planning-gates`) or spans
+> layers.
 
 ## Why this ticket exists
 
@@ -43,8 +43,8 @@ If none: *No material assumptions — {{one-line reason}}.*
 
 ## Change impact
 
-`n/a` for this template (single-layer). If any API/DB/auth/migration/
-agent-boundary area is affected, use the full `planning/01_ARCHITECT_REQUIREMENT.md`
+`n/a` for this template (single-layer). If any `high` risk class applies (see
+`planning/ENGINEERING_STANDARDS.md#planning-gates`), use the full `00`–`03` set
 instead.
 
 ## Readiness gate (before implementation)

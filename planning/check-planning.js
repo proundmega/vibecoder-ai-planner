@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = __dirname;
+const ROOT = process.env.PLANNING_ROOT || __dirname;
 const SKIP = new Set(['DONE', 'archived', 'lightweight']);
 const failures = [];
 const checked = [];
@@ -83,6 +83,23 @@ for (const name of fs.readdirSync(ROOT)) {
   const requirement = fs.existsSync(requirementPath)
     ? read(requirementPath)
     : '';
+  const template = fm.template || (requirement ? 'full' : 'light');
+
+  if (fm.template && !['light', 'full'].includes(fm.template)) {
+    fail('00 template must be light or full');
+  }
+  if (fm.risk && !['low', 'medium', 'high'].includes(fm.risk)) {
+    fail('00 risk must be low, medium or high');
+  }
+  if (template === 'full' && !requirement) {
+    fail('full suite is missing 01_ARCHITECT_REQUIREMENT.md');
+  }
+  if (template === 'light' && requirement) {
+    fail('light suite must not include 01_ARCHITECT_REQUIREMENT.md');
+  }
+  if (template === 'light' && fs.existsSync(path.join(dir, '02_ARCHITECT_DESIGN.md'))) {
+    fail('light suite must not include 02_ARCHITECT_DESIGN.md');
+  }
 
   if (!/^[a-z]{2}-\d+$/.test(fm.id || '')) fail('00 frontmatter is missing a valid id');
   if (!/^(planned|in_progress|in_review|done|deferred|cancelled)$/.test(status || '')) {
@@ -110,7 +127,10 @@ for (const name of fs.readdirSync(ROOT)) {
   if (!implementation) {
     fail('03_ARCHITECT_IMPLEMENTATION.md is missing');
   } else {
-    const requirements = requirement ? collectRequirements(requirement) : [];
+    const requirements = collectRequirements(template === 'light' ? zero : requirement);
+    if (template === 'light' && !requirements.length) {
+      fail('light 00 has no numbered FR*/NFR* requirements');
+    }
     const matrix = section(implementation, /^#{2,3} Verification matrix[^\n]*\n/m);
     if (matrix !== null) {
       const matrixIds = new Set(

@@ -90,3 +90,8 @@ after the implementation PR is merged and `03` has a dated Results row.
 This is intentionally a cleanup and enforcement ticket, not a redesign of the
 planning document model. Keep the changes reviewable in slices; moving
 directories must not rewrite historical content.
+
+**Relationship to #369:** #369 reworks the repository planning templates and adds
+`planning/check-templates.js`; it is repo-planning-only. The product copy in
+`backend/src/services/TemplateService.js` and the FR2 repo/product drift test
+remain in this suite's scope.

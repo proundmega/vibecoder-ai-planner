@@ -9,13 +9,9 @@ Copy both files into `planning/<id>-<slug>/`:
 - `03_ARCHITECT_IMPLEMENTATION.md`
 
 Set `template: light` and `risk: low|medium` in `00`. Use the full templates
-when the risk class is `high` or the change touches any of:
-
-- an API contract or response shape;
-- a database migration or backfill;
-- authentication, permissions or tenant isolation;
-- an agent/harness boundary or a new background process;
-- more than one layer (frontend + backend + agent), or an uncertain root cause.
+when the change is `high` risk (see
+`planning/ENGINEERING_STANDARDS.md#planning-gates`), spans more than one layer,
+or has an uncertain root cause.
 
 Requirements, assumptions and change impact live in the lightweight `00`; the
 verification matrix and review record live in the lightweight `03`. `01` and
