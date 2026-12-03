@@ -32,7 +32,7 @@ already have.
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
 | FR1 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` is startup-validated as a non-negative integer with default 3; a malformed or negative value fails startup like the other retention integers. Out-of-range positives still clamp to 1–100 at runtime. | `envValidation` tests assert the default, an accepted value and a rejected negative/non-numeric value. |
-| NFR1 | The runtime resolver (`resolveFailureAlertThreshold`) keeps its default, clamp and fallback behavior; Compose forwarding and docs are unchanged. | Existing retention tests pass unchanged; the Compose wiring test passes. |
+| NFR1 | The runtime resolver (`resolveFailureAlertThreshold`) keeps its default, clamp and fallback behavior; Compose forwarding is unchanged and `.env.example` only documents the startup/clamp behavior. | Existing retention tests pass unchanged; the Compose wiring test passes. |
 
 ## Assumptions
 

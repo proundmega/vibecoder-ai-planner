@@ -15,7 +15,9 @@
 |---|---|---|
 | `backend/src/utils/envValidation.js` | MODIFY | Validate `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` (default 3). |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Default, accepted value and rejected negative/non-numeric. |
-| `.env.example` | MODIFY | Comment states malformed/negative fails startup. |
+| `.env.example` | MODIFY | Comment states out-of-range values clamp and malformed/negative fails startup. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#380)`. |
+| `planning/DONE/fg-76-retention-health-alerts/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-79 as `in review`. |
 | `planning/fg-79-retention-alert-env/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
