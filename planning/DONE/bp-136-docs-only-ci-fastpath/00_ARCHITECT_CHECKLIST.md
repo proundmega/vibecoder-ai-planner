@@ -1,12 +1,12 @@
 ---
 id: "bp-136"
 title: "Docs-Only CI Fast Path"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Infra"
 created: "2026-12-02"
-updated: "2026-12-02"
+updated: "2026-12-03"
 pr: 359
 branch: "ci/bp-136-docs-only-fastpath"
 depends_on: ["bp-135"]
@@ -31,7 +31,7 @@ continues to run the full pipeline.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Classify a PR as docs-only only when every changed path is in the docs/planning allowlist. | `scripts/ci-docs-only.sh` returns `docs` for `planning/**/*.md`, `PENDING.txt`, `FUTURE_IDEAS.txt`, `DREAM*.md`, `AGENTS.md`, `architecture/**/*.md` and `ai/**/*.md`; code/script/CI paths and docs asserted by tests return `full`. |
+| FR1 | Classify a PR as docs-only only when every changed path is in the docs/planning allowlist. | `scripts/ci-docs-only.sh` returns `docs` for `planning/**/*.md`, `PENDING.txt`, `FUTURE_IDEAS.txt`, `DREAM*.md`, `AGENTS.md`, `architecture/**/*.md`, `ai/**/*.md` and the other root docs the script allows; code/script/CI paths and docs asserted by tests return `full`. |
 | FR2 | A docs-only PR runs the planning and whitespace checks and skips heavy stages. | Jenkins runs the always-on planning check and a PR whitespace check; Setup/Checks/Cypress/Sandbox/Integration/Fleet are skipped. |
 | NFR1 | Classification fails closed to the full pipeline. | An empty/unknown change list, a code/config/CI/script/test path, a test-asserted doc, a mixed list, or an unresolved PR base runs the full pipeline. |
 | NFR2 | Code/config/CI changes keep the full pipeline. | The existing full stages and their cleanup remain unchanged for non-doc changes. |
@@ -51,7 +51,7 @@ continues to run the full pipeline.
 | API, DB, auth, permissions, agent | n/a — CI only | readiness gate |
 | Jenkins | classify changes; docs-only check stage; `when` guards | `Jenkinsfile`, `scripts/ci-docs-only.sh` |
 | Tests | classifier unit test; Jenkinsfile wiring test | `backend/src/__tests__/ciDocsOnly.test.js`, `agent/.../JenkinsfileCiCleanupTest.java` |
-| Policy | `AGENTS.md` CI section | this PR |
+| Policy | `AGENTS.md`, `README.md` CI sections | this PR |
 
 ## Readiness gate (before implementation)
 
@@ -65,9 +65,10 @@ continues to run the full pipeline.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #359 | ☐ |
-| Implementation completed | #359; classifier + Jenkinsfile wiring | ☑ |
-| Verification results | `03` Results (local tests; full Jenkins build); docs-only smoke pending | ☐ |
+| Plan merged | #359, merged `691cf788` | ☑ |
+| Implementation completed | #359; reviewed at `d505c27f` | ☑ |
+| Verification results | `03` Results: classifier 5/5; Jenkinsfile 13/13; planning 14; full Jenkins #2 SUCCESS; docs-only closeout smoke | ☑ |
+| Suite closed | #359, merged `691cf788`; D1–D4 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -78,6 +79,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | D1 | Per-layer change detection for code PRs | self | Reliability | run backend/frontend/agent stages only for their changed trees; keep the full pipeline as the fallback | open |
 | D2 | Dedicated Jenkins build agent | current node bottleneck | Infrastructure | attach the incoming HP Z440 (E5-2697A v4, 64 GiB) as a Jenkins agent; reduce the controller executors | open |
 | D3 | Expand the docs allowlist | self | Developer experience | add new doc roots only when they cannot affect code/test behavior | open |
+| D4 | Tie the exclusion list and whitespace command to tests | review | Testing | add a mechanical guard when a new doc-contract test reads an allowlisted doc, and assert the full `git diff --check "origin/${CHANGE_TARGET}" HEAD` command | open |
 
 ## Decisions needed from the user
 
