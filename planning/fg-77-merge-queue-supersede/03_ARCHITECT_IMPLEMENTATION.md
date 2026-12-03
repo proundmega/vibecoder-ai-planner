@@ -58,10 +58,11 @@ cd frontend && npm run typecheck
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | B1: an unapproved new head could cancel a valid queued merge (the supersede ran before the phase/approved-SHA gate). B2: `superseded` was dropped by `request`/the controller and missing from OpenAPI. B3: suite-ID collision with #370. B4: cancel + insert were not atomic. | B1: the transaction locks the ticket and requires `human_approval` + `reviewed_sha === review.headSha`, plus a mergeable review; regression tests call `request` and `enqueue`. B2: `superseded` flows through `request`, both `200`/`202` responses, the spec/client and route tests. B3: renumbered to fg-77. B4: one transaction rolls back the cancel on insert failure (real-PG FK test). Non-blocking: risk medium, D2 scheduled, wording/matrix/JSDoc updated. | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| pending | pending | pending | pending |
+| 2026-12-03 | `85b47ac4` | Backend 2775; real PG 291 (1 skipped); frontend 681; lint 0 errors | Initial service-level supersede: a queued row for a different head is cancelled with `QUEUE_SUPERSEDED` and the new row queues; a merging row stays busy. Review found the gate/atomicity/response gaps below. |
+| 2026-12-03 | `f9e22e82` | Backend 2783; real PG 294 (1 skipped, 33 suites); frontend 681; lint 0 errors | Review fix: the supersede is gated on `human_approval` + the approved head + a mergeable review and runs in one ticket-locked transaction; `superseded` is returned by `request` and both merge responses (spec/client regenerated); unapproved/head-moved requests leave the queued row untouched (`request` regression); an insert failure restores it; the replacement still runs `processNext`/`MergeService` with the new pinned head. No migration, auth, permission or agent change. |
