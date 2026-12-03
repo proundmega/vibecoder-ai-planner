@@ -15,9 +15,10 @@
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | FR1–FR3/NFR1–NFR2 tests (30 total). |
 | `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | Threshold forwarding/interpolation/default. |
 | `docker-compose.yml`, `.env.example`, `README.md` | MODIFY | Forward (default `3`) and document the var. |
-| `planning/check-planning.js` | MODIFY | Reject duplicate suite ids across active and DONE/archived suites. |
+| `planning/check-planning.js`, `planning/README.md` | MODIFY | Reject duplicate ids; document the rule and the DONE/archived scan. |
+| `backend/src/__tests__/planningTemplates.test.js` | MODIFY | Active-vs-active and active-vs-DONE duplicate fixtures. |
 | `planning/fg-76-retention-health-alerts/*` | CREATE | This suite. |
-Lane: **8 code/config files / 379 changed lines**; planning docs exempt.
+Lane: **10 code/config files / 423 changed lines**; planning docs exempt.
 
 ## Verification matrix (canonical)
 
@@ -36,7 +37,7 @@ Name tests with the requirement ID (`FR1`) so evidence maps directly. Run `node 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: dedupe, restart reset, compose default. | — | — |
-| 1 | independent reviewer | duplicate fg-75 id; FR3 re-alert untested; Plan merged checked while #371 is open; conflicts with #370; sync-throw path untested; risk underclassified | Renumbered to fg-76; added post-recovery re-alert, never-succeeded and sync-throw tests; plan row unchecked; risk medium; duplicate-id gate added; rebase ready after #370 | pending |
+| 1 | independent reviewer | duplicate fg-75 id; FR3 re-alert untested; Plan merged checked while #371 is open; conflicts with #370; sync-throw path untested; risk underclassified | Renumbered to fg-76; added post-recovery re-alert, never-succeeded and sync-throw tests; plan row unchecked; risk medium; duplicate-id gate + fixtures; rebased on #370 (`d51f98ce`) | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -44,5 +45,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `ac6895e3` | Backend 199 suites / 2779 tests (retention 28, wiring 7); lint 0 errors | Failure-streak and two-interval staleness alerts with one log per reason, recovery on success, gauges for external alerting, and the threshold wired through Compose/env/docs. |
-| 2026-12-03 | `e1f335e3` | Backend 199 suites / 2781 tests (retention 30, wiring 7); lint 0 errors | Review fixes: fg-76 renumber, later-streak re-alert, never-succeeded behavior, synchronous-throw path, duplicate-id planning gate; shared test fixture (379-line lane). |
+| 2026-12-03 | `2750146b` | Backend 199 suites / 2779 tests (retention 28, wiring 7); lint 0 errors | Initial slice: failure/staleness alerts, recovery, gauges, threshold wiring (pre-#370 merge). |
+| 2026-12-03 | `0f5e3207` | Backend 199 suites / 2787 tests (retention 33, wiring 7, planning fixtures 16); lint 0 errors | Review fixes + rebase on #370: fg-76 renumber, later-streak re-alert, never-succeeded, sync-throw, duplicate-id gate with fixtures, cadence log coexists. |

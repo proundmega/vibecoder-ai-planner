@@ -77,7 +77,7 @@ function resolveMaxBatches() {
   );
 }
 
-/** fg-75 (fg-66 D3): failures in a row before the retention loop alerts. */
+/** fg-76 (fg-66 D3): failures in a row before the retention loop alerts. */
 function resolveFailureAlertThreshold() {
   return resolveIntEnv(
     'GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD',
@@ -175,7 +175,7 @@ const instance = new GitWebhookDeliveryRetentionService();
  * Start the retention loop. Runs once immediately, then on the interval.
  * Returns a stop function so tests can clear the timer.
  *
- * fg-75 (fg-66 D3): the loop tracks the failure streak and the age of the last
+ * fg-76 (fg-66 D3): the loop tracks the failure streak and the age of the last
  * success. A streak at the threshold, or no success for two intervals, raises
  * one alert per reason (guarded by the active-reason set so a persistent
  * failure is not logged every tick); a later success logs one recovery. The

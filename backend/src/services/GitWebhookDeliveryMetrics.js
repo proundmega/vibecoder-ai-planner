@@ -25,7 +25,7 @@ const lastSuccess = createGauge(
   'git_webhook_delivery_retention_last_success_timestamp_seconds',
   'Unix timestamp of the last successful git webhook delivery retention pass'
 );
-// fg-75 (fg-66 D3): health signals operators can alert on without parsing logs.
+// fg-76 (fg-66 D3): health signals operators can alert on without parsing logs.
 const consecutiveFailures = createGauge(
   'git_webhook_delivery_retention_consecutive_failures',
   'Consecutive failed git webhook delivery retention passes'
