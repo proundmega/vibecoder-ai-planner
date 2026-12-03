@@ -685,7 +685,7 @@ class MergeQueueService {
   }
 
   /**
-   * fg-70 (fg-36 D14): pick the projects with a queued entry, oldest first.
+   * fg-73 (fg-36 D14): pick the projects with a queued entry, oldest first.
    * The worker is deliberately project-scoped so one busy/large project cannot
    * starve the rest in a single tick.
    */
@@ -710,7 +710,7 @@ class MergeQueueService {
   }
 
   /**
-   * fg-70: one opt-in worker pass. Each due project goes through the normal
+   * fg-73: one opt-in worker pass. Each due project goes through the normal
    * `processNext` path (stale reconciliation, approval, checks, provider merge,
    * audit, ticket transition); an exception in one project does not stop the
    * others.

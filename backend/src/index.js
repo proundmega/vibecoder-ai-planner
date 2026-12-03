@@ -235,7 +235,7 @@ if (process.env.NODE_ENV !== 'test') {
     : null;
   if (mergeVerifyInterval) mergeVerifyInterval.unref();
 
-  // fg-70: opt-in merge-queue worker. Off by default; when enabled it drains
+  // fg-73: opt-in merge-queue worker. Off by default; when enabled it drains
   // up to 5 projects per tick through the normal processNext path. A human
   // still has to enqueue and approve; this only changes when the merge runs.
   const mergeQueueSeconds = Number(

@@ -202,7 +202,9 @@ describe('fg-63 webhook secret routes', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toMatchObject({ provider: 'forgejo', hasMore: true });
     expect(res.body.data.deliveries).toHaveLength(1);
-    expect(spy).toHaveBeenCalledWith('1', 'forgejo', { limit: 5, before: '12' });
+    expect(spy).toHaveBeenCalledWith('1', 'forgejo', {
+      limit: 5, before: '12', outcome: null, event: null, ticketId: null,
+    });
   });
 
   it('FR1: defaults the page to 20 without a cursor', async () => {
@@ -214,7 +216,9 @@ describe('fg-63 webhook secret routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual({ provider: 'github', deliveries: [], hasMore: false });
-    expect(spy).toHaveBeenCalledWith('1', 'github', { limit: 20, before: null });
+    expect(spy).toHaveBeenCalledWith('1', 'github', {
+      limit: 20, before: null, outcome: null, event: null, ticketId: null,
+    });
   });
 
   it('FR2: rejects an invalid limit or cursor before the handler', async () => {
@@ -224,6 +228,43 @@ describe('fg-63 webhook secret routes', () => {
       'limit=0', 'limit=101', 'limit=abc',
       'before=abc', 'before=0',
       'before=9223372036854775808', 'before=9999999999999999999',
+    ]) {
+      const res = await auth(request(app)
+        .get(`/api/v1/git/1/repo/forgejo/webhook/deliveries?${query}`));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+
+  it('FR1: forwards the outcome, event and ticket filters', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries')
+      .mockResolvedValue({ provider: 'forgejo', deliveries: [], hasMore: false });
+
+    const res = await auth(request(app).get(
+      '/api/v1/git/1/repo/forgejo/webhook/deliveries'
+      + '?outcome=ignored&event=pull_request_review&ticketId=42&limit=10'
+    ));
+
+    expect(res.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledWith('1', 'forgejo', {
+      limit: 10,
+      before: null,
+      outcome: 'ignored',
+      event: 'pull_request_review',
+      ticketId: '42',
+    });
+  });
+
+  it('FR2: rejects an unknown outcome or a malformed ticket filter', async () => {
+    const spy = jest.spyOn(GitWebhookService, 'listDeliveries');
+
+    for (const query of [
+      'outcome=done',
+      'ticketId=abc',
+      'ticketId=0',
+      'ticketId=9223372036854775808',
+      `event=${'x'.repeat(129)}`,
     ]) {
       const res = await auth(request(app)
         .get(`/api/v1/git/1/repo/forgejo/webhook/deliveries?${query}`));

@@ -1,4 +1,4 @@
-# 03 — Implementation (fg-70)
+# 03 — Implementation (fg-73)
 
 > Lightweight suite: use with the lightweight `00`; requirements live there.
 
@@ -23,9 +23,9 @@
 | `.env.example`, `docker-compose.yml` | MODIFY | document/forward `MERGE_QUEUE_INTERVAL_SECONDS`. |
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | due selection/bound, merged/failed/busy, per-project error isolation. |
 | `backend/src/__tests__/integration/mergeQueue.integration.test.js` | MODIFY | worker drains a real queued project; empty queue. |
-| `planning/fg-70-merge-queue-worker/00_ARCHITECT_CHECKLIST.md` | CREATE | Requirements and status. |
-| `planning/fg-70-merge-queue-worker/03_ARCHITECT_IMPLEMENTATION.md` | CREATE | Plan, matrix and result. |
-| `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D14 points at fg-70. |
+| `planning/fg-73-merge-queue-worker/00_ARCHITECT_CHECKLIST.md` | CREATE | Requirements and status. |
+| `planning/fg-73-merge-queue-worker/03_ARCHITECT_IMPLEMENTATION.md` | CREATE | Plan, matrix and result. |
+| `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D14 points at fg-73. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | index the new suite. |
 
 ## Verification matrix (canonical)

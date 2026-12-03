@@ -353,6 +353,18 @@ router.post(
  *         name: before
  *         description: Exclusive delivery id cursor from the previous page
  *         schema: { type: string }
+ *       - in: query
+ *         name: outcome
+ *         description: Filter by delivery outcome
+ *         schema: { type: string, enum: [received, applied, ignored, failed] }
+ *       - in: query
+ *         name: event
+ *         description: Filter by stored event name (normalized or raw header)
+ *         schema: { type: string, maxLength: 128 }
+ *       - in: query
+ *         name: ticketId
+ *         description: Filter by bound ticket id
+ *         schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
  *     responses:
  *       200:
  *         description: Newest-first delivery page with a hasMore flag
@@ -364,7 +376,7 @@ router.post(
  *                 success: { type: boolean }
  *                 data: { $ref: '#/components/schemas/GitWebhookDeliveryPage' }
  *       400:
- *         description: Invalid provider, limit or cursor, or webhooks unavailable
+ *         description: Invalid provider, limit, cursor or filter, or webhooks unavailable
  *       403:
  *         description: Not the project owner or a super admin
  *       404:

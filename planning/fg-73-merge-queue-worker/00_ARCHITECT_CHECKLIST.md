@@ -1,5 +1,5 @@
 ---
-id: "fg-70"
+id: "fg-73"
 title: "Automatic Merge-Queue Worker"
 status: in_review
 priority: "P1"
@@ -12,7 +12,7 @@ branch: "feat/fg-70-merge-queue-worker"
 depends_on: ["fg-36"]
 ---
 
-# 00 — Automatic Merge-Queue Worker (fg-70)
+# 00 — Automatic Merge-Queue Worker (fg-73)
 
 > Lightweight suite: a small backend follow-up with no API/DB migration,
 > auth/permission, or agent-boundary change. Use the full templates when any of
@@ -25,7 +25,8 @@ The DB merge queue only drains through the human-only
 until someone calls it (fg-36 D14 / GitHub issue #330). This slice adds an
 opt-in interval worker that drains due projects through the existing
 `processNext` path; retry/backoff and stale-approval supersede stay deferred in
-this suite.
+this suite. Renumbered from fg-70 because the merged webhook filter suite
+(#355/#357) took that ID; the branch keeps its original name.
 
 ## Requirements
 

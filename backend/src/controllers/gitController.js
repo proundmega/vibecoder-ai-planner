@@ -183,7 +183,13 @@ async function listWebhookDeliveries(req, res, next) {
     const result = await GitWebhookService.listDeliveries(
       projectId,
       req.params.provider,
-      { limit: req.query.limit, before: req.query.before ?? null }
+      {
+        limit: req.query.limit,
+        before: req.query.before ?? null,
+        outcome: req.query.outcome ?? null,
+        event: req.query.event ?? null,
+        ticketId: req.query.ticketId ?? null,
+      }
     );
     send(res, result);
   } catch (error) {
