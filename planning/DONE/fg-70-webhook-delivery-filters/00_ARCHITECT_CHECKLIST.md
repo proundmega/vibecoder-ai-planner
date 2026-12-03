@@ -67,7 +67,7 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Live tail of new deliveries (poll/SSE); filters land first | fg-65 D2 | UX | fg-71 | in progress (fg-71) |
+| D1 | Live tail of new deliveries (poll/SSE); filters land first | fg-65 D2 | UX | fg-71 | in review (fg-71 #362) |
 | D2 | `(repo_id, outcome, id DESC)`-style indexes only if filtered volume makes the sort visible | fg-65 D3 | Performance | follow-up | open |
 | D3 | Saved filter presets or deep links that carry the filters in the URL | self | UX | follow-up | open |
 

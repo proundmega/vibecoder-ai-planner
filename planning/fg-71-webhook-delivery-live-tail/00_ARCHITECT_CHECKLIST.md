@@ -1,13 +1,13 @@
 ---
 id: "fg-71"
 title: "Webhook Delivery Live Tail"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
 created: "2026-12-02"
 updated: "2026-12-02"
-pr: null
+pr: 362
 branch: "feat/fg-71-delivery-live-tail"
 depends_on: ["fg-65", "fg-70"]
 ---
@@ -59,9 +59,9 @@ newest page and prepends unseen rows, without changing the API.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Plan merged | #362 (with the implementation) | ☑ |
+| Implementation completed | `77bc2a4b` (#362, pending merge) | ☑ |
+| Verification results | `03` → Results (frontend 72/678) | ☑ |
 
 ## Deferred register (canonical)
 
