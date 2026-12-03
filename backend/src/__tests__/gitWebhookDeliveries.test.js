@@ -228,3 +228,80 @@ describe('fg-65 webhook delivery audit', () => {
     expect(pool.query.mock.calls[0][1]).toEqual(['1', 'forgejo']);
   });
 });
+
+describe('fg-70 webhook delivery filters', () => {
+  it('FR1: ANDs outcome, event and ticket filters as bind parameters', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: '9' }] })
+      .mockResolvedValueOnce({ rows: [deliveryRow({ outcome: 'ignored' })] });
+
+    const result = await service.listDeliveries('1', 'forgejo', {
+      outcome: 'ignored',
+      event: 'pull_request_review',
+      ticketId: '42',
+    });
+
+    const [sql, params] = pool.query.mock.calls[1];
+    expect(sql).toContain('project_id = $1 AND repo_id = $2');
+    expect(sql).toContain('outcome = $3');
+    expect(sql).toContain('event = $4');
+    expect(sql).toContain('ticket_id = $5::bigint');
+    expect(params).toEqual(['1', '9', 'ignored', 'pull_request_review', '42', 21]);
+    expect(result.deliveries[0].outcome).toBe('ignored');
+  });
+
+  it('FR1: keeps each filter independent and orders the cursor after them', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: '9' }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await service.listDeliveries('1', 'forgejo', { outcome: 'failed', before: '11' });
+
+    const [sql, params] = pool.query.mock.calls[1];
+    expect(sql).toContain('outcome = $3');
+    expect(sql).not.toContain('event =');
+    expect(sql).not.toContain('ticket_id =');
+    expect(sql).toContain('id < $4::bigint');
+    expect(params).toEqual(['1', '9', 'failed', '11', 21]);
+  });
+
+  it('NFR2: filter values stay bound and never enter the SQL text', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: '9' }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const hostile = "pull_request' OR 1=1 --";
+    await service.listDeliveries('1', 'forgejo', { event: hostile });
+
+    const [sql, params] = pool.query.mock.calls[1];
+    expect(sql).not.toContain('OR 1=1');
+    expect(sql).toContain('event = $3');
+    expect(params).toEqual(['1', '9', hostile, 21]);
+  });
+
+  it('NFR1: filtered reads still select audit fields only', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: '9' }] })
+      .mockResolvedValueOnce({ rows: [deliveryRow()] });
+
+    await service.listDeliveries('1', 'forgejo', { outcome: 'applied' });
+
+    const [sql] = pool.query.mock.calls[1];
+    expect(sql).not.toContain('payload_sha256');
+    expect(sql).not.toContain('payload_body');
+  });
+
+  it('FR1: empty filters add no predicate', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: '9' }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await service.listDeliveries('1', 'forgejo', { outcome: null, event: '', ticketId: null });
+
+    const [sql, params] = pool.query.mock.calls[1];
+    expect(sql).not.toContain('outcome =');
+    expect(sql).not.toContain('event =');
+    expect(sql).not.toContain('ticket_id =');
+    expect(params).toEqual(['1', '9', 21]);
+  });
+});

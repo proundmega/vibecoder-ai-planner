@@ -156,6 +156,11 @@ const reviewRequestSchema = Joi.object({
 const webhookDeliveriesSchema = Joi.object({
   limit: Joi.number().integer().min(1).max(100).default(20),
   before: idPathParam.optional(),
+  // fg-70: additive filters. `outcome` mirrors the table constraint; `event`
+  // stays a bounded string because raw header events (e.g. `push`) are stored.
+  outcome: Joi.string().valid('received', 'applied', 'ignored', 'failed').optional(),
+  event: Joi.string().trim().max(128).optional(),
+  ticketId: idPathParam.optional(),
 });
 
 module.exports = {
