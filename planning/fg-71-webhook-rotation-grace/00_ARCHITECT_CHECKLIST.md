@@ -1,13 +1,13 @@
 ---
 id: "fg-71"
 title: "Webhook Secret Rotation Grace Window"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Backend"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 363
 branch: "feat/fg-71-webhook-rotation-grace"
 depends_on: ["fg-63"]
 ---
@@ -56,9 +56,9 @@ bounded window and accepts it only when the new secret does not verify.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
+| Plan merged | #363 (plan and implementation together) | ☐ |
 | Implementation merged | Not yet | ☐ |
-| Verification results | `03` → Results (pending) | ☐ |
+| Verification results | `03` → Results (backend 198/2738 unit; integration 33 suites/286 tests, 1 skipped; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -83,7 +83,7 @@ Every deliberate omission and follow-up lives here exactly once.
 ## Relationship to other suites
 
 - `fg-63` D5 (rotation grace window) is implemented here; the done suite's D5
-  row points at this suite once it merges.
+  row points at this suite.
 - `fg-63` A2 added the rotate/read endpoints and `fg-66b` added the one-time
   reveal; this suite changes only the server-side verification/rotation
   internals, not the response shape.

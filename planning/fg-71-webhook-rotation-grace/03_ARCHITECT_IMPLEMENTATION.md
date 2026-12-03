@@ -38,7 +38,7 @@ the same grace contract; tests account for most of the diff.
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 075 registration, apply and rollback |
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | CREATE | T | Real-DB rotation, old-secret acceptance, expiry rejection, second rotation |
 | `planning/fg-71-webhook-rotation-grace/*` | CREATE | D | This suite |
-| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D5 at fg-71 |
+| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D5 at fg-71 (#363) |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | fg-71 index row at closeout |
 
 ## Verification matrix (canonical)
@@ -71,3 +71,4 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; grace default and one-generation policy documented. | — |
+| 2026-12-03 | `72c53c17` | Backend 198 suites / 2738 unit; integration 33 suites + 1 skipped / 286 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, rotation moves the current encrypted secret and sets the expiry, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
