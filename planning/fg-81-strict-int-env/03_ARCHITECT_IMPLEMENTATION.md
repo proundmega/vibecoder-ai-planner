@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | pending | — | — |
+| 2026-12-03 | `b91b00ac` | Backend 199 suites / 2810 tests; env validation 27/27; lint 0 errors | Strict digit parsing for every `type: 'int'` variable: trailing text, decimals and signs are rejected, digits are trimmed/normalized, and whitespace-only values fall back to the default. |
