@@ -1,6 +1,7 @@
 # 03 — Implementation ({{id}})
 
-> Lightweight suite: use with the lightweight `00`; requirements live there.
+> **Light suite:** use with the lightweight `00`; requirements live there.
+> Delete optional sections that do not apply.
 
 ## Plan
 
@@ -20,20 +21,16 @@
 | FR1 | {{layer}} | `{{test file}}` | {{name}} | `{{command}}` |
 | NFR1 | {{layer}} | `{{test file}}` | {{name}} | `{{command}}` |
 
-Name tests with the requirement ID (`FR1`) so `fg-51` can map the evidence.
-
-## Verification commands
-
-```bash
-node planning/check-planning.js
-{{command}}
-```
+Name tests with the requirement ID (`FR1`) so evidence can be mapped. Run
+`node planning/check-planning.js` plus the matrix commands.
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | {{primary / second}} | {{finding IDs or none}} | {{commit / change}} | {{new SHA / none}} |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
 ## Results
 

@@ -1,9 +1,10 @@
 # 02 — Design ({{id}})
 
-> **Owns:** current-state audit, chosen design, data model, contracts, risks,
-> rollout.
-> **Not here:** requirements (`01`), verification matrix (`03`), exact file
-> operations (`04`), status and deferrals (`00`).
+> **Owns:** current-state audit, chosen design, data model, contracts, failure
+> modes, security, risks and rollout.
+> **Not here:** requirements (`01`), verification matrix (`03`), file
+> operations (`04`), status/deferrals (`00`). Delete sections that do not apply;
+> do not leave placeholders.
 
 ## Current state (the only infrastructure audit)
 
@@ -19,8 +20,7 @@
 
 Audit rows must cite real paths. Do not write `none` or `no test` without
 searching code, tests and migrations; say where you checked. A cross-ticket
-constraint belongs in `01` as an `FR*`/`NFR*` — this section explains the
-design, it does not replace the requirement.
+constraint belongs in `01` as a requirement, not only here.
 
 ## Design summary
 
@@ -36,6 +36,8 @@ restatement of the requirement.}}
 
 ## Data model & migrations
 
+*Delete this section if the change has no database work.*
+
 ```sql
 {{CREATE TABLE / ALTER TABLE / CREATE INDEX}}
 ```
@@ -47,21 +49,16 @@ restatement of the requirement.}}
 
 ## API contract
 
+*Delete this section if the API contract does not change.*
+
 | Method | Path | Auth | Request | Response | Errors |
 |---|---|---|---|---|---|
 | {{GET}} | `/api/v1/...` | {{JWT / agent key}} | {{...}} | `{ success, data }` | {{400/403/404/409}} |
 
-## Data flow
-
-```
-{{trigger}} → {{layer}} → {{layer}} → {{storage}} → {{response}}
-```
-
 ## Failure modes and recovery
 
-Enumerate how the change fails, not only how it works. Every mitigation names a
-test, verification command or monitoring signal; “handle errors” is not a
-mitigation.
+*Required for medium/high risk. Every mitigation names a test, command or
+monitoring signal; “handle errors” is not a mitigation.*
 
 | Failure mode | Trigger | Detection | Mitigation / test | Operator action |
 |---|---|---|---|---|
@@ -71,6 +68,8 @@ mitigation.
 
 ## Security considerations
 
+*Required for medium/high risk and any security-sensitive scope.*
+
 - Authentication: {{JWT user / X-API-Key agent / public}}
 - Authorization: {{permission names and project/tenant scoping}}
 - Input validation: {{Joi schema / parser limits}}
@@ -78,10 +77,6 @@ mitigation.
 - Audit: {{events written, actor identity}}
 - Rate limiting / abuse: {{limits and failure behaviour}}
 - Data exposure: {{PII, logs, error messages, provider prompts}}
-
-Security-sensitive scopes (auth, permissions, migrations, agent boundary,
-external calls, secrets, user data) must fill this section even when the ticket
-uses the `simple` template.
 
 ## Performance
 
@@ -97,8 +92,8 @@ uses the `simple` template.
 
 ## Review focus
 
-The independent reviewer should start here. Point at the risky seams; do not
-ask the reviewer to rediscover the whole design.
+Point the independent reviewer at the risky seams; do not ask it to rediscover
+the whole design.
 
 | Area | Why it is risky | Reviewer check |
 |---|---|---|
@@ -108,12 +103,3 @@ ask the reviewer to rediscover the whole design.
 
 1. {{migration → backend → frontend → enable flag}}
 2. Rollback: {{...}}
-
-## Open questions
-
-| # | Question | Resolution |
-|---|---|---|
-| 1 | {{...}} | {{...}} |
-
-Deferred items are recorded in **`00` → Deferred register**; do not list them
-here.

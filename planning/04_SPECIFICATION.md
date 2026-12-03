@@ -1,7 +1,7 @@
 # 04 — Execution Spec ({{id}})
 
 Optional. Use when an implementation agent needs exact file operations. This
-file makes file operations exact; it does **not** restate `01`, `02`, or `03`.
+file makes operations exact; it does **not** restate `01`, `02` or `03`.
 
 **Generated from:** `01_ARCHITECT_REQUIREMENT.md`,
 `02_ARCHITECT_DESIGN.md`, `03_ARCHITECT_IMPLEMENTATION.md`
@@ -15,7 +15,7 @@ production code. Then implement. Then fill in the assertions.
 
 ## File operations
 
-The agent must not create, modify, or delete a file that is not listed here.
+The agent must not create, modify or delete a file that is not listed here.
 
 ### CREATE `{{path}}`
 
@@ -75,12 +75,8 @@ component.
 
 ## Review notes
 
-- Every `FR*`/`NFR*` from `01` must appear in the test expectations above; a
-  missing requirement is a spec bug, not a coding decision.
-- The agent must not create, modify or delete a file outside the listed
-  operations. The reviewer checks the diff against this list.
-- Record reviewer evidence and blocking-finding resolution in `03`; this file
-  contains instructions, not results.
+Every requirement must appear in the test expectations; the agent must not create,
+modify or delete a file outside this list; record evidence and findings in `03`.
 
 ## Patterns to follow
 

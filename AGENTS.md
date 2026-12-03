@@ -414,11 +414,11 @@ and cannot write `audit.*`.
 
 ## Planning
 
-When making architectural changes, read `planning/README.md` first, then the
-suite's documents in order: `00_ARCHITECT_CHECKLIST.md`,
-`01_ARCHITECT_REQUIREMENT.md`, `02_ARCHITECT_DESIGN.md`,
-`03_ARCHITECT_IMPLEMENTATION.md`, and optionally `04_SPECIFICATION.md` /
-`05_RUNBOOK.md`. Repo-wide rules live in `planning/ENGINEERING_STANDARDS.md`.
+When making architectural changes, read `planning/README.md` first. A light
+suite uses `00_ARCHITECT_CHECKLIST.md` and `03_ARCHITECT_IMPLEMENTATION.md`; a
+full suite adds `01_ARCHITECT_REQUIREMENT.md` and `02_ARCHITECT_DESIGN.md`.
+`04_SPECIFICATION.md` and `05_RUNBOOK.md` are optional. Repo-wide rules live in
+`planning/ENGINEERING_STANDARDS.md`.
 
 **Check existing infrastructure first** — if backend API exists, work frontend-only. If frontend exists, work backend-first. Both exist → extend. Neither → plan both.
 
@@ -428,10 +428,12 @@ Create new planning suites in `planning/bp-XX-name/` for multi-file changes requ
 
 **Single-source rule**: each fact has one owner. Status lives only in `00`
 frontmatter; deferred scope lives only in `00`'s Deferred register;
-requirements are numbered `FR*`/`NFR*` in `01`; the requirement-to-test matrix
-lives only in `03`. Other documents link to the owner instead of copying the
-table. Do not add a "Pending Scope" section to `02`, `03` or `04`. Run
-`node planning/check-planning.js` before opening a planning PR.
+requirements are numbered `FR*`/`NFR*` in `01` for a full suite, or in `00` for
+a light suite; the requirement-to-test matrix lives only in `03`. Other
+documents link to the owner instead of copying the table. Do not add a
+"Pending Scope" section to `02`, `03` or `04`. Run
+`node planning/check-planning.js` and `node planning/check-templates.js` before
+opening a planning PR.
 
 **Review policy**: the reviewer must be a separate session/agent from the
 author and read-only; findings need file:line/command evidence; only blocking
@@ -439,12 +441,14 @@ findings gate; the fix loop is bounded. See `planning/README.md` §Review policy
 The second independent reviewer pass (`fg-47`) is planned, not part of the
 current flow; `fg-48` plans the deterministic `check-claims` script.
 
-**Formal pre-merge steps**: before implementation, `01` carries an assumptions
-table and change impact, and `02` carries failure modes and security
-considerations for non-small tickets (`fg-45`). Before `human_approval` and
-merge, every `FR*`/`NFR*` maps to code, a test and passing verification evidence
-at the reviewed SHA (`fg-51`). Both are readiness/review gates inside the
-existing phases, not new phases; their automated enforcement is planned.
+**Formal pre-merge steps**: before implementation, full suites carry assumptions
+and change impact in `01`, plus failure modes and security in `02` for
+medium/high risk; light suites carry assumptions and change impact in `00` (no
+`02`). See `planning/ENGINEERING_STANDARDS.md#planning-gates` (`fg-45`). Before
+`human_approval` and merge, every `FR*`/`NFR*` maps to code, a test and passing
+verification evidence at the reviewed SHA (`fg-51`). Both are readiness/review
+gates inside the existing phases, not new phases; their automated enforcement is
+planned.
 
 **Status/claim rule**: `done` means the implementation merged, with a PR and a
 dated `03` Results row. A merged planning PR is `plan merged`, not `done`.

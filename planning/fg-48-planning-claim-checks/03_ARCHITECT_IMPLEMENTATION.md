@@ -21,8 +21,9 @@ Ordered slices. Each slice is independently verifiable.
    `--resolve-remote`. Verify: golden output tests.
 6. **Rollout** — run warn-only against the migrated suites; fix the repo; then
    document the CI/pre-commit command. Verify: clean run on `planning/`.
-7. **Docs** — update `planning/README.md` and the review checklist with the
-   command and the evidence syntax.
+7. **Docs** — update `planning/README.md` and the canonical planning gates
+   (`planning/ENGINEERING_STANDARDS.md#planning-gates`) with the command and the
+   evidence syntax. Do not reintroduce a per-ticket review checklist.
 
 ## Per-file changes
 
@@ -36,7 +37,7 @@ Ordered slices. Each slice is independently verifiable.
 | `planning/README.md` | MODIFY | Evidence syntax, command, limitations. |
 | `Jenkinsfile` | MODIFY | Run both checks in the docs/planning stage. |
 | `planning/00_ARCHITECT_CHECKLIST.md` | MODIFY | Keep the Status evidence table; link the command. |
-| `planning/03_ARCHITECT_IMPLEMENTATION.md` | MODIFY | Add the claim-check command to the review checklist. |
+| `planning/03_ARCHITECT_IMPLEMENTATION.md` | MODIFY | Keep the matrix/results; reference the claim-check command via the canonical gate (no review checklist). |
 
 ## Dependencies
 

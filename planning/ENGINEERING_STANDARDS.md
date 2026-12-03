@@ -100,6 +100,46 @@ cd backend && bash integration-test/run.sh --only
 CI enforces a **60% minimum** on lines, functions, branches and statements for
 backend and frontend.
 
+## Planning gates
+
+Templates link here; do not copy these lists into tickets.
+
+**Risk classes**
+
+- `low`: docs, closeout, test-only or a single-layer mechanical change.
+- `medium`: one layer with a behaviour/contract change, or a small cross-layer change.
+- `high`: API/DB contract, auth/permissions, migration, agent boundary, secrets,
+  concurrency, security or CI/infra.
+
+**Template**
+
+- `low`/`medium` single-layer: light `00` + `03` (`planning/lightweight/`).
+- `high` or multi-layer: full `00`–`03`; `04`/`05` only when needed.
+- A light suite must not carry `01`/`02`; if any boundary above applies, switch
+  to the full template.
+
+**Readiness**
+
+- Light: one layer, root cause understood; requirements testable; assumptions
+  and change impact recorded; verification identified; no API/DB/auth/
+  migration/agent-boundary change.
+- Full: `01` has numbered requirements, assumptions and change impact; `02` has
+  the current-state audit/design plus failure modes and security for medium/high
+  risk; `03` has a matrix; deferred/decisions are complete; dependent suites are
+  reconciled; review policy applied.
+
+**Completion**
+
+Every requirement met; matrix green; dated `03` Results; no non-waived
+`missing`/`partial` gap; `done` only after the implementation PR merges and
+`pr` is set; index labels match; review record resolved; deferred register
+final.
+
+**Review**
+
+`planning/README.md` §Review policy. One independent reviewer for most work; a
+second only for high risk. Evidence-backed findings, blocking-only fix rounds.
+
 ## Anti-patterns
 
 - ❌ Creating a new file when an existing one can be extended.
