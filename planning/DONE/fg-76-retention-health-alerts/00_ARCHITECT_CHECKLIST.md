@@ -1,7 +1,7 @@
 ---
 id: "fg-76"
 title: "Webhook Retention Health Alerts"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -63,9 +63,9 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `0f5e3207` (#371, pending merge; rebased on #370) | ☑ |
-| Verification results | `03` → Results (backend 199/2787; retention 33; wiring 7; planning fixtures 16) | ☑ |
+| Plan merged | #371, merged `64d64996` | ☑ |
+| Implementation completed | `4417e480` (reviewed head), merged `64d64996` | ☑ |
+| Verification results | `03` → Results (backend 199/2787; retention 33; wiring 7; planning fixtures 16; planning checks pass) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -81,10 +81,10 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

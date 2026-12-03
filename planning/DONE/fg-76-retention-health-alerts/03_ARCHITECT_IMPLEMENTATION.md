@@ -12,7 +12,7 @@
 |---|---|---|
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | MODIFY | Streak/staleness alerts, recovery log, threshold resolver. |
 | `backend/src/services/GitWebhookDeliveryMetrics.js` | MODIFY | `consecutive_failures`, `alert{reason}`, `recordHealth`. |
-| `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | FR1–FR3/NFR1–NFR2 tests (30 total). |
+| `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | FR1–FR3/NFR1–NFR2 tests (33 total). |
 | `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | Threshold forwarding/interpolation/default. |
 | `docker-compose.yml`, `.env.example`, `README.md` | MODIFY | Forward (default `3`) and document the var. |
 | `planning/check-planning.js`, `planning/README.md` | MODIFY | Reject duplicate ids; document the rule and the DONE/archived scan. |
@@ -47,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `2750146b` | Backend 199 suites / 2779 tests (retention 28, wiring 7); lint 0 errors | Initial slice: failure/staleness alerts, recovery, gauges, threshold wiring (pre-#370 merge). |
 | 2026-12-03 | `0f5e3207` | Backend 199 suites / 2787 tests (retention 33, wiring 7, planning fixtures 16); lint 0 errors | Review fixes + rebase on #370: fg-76 renumber, later-streak re-alert, never-succeeded, sync-throw, duplicate-id gate with fixtures, cadence log coexists. |
+| 2026-12-03 | `64d64996` | Backend 199 suites / 2787 tests (retention 33, wiring 7, planning fixtures 16); lint 0 errors; planning checks pass | Merged as #371 (reviewed head `4417e480`); closes `fg-66` D3. |
