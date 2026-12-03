@@ -1,17 +1,22 @@
 import { describe, it, expect } from 'vitest'
 
+// Importing the generated index transforms every generated service on a cold
+// workspace. That can take longer than Vitest's 5s default on a fresh CI
+// agent, so give the index imports an explicit budget.
+const GENERATED_INDEX_TIMEOUT_MS = 30000
+
 describe('Generated types import', () => {
   it('can import all generated model types from index', async () => {
     // Type-only exports — import succeeds if the module resolves correctly
     await expect(import('@/api/generated/index')).resolves.toBeDefined()
-  })
+  }, GENERATED_INDEX_TIMEOUT_MS)
 
   it('can import all generated core types from index', async () => {
     const gen = await import('@/api/generated/index')
     expect(gen.ApiError).toBeDefined()
     expect(gen.CancelablePromise).toBeDefined()
     expect(gen.OpenAPI).toBeDefined()
-  })
+  }, GENERATED_INDEX_TIMEOUT_MS)
 
   it('can import all generated services from index', async () => {
     const gen = await import('@/api/generated/index')
@@ -39,7 +44,7 @@ describe('Generated types import', () => {
     const gen = await import('@/api/generated/index')
     expect((gen as unknown as Record<string, unknown>).AgentsService).toBeUndefined()
     expect(gen.ProvidersService.postProvidersResolve).toBeDefined()
-  })
+  }, GENERATED_INDEX_TIMEOUT_MS)
 
   it('can import generated types from individual modules', async () => {
     // Type-only exports — import succeeds if the module resolves correctly
