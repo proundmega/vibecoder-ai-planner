@@ -31,6 +31,7 @@ const optionalEnvVars = {
   GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600 },
   GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000 },
   GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: { type: 'int', default: 3 },
   GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400 },
 };
 
