@@ -235,6 +235,28 @@ if (process.env.NODE_ENV !== 'test') {
     : null;
   if (mergeVerifyInterval) mergeVerifyInterval.unref();
 
+  // fg-73: opt-in merge-queue worker. Off by default; when enabled it drains
+  // up to 5 projects per tick through the normal processNext path. A human
+  // still has to enqueue and approve; this only changes when the merge runs.
+  const mergeQueueSeconds = Number(
+    process.env.MERGE_QUEUE_INTERVAL_SECONDS === undefined
+      ? 0
+      : process.env.MERGE_QUEUE_INTERVAL_SECONDS
+  );
+  const mergeQueueWorkerSeconds = Number.isFinite(mergeQueueSeconds)
+    && mergeQueueSeconds > 0
+    ? Math.max(10, Math.min(3600, Math.floor(mergeQueueSeconds)))
+    : 0;
+  const mergeQueueWorkerTick = () => {
+    MergeQueueService.processDue().catch(err => {
+      logger.error('Merge queue worker failed:', err.message);
+    });
+  };
+  const mergeQueueWorkerInterval = mergeQueueWorkerSeconds > 0
+    ? setInterval(mergeQueueWorkerTick, mergeQueueWorkerSeconds * 1000)
+    : null;
+  if (mergeQueueWorkerInterval) mergeQueueWorkerInterval.unref();
+
   // Bounded retention for the append-only event store (fg-41 FR5). Retention
   // is the only delete path and opts in to the trigger guard inside the
   // service transaction. Audit events keep a longer window.
@@ -281,6 +303,9 @@ if (process.env.NODE_ENV !== 'test') {
     },
     () => {
       if (mergeVerifyInterval) clearInterval(mergeVerifyInterval);
+    },
+    () => {
+      if (mergeQueueWorkerInterval) clearInterval(mergeQueueWorkerInterval);
     },
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
