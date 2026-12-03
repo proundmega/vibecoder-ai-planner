@@ -47,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `674e79f9` | Backend 199 suites / 2782 tests; `gitWebhooks` 33/33; rotation integration 5/5; lint 0 errors | Expired-only cleanup bound to the fg-72 columns; exported starter runs at startup and daily with `.unref()` and a stop function; live grace and current secret untouched. |
+| 2026-12-03 | `1dd4bc1d` | Jenkins PR-375/2 SUCCESS; backend 199/2782; `gitWebhooks` 33/33; rotation integration 5/5 | Merged as #375; closes fg-72 D4. |
