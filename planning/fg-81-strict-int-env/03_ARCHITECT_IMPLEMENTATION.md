@@ -35,6 +35,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of strict forms, normalization and the default path. | — | — |
+| 1 | harness/reviewer | Branch hygiene: an unrelated in-progress merge-queue retry change from the shared checkout was swept into the feature commit. | Restored those paths to master (`133a4901`); the PR now only touches the strict integer env parsing and its suite. | `133a4901` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -42,4 +43,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `b91b00ac` | Backend 199 suites / 2810 tests; env validation 27/27; lint 0 errors | Strict digit parsing for every `type: 'int'` variable: trailing text, decimals and signs are rejected, digits are trimmed/normalized, and whitespace-only values fall back to the default. |
+| 2026-12-03 | `b91b00ac` | Backend 199 suites / 2805 tests; env validation 27/27; lint 0 errors | Strict digit parsing for every `type: 'int'` variable: trailing text, decimals and signs are rejected, digits are trimmed/normalized, and whitespace-only values fall back to the default. |
+| 2026-12-03 | `133a4901` | Backend 199 suites / 2805 tests; env validation 27/27; lint 0 errors | Branch cleanup: restored the unrelated merge-queue retry files to master; no behavior change to the strict integer env parsing. |
