@@ -52,3 +52,4 @@ cd frontend && npm test -- --run
 |---|---|---|---|
 | 2026-12-02 | `aec1a157` | Frontend 72 files / 681 tests; typecheck/build clean; lint 0 errors | Live toggle polls the newest page with the filters, prepends unseen rows once, stops on toggle off/provider change/unmount, keeps rows on a failed poll and never changes `hasMore`. |
 | 2026-12-02 | `5c911692` | Frontend 72 files / 681 tests (card 34); typecheck/build clean; lint 0 errors | Poll race fixes: a filter change invalidates an in-flight poll via `deliverySeq`, `liveInFlight` survives an off/on toggle, and a poll refreshes an already-listed row’s outcome. |
+| 2026-12-02 | `ed3f78b9` | Frontend 72 files / 681 tests; typecheck/build clean; lint 0 errors | Merged as #362 (feature `aec1a157`, race fix `5c911692`). Live tail closes `fg-70` D1; the suite closes with D1/D2 (push transport, off-screen badge) deferred. |

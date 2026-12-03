@@ -1,7 +1,7 @@
 ---
 id: "fg-71"
 title: "Webhook Delivery Live Tail"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -60,7 +60,7 @@ newest page and prepends unseen rows, without changing the API.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #362 (with the implementation) | ☑ |
-| Implementation completed | `aec1a157` (#362, pending merge) | ☑ |
+| Implementation completed | `ed3f78b9` (#362; feature `aec1a157`, race fix `5c911692`) | ☑ |
 | Verification results | `03` → Results (frontend 72/681) | ☑ |
 
 ## Deferred register (canonical)
@@ -77,12 +77,12 @@ card patterns.*
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial`
+- [x] Every requirement is met
+- [x] `03` Results has a dated, non-placeholder row
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial`
       traceability gaps
-- [ ] `status` is `done` only after the implementation PR is merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [x] `status` is `done` only after the implementation PR is merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
 
 ## Notes
 
