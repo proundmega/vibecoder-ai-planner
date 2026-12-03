@@ -45,4 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `ac6895e3` | Backend 199 suites / 2779 tests (retention 28, wiring 7); lint 0 errors | Failure-streak and two-interval staleness alerts with one log per reason, recovery on success, gauges for external alerting, and the threshold wired through Compose/env/docs. |
-| 2026-12-03 | `pending` | Backend 199 suites / 2781 tests (retention 30, wiring 7); lint 0 errors | Review fixes: fg-76 renumber, later-streak re-alert, never-succeeded behavior, synchronous-throw path, duplicate-id planning gate. |
+| 2026-12-03 | `ba8798eb` | Backend 199 suites / 2781 tests (retention 30, wiring 7); lint 0 errors | Review fixes: fg-76 renumber, later-streak re-alert, never-succeeded behavior, synchronous-throw path, duplicate-id planning gate. |
