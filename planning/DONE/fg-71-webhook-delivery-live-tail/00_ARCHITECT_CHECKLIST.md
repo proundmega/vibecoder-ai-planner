@@ -68,7 +68,7 @@ newest page and prepends unseen rows, without changing the API.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Server-sent events / WebSocket push instead of polling | self | Performance | follow-up | open |
-| D2 | A “new deliveries” badge instead of automatic prepend when the card is off-screen | self | UX | follow-up | open |
+| D2 | A “new deliveries” badge instead of automatic prepend when the card is off-screen | self | UX | fg-80 | scheduled (fg-80) |
 
 ## Decisions needed from the user
 

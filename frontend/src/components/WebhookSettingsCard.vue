@@ -70,18 +70,34 @@
         </button>
       </div>
 
-      <div class="webhook-deliveries" data-testid="webhook-deliveries">
+      <div
+        ref="deliveriesSection"
+        class="webhook-deliveries"
+        data-testid="webhook-deliveries"
+      >
         <div class="webhook-deliveries-header">
           <h3>Recent deliveries</h3>
-          <button
-            type="button"
-            class="btn-secondary"
-            data-testid="webhook-live-toggle"
-            :aria-pressed="liveEnabled"
-            @click="toggleLive"
-          >
-            {{ liveEnabled ? 'Stop live' : 'Live' }}
-          </button>
+          <div class="webhook-deliveries-actions">
+            <button
+              v-if="pendingNewCount > 0"
+              type="button"
+              class="btn-secondary webhook-new-deliveries"
+              data-testid="webhook-new-deliveries"
+              aria-live="polite"
+              @click="applyNewDeliveries"
+            >
+              {{ pendingNewLabel }}
+            </button>
+            <button
+              type="button"
+              class="btn-secondary"
+              data-testid="webhook-live-toggle"
+              :aria-pressed="liveEnabled"
+              @click="toggleLive"
+            >
+              {{ liveEnabled ? 'Stop live' : 'Live' }}
+            </button>
+          </div>
         </div>
         <div class="webhook-filters">
           <label class="webhook-filter">
@@ -215,12 +231,16 @@ const filterOutcome = ref('')
 const filterEvent = ref('')
 const filterTicket = ref('')
 const liveEnabled = ref(false)
+const deliveriesSection = ref<HTMLElement | null>(null)
+const pendingNewCount = ref(0)
+const pendingNewIds = new Set<string>()
 let liveTimer: ReturnType<typeof setInterval> | null = null
 let liveInFlight = false
 let requestSeq = 0
 let deliverySeq = 0
 
 const LIVE_INTERVAL_MS = 10000
+const MAX_PENDING_NEW = 99
 
 const hasActiveFilters = computed(() => (
   Boolean(filterOutcome.value)
@@ -233,6 +253,36 @@ const copyLabel = computed(() => {
   if (copyState.value === 'failed') return 'Copy failed — select the secret'
   return 'Copy secret'
 })
+
+const pendingNewLabel = computed(() => {
+  if (pendingNewCount.value >= MAX_PENDING_NEW) {
+    return `${MAX_PENDING_NEW}+ new deliveries`
+  }
+  return pendingNewCount.value === 1 ? '1 new delivery' : `${pendingNewCount.value} new deliveries`
+})
+
+function resetPendingNew() {
+  pendingNewIds.clear()
+  pendingNewCount.value = 0
+}
+
+function rememberPending(rows: GitWebhookDelivery[]) {
+  for (const row of rows) {
+    if (pendingNewIds.size >= MAX_PENDING_NEW) break
+    pendingNewIds.add(row.id)
+  }
+  pendingNewCount.value = pendingNewIds.size
+}
+
+function deliveriesAreVisible(): boolean {
+  const section = deliveriesSection.value
+  if (!section || typeof section.getBoundingClientRect !== 'function') return true
+  const rect = section.getBoundingClientRect()
+  // jsdom and a not-yet-measured element report a zero rect; treat as visible.
+  if (!rect || (rect.width === 0 && rect.height === 0)) return true
+  const viewport = typeof window === 'undefined' ? 0 : window.innerHeight
+  return rect.bottom > 0 && rect.top < viewport
+}
 
 function formatDate(raw?: string | null): string {
   if (!raw) return ''
@@ -304,8 +354,8 @@ function toggleLive() {
   else startLive()
 }
 
-async function pollLive() {
-  if (liveInFlight || !liveEnabled.value || !info.value) return
+async function fetchNewest({ forcePrepend = false } = {}): Promise<boolean> {
+  if (liveInFlight || !info.value) return false
   liveInFlight = true
   // A filter change or reload bumps deliverySeq; a response started before it
   // must not prepend rows for the previous filter set.
@@ -320,12 +370,10 @@ async function pollLive() {
     })
     if (
       seq !== deliverySeq
-      || !liveEnabled.value
       || projectId !== props.projectId
       || provider !== props.provider
-    ) return
-    // Update rows we already show (an outcome can move received -> applied)
-    // and prepend only genuinely new deliveries.
+    ) return false
+    // Update rows we already show (an outcome can move received -> applied).
     const incoming = new Map(page.deliveries.map(row => [row.id, row]))
     const known = new Set(deliveries.value.map(row => row.id))
     const fresh = page.deliveries.filter(row => !known.has(row.id))
@@ -336,14 +384,36 @@ async function pollLive() {
       updated = true
       return next
     })
-    if (fresh.length > 0 || updated) {
-      deliveries.value = [...fresh, ...merged]
+    const visible = forcePrepend || deliveriesAreVisible()
+    if (visible) {
+      // The list is in view (or the user asked to apply): show new rows and
+      // drop any badge that accumulated while it was off-screen.
+      if (pendingNewCount.value > 0) resetPendingNew()
+      if (fresh.length > 0 || updated) {
+        deliveries.value = [...fresh, ...merged]
+      }
+    } else {
+      // Leave the visible rows untouched and count each new delivery once.
+      if (fresh.length > 0) rememberPending(fresh)
+      if (updated) deliveries.value = merged
     }
+    return true
   } catch {
-    // A failed poll must not disturb the visible list; the next tick retries.
+    // A failed poll/apply must not disturb the list or clear the badge.
+    return false
   } finally {
     liveInFlight = false
   }
+}
+
+async function pollLive() {
+  if (!liveEnabled.value) return
+  await fetchNewest()
+}
+
+async function applyNewDeliveries() {
+  const applied = await fetchNewest({ forcePrepend: true })
+  if (applied) resetPendingNew()
 }
 
 function retryDeliveries() {
@@ -354,6 +424,7 @@ function retryDeliveries() {
 
 function applyFilters() {
   if (!info.value) return
+  resetPendingNew()
   deliveries.value = []
   hasMore.value = false
   deliveriesError.value = ''
@@ -376,6 +447,7 @@ async function load() {
   // Drop the previous provider's state immediately so a switch never shows a
   // stale URL/actions, and invalidate any in-flight delivery page.
   info.value = null
+  resetPendingNew()
   deliveries.value = []
   hasMore.value = false
   deliveriesError.value = ''
@@ -533,6 +605,13 @@ onBeforeUnmount(() => {
 .webhook-deliveries-header h3 {
   margin: 0;
   font-size: 0.95rem;
+}
+
+.webhook-deliveries-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .webhook-error-row {
