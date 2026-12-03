@@ -80,4 +80,4 @@ cd backend && npm run test:integration
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `bbe5efba` | Backend 198 suites / 2742 unit; integration 33 suites + 1 skipped / 287 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, Compose forwarding, API-clock expiry, rotation moves the current encrypted secret, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
+| 2026-12-03 | `a354f904` | Backend 198 suites / 2742 unit; integration 33 suites + 1 skipped / 287 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, Compose forwarding, API-clock expiry, rotation moves the current encrypted secret, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
