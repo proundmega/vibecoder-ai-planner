@@ -289,7 +289,8 @@ function stopLive() {
     liveTimer = null
   }
   liveEnabled.value = false
-  liveInFlight = false
+  // Keep liveInFlight: a pending request still owns the single poll slot until
+  // its finally clears it, even across a quick off/on toggle.
 }
 
 function startLive() {
@@ -306,6 +307,9 @@ function toggleLive() {
 async function pollLive() {
   if (liveInFlight || !liveEnabled.value || !info.value) return
   liveInFlight = true
+  // A filter change or reload bumps deliverySeq; a response started before it
+  // must not prepend rows for the previous filter set.
+  const seq = deliverySeq
   const projectId = props.projectId
   const provider = props.provider
   try {
@@ -315,13 +319,26 @@ async function pollLive() {
       ...deliveryFilters(),
     })
     if (
-      !liveEnabled.value
+      seq !== deliverySeq
+      || !liveEnabled.value
       || projectId !== props.projectId
       || provider !== props.provider
     ) return
+    // Update rows we already show (an outcome can move received -> applied)
+    // and prepend only genuinely new deliveries.
+    const incoming = new Map(page.deliveries.map(row => [row.id, row]))
     const known = new Set(deliveries.value.map(row => row.id))
     const fresh = page.deliveries.filter(row => !known.has(row.id))
-    if (fresh.length > 0) deliveries.value = [...fresh, ...deliveries.value]
+    let updated = false
+    const merged = deliveries.value.map((row) => {
+      const next = incoming.get(row.id)
+      if (!next) return row
+      updated = true
+      return next
+    })
+    if (fresh.length > 0 || updated) {
+      deliveries.value = [...fresh, ...merged]
+    }
   } catch {
     // A failed poll must not disturb the visible list; the next tick retries.
   } finally {

@@ -19,7 +19,7 @@
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | Fake-timer coverage for the poll, filters, stop paths and failure. |
 | `planning/fg-71-webhook-delivery-live-tail/*` | CREATE | This suite. |
 
-Lane size: **2 code files / 244 changed lines** (card + card tests); planning docs are exempt.
+Lane size: **2 code files / 347 changed lines** (card + card tests); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -44,9 +44,10 @@ cd frontend && npm test -- --run
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None. Self-check: timer lifecycle, duplicate merge, filter reuse, failure path. | — | — |
+| 1 | independent reviewer (pre-merge) | (1) a poll that started before a filter change could prepend rows for the old filter; (2) a quick off/on toggle reset `liveInFlight` and allowed two polls in flight. | (1) capture `deliverySeq` at poll start and require it unchanged after the await; (2) `stopLive` leaves the in-flight flag to the request’s `finally`. Also refresh already-listed rows from a poll (non-blocking note). Two race tests + one refresh test. | fixed in this PR |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-02 | `10fd89fe` | Frontend 72 files / 678 tests; typecheck/build clean; lint 0 errors | Live toggle polls the newest page with the filters, prepends unseen rows once, stops on toggle off/provider change/unmount, keeps rows on a failed poll and never changes `hasMore`. |
+| 2026-12-02 | `10fd89fe` | Frontend 72 files / 681 tests; typecheck/build clean; lint 0 errors | Live toggle polls the newest page with the filters, prepends unseen rows once, stops on toggle off/provider change/unmount, keeps rows on a failed poll and never changes `hasMore`. |

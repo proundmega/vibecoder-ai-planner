@@ -853,4 +853,90 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
+
+  it('ignores a poll that started before a filter change', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    let resolvePoll: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePoll = resolve }),
+    )
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '21', outcome: 'ignored' })],
+      hasMore: false,
+    })
+    await wrapper.get('[data-testid="webhook-filter-outcome"]').setValue('ignored')
+    await flushPromises()
+
+    resolvePoll({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '20', outcome: 'applied' })],
+      hasMore: false,
+    })
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('ignored')
+    expect(rows[0].text()).not.toContain('applied')
+    wrapper.unmount()
+  })
+
+  it('keeps one poll in flight across a quick off/on toggle', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountCard()
+    await flushPromises()
+    api.listWebhookDeliveries.mockClear()
+
+    let resolvePoll: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries.mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePoll = resolve }),
+    )
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(1)
+
+    resolvePoll({ provider: 'forgejo', deliveries: [], hasMore: false })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('refreshes a delivery that changed outcome while it was listed', async () => {
+    vi.useFakeTimers()
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '12', outcome: 'received' })],
+      hasMore: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="webhook-delivery"]').text()).toContain('received')
+
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '12', outcome: 'applied' })],
+      hasMore: false,
+    })
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+
+    const rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('applied')
+    wrapper.unmount()
+  })
 })

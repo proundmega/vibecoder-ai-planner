@@ -61,7 +61,7 @@ newest page and prepends unseen rows, without changing the API.
 |---|---|---|
 | Plan merged | #362 (with the implementation) | ☑ |
 | Implementation completed | `10fd89fe` (#362, pending merge) | ☑ |
-| Verification results | `03` → Results (frontend 72/678) | ☑ |
+| Verification results | `03` → Results (frontend 72/681) | ☑ |
 
 ## Deferred register (canonical)
 
