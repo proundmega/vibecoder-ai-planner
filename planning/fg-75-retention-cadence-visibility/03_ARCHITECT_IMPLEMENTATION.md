@@ -44,4 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | pending | — | — |
+| 2026-12-03 | `c12c7704` | Backend 199 suites / 2776 tests; retention 24/24; env validation 23/23; lint 0 errors | Startup validation of the three tuning vars with their defaults; `start()` logs the effective interval, batch, cap and retention days once, including clamped values; explicit arguments and resolver fallbacks unchanged. |
