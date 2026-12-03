@@ -228,6 +228,26 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.entry.headSha).toBe(HEAD);
     });
 
+    it('FR2 refuses when the locked re-read finds a merge in progress', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({ active: entryRow({ head_sha: HEAD }) });
+      const client = mockSupersede({
+        active: entryRow({ head_sha: HEAD, status: 'merging' }),
+      });
+
+      await expect(service.enqueue(1, 42))
+        .rejects.toBeInstanceOf(MergeQueueBusyError);
+      expect(client.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'cancelled'"),
+        expect.anything()
+      );
+      expect(client.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO merge_queue'),
+        expect.anything()
+      );
+    });
+
     it('refuses a different head while an entry is merging', async () => {
       const service = fakeService();
       service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
@@ -1107,6 +1127,65 @@ describe('MergeQueueService (fg-36c)', () => {
       const result = await service.request(1, 42);
 
       expect(result.queued).toBe(true);
+      expect(result.entry.status).toBe('queued');
+    });
+
+    it('FR1 propagates superseded from a processed merge', async () => {
+      const service = fakeService();
+      const superseded = {
+        id: 'superseded-1',
+        status: 'cancelled',
+        headSha: HEAD,
+      };
+      service.reconcileStale = jest.fn().mockResolvedValue({});
+      service.enqueue = jest.fn().mockResolvedValue({
+        entry: entryRow({ head_sha: OTHER }),
+        created: true,
+        superseded,
+      });
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: true,
+        merged: true,
+        entry: entryRow({ id: entryRow().id, head_sha: OTHER, status: 'merged' }),
+      });
+
+      const result = await service.request(1, 42);
+
+      expect(result).toMatchObject({
+        queued: false,
+        superseded,
+      });
+      expect(result.entry.status).toBe('merged');
+    });
+
+    it('FR1 propagates superseded when the new entry stays queued', async () => {
+      const service = fakeService();
+      const superseded = {
+        id: 'superseded-1',
+        status: 'cancelled',
+        headSha: HEAD,
+      };
+      service.reconcileStale = jest.fn().mockResolvedValue({});
+      service.enqueue = jest.fn().mockResolvedValue({
+        entry: entryRow({ head_sha: OTHER }),
+        created: true,
+        superseded,
+      });
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: false,
+        reason: 'busy',
+      });
+      service.get = jest.fn().mockResolvedValue({
+        status: 'queued',
+        headSha: OTHER,
+      });
+
+      const result = await service.request(1, 42);
+
+      expect(result).toMatchObject({
+        queued: true,
+        superseded,
+      });
       expect(result.entry.status).toBe('queued');
     });
   });
