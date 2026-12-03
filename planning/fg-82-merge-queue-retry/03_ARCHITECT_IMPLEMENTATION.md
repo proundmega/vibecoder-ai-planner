@@ -1,0 +1,66 @@
+# 03 — Implementation (fg-82)
+
+> **Owns:** work order, per-file changes, verification matrix, review record,
+> results.
+
+## Plan
+
+1. **Schema** — additive `attempts` / `next_attempt_at` plus the partial due
+   index, registered last in `apply.js` — verify: migration run + rollback test.
+2. **Retry transition** — `markRetry`, the attempt-aware failure branch and the
+   `processDue.retried` counter — verify: unit + real PG.
+3. **Due filters** — claim and worker selection skip a waiting entry — verify:
+   unit SQL assertions + real PG.
+4. **Config** — clamped env values in `.env.example` and Compose — verify:
+   unit clamp tests.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/migrations/076_merge_queue_retry.sql` | CREATE | `attempts`, `next_attempt_at`, partial due index. |
+| `backend/src/migrations/076_merge_queue_retry_rollback.sql` | CREATE | Drop the index and columns. |
+| `backend/src/migrations/apply.js` | MODIFY | Register 076 after 075. |
+| `backend/src/services/MergeQueueService.js` | MODIFY | `markRetry`, attempt/backoff helpers, claim/due filters, summary. |
+| `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Retry, cap, clamps, claim/due SQL, summary. |
+| `backend/src/__tests__/integration/mergeQueue.integration.test.js` | MODIFY | Real-PG retry lifecycle + gate re-run. |
+| `.env.example`, `docker-compose.yml` | MODIFY | Document/forward the two settings. |
+| `planning/fg-82-merge-queue-retry/*` | CREATE | This suite. |
+| `planning/DONE/fg-73-merge-queue-worker/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-82. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite. |
+
+## Migration notes
+
+- File: `076_merge_queue_retry.sql` + `_rollback.sql`.
+- Apply order: last in `SQL_FILES`, after `075`.
+- Backfill: none; the default makes existing rows immediately due.
+- Rollback risk: dropping the columns leaves all rows processable as normal
+  queued entries.
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/mergeQueueService.test.js` | `FR1 requeues a retryable failure with backoff`; `FR1 preserves a provider-classified retryable failure at the cap` | `cd backend && npx jest src/__tests__/mergeQueueService.test.js --runInBand` |
+| FR1 | Real PG | `backend/src/__tests__/integration/mergeQueue.integration.test.js` | `FR1 retries a retryable failure until the cap` | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/mergeQueue.integration.test.js` |
+| FR2 | Backend unit | `mergeQueueService.test.js` | `FR1 only claims a due entry and records the attempt`; `bounds and orders due projects by the oldest queued row` | same |
+| FR2 | Real PG | `integration/mergeQueue.integration.test.js` | `FR1 retries…` (claim returns `empty` before the window) | same |
+| FR3 | Backend unit | `mergeQueueService.test.js` | `FR1 stops retrying at the configured cap`; `normalizes an unknown raw error as a non-retryable 502` | same |
+| FR3 | Real PG | `integration/mergeQueue.integration.test.js` | `FR1 retries…` (attempts 1→2→3, then `failed`) | same |
+| NFR1 | Backend unit | `mergeQueueService.test.js` | `NFR1 counts a scheduled retry separately from a failure`; existing head-moved/approval tests | same |
+| NFR1 | Real PG | `integration/mergeQueue.integration.test.js` | `FR1 retries…` (four `mergeability.check` calls) | same |
+| NFR2 | Migration | `backend/src/__tests__/migrationRollback.test.js` | rollback file exists and drops the columns | `cd backend && npx jest src/__tests__/migrationRollback.test.js --runInBand` |
+| NFR2 | Real PG | `npm run db:migrate` | 076 applies cleanly on the test database | `cd backend && DATABASE_URL=… npm run db:migrate` |
+| NFR3 | Backend unit | `mergeQueueService.test.js` | `FR1 clamps the retry settings` | same |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | primary | pending | pending | pending |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| pending | pending | pending | pending |

@@ -77,7 +77,7 @@ Every deliberate omission and follow-up lives here exactly once.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Retry/backoff for retryable failures (`MERGE_QUEUE_MAX_ATTEMPTS`, `next_attempt_at`) | fg-36 D14 | Reliability | requeue a retryable failed entry until the cap instead of leaving it terminal; migration + due filter | open |
+| D1 | Retry/backoff for retryable failures (`MERGE_QUEUE_MAX_ATTEMPTS`, `next_attempt_at`) | fg-36 D14 | Reliability | `fg-82`: requeue a retryable failed entry until the cap instead of leaving it terminal; migration 076 + due filter | in progress (fg-82) |
 | D2 | Stale-approval supersede | fg-36 D14 | Reliability | `fg-77`: a newer approval replaces a still-queued entry; both approvals stay in the phase history | done (#372) |
 | D3 | Webhook-triggered drain | self | Operations | use the fg-63 merge event for immediacy; the interval remains the fallback | open |
 | D4 | Worker scheduling/fairness metrics | self | Observability | record tick latency, selected/merged counts and starvation across projects | open |
