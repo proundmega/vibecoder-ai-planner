@@ -36,6 +36,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of default, invalid values and unchanged resolver. | — | — |
+| 1 | independent reviewer | Non-blocking: NFR1 said docs were unchanged while `.env.example` changed; the comment omitted the clamp; `03` omitted the index/register edits; the review record had only round 0. | NFR1 now says Compose is unchanged and `.env.example` documents the behavior, the comment mentions out-of-range clamping, the per-file table lists the index and fg-76 D3 edits, and this round is recorded. | `73c167f7` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,4 +44,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `16756454` | Backend 199 suites / 2802 tests; env validation 24/24; retention 33/33; wiring 7/7; lint 0 errors | Startup validation of the alert threshold with default 3 and rejection of malformed/negative values; the runtime resolver, clamp and Compose wiring are unchanged. |
+| 2026-12-03 | `cece17d7` | Backend 199 suites / 2802 tests; env validation 24/24; retention 33/33; wiring 7/7; lint 0 errors | Startup validation of the alert threshold with default 3 and rejection of malformed/negative values; the runtime resolver, clamp and Compose wiring are unchanged. |
+| 2026-12-03 | `73c167f7` | Docs/config only (planning 13 suites; lint unchanged) | Review nits: NFR1 wording, clamp in the env comment, index/register per-file rows and this review round. |
