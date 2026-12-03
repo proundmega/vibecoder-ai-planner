@@ -1,7 +1,7 @@
 ---
 id: "fg-81"
 title: "Strict Integer Env Parsing"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 383
 branch: "feat/fg-81-strict-int-env"
 depends_on: ["fg-79"]
 ---

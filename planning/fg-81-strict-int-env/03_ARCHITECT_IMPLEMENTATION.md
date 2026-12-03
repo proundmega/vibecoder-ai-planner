@@ -15,7 +15,7 @@
 |---|---|---|
 | `backend/src/utils/envValidation.js` | MODIFY | Strict digit parsing and normalization for `type: 'int'`. |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Bad forms across every int key, normalization, whitespace default. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#383)`. |
 | `planning/DONE/fg-79-retention-alert-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-81 as `in review`. |
 | `planning/fg-81-strict-int-env/*` | CREATE | This suite. |
 
