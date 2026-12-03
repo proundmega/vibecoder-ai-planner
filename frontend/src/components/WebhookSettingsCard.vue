@@ -71,7 +71,18 @@
       </div>
 
       <div class="webhook-deliveries" data-testid="webhook-deliveries">
-        <h3>Recent deliveries</h3>
+        <div class="webhook-deliveries-header">
+          <h3>Recent deliveries</h3>
+          <button
+            type="button"
+            class="btn-secondary"
+            data-testid="webhook-live-toggle"
+            :aria-pressed="liveEnabled"
+            @click="toggleLive"
+          >
+            {{ liveEnabled ? 'Stop live' : 'Live' }}
+          </button>
+        </div>
         <div class="webhook-filters">
           <label class="webhook-filter">
             <span>Outcome</span>
@@ -203,8 +214,13 @@ const hasMore = ref(false)
 const filterOutcome = ref('')
 const filterEvent = ref('')
 const filterTicket = ref('')
+const liveEnabled = ref(false)
+let liveTimer: ReturnType<typeof setInterval> | null = null
+let liveInFlight = false
 let requestSeq = 0
 let deliverySeq = 0
+
+const LIVE_INTERVAL_MS = 10000
 
 const hasActiveFilters = computed(() => (
   Boolean(filterOutcome.value)
@@ -236,6 +252,14 @@ function clearSecret() {
   copyState.value = 'idle'
 }
 
+function deliveryFilters() {
+  return {
+    outcome: (filterOutcome.value || null) as GitWebhookDelivery['outcome'] | null,
+    event: filterEvent.value.trim() || null,
+    ticketId: filterTicket.value.trim() || null,
+  }
+}
+
 async function loadDeliveries(append = false) {
   const seq = ++deliverySeq
   deliveriesLoading.value = true
@@ -244,9 +268,7 @@ async function loadDeliveries(append = false) {
     const page = await listWebhookDeliveries(props.projectId, props.provider, {
       limit: 10,
       before: append ? deliveries.value[deliveries.value.length - 1]?.id : null,
-      outcome: (filterOutcome.value || null) as GitWebhookDelivery['outcome'] | null,
-      event: filterEvent.value.trim() || null,
-      ticketId: filterTicket.value.trim() || null,
+      ...deliveryFilters(),
     })
     if (seq !== deliverySeq) return
     deliveries.value = append
@@ -258,6 +280,69 @@ async function loadDeliveries(append = false) {
     deliveriesError.value = messageFor(err, 'Could not load webhook deliveries')
   } finally {
     if (seq === deliverySeq) deliveriesLoading.value = false
+  }
+}
+
+function stopLive() {
+  if (liveTimer !== null) {
+    clearInterval(liveTimer)
+    liveTimer = null
+  }
+  liveEnabled.value = false
+  // Keep liveInFlight: a pending request still owns the single poll slot until
+  // its finally clears it, even across a quick off/on toggle.
+}
+
+function startLive() {
+  if (liveTimer !== null) return
+  liveEnabled.value = true
+  liveTimer = setInterval(() => { void pollLive() }, LIVE_INTERVAL_MS)
+}
+
+function toggleLive() {
+  if (liveEnabled.value) stopLive()
+  else startLive()
+}
+
+async function pollLive() {
+  if (liveInFlight || !liveEnabled.value || !info.value) return
+  liveInFlight = true
+  // A filter change or reload bumps deliverySeq; a response started before it
+  // must not prepend rows for the previous filter set.
+  const seq = deliverySeq
+  const projectId = props.projectId
+  const provider = props.provider
+  try {
+    const page = await listWebhookDeliveries(projectId, provider, {
+      limit: 10,
+      before: null,
+      ...deliveryFilters(),
+    })
+    if (
+      seq !== deliverySeq
+      || !liveEnabled.value
+      || projectId !== props.projectId
+      || provider !== props.provider
+    ) return
+    // Update rows we already show (an outcome can move received -> applied)
+    // and prepend only genuinely new deliveries.
+    const incoming = new Map(page.deliveries.map(row => [row.id, row]))
+    const known = new Set(deliveries.value.map(row => row.id))
+    const fresh = page.deliveries.filter(row => !known.has(row.id))
+    let updated = false
+    const merged = deliveries.value.map((row) => {
+      const next = incoming.get(row.id)
+      if (!next) return row
+      updated = true
+      return next
+    })
+    if (fresh.length > 0 || updated) {
+      deliveries.value = [...fresh, ...merged]
+    }
+  } catch {
+    // A failed poll must not disturb the visible list; the next tick retries.
+  } finally {
+    liveInFlight = false
   }
 }
 
@@ -284,6 +369,7 @@ function clearFilters() {
 
 async function load() {
   const seq = ++requestSeq
+  stopLive()
   loading.value = true
   rotating.value = false
   error.value = ''
@@ -353,7 +439,10 @@ watch(
   { immediate: true },
 )
 
-onBeforeUnmount(clearSecret)
+onBeforeUnmount(() => {
+  stopLive()
+  clearSecret()
+})
 </script>
 
 <style scoped>
@@ -433,8 +522,16 @@ onBeforeUnmount(clearSecret)
   padding-top: 1rem;
 }
 
-.webhook-deliveries h3 {
-  margin: 0 0 0.5rem;
+.webhook-deliveries-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.webhook-deliveries-header h3 {
+  margin: 0;
   font-size: 0.95rem;
 }
 
