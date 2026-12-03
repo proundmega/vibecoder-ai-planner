@@ -4,7 +4,8 @@ jest.mock('../db', () => ({
 }));
 
 const { pool, transaction } = require('../db');
-const { MergeQueueService } = require('../services/MergeQueueService');
+const MergeQueueModule = require('../services/MergeQueueService');
+const { MergeQueueService } = MergeQueueModule;
 const {
   ConflictError,
   MergeBlockedError,
@@ -44,6 +45,8 @@ function entryRow(overrides = {}) {
     status: 'queued',
     checks: null,
     merge_commit_sha: null,
+    attempts: 0,
+    next_attempt_at: null,
     error_code: null,
     error: null,
     enqueued_at: '2026-12-01T10:00:00Z',
@@ -438,6 +441,26 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.row.status).toBe('merging');
     });
 
+    it('FR1 only claims a due entry and records the attempt', async () => {
+      const service = fakeService();
+      const row = entryRow({ attempts: 0 });
+      const client = mockClaim({
+        next: row,
+        claimed: { ...row, status: 'merging', attempts: 1 },
+      });
+
+      const result = await service.claimNext(1);
+
+      expect(result.row.attempts).toBe(1);
+      const select = client.query.mock.calls.find(
+        ([sql]) => String(sql).includes("status = 'queued'"));
+      expect(select[0]).toContain('next_attempt_at');
+      const update = client.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'merging'"));
+      expect(update[0]).toContain('attempts = attempts + 1');
+      expect(update[0]).toContain('next_attempt_at = NULL');
+    });
+
     it('reports an empty queue', async () => {
       const service = fakeService();
       mockClaim();
@@ -572,6 +595,29 @@ describe('MergeQueueService (fg-36c)', () => {
       });
     });
 
+    it('NFR1 counts a scheduled retry separately from a failure', async () => {
+      const service = fakeService();
+      service.dueProjects = jest.fn().mockResolvedValue([1]);
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: true,
+        retryScheduled: true,
+        entry: { id: 'e1' },
+        error: new MergeError('rate limited', { retryable: true }),
+      });
+
+      const result = await service.processDue();
+
+      expect(result).toMatchObject({
+        projects: 1,
+        retried: 1,
+        failed: 0,
+      });
+      expect(result.results[0]).toMatchObject({
+        projectId: 1,
+        retryScheduled: true,
+      });
+    });
+
     it('bounds and orders due projects by the oldest queued row', async () => {
       const service = fakeService();
       mockPool({
@@ -582,6 +628,7 @@ describe('MergeQueueService (fg-36c)', () => {
         .resolves.toEqual([3, 1]);
       const [sql, params] = pool.query.mock.calls[0];
       expect(sql).toContain("WHERE status = 'queued'");
+      expect(sql).toContain('next_attempt_at');
       expect(sql).toContain('GROUP BY project_id');
       expect(sql).toContain('ORDER BY due_at ASC');
       expect(params).toEqual([20]);
@@ -976,9 +1023,12 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(failedCall[1][4]).toBe(false);
     });
 
-    it('preserves a provider-classified retryable failure', async () => {
+    it('preserves a provider-classified retryable failure at the cap', async () => {
       const service = fakeService();
-      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockClaim({
+        next: entryRow({ attempts: 3 }),
+        claimed: entryRow({ status: 'merging', attempts: 3 }),
+      });
       mockPool({
         projectSettings: settings(),
         updated: entryRow({
@@ -997,6 +1047,105 @@ describe('MergeQueueService (fg-36c)', () => {
       const failedCall = pool.query.mock.calls.find(
         ([sql]) => String(sql).includes("SET status = 'failed'"));
       expect(failedCall[1][4]).toBe(true);
+    });
+
+    it('FR1 requeues a retryable failure with backoff', async () => {
+      const service = fakeService();
+      mockClaim({
+        next: entryRow({ attempts: 1 }),
+        claimed: entryRow({ status: 'merging', attempts: 1 }),
+      });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({
+          status: 'queued',
+          attempts: 1,
+          retryable: true,
+          error_code: 'MERGE_FAILED',
+          next_attempt_at: '2026-12-03T22:00:00Z',
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockRejectedValue(
+        new MergeError('rate limited', { retryable: true }));
+
+      const result = await service.processNext(1);
+
+      expect(result).toMatchObject({
+        retryScheduled: true,
+        error: { code: 'MERGE_FAILED' },
+      });
+      expect(result.entry.status).toBe('queued');
+      expect(result.retryDelaySeconds).toBe(60);
+      const retryCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes('make_interval(secs => $5)'));
+      expect(retryCall[1]).toEqual([
+        entryRow().id,
+        'MERGE_FAILED',
+        'rate limited',
+        null,
+        60,
+      ]);
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"),
+        expect.anything()
+      );
+    });
+
+    it('FR1 stops retrying at the configured cap', async () => {
+      process.env.MERGE_QUEUE_MAX_ATTEMPTS = '2';
+      const service = fakeService();
+      mockClaim({
+        next: entryRow({ attempts: 2 }),
+        claimed: entryRow({ status: 'merging', attempts: 2 }),
+      });
+      mockPool({
+        projectSettings: settings(),
+        updated: entryRow({
+          status: 'failed',
+          attempts: 2,
+          retryable: true,
+          error_code: 'MERGE_FAILED',
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockRejectedValue(
+        new MergeError('rate limited', { retryable: true }));
+
+      try {
+        const result = await service.processNext(1);
+
+        expect(result.retryScheduled).toBeUndefined();
+        expect(result.entry.status).toBe('failed');
+        expect(pool.query).not.toHaveBeenCalledWith(
+          expect.stringContaining('make_interval(secs => $5)'),
+          expect.anything()
+        );
+      } finally {
+        delete process.env.MERGE_QUEUE_MAX_ATTEMPTS;
+      }
+    });
+
+    it('FR1 clamps the retry settings', () => {
+      try {
+        process.env.MERGE_QUEUE_MAX_ATTEMPTS = '0';
+        expect(MergeQueueModule.maxAttempts()).toBe(1);
+        process.env.MERGE_QUEUE_MAX_ATTEMPTS = '99';
+        expect(MergeQueueModule.maxAttempts()).toBe(10);
+        process.env.MERGE_QUEUE_MAX_ATTEMPTS = 'abc';
+        expect(MergeQueueModule.maxAttempts()).toBe(3);
+
+        process.env.MERGE_QUEUE_RETRY_BASE_SECONDS = '1';
+        expect(MergeQueueModule.retryDelaySeconds(1)).toBe(5);
+        expect(MergeQueueModule.retryDelaySeconds(3)).toBe(20);
+        process.env.MERGE_QUEUE_RETRY_BASE_SECONDS = '99999';
+        expect(MergeQueueModule.retryDelaySeconds(2)).toBe(3600);
+        process.env.MERGE_QUEUE_RETRY_BASE_SECONDS = 'abc';
+        expect(MergeQueueModule.retryDelaySeconds(1)).toBe(60);
+      } finally {
+        delete process.env.MERGE_QUEUE_MAX_ATTEMPTS;
+        delete process.env.MERGE_QUEUE_RETRY_BASE_SECONDS;
+      }
     });
 
     it('persists the check evidence a blocked merge reports', async () => {
