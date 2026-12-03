@@ -6,7 +6,7 @@ priority: "P2"
 effort: "Small"
 scope: "Backend"
 template: light
-risk: "low"
+risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
 pr: 375
@@ -47,7 +47,8 @@ live grace window.
 
 `n/a` — backend service and startup scheduling only. It reuses the `fg-72`
 columns; no API, DB schema, frontend, agent-boundary, permissions or
-deployment-shape change.
+deployment-shape change. Risk is `medium` (not `low`) because the job deletes
+secret material, even though only expired ciphertext is eligible.
 
 ## Readiness gate (before implementation)
 
