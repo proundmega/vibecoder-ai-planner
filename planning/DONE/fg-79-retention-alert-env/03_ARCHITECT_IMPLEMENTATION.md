@@ -37,7 +37,7 @@ matrix commands.
 |---|---|---|---|---|
 | 0 | author | None; self-check of default, invalid values and unchanged resolver. | — | — |
 | 1 | independent reviewer | Non-blocking: NFR1 said docs were unchanged while `.env.example` changed; the comment omitted the clamp; `03` omitted the index/register edits; the review record had only round 0. | NFR1 now says Compose is unchanged and `.env.example` documents the behavior, the comment mentions out-of-range clamping, the per-file table lists the index and fg-76 D3 edits, and this round is recorded. | `73c167f7` |
-| 2 | independent reviewer (current pass) | Process: the record needed this separate-review row. Precision: `.env.example`/the docs said malformed values fail startup, but the shared `parseInt` validator accepts `3abc` as 3 and truncates `3.5`. Coordination: #378 and #380 conflicted in the two index files. | Added this row; narrowed the comments and claims to “non-numeric or negative” and recorded strict parsing as D2 rather than widening this slice; rebased onto master after #378 merged, which resolves the index conflict. | pending re-review |
+| 2 | independent reviewer (current pass) | Process: the record needed this separate-review row. Precision: `.env.example`/the docs said malformed values fail startup, but the shared `parseInt` validator accepts `3abc` as 3 and truncates `3.5`. Coordination: #378 and #380 conflicted in the two index files. | Added this row; narrowed the comments and claims to “non-numeric or negative” and recorded strict parsing as D2 rather than widening this slice; rebased onto master after #378 merged, which resolves the index conflict. | passed at `51c9a98f`; merged `891107af` (#380) |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -47,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `cece17d7` | Backend 199 suites / 2802 tests; env validation 24/24; retention 33/33; wiring 7/7; lint 0 errors | Startup validation of the alert threshold with default 3 and rejection of non-numeric/negative values; the runtime resolver, clamp and Compose wiring are unchanged. |
 | 2026-12-03 | `73c167f7` | Docs/config only (planning 13 suites; lint unchanged) | Review nits: NFR1 wording, clamp in the env comment, index/register per-file rows and this review round. |
+| 2026-12-03 | merged `891107af` | Jenkins PR-380 SUCCESS (final head `51c9a98f`) | Merged as #380; closes `fg-76` D3. fg-79 D1 (cadence log) and D2 (strict integer parsing) remain deferred. |

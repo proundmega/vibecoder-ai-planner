@@ -1,7 +1,7 @@
 ---
 id: "fg-79"
 title: "Validate the Retention Alert Threshold at Startup"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -60,9 +60,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
+| Plan merged | #380, merged `891107af` | ☑ |
 | Implementation completed | `cece17d7` (this PR) | ☑ |
 | Verification results | `03` → Results (backend 199/2802; env validation 24; retention 33; wiring 7; lint 0 errors) | ☑ |
+| Suite closed | #380, merged `891107af`; `fg-76` D3 closed; D1–D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -77,10 +78,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
