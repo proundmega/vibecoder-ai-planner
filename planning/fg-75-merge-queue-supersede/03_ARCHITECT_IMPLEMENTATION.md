@@ -53,4 +53,4 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| pending | pending | pending | pending |
+| 2026-12-03 | `85b47ac4` | Backend 2775; real PG 291 (1 skipped, 33 suites); frontend 681; lint 0 errors | FR1/FR2/NFR1 pass: a queued row for a different head is cancelled with the new head recorded and the new row queues; a merging row and a lost cancel race stay busy and untouched; the cancelled row keeps its head/actor and both approvals remain in the phase history. The worker still selects only queued rows. No migration, API, auth or agent change. |

@@ -64,8 +64,8 @@ while never touching a merge already in progress (`fg-73` D2).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Implementation completed | `85b47ac4` | ☑ |
+| Verification results | `03` Results (backend 2775; real PG 291, 1 skipped; frontend 681) | ☑ |
 
 ## Deferred register (canonical)
 
