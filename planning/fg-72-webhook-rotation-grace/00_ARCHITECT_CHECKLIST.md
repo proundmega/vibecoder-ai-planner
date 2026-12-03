@@ -1,5 +1,5 @@
 ---
-id: "fg-71"
+id: "fg-72"
 title: "Webhook Secret Rotation Grace Window"
 status: in_review
 priority: "P2"
@@ -12,7 +12,7 @@ branch: "feat/fg-71-webhook-rotation-grace"
 depends_on: ["fg-63"]
 ---
 
-# 00 — Webhook Secret Rotation Grace Window (fg-71)
+# 00 — Webhook Secret Rotation Grace Window (fg-72)
 
 > **Owns:** status, status evidence, ticket map, readiness/completion gates,
 > deferred scope, user decisions.
@@ -79,6 +79,12 @@ Every deliberate omission and follow-up lives here exactly once.
 | 1 | Default grace window | 1h / 24h / 7d / no grace | 24h: enough for provider propagation and a rollback, still bounded | 24h (accepted) |
 | 2 | Secret generations | one previous / many | One previous; a second rotation replaces it | one (accepted) |
 | 3 | API visibility | hide / expose expiry | Hide in the first slice; the grace is server-side and D3 tracks UI/API visibility | hidden (accepted) |
+
+## Suite ID note
+
+This work started as `fg-71`; #362 claimed `fg-71` for the delivery live-tail
+suite, so this suite is `fg-72`. The branch name retains the historical
+`feat/fg-71-webhook-rotation-grace` prefix.
 
 ## Relationship to other suites
 

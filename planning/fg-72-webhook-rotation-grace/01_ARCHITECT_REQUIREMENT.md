@@ -1,4 +1,4 @@
-# 01 — Requirements (fg-71)
+# 01 — Requirements (fg-72)
 
 > Status, evidence, deferred scope and decisions live in
 > `00_ARCHITECT_CHECKLIST.md`; the design lives in `02`; the work order and

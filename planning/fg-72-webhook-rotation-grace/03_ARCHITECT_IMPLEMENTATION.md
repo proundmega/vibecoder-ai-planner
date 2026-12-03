@@ -1,4 +1,4 @@
-# 03 — Implementation (fg-71)
+# 03 — Implementation (fg-72)
 
 > Requirements live in `01`; design and failure/security analysis in `02`;
 > status, evidence and deferred scope in `00`. This document owns the work
@@ -16,7 +16,7 @@
    non-negative; `0` disables).
 5. **Tests** — unit rotation/fallback/env, real-DB rotation/expiry and
    migration apply/rollback.
-6. **Docs** — this suite and the fg-63 D5 row; the fg-71 index row is added at
+6. **Docs** — this suite and the fg-63 D5 row; the fg-72 index row is added at
    closeout.
 
 Lane size: one migration, two service changes, env wiring, unit/real-DB tests
@@ -37,9 +37,9 @@ the same grace contract; tests account for most of the diff.
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | T | Grace default/0/negative |
 | `backend/src/__tests__/integration/gitWebhookMigration.test.js` | MODIFY | T | 075 registration, apply and rollback |
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | CREATE | T | Real-DB rotation, old-secret acceptance, expiry rejection, second rotation |
-| `planning/fg-71-webhook-rotation-grace/*` | CREATE | D | This suite |
-| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D5 at fg-71 (#363) |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | fg-71 index row at closeout |
+| `planning/fg-72-webhook-rotation-grace/*` | CREATE | D | This suite |
+| `planning/DONE/fg-63-webhook-review-state/00_ARCHITECT_CHECKLIST.md` | MODIFY | D | Point D5 at fg-72 (#363) |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | D | fg-72 index row at closeout |
 
 ## Verification matrix (canonical)
 
