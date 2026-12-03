@@ -238,12 +238,27 @@ describe('MergeQueueService (fg-36c)', () => {
 
       await expect(service.enqueue(1, 42))
         .rejects.toBeInstanceOf(MergeQueueBusyError);
+      // The locked path was actually used: the ticket lock and the active-row
+      // re-read both ran on the transaction client.
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(client.query).toHaveBeenCalledWith(
+        expect.stringContaining('FROM tickets'),
+        [42]
+      );
+      expect(client.query).toHaveBeenCalledWith(
+        expect.stringContaining("status IN ('queued', 'merging')"),
+        [42]
+      );
       expect(client.query).not.toHaveBeenCalledWith(
         expect.stringContaining("SET status = 'cancelled'"),
         expect.anything()
       );
       expect(client.query).not.toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO merge_queue'),
+        expect.anything()
+      );
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'cancelled'"),
         expect.anything()
       );
     });
