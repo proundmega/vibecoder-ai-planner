@@ -73,7 +73,7 @@ adds deduplicated failure/staleness alerts and gauges (`fg-66` D3).
 |---|---|---|---|---|---|
 | D1 | Prometheus alert rules and paging for the new gauges | self | Observability | bp-76 | open |
 | D2 | Retention health on an admin endpoint/dashboard | self | Observability | follow-up | open |
-| D3 | Startup validation of the new env value | fg-74 D1 | Observability | follow-up | open |
+| D3 | Startup validation of the new env value | fg-74 D1 | Observability | fg-79 | in review (fg-79 #380) |
 
 ## Decisions needed from the user
 
