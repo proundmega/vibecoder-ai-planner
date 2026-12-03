@@ -8,6 +8,7 @@ const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
+const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 
 const ENABLED = new Set(['true', '1', 'yes', 'on']);
 const DISABLED = new Set(['false', '0', 'no', 'off']);
@@ -448,10 +449,12 @@ class GitWebhookService {
       throw unauthorized();
     }
     let verified = provider.verifyWebhook(headers, body, secret);
-    if (!verified && repo.webhook_previous_secret_encrypted) {
-      // fg-71: a rotation keeps the previous secret for a bounded grace
+    if (!verified && repo.webhook_previous_secret_encrypted && webhookSecretGraceSeconds() > 0) {
+      // fg-72: a rotation keeps the previous secret for a bounded grace
       // window so deliveries already signed before the provider receives the
       // new secret still verify. Only one previous generation is kept.
+      // Setting the grace to 0 is an immediate kill switch for a stored
+      // previous secret as well as for the next rotation.
       const expiresAt = repo.webhook_previous_secret_expires_at
         ? new Date(repo.webhook_previous_secret_expires_at).getTime()
         : 0;

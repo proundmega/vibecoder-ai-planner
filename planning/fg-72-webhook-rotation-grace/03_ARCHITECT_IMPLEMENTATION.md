@@ -31,7 +31,8 @@ the same grace contract; tests account for most of the diff.
 | `backend/src/migrations/075_git_webhook_rotation_grace_rollback.sql` | CREATE | M | Drop the two columns |
 | `backend/src/migrations/apply.js` | MODIFY | M | Register 075 after 074 |
 | `backend/src/services/GitProjectService.js` | MODIFY | S | Rotation copies the current secret and sets the expiry from the env |
-| `backend/src/services/GitWebhookService.js` | MODIFY | S | Select the previous columns and verify the previous secret inside the window |
+| `backend/src/services/GitWebhookService.js` | MODIFY | S | Select the previous columns, verify the previous secret inside the window, and skip it immediately when grace is `0` |
+| `backend/src/utils/webhookSecretGrace.js` | CREATE | S | Shared default/clamp/parser used by rotation and the receiver |
 | `backend/src/utils/envValidation.js` | MODIFY | W | Validate `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400, non-negative) |
 | `docker-compose.yml` | MODIFY | W | Forward `GIT_WEBHOOK_SECRET_GRACE_SECONDS` (default 86400) to the API |
 | `.env.example` | MODIFY | D | Document the 86400 default and `0` opt-out |
@@ -49,8 +50,8 @@ the same grace contract; tests account for most of the diff.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit + env + Compose | `gitWebhooks.test.js`, `envValidation.test.js`, `gitWebhookComposeWiring.test.js` | default 86400/0 rotation SQL; API-clock expiry and 30-day clamp; env default/zero/negative; Compose forwards, defaults 86400 and preserves 0 | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js src/__tests__/gitWebhookComposeWiring.test.js --runInBand` |
-| FR2 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | previous secret accepted inside the window; rejected after expiry/no expiry; 401 writes no row; current secret preferred | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
+| FR1 | Backend unit + env + Compose | `gitWebhooks.test.js`, `envValidation.test.js`, `gitWebhookComposeWiring.test.js` | default 86400/0 rotation SQL; API-clock expiry and 30-day clamp; grace `0` rejects a stored previous secret immediately while the current secret still works; env default/zero/negative; Compose forwards, defaults 86400 and preserves 0 | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js src/__tests__/gitWebhookComposeWiring.test.js --runInBand` |
+| FR2 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | previous secret accepted inside the window; rejected after expiry/no expiry/grace `0`; 401 writes no row; current secret preferred | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand`; `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
 | FR3 | Backend integration | `integration/gitWebhookRotationGrace.integration.test.js` | second rotation replaces the previous generation; the original generation is rejected; read/rotate responses expose no previous secret | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
 | FR4 | Backend integration | `integration/gitWebhookMigration.test.js` | 075 registered after 074; columns apply and roll back | `cd backend && npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookMigration.test.js --runInBand` |
 | NFR1 | Backend unit + integration | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | the previous secret is encrypted, never returned by the rotate/read result and absent from logs | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
@@ -75,9 +76,11 @@ cd backend && npm run test:integration
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | Initial implementation reviewed locally | Unit/integration checks pass; grace default and one-generation policy documented. | — |
+| 1 | independent reviewer | `GIT_WEBHOOK_SECRET_GRACE_SECONDS=0` was documented as an immediate kill switch, but the receiver only checked the stored expiry; an existing previous secret stayed valid until it expired. | Extracted the grace parser to `utils/webhookSecretGrace.js`; the receiver now skips the previous secret when grace is `0`, while the current secret still verifies. Added the after-rotation kill-switch and current-secret tests. | pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `a354f904` | Backend 198 suites / 2742 unit; integration 33 suites + 1 skipped / 287 tests + 1 skipped; lint 0 errors; planning check pass | FR1–FR4/NFR1–NFR4 pass: 24h default and `0` opt-out, Compose forwarding, API-clock expiry, rotation moves the current encrypted secret, the receiver accepts the previous secret only before expiry and writes no row on rejection, a second rotation replaces the previous generation, and 075 applies/rolls back. |
+| 2026-12-03 | review fix | `gitWebhooks.test.js` 28/28; lint clean | Independent review fix: grace `0` now skips a stored previous secret immediately, the current secret still verifies, and the logger assertion covers the previous secret. |
