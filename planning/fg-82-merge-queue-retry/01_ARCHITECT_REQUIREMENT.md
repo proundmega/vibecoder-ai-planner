@@ -29,10 +29,10 @@ even though the approval and pinned head are unchanged.
 
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
-| A1 | Only explicitly classified errors set `retryable = true`. | An unknown bug could loop; the cap still stops it. | Unit + real-PG retry tests; the unknown-error test stays non-retryable. | open |
-| A2 | A retry keeps the same approval, pinned head and checks. | A moved head must fail, not retry. | `processNext` re-runs `mergeability.check`; head-moved tests stay terminal. | open |
-| A3 | Claiming is the right attempt counter (a crash/lease loss is fg-68’s concern). | A reclaimed lease would not consume an attempt. | `attempts` increments on claim; stale reconciliation keeps its behavior. | open |
-| A4 | 3 attempts / 60s base is a safe default. | Too few retries for a slow provider; configurable. | Clamp tests (1–10, 5–3600s). | open |
+| A1 | Only explicitly classified errors set `retryable = true`. | An unknown bug could loop; the cap still stops it. | Unit + real-PG retry tests; the unknown-error test stays non-retryable. | validated |
+| A2 | A retry keeps the same approval, pinned head and checks. | A moved head must fail, not retry. | `processNext` re-runs `mergeability.check`; head-moved tests stay terminal. | validated |
+| A3 | Claiming is the right attempt counter (a crash/lease loss is fg-68’s concern). | A reclaimed lease would not consume an attempt. | `attempts` increments on claim; stale reconciliation keeps its behavior. | validated |
+| A4 | 3 attempts / 60s base is a safe default. | Too few retries for a slow provider; configurable. | Clamp tests (1–10, 5–3600s). | validated |
 
 ## Functional requirements
 

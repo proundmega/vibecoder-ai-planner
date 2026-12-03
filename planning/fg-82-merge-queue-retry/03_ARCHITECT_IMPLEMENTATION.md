@@ -57,7 +57,8 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | None. Self-check of the retry transition, cap, due filters and migration. | — | — |
+| 1 | independent reviewer | Status records contradicted each other (`00` claimed merged, PENDING said in progress, deferred rows used a non-canonical state); the NFR1 real-PG test never asserted the four gate calls; the review record was a placeholder. | `00` now says implementation completed, PENDING/roadmap say In review (#385), the deferred rows use `scheduled`; the real-PG test asserts four `mergeability.check` calls, a future `next_attempt_at` and `dueProjects()` empty/due; this record is filled. Also fixed the fg-80 comment leftovers, the overage number, the assumption states and the index performance claim. | pending re-review |
 
 ## Results
 

@@ -324,7 +324,7 @@ describe('MergeQueueService integration (fg-36c)', () => {
   });
 
   it('FR1 retries a retryable failure until the cap', async () => {
-    const { service } = serviceWith({
+    const { service, mergeability } = serviceWith({
       reviews: [
         review({ headSha: HEAD, state: 'unknown' }),
         review({ headSha: HEAD, state: 'unknown' }),
@@ -347,11 +347,18 @@ describe('MergeQueueService integration (fg-36c)', () => {
       retryable: true,
     });
     expect(rows[0].next_attempt_at).toBeTruthy();
+    const future = await global.db.query(
+      `SELECT next_attempt_at > NOW() AS future
+         FROM merge_queue WHERE ticket_id = $1`,
+      [fixture.ticketId]
+    );
+    expect(future.rows[0].future).toBe(true);
 
     await expect(service.claimNext(fixture.projectId)).resolves.toMatchObject({
       row: null,
       reason: 'empty',
     });
+    await expect(service.dueProjects()).resolves.toEqual([]);
 
     const makeDue = () => global.db.query(
       `UPDATE merge_queue SET next_attempt_at = NOW() - INTERVAL '1 second'
@@ -360,6 +367,8 @@ describe('MergeQueueService integration (fg-36c)', () => {
     );
 
     await makeDue();
+    await expect(service.dueProjects())
+      .resolves.toEqual([Number(fixture.projectId)]);
     const second = await service.processNext(fixture.projectId);
     expect(second.retryScheduled).toBe(true);
     rows = await entryRows(fixture.ticketId);
@@ -375,6 +384,8 @@ describe('MergeQueueService integration (fg-36c)', () => {
       attempts: 3,
       retryable: true,
     });
+    // Every attempt re-runs the normal mergeability gate.
+    expect(mergeability.check).toHaveBeenCalledTimes(4);
   });
 
   it('FR2 never supersedes a merge already in progress', async () => {

@@ -86,8 +86,8 @@ error while the row remains queued for the next due tick.
 
 ## Performance
 
-- One partial index on `next_attempt_at` for `queued` rows.
-- Two extra column predicates on claim/due queries; both use the new index.
+- One partial index on `next_attempt_at` for `queued` rows; `dueProjects` can use it.
+- `claimNext` is project-scoped, so it keeps the existing project/status index and applies the due predicate as a filter; the partial index is not required for that lookup.
 - One extra row update per retryable failure; bounded by the cap.
 
 ## Risks & edge cases

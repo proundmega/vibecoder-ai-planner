@@ -1078,7 +1078,7 @@ class MergeQueueService {
   }
 
   /**
-   * fg-80: return a retryable failure to the queue with exponential backoff.
+   * fg-82: return a retryable failure to the queue with exponential backoff.
    * The lease guard keeps a reclaimed/merged row from being overwritten.
    */
   async markRetry(id, code, message, { checks = null, delaySeconds = 60 } = {}) {

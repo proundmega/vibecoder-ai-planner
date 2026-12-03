@@ -1,5 +1,5 @@
 -- Migration: 076_merge_queue_retry.sql
--- fg-80 (fg-73 D1): bounded retry/backoff for retryable merge failures.
+-- fg-82 (fg-73 D1): bounded retry/backoff for retryable merge failures.
 -- Additive only; existing rows start at attempts = 0 and are immediately due.
 
 ALTER TABLE merge_queue
