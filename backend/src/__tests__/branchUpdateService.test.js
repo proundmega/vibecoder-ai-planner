@@ -7,7 +7,8 @@ jest.mock('../services/GitProjectService', () => ({
 
 const MergeabilityService = require('../services/MergeabilityService');
 const GitProjectService = require('../services/GitProjectService');
-const { BranchUpdateService } = require('../services/BranchUpdateService');
+const BranchUpdateModule = require('../services/BranchUpdateService');
+const { BranchUpdateService } = BranchUpdateModule;
 const {
   ReviewConflictError,
   ReviewUpdateError,
@@ -31,10 +32,13 @@ function merge(overrides = {}) {
 }
 
 describe('BranchUpdateService (fg-36b)', () => {
-  const service = new BranchUpdateService();
+  let service;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    service = new BranchUpdateService({
+      sleep: jest.fn().mockResolvedValue(undefined),
+    });
   });
 
   it('does nothing when the review is already clean', async () => {
@@ -138,10 +142,48 @@ describe('BranchUpdateService (fg-36b)', () => {
     expect(GitProjectService.updateReviewBranch).not.toHaveBeenCalled();
   });
 
-  it('marks an async update with an unchanged state as retryable', async () => {
+  it('FR1 polls until the async update changes the state', async () => {
     MergeabilityService.check
       .mockResolvedValueOnce(merge({ state: 'behind' }))
-      .mockResolvedValueOnce(merge({ state: 'behind' }));
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'clean' }));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'clean',
+      previousState: 'behind',
+      retryable: false,
+      polls: 2,
+    });
+    expect(service.sleep).toHaveBeenCalledTimes(2);
+    expect(service.sleep).toHaveBeenCalledWith(2000);
+  });
+
+  it('FR1 resolves when the head changes before the state catches up', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind', headSha: SHA }))
+      .mockResolvedValueOnce(merge({ state: 'behind', headSha: SHA }))
+      .mockResolvedValueOnce(merge({ state: 'behind', headSha: OTHER_SHA }));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'behind',
+      headSha: OTHER_SHA,
+      retryable: false,
+      polls: 1,
+    });
+  });
+
+  it('FR2 exhausts the bounded polls and stays retryable', async () => {
+    MergeabilityService.check
+      .mockResolvedValue(merge({ state: 'behind' }));
     GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
 
     const result = await service.update(1, 42);
@@ -151,7 +193,63 @@ describe('BranchUpdateService (fg-36b)', () => {
       state: 'behind',
       previousState: 'behind',
       retryable: true,
+      polls: 2,
     });
+    expect(service.sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('FR2 stops polling when a re-read fails', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockRejectedValueOnce(new ReviewUpdateError('rate limited'));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'behind',
+      retryable: true,
+      polls: 1,
+      pollError: 'rate limited',
+    });
+  });
+
+  it('NFR1 honors a single poll attempt without sleeping', async () => {
+    process.env.MERGE_UPDATE_POLL_ATTEMPTS = '1';
+    try {
+      MergeabilityService.check.mockResolvedValue(merge({ state: 'behind' }));
+      GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+      const result = await service.update(1, 42);
+
+      expect(result).toMatchObject({ retryable: true, polls: 0 });
+      expect(service.sleep).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.MERGE_UPDATE_POLL_ATTEMPTS;
+    }
+  });
+
+  it('NFR1 clamps the poll settings', () => {
+    try {
+      process.env.MERGE_UPDATE_POLL_ATTEMPTS = '0';
+      expect(BranchUpdateModule.pollAttempts()).toBe(1);
+      process.env.MERGE_UPDATE_POLL_ATTEMPTS = '99';
+      expect(BranchUpdateModule.pollAttempts()).toBe(10);
+      process.env.MERGE_UPDATE_POLL_ATTEMPTS = 'abc';
+      expect(BranchUpdateModule.pollAttempts()).toBe(3);
+
+      process.env.MERGE_UPDATE_POLL_SECONDS = '0';
+      expect(BranchUpdateModule.pollSeconds()).toBe(1);
+      process.env.MERGE_UPDATE_POLL_SECONDS = '99';
+      expect(BranchUpdateModule.pollSeconds()).toBe(10);
+      process.env.MERGE_UPDATE_POLL_SECONDS = 'abc';
+      expect(BranchUpdateModule.pollSeconds()).toBe(2);
+    } finally {
+      delete process.env.MERGE_UPDATE_POLL_ATTEMPTS;
+      delete process.env.MERGE_UPDATE_POLL_SECONDS;
+    }
   });
 
   it('does not label a provider failure as a conflict', async () => {

@@ -1,0 +1,56 @@
+# 03 — Implementation (fg-85)
+
+> Light suite: use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Bounded polling** — after the provider update, re-read until the state or
+   head changes, with injected sleep for tests — verify:
+   `branchUpdateService.test.js`.
+2. **Config** — clamped attempts/seconds, Compose forwarding and route docs —
+   verify: clamp tests + file review.
+3. **Index and evidence** — advance `fg-36` D6 on merge — verify:
+   `planning/check-planning.js`.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/BranchUpdateService.js` | MODIFY | `pollAttempts`/`pollSeconds`, injected `sleep`, bounded poll loop, `polls`/`pollError`. |
+| `backend/src/__tests__/branchUpdateService.test.js` | MODIFY | Poll success, head change, exhaustion, poll failure, single-attempt and clamp tests. |
+| `backend/src/api/git.js` | MODIFY | Document the poll behavior on the update-branch route. |
+| `.env.example`, `docker-compose.yml` | MODIFY | Document/forward the two settings. |
+| `planning/fg-85-branch-update-poll/*` | CREATE | This suite. |
+| `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D6 points at fg-85. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/branchUpdateService.test.js` | `FR1 polls until the async update changes the state`; `FR1 resolves when the head changes before the state catches up` | `cd backend && npx jest src/__tests__/branchUpdateService.test.js --runInBand` |
+| FR2 | Backend unit | `branchUpdateService.test.js` | `FR2 exhausts the bounded polls and stays retryable`; `FR2 stops polling when a re-read fails` | same |
+| NFR1 | Backend unit | `branchUpdateService.test.js` | `NFR1 honors a single poll attempt without sleeping`; `NFR1 clamps the poll settings` | same |
+| NFR2 | Backend unit | `branchUpdateService.test.js`, `gitRoutes.test.js` | the existing conflict/unsupported/error and route tests still pass | `cd backend && npx jest src/__tests__/branchUpdateService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
+
+## Verification commands
+
+```bash
+node planning/check-planning.js
+cd backend && npx jest src/__tests__/branchUpdateService.test.js --runInBand
+cd backend && npx jest src/__tests__/gitRoutes.test.js --runInBand
+cd backend && npm test
+cd backend && npm run lint
+```
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | primary | pending | pending | pending |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| pending | pending | pending | pending |
