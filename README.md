@@ -152,6 +152,8 @@ Required for `docker compose --env-file .env.local up`:
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
+All integer variables reject non-numeric, negative, or greater-than-`9007199254740991` values at startup.
+
 ### Frontend `.env.local`
 
 | Variable | Description | Default |

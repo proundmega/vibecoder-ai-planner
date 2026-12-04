@@ -67,11 +67,17 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Explicit max policy for integer env values above `Number.MAX_SAFE_INTEGER` (reject or document) | fg-81 D2 | Reliability | follow-up | open |
+| D1 | Explicit max policy for integer env values above `Number.MAX_SAFE_INTEGER` (reject or document) | fg-81 D2 | Reliability | fg-86 | in review (fg-86 #395) |
 
 ## Decisions needed from the user
 
-*None; preserving the exact digits is strictly safer until `D1` sets a max.*
+*None; the max policy is implemented by `fg-86`: values above `Number.MAX_SAFE_INTEGER` fail startup, while textual digit preservation still applies within the cap.*
+
+## Relationship to other suites
+
+- `fg-86` bounds this suite's "any length" normalization: values above
+  `Number.MAX_SAFE_INTEGER` are rejected at startup; textual digit preservation
+  still applies within the cap.
 
 ## Completion gate
 
