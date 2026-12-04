@@ -67,7 +67,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-82 | `DONE/fg-82-merge-queue-retry` | Merged (#385) | Bounded retry/backoff for retryable merge failures: attempt cap, `next_attempt_at`, due filters; non-retryable stays terminal | fg-36, fg-73 |
 | fg-84 | `fg-84-merge-queue-reconcile-event` | In review (#390) | One project-scoped `merge_queue.reconciled` event per stale row with the outcome, queue id, provider/PR/head, error code and warning; best-effort emission; closes `fg-68` D2 | fg-68 |
 | fg-85 | `DONE/fg-85-branch-update-poll` | Merged (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
-| fg-87 | `fg-87-merge-queue-supersede-event` | In progress | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
+| fg-87 | `fg-87-merge-queue-supersede-event` | In review (#396) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

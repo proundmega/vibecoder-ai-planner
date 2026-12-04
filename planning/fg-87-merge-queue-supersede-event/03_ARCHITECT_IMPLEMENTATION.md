@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | Pending | Pending | Pending |
+| 2026-12-03 | `b9684aa1` | Backend 199 suites / 2825 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.superseded` event per committed supersede with both rows/heads and actor; best-effort emission; event/no-event/failing-sink/known-type paths covered. |

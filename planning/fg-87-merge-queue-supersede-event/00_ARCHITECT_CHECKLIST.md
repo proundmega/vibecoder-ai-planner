@@ -1,7 +1,7 @@
 ---
 id: "fg-87"
 title: "Merge-Queue Supersede Event"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 396
 branch: "feat/fg-86-supersede-event"
 depends_on: ["fg-77"]
 ---
@@ -61,8 +61,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `b9684aa1` (#396, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2825; real-PG mergeQueue 16/16; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
