@@ -1,4 +1,6 @@
+const crypto = require('crypto');
 const { pool, transaction } = require('../db');
+const HarnessEventService = require('./HarnessEventService');
 const MergeabilityService = require('./MergeabilityService');
 const MergeService = require('./MergeService');
 const GitProjectService = require('./GitProjectService');
@@ -168,6 +170,7 @@ class MergeQueueService {
     this.merge = options.merge || MergeService;
     this.git = options.git || GitProjectService;
     this.verification = options.verification || PostMergeVerificationService;
+    this.events = options.events || HarnessEventService;
     this.db = options.db || { pool, transaction };
   }
 
@@ -538,6 +541,7 @@ class MergeQueueService {
    */
   async reconcileStale({ projectId = null, limit = 5 } = {}) {
     const lease = leaseSeconds();
+    const traceId = crypto.randomUUID();
     const capped = Math.max(
       1,
       Math.min(50, Math.floor(Number(limit)) || 5)
@@ -579,12 +583,14 @@ class MergeQueueService {
         if (outcome.status === 'merged') summary.merged += 1;
         if (outcome.status === 'failed') summary.failed += 1;
         if (outcome.status === 'error') summary.errors += 1;
+        const entry = mapRow(outcome.row || row);
         summary.entries.push({
-          entry: mapRow(outcome.row || row),
+          entry,
           status: outcome.status,
           warning: outcome.warning || null,
           error: outcome.error || null,
         });
+        await this._emitReconciled(entry, outcome, traceId);
       } catch (error) {
         summary.errors += 1;
         logger.warn(
@@ -592,14 +598,49 @@ class MergeQueueService {
           row.id,
           error.message
         );
+        const entry = mapRow(row);
         summary.entries.push({
-          entry: mapRow(row),
+          entry,
           status: 'error',
           error: error.message,
         });
+        await this._emitReconciled(entry, { status: 'error' }, traceId);
       }
     }
     return summary;
+  }
+
+  /**
+   * Best-effort observability for fg-68 D2. The queue row is authoritative; a
+   * failed append must not turn a successful reconciliation into a sweep error
+   * or force a second provider call.
+   */
+  async _emitReconciled(entry, outcome, traceId) {
+    if (!this.events || typeof this.events.emit !== 'function') return;
+    try {
+      await this.events.emit({
+        eventId: crypto.randomUUID(),
+        traceId,
+        projectId: entry.projectId,
+        ticketId: entry.ticketId,
+        type: 'merge_queue.reconciled',
+        payload: {
+          mergeQueueId: entry.id,
+          provider: entry.provider,
+          prNumber: entry.prNumber,
+          headSha: entry.headSha,
+          outcome: outcome.status,
+          errorCode: entry.errorCode || null,
+          warning: Boolean(outcome.warning),
+        },
+      });
+    } catch (error) {
+      logger.warn(
+        'Merge queue {} reconciled but the event could not be recorded: {}',
+        entry.id,
+        error.message
+      );
+    }
   }
 
   async _reconcileEntry(row) {

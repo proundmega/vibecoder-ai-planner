@@ -343,6 +343,7 @@ describe('HarnessEventService', () => {
         'question.timeout',
         'doom_loop.escalated',
         'notification.created',
+        'merge_queue.reconciled',
       ]) {
         expect(HarnessEventService.isKnownType(type)).toBe(true);
       }

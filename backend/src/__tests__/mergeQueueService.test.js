@@ -70,6 +70,7 @@ function fakeService({
   merge = {},
   git = {},
   verification = {},
+  events = { emit: jest.fn() },
   db = { pool, transaction },
 } = {}) {
   return new MergeQueueService({
@@ -86,6 +87,7 @@ function fakeService({
       start: jest.fn().mockResolvedValue({ status: 'skipped', reason: 'disabled' }),
       ...verification,
     },
+    events,
     db,
   });
 }
@@ -809,6 +811,89 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining("SET status = 'failed'"), expect.anything());
     });
 
+    it('FR1: emits one merged event with the queue outcome', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+
+      await service.reconcileStale({ projectId: 1 });
+
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+      expect(service.events.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'merge_queue.reconciled',
+        projectId: 1,
+        ticketId: 42,
+        payload: {
+          mergeQueueId: entryRow().id,
+          provider: 'github',
+          prNumber: 7,
+          headSha: HEAD,
+          outcome: 'merged',
+          errorCode: null,
+          warning: false,
+        },
+      }));
+      const [event] = service.events.emit.mock.calls[0];
+      expect(event.runId).toBeUndefined();
+      expect(event.payload).not.toHaveProperty('error');
+    });
+
+    it('FR1: emits failed and error outcomes with no raw error text', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn()
+            .mockResolvedValueOnce(mergedReview({ state: 'open', merged: false }))
+            .mockRejectedValueOnce(new Error('provider unavailable')),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow(), staleRow({ id: '22222222-2222-4222-8222-222222222222' })],
+        updated: entryRow({ status: 'failed', error_code: 'MERGE_TIMEOUT' }),
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({ processed: 2, failed: 1, errors: 1 });
+      expect(service.events.emit).toHaveBeenCalledTimes(2);
+      const [failed, errored] = service.events.emit.mock.calls.map(([event]) => event);
+      expect(failed.payload).toEqual(expect.objectContaining({
+        outcome: 'failed',
+        errorCode: 'MERGE_TIMEOUT',
+      }));
+      expect(errored.payload).toEqual(expect.objectContaining({
+        outcome: 'error',
+        errorCode: null,
+      }));
+      expect(errored.payload).not.toHaveProperty('error');
+    });
+
+    it('FR2: a failing event service does not change the reconciliation result', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+        events: { emit: jest.fn().mockRejectedValue(new Error('event store down')) },
+      });
+      mockPool({
+        staleRows: [staleRow()],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+
+      await expect(service.reconcileStale()).resolves.toMatchObject({
+        processed: 1,
+        merged: 1,
+        failed: 0,
+        errors: 0,
+      });
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+    });
+
     it('does nothing when no attempt is expired', async () => {
       const service = fakeService();
       mockPool({ staleRows: [] });
@@ -817,6 +902,7 @@ describe('MergeQueueService (fg-36c)', () => {
 
       expect(result).toMatchObject({ processed: 0, merged: 0, failed: 0 });
       expect(service.git.getReviewRequestByNumber).not.toHaveBeenCalled();
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
   });
 
