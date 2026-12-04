@@ -266,6 +266,27 @@ describe('MergeQueueService integration (fg-36c)', () => {
     });
     expect(await phaseRows(fixture.ticketId)).toHaveLength(2);
 
+    const events = await global.db.query(
+      `SELECT type, project_id, run_id, payload FROM harness_events
+        WHERE type = 'merge_queue.superseded'
+          AND project_id = $1
+          AND payload->>'newMergeQueueId' = $2`,
+      [fixture.projectId, second.entry.id]
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      type: 'merge_queue.superseded',
+      project_id: fixture.projectId,
+      run_id: null,
+      payload: expect.objectContaining({
+        oldMergeQueueId: second.superseded.id,
+        newMergeQueueId: second.entry.id,
+        oldHeadSha: HEAD,
+        newHeadSha: OTHER,
+        actorId: String(fixture.userId),
+      }),
+    });
+
     // The replacement still runs the normal gate, pinned to the new head.
     const processed = await service.processNext(fixture.projectId);
     expect(processed).toMatchObject({ processed: true, merged: true });

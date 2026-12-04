@@ -374,7 +374,7 @@ class MergeQueueService {
       actorId,
     });
     try {
-      return await this.db.transaction(async (client) => {
+      const result = await this.db.transaction(async (client) => {
         const ticket = await client.query(
           `SELECT phase, reviewed_sha FROM tickets
             WHERE id = $1 AND deleted_at IS NULL
@@ -452,6 +452,10 @@ class MergeQueueService {
         const { rows } = await client.query(ENQUEUE_SQL, params);
         return { entry: mapRow(rows[0]), created: true, superseded };
       });
+      if (result.superseded) {
+        await this._emitSuperseded(result.superseded, result.entry, actorId);
+      }
+      return result;
     } catch (error) {
       // The transaction rolled back, including a cancelled row. Resolve a
       // concurrent same-head insert to the active row; anything else is busy.
@@ -640,6 +644,40 @@ class MergeQueueService {
       logger.warn(
         'Merge queue {} reconciled but the event could not be recorded: {}',
         entry.id,
+        error.message
+      );
+    }
+  }
+
+  /**
+   * Best-effort observability for fg-77 D1. The queue rows and ticket phase
+   * history are authoritative; a failed append must not turn a committed
+   * supersede into an error for the caller.
+   */
+  async _emitSuperseded(superseded, entry, actorId) {
+    if (!this.events || typeof this.events.emit !== 'function') return;
+    try {
+      await this.events.emit({
+        eventId: crypto.randomUUID(),
+        traceId: crypto.randomUUID(),
+        projectId: entry.projectId,
+        ticketId: entry.ticketId,
+        type: 'merge_queue.superseded',
+        payload: {
+          oldMergeQueueId: superseded.id,
+          newMergeQueueId: entry.id,
+          oldHeadSha: superseded.headSha,
+          newHeadSha: entry.headSha,
+          provider: entry.provider,
+          prNumber: entry.prNumber,
+          actorId: actorId == null ? null : String(actorId),
+        },
+      });
+    } catch (error) {
+      logger.warn(
+        'Merge queue {} superseded {} but the event could not be recorded: {}',
+        entry.id,
+        superseded.id,
         error.message
       );
     }
