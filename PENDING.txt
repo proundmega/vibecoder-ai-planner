@@ -277,7 +277,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-85** | `DONE/fg-85-branch-update-poll` | P2 | fg-36 | **Merged (#391, `6f5cb4ad`)** — after a successful review-branch update, re-read mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` (1–10) with `MERGE_UPDATE_POLL_SECONDS` (1–10) so GitHub’s asynchronous result is observed; an exhausted poll stays retryable. |
 | **fg-87** | `DONE/fg-87-merge-queue-supersede-event` | P2 | fg-77 | **Merged (#396, `256894d5`)** — One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1. |
 | **fg-88** | `fg-88-update-branch-permission` | P2 | fg-36 | **In review (#397)** — verify the human update-branch boundary: owner and super admin succeed, a non-owner `project_admin` gets 403, and granted nodes plus request validation are unchanged; closes `fg-36` D7. |
-| **fg-89** | `fg-89-webhook-previous-secret-expiry` | P2 | fg-72 | **In review (#399)** — Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3. |
+| **fg-89** | `DONE/fg-89-webhook-previous-secret-expiry` | P2 | fg-72 | **Merged (#399, `21a031fe`)** — Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3. |
 | **fg-90** | `fg-90-expiry-requires-ciphertext` | P2 | fg-89 | **In review (#401)** — The previous-secret expiry is exposed only when the stored previous ciphertext is also present, matching the receiver for inconsistent rows. |
 
 ## Other (pa-*)
