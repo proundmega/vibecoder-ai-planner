@@ -40,7 +40,7 @@ keeps the UI honest if a row is ever inconsistent.
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
 | A1 | Write paths set or clear the ciphertext and expiry together. | Inconsistent rows would appear in the UI. | `GitProjectService` rotate SQL; this guard covers the defensive case. |
-| A2 | Selecting the ciphertext for the guard does not expose it. | A response leak would be security-relevant. | Only the boolean presence reaches the helper; responses stay unchanged. |
+| A2 | Selecting the ciphertext for the guard does not expose it. | A response leak would be security-relevant. | The helper uses it only for a presence check; only the timestamp reaches responses. |
 
 ## Change impact
 
@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | None | self | — | — | dropped |
+| D1 | Validate that the stored previous ciphertext decrypts before advertising the expiry | fg-90 review | Reliability | follow-up | open |
 
 ## Decisions needed from the user
 

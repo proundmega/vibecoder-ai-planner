@@ -21,15 +21,16 @@ Lane size: **2 code files / 42 changed lines**; planning docs are exempt.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `gitWebhooks.test.js` | future expiry without ciphertext is null; with ciphertext is returned | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
+| FR1 | Backend unit + real PG | `gitWebhooks.test.js`, `integration/gitWebhookRotationGrace.integration.test.js` | future expiry without ciphertext is null; with ciphertext is returned; real-PG select/returning columns stay intact | unit command + `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
 | FR2 | Backend unit | same | rotate mapping applies the same guard | same |
-| NFR1 | Backend unit | same | ciphertext/secret absent from responses; consistent rows unchanged | same |
+| NFR1 | Backend unit | same | ciphertext/secret absent from responses (read and rotate); consistent rows unchanged | unit command |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of consistent and inconsistent read/rotate rows. | — | — |
+| 1 | independent reviewer | No blocking. Rotate NFR1 lacked an exact-shape/absence assertion; the guard checks ciphertext presence but not decryptability; A2 said “boolean presence” while the string is passed; unit tests cannot catch a dropped SQL column. | Added the rotate absence assertions; recorded the decryptability trade-off as D1; corrected A2; cite the real-PG rotation test for the SQL columns. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 

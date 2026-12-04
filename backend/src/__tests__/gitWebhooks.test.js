@@ -184,6 +184,8 @@ describe('fg-63 webhook secret service', () => {
 
     expect(result.previousSecretExpiresAt).toEqual(expiresAt);
     expect(result).not.toHaveProperty('previousSecret');
+    expect(result).not.toHaveProperty('webhook_previous_secret_encrypted');
+    expect(result).not.toHaveProperty('previousSecretEncrypted');
 
     pool.query.mockResolvedValueOnce({
       rows: [{
