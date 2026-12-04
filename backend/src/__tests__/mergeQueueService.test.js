@@ -279,6 +279,7 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining("SET status = 'cancelled'"),
         expect.anything()
       );
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
 
     it('FR1 supersedes a still-queued entry for a newer head', async () => {
@@ -317,6 +318,65 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining('INSERT INTO merge_queue'),
         [1, 42, 7, 'github', OTHER, 'main', OTHER, 'squash', 0, null]
       );
+    });
+
+    it('FR1/NFR1: emits one supersede event with both rows and the actor', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({ active: entryRow({ head_sha: HEAD }) });
+      mockSupersede({
+        active: entryRow({ head_sha: HEAD }),
+        cancelled: entryRow({
+          head_sha: HEAD,
+          status: 'cancelled',
+          error_code: 'QUEUE_SUPERSEDED',
+        }),
+        inserted: entryRow({
+          id: '33333333-3333-4333-8333-333333333333',
+          head_sha: OTHER,
+        }),
+      });
+
+      const result = await service.enqueue(1, 42, { actorId: 'user-7' });
+
+      expect(result.superseded).not.toBeNull();
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+      expect(service.events.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'merge_queue.superseded',
+        projectId: 1,
+        ticketId: 42,
+        payload: {
+          oldMergeQueueId: entryRow().id,
+          newMergeQueueId: '33333333-3333-4333-8333-333333333333',
+          oldHeadSha: HEAD,
+          newHeadSha: OTHER,
+          provider: 'github',
+          prNumber: 7,
+          actorId: 'user-7',
+        },
+      }));
+      const [event] = service.events.emit.mock.calls[0];
+      expect(event.runId).toBeUndefined();
+      expect(event.payload).not.toHaveProperty('error');
+    });
+
+    it('FR2: a failing supersede event does not change the enqueue result', async () => {
+      const service = fakeService({
+        events: { emit: jest.fn().mockRejectedValue(new Error('event store down')) },
+      });
+      service.mergeability.check.mockResolvedValue(review({ headSha: OTHER }));
+      mockPool({ active: entryRow({ head_sha: HEAD }) });
+      mockSupersede({
+        active: entryRow({ head_sha: HEAD }),
+        cancelled: entryRow({ head_sha: HEAD, status: 'cancelled' }),
+        inserted: entryRow({ head_sha: OTHER }),
+      });
+
+      await expect(service.enqueue(1, 42)).resolves.toMatchObject({
+        created: true,
+        superseded: expect.objectContaining({ status: 'cancelled' }),
+      });
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
     });
 
     it('FR1 never supersedes when the new head is not approved', async () => {

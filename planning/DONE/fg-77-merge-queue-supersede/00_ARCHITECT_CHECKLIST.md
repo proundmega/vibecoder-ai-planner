@@ -77,7 +77,7 @@ caller (`fg-73` D2).
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Dedicated audit event for a supersede (queue row plus ticket phase history cover it today) | self | Observability | follow-up | open |
+| D1 | Dedicated audit event for a supersede (queue row plus ticket phase history cover it today) | self | Observability | fg-87 | scheduled (fg-87) |
 
 ## Decisions needed from the user
 

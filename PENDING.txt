@@ -274,6 +274,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-82** | `DONE/fg-82-merge-queue-retry` | P1 | fg-36, fg-73 | **Merged (#385, `96eaf751`)** — a retryable merge failure requeues with exponential backoff (`MERGE_QUEUE_MAX_ATTEMPTS`, `MERGE_QUEUE_RETRY_BASE_SECONDS`, `next_attempt_at`) until the cap, then fails terminally; claim/due selection skips a waiting row; migration 076. |
 | **fg-84** | `fg-84-merge-queue-reconcile-event` | P2 | fg-68 | **In review (#390)** — One project-scoped `merge_queue.reconciled` event per stale row with the outcome, queue id, provider/PR/head, error code and warning; best-effort emission; closes `fg-68` D2. |
 | **fg-85** | `DONE/fg-85-branch-update-poll` | P2 | fg-36 | **Merged (#391, `6f5cb4ad`)** — after a successful review-branch update, re-read mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` (1–10) with `MERGE_UPDATE_POLL_SECONDS` (1–10) so GitHub’s asynchronous result is observed; an exhausted poll stays retryable. |
+| **fg-87** | `fg-87-merge-queue-supersede-event` | P2 | fg-77 | **In progress** — One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1. |
 
 ## Other (pa-*)
 
