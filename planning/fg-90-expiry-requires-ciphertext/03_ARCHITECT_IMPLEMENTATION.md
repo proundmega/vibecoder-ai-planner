@@ -1,0 +1,40 @@
+# 03 — Implementation (fg-90)
+
+## Plan
+
+1. Select `webhook_previous_secret_encrypted` alongside the expiry in the read
+   and rotate statements.
+2. Pass its presence to the expiry helper; hide the timestamp when it is absent.
+3. Cover the inconsistent-row read and rotate cases.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/GitProjectService.js` | MODIFY | Select the previous ciphertext and require it in the helper. |
+| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2/NFR1 inconsistent-row coverage; consistent rows include ciphertext. |
+| `planning/fg-90-expiry-requires-ciphertext/*` | CREATE | This suite. |
+
+Lane size: **2 code files**; planning docs are exempt.
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `gitWebhooks.test.js` | future expiry without ciphertext is null; with ciphertext is returned | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
+| FR2 | Backend unit | same | rotate mapping applies the same guard | same |
+| NFR1 | Backend unit | same | ciphertext/secret absent from responses; consistent rows unchanged | same |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of consistent and inconsistent read/rotate rows. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-03 | Pending | Pending | Pending |

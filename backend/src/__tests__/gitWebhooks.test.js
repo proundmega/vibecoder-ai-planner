@@ -132,6 +132,7 @@ describe('fg-63 webhook secret service', () => {
       provider: 'github',
       webhook_secret_encrypted: 'enc:ciphertext',
       webhook_secret_created_at: new Date('2026-11-29T10:00:00Z'),
+      webhook_previous_secret_encrypted: 'enc:previous',
     };
     pool.query.mockResolvedValueOnce({
       rows: [{ ...posted, webhook_previous_secret_expires_at: future }],
@@ -155,14 +156,26 @@ describe('fg-63 webhook secret service', () => {
     });
     const killed = await GitProjectService.getWebhookInfo(1, 'github');
     expect(killed.previousSecretExpiresAt).toBeNull();
+    delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
+
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        ...posted,
+        webhook_previous_secret_encrypted: null,
+        webhook_previous_secret_expires_at: future,
+      }],
+    });
+    const inconsistent = await GitProjectService.getWebhookInfo(1, 'github');
+    expect(inconsistent.previousSecretExpiresAt).toBeNull();
   });
 
   it('FR2: returns the retained previous expiry after rotation', async () => {
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-    pool.query.mockResolvedValue({
+    pool.query.mockResolvedValueOnce({
       rows: [{
         provider: 'forgejo',
         webhook_secret_created_at: new Date(),
+        webhook_previous_secret_encrypted: 'enc:previous',
         webhook_previous_secret_expires_at: expiresAt,
       }],
     });
@@ -171,6 +184,17 @@ describe('fg-63 webhook secret service', () => {
 
     expect(result.previousSecretExpiresAt).toEqual(expiresAt);
     expect(result).not.toHaveProperty('previousSecret');
+
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        provider: 'forgejo',
+        webhook_secret_created_at: new Date(),
+        webhook_previous_secret_encrypted: null,
+        webhook_previous_secret_expires_at: expiresAt,
+      }],
+    });
+    const inconsistent = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+    expect(inconsistent.previousSecretExpiresAt).toBeNull();
   });
 
   it('FR1: keeps each provider secret in its own row', async () => {
