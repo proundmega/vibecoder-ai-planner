@@ -29,7 +29,7 @@ The harness opens a PR and stops. It does not handle a moving base branch, merge
 |---|---|---|
 | Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
 | Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
-| Suite closed | #331 merged; D13–D14 remain deferred in the register below; D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
+| Suite closed | #331 merged; D14 closed by fg-82 (#385); D1–D4, D6–D8 and D13 remain open in the register; D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -51,6 +51,6 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D11 | Per-project required-check configuration (`projects.checks_required`) instead of the process-level `MERGE_REQUIRED_CHECKS` | fg-36c1 | Reliability | fg-36c: `projects.merge_method`, `merge_require_checks`, `merge_checks_required`; env remains the direct-call fallback | done |
 | D12 | Reconcile a confirmed merge whose queue row was not recorded (`merged_pending`) | fg-36c | Operations | `fg-68` confirms an expired `merging` row with the provider: a real merge is recorded (and the ticket finalized when awaiting approval), an unmerged attempt fails, a read error retries | done (#343) |
 | D13 | Command/deploy-preview smoke verification after merge | fg-36d1 | Reliability | fg-36d1 verifies the provider checks attached to the merge commit; running a project smoke command or polling a deploy preview needs agent/sandbox or deploy wiring | open |
-| D14 | Automatic merge-queue worker, retry/backoff and stale-approval supersede (salvaged from #321) | fg-36c2 (#321, superseded by #319) | Reliability | GitHub issue #330: `fg-73` adds the opt-in interval worker, `fg-77` closes the stale-approval supersede (#372) and `fg-82` adds bounded retry/backoff; keep the manual process route | scheduled |
+| D14 | Automatic merge-queue worker, retry/backoff and stale-approval supersede (salvaged from #321) | fg-36c2 (#321, superseded by #319) | Reliability | GitHub issue #330: `fg-73` adds the opt-in interval worker, `fg-77` closes the stale-approval supersede (#372) and `fg-82` adds bounded retry/backoff (#385); keep the manual process route | done (#385) |
 | D15 | Verification sweep throughput (default 20 rows per 300s against a 900s deadline) | fg-36d1 | Reliability | `fg-69` drains up to `MERGE_VERIFY_MAX_BATCHES` full batches per tick (default 5, clamped 1–20) instead of one | done (#349) |
 | D16 | Confirm the revert PR/MR merged and close/complete the incident | fg-36d2 | Operations | `fg-67` reconciles active incidents on the post-merge sweep: a merged revert closes the incident, a closed revert returns it to `open` | done (#338) |

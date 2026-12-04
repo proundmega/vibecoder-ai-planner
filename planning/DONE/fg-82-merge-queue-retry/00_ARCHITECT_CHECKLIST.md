@@ -1,7 +1,7 @@
 ---
 id: "fg-82"
 title: "Bounded Retry and Backoff for the Merge Queue"
-status: in_review
+status: done
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -44,9 +44,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#385) | ☐ |
-| Implementation completed | `ce9eeda3` (this PR) | ☑ |
+| Plan merged | #385, merged `96eaf751` | ☑ |
+| Implementation completed | `ce9eeda3`; review fix `a47dc4d9` | ☑ |
 | Verification results | `03` Results (backend 2807; real PG 296, 1 skipped; migration rollback 5; lint 0 errors) | ☑ |
+| Suite closed | #385, merged `96eaf751`; `fg-73` D1 and `fg-36` D14 closed; this suite’s D1–D3 remain deferred | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
@@ -66,12 +67,12 @@ base clamps) are conservative and configurable.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
-- [ ] Deferred register reflects what was actually left out.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
+- [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
