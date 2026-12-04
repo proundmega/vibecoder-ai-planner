@@ -77,7 +77,7 @@ Every deliberate omission and follow-up lives here exactly once.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Reconcile a merged review whose ticket is not `human_approval` | self | Product | needs an approval/phase policy; record the queue row and warn for now | open |
-| D2 | Reconcile audit/metrics event | self | Observability | fg-83 | scheduled (fg-83) |
+| D2 | Reconcile audit/metrics event | self | Observability | fg-84 | scheduled (fg-84) |
 | D3 | Automatic re-enqueue after a moved head | self | UX | keep the explicit request; the caller enqueues the new head | open |
 | D4 | Webhook-driven queue reconciliation | self | Operations | use the fg-63 merged event for immediacy; this sweep stays the fallback | open |
 

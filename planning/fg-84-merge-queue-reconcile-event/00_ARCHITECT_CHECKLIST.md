@@ -1,5 +1,5 @@
 ---
-id: "fg-83"
+id: "fg-84"
 title: "Merge-Queue Reconciliation Event"
 status: in_progress
 priority: "P2"
@@ -14,7 +14,7 @@ branch: "feat/fg-83-reconcile-event"
 depends_on: ["fg-68"]
 ---
 
-# 00 — Merge-Queue Reconciliation Event (fg-83)
+# 00 — Merge-Queue Reconciliation Event (fg-84)
 
 > Light suite: one backend service plus the harness event contract; no API,
 > DB migration, auth, permission or agent-boundary change.

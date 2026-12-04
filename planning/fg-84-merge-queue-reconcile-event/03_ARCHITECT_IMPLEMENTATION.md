@@ -1,4 +1,4 @@
-# 03 — Implementation (fg-83)
+# 03 — Implementation (fg-84)
 
 ## Plan
 
@@ -17,7 +17,7 @@
 | `backend/src/services/HarnessEventService.js` | MODIFY | Add `merge_queue.reconciled` to the known types. |
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | FR1/FR2/NFR1 coverage and an events fake in the service helper. |
 | `backend/src/__tests__/harnessEventService.test.js` | MODIFY | Assert the new type is known. |
-| `planning/fg-83-merge-queue-reconcile-event/*` | CREATE | This suite. |
+| `planning/fg-84-merge-queue-reconcile-event/*` | CREATE | This suite. |
 
 Lane size: **4 code files**; planning docs are exempt.
 
