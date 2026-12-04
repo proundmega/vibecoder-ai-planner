@@ -55,3 +55,4 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `f738bf9d` | Backend 2815; branch update + git routes 96; lint 0 errors | FR1/FR2/NFR1/NFR2 pass: the service polls twice by default and stops on a state or head change; exhaustion stays retryable; a failed re-read stops polling without failing the update; one attempt never sleeps; attempts clamp 1–10 and seconds 1–10; existing conflict/unsupported/provider-error and route behavior is unchanged. No DB, auth, frontend or agent change. |
+| 2026-12-03 | `bef3f666` | Backend 2817; branch/route 98; lint 0 errors | Review fix: the initial re-read now falls back to `before` with `pollError`; a 20s total poll budget; `polls`/`pollError` are in the OpenAPI schema and generated client; PENDING and the review record are aligned. |
