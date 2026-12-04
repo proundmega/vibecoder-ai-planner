@@ -1,7 +1,7 @@
 ---
 id: "fg-89"
 title: "Webhook Previous-Secret Expiry"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Both"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 399
 branch: "feat/fg-89-previous-expiry"
 depends_on: ["fg-72"]
 ---
@@ -63,8 +63,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `8e83855d` (#399, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2827; frontend 72/691; real-PG rotation 5/5; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

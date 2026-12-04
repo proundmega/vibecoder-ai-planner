@@ -68,7 +68,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-84 | `DONE/fg-84-merge-queue-reconcile-event` | Merged (#390, `3a6a2304`) | One project-scoped `merge_queue.reconciled` event per stale row with the outcome, queue id, provider/PR/head, error code and warning; best-effort emission; closes `fg-68` D2 | fg-68 |
 | fg-85 | `DONE/fg-85-branch-update-poll` | Merged (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
 | fg-87 | `DONE/fg-87-merge-queue-supersede-event` | Merged (#396, `256894d5`) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
-| fg-89 | `fg-89-webhook-previous-secret-expiry` | In progress | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
+| fg-89 | `fg-89-webhook-previous-secret-expiry` | In review (#399) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
