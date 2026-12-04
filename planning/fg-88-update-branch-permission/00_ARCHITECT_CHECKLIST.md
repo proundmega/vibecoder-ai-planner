@@ -1,7 +1,7 @@
 ---
 id: "fg-88"
 title: "Verify Branch-Update Permission Boundary"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-04"
 updated: "2026-12-04"
-pr: null
+pr: 397
 branch: "feat/fg-88-update-branch-permission"
 depends_on: ["fg-36"]
 ---
@@ -61,7 +61,7 @@ the whole boundary and closes D7 without changing production code.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#397) | ☐ |
 | Implementation completed | `967da3ef` | ☑ |
 | Verification results | `03` Results (backend 2824; git routes 80; lint 0 errors) | ☑ |
 
