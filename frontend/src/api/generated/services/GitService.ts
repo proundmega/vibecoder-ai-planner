@@ -525,7 +525,7 @@ export class GitService {
     }
     /**
      * Update a review branch with its base
-     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable. A provider that cannot update without rewriting history (GitLab) returns `state=unsupported` and the agent updates the branch locally. A successful update whose mergeability is still the old state (GitHub's async computation) is retryable.
+     * Merges the base branch into the ticket's review branch through the provider (no force) and re-reads mergeability. `expectedHeadSha` pins the reviewed commit; a moved head is a 409. A provider conflict is a structured `state=conflict`; `unknown`/`unstable` are retryable. A provider that cannot update without rewriting history (GitLab) returns `state=unsupported` and the agent updates the branch locally. After a successful update the backend re-reads mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` times, waiting `MERGE_UPDATE_POLL_SECONDS` for GitHub's async computation; a still-unchanged state is retryable.
      *
      * @param ticketId
      * @param requestBody
@@ -551,6 +551,14 @@ export class GitService {
             headSha?: string | null;
             message?: string | null;
             error?: string | null;
+            /**
+             * Extra mergeability re-reads performed
+             */
+            polls?: number;
+            /**
+             * Why the last re-read stopped polling
+             */
+            pollError?: string | null;
             before?: Record<string, any>;
             after?: Record<string, any>;
         };

@@ -271,7 +271,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-73** | `DONE/fg-73-merge-queue-worker` | P1 | fg-36 | **Merged (#354, `e7ab5ccc`)** — opt-in interval worker drains up to 5 queued projects per tick through `processNext`; default off. Renumbered from fg-70 after the webhook filter suite took that ID. Stale-approval supersede closed by fg-77 (#372); retry/backoff closed by fg-82 (#385). |
 | **fg-77** | `DONE/fg-77-merge-queue-supersede` | P1 | fg-36, fg-73 | **Merged (#372, `35a8bdd6`)** — a newer **approved** head supersedes a still-queued merge for a different head (`cancelled` / `QUEUE_SUPERSEDED`) in one transaction; an unapproved head or an in-flight merge never cancels the queued row; `superseded` is returned on the merge response. |
 | **fg-82** | `DONE/fg-82-merge-queue-retry` | P1 | fg-36, fg-73 | **Merged (#385, `96eaf751`)** — a retryable merge failure requeues with exponential backoff (`MERGE_QUEUE_MAX_ATTEMPTS`, `MERGE_QUEUE_RETRY_BASE_SECONDS`, `next_attempt_at`) until the cap, then fails terminally; claim/due selection skips a waiting row; migration 076. |
-| **fg-85** | `fg-85-branch-update-poll` | P2 | fg-36 | **In progress** — after a successful review-branch update, re-read mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` (1–10) with `MERGE_UPDATE_POLL_SECONDS` (1–10) so GitHub’s asynchronous result is observed; an exhausted poll stays retryable. |
+| **fg-85** | `fg-85-branch-update-poll` | P2 | fg-36 | **In review (#391)** — after a successful review-branch update, re-read mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` (1–10) with `MERGE_UPDATE_POLL_SECONDS` (1–10) so GitHub’s asynchronous result is observed; an exhausted poll stays retryable. |
 
 ## Other (pa-*)
 

@@ -216,6 +216,41 @@ describe('BranchUpdateService (fg-36b)', () => {
     });
   });
 
+  it('FR2 keeps the update when the first re-read fails', async () => {
+    MergeabilityService.check
+      .mockResolvedValueOnce(merge({ state: 'behind' }))
+      .mockRejectedValueOnce(new ReviewUpdateError('rate limited'));
+    GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+    const result = await service.update(1, 42);
+
+    expect(result).toMatchObject({
+      updated: true,
+      state: 'behind',
+      retryable: true,
+      polls: 0,
+      pollError: 'rate limited',
+    });
+  });
+
+  it('NFR1 caps the total poll budget below the request timeout', async () => {
+    process.env.MERGE_UPDATE_POLL_ATTEMPTS = '10';
+    process.env.MERGE_UPDATE_POLL_SECONDS = '10';
+    try {
+      MergeabilityService.check.mockResolvedValue(merge({ state: 'behind' }));
+      GitProjectService.updateReviewBranch.mockResolvedValue({ updated: true });
+
+      const result = await service.update(1, 42);
+
+      expect(result).toMatchObject({ retryable: true, polls: 2 });
+      expect(service.sleep).toHaveBeenCalledTimes(2);
+      expect(service.sleep).toHaveBeenCalledWith(10000);
+    } finally {
+      delete process.env.MERGE_UPDATE_POLL_ATTEMPTS;
+      delete process.env.MERGE_UPDATE_POLL_SECONDS;
+    }
+  });
+
   it('NFR1 honors a single poll attempt without sleeping', async () => {
     process.env.MERGE_UPDATE_POLL_ATTEMPTS = '1';
     try {

@@ -37,6 +37,7 @@ const MAX_POLL_ATTEMPTS = 10;
 const DEFAULT_POLL_SECONDS = 2;
 const MIN_POLL_SECONDS = 1;
 const MAX_POLL_SECONDS = 10;
+const MAX_POLL_TOTAL_SECONDS = 20;
 
 function pollAttempts() {
   const value = parseInt(process.env.MERGE_UPDATE_POLL_ATTEMPTS, 10);
@@ -118,18 +119,31 @@ class BranchUpdateService {
         throw new ReviewUpdateError(
           'The provider reports branch-update support but returned no result');
       }
-      let after = await MergeabilityService.check(projectId, ticketId, {
-        provider,
-      });
       // GitHub updates the branch asynchronously: the immediate re-read can
-      // still report the old state. Poll a bounded number of times for a
-      // changed state or head before falling back to the retryable result.
+      // still report the old state. A failed re-read must not turn the
+      // successful update into an error; fall back to `before` and report it.
       let polls = 0;
       let pollError = null;
+      let after;
+      try {
+        after = await MergeabilityService.check(projectId, ticketId, {
+          provider,
+        });
+      } catch (error) {
+        pollError = error.message;
+        after = before;
+      }
       const unchanged = () => after.state === before.state
         && sameSha(after.headSha, before.headSha);
-      while (polls < pollAttempts() - 1 && unchanged()) {
-        await this.sleep(pollSeconds() * 1000);
+      const seconds = pollSeconds();
+      // Keep the whole poll budget below the route timeout even when the
+      // attempts/seconds are configured high.
+      const maxPolls = Math.min(
+        pollAttempts() - 1,
+        Math.floor(MAX_POLL_TOTAL_SECONDS / seconds)
+      );
+      while (!pollError && polls < maxPolls && unchanged()) {
+        await this.sleep(seconds * 1000);
         polls += 1;
         try {
           after = await MergeabilityService.check(projectId, ticketId, {

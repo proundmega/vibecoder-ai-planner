@@ -730,6 +730,8 @@ router.get(
  *                     headSha: { type: string, nullable: true }
  *                     message: { type: string, nullable: true }
  *                     error: { type: string, nullable: true }
+ *                     polls: { type: integer, description: Extra mergeability re-reads performed }
+ *                     pollError: { type: string, nullable: true, description: Why the last re-read stopped polling }
  *                     before: { type: object }
  *                     after: { type: object }
  *       400:

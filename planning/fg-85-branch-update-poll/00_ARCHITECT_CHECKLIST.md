@@ -34,13 +34,13 @@ retryable result.
 | FR1 | After a successful update, re-read mergeability up to `MERGE_UPDATE_POLL_ATTEMPTS` times, waiting `MERGE_UPDATE_POLL_SECONDS` between reads, and stop as soon as the state or head changes. | Unit: `behind` → `behind` → `clean` with the default 3 attempts sleeps twice and returns `clean`/`retryable: false`/`polls: 2`; a head change after one poll resolves with `polls: 1`. |
 | FR2 | Exhausting the bounded polls keeps the existing retryable behavior, and a failed re-read stops polling without turning the successful update into an error. | Unit: three unchanged reads return `retryable: true`/`polls: 2`; a rejected poll returns `updated: true`, `retryable: true`, `pollError` and no throw. |
 | NFR1 | The poll is bounded and configurable: 1–10 attempts, 1–10 seconds; one attempt performs no sleep. | Unit: clamp tests for both env vars; `MERGE_UPDATE_POLL_ATTEMPTS=1` performs no polls and never sleeps. |
-| NFR2 | No API shape, DB, auth or agent change; conflict/unsupported/provider-error behavior is unchanged. | The existing `branchUpdateService` and `gitRoutes` suites pass unchanged apart from the new poll fields. |
+| NFR2 | No DB, auth or agent change; the update-branch response only gains additive `polls`/`pollError` fields (OpenAPI/client updated); conflict/unsupported/provider-error behavior is unchanged. | The spec/client are regenerated; the existing `branchUpdateService` and `gitRoutes` suites pass. |
 
 ## Assumptions
 
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
-| A1 | A head change or a state change is a reliable completion signal. | Polling could stop too early or too late. | Unit tests for both signals; an exhausted poll stays retryable. |
+| A1 | A head change or a state change is a reliable completion signal; if a provider omits `headSha`, the state change is the only signal and the poll stays bounded. | Polling could stop too early or too late. | Unit tests for both signals; an exhausted poll stays retryable. |
 | A2 | Two extra reads (4s at defaults) are acceptable for this route. | A slow update path; operators can lower the attempts/seconds. | Clamp tests; defaults documented in `.env.example`. |
 | A3 | A poll failure should not fail an update that already succeeded. | The caller would think the update failed. | Unit test keeps `updated: true` with `pollError`. |
 
@@ -49,7 +49,8 @@ retryable result.
 | Area | Impact | Evidence / owner |
 |---|---|---|
 | Branch update service | Bounded polling after the provider update | `BranchUpdateService.js` |
-| API/DB/auth/agent | none — the response only gains `polls`/`pollError` | readiness gate |
+| API | additive `polls`/`pollError` on the update-branch 200; spec/client regenerated | `api/git.js`, generated client |
+| DB/auth/agent | none | readiness gate |
 | Config | `MERGE_UPDATE_POLL_ATTEMPTS`, `MERGE_UPDATE_POLL_SECONDS` | `.env.example`, Compose |
 | Rollback | revert the service/config change | git revert |
 

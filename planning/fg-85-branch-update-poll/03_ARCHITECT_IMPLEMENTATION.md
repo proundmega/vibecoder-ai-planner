@@ -29,9 +29,9 @@
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | `backend/src/__tests__/branchUpdateService.test.js` | `FR1 polls until the async update changes the state`; `FR1 resolves when the head changes before the state catches up` | `cd backend && npx jest src/__tests__/branchUpdateService.test.js --runInBand` |
-| FR2 | Backend unit | `branchUpdateService.test.js` | `FR2 exhausts the bounded polls and stays retryable`; `FR2 stops polling when a re-read fails` | same |
-| NFR1 | Backend unit | `branchUpdateService.test.js` | `NFR1 honors a single poll attempt without sleeping`; `NFR1 clamps the poll settings` | same |
-| NFR2 | Backend unit | `branchUpdateService.test.js`, `gitRoutes.test.js` | the existing conflict/unsupported/error and route tests still pass | `cd backend && npx jest src/__tests__/branchUpdateService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
+| FR2 | Backend unit | `branchUpdateService.test.js` | `FR2 exhausts the bounded polls and stays retryable`; `FR2 stops polling when a re-read fails`; `FR2 keeps the update when the first re-read fails` | same |
+| NFR1 | Backend unit | `branchUpdateService.test.js` | `NFR1 honors a single poll attempt without sleeping`; `NFR1 clamps the poll settings`; `NFR1 caps the total poll budget below the request timeout` | same |
+| NFR2 | Backend unit | `branchUpdateService.test.js`, `gitRoutes.test.js` | the existing conflict/unsupported/error and route tests still pass; the OpenAPI/client include `polls`/`pollError` | `cd backend && npx jest src/__tests__/branchUpdateService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
 
 ## Verification commands
 
@@ -47,7 +47,8 @@ cd backend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | None. Self-check of the poll loop, bounded waits and the unchanged conflict/unsupported paths. | — | — |
+| 1 | independent reviewer | The initial post-update re-read was outside the try/catch, so a provider failure after a successful update returned 502; `polls`/`pollError` were not in the API contract; PENDING said in progress; the review record was a placeholder. | The first re-read now falls back to `before` with `pollError` and `updated: true`; the OpenAPI schema/client include the two fields; a total poll budget of 20s keeps the default route timeout safe; PENDING says In review (#391); this record is filled. | pending re-review |
 
 ## Results
 
