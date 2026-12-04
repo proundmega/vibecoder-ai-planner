@@ -1,7 +1,7 @@
 ---
 id: "fg-86"
 title: "Cap Integer Env Values at the Safe Integer Bound"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 395
 branch: "feat/fg-86-int-env-cap"
 depends_on: ["fg-83"]
 ---

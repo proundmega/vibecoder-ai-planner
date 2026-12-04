@@ -18,7 +18,7 @@
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Boundary, MAX+1, long value, zero-padded MAX. |
 | `.env.example` | MODIFY | Retention integer comment names the safe bound. |
 | `planning/DONE/fg-83-large-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | Relationship note; D1 points at fg-86. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#395)`. |
 | `planning/fg-86-int-env-cap/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
