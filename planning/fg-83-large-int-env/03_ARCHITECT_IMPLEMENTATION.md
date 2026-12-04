@@ -1,0 +1,45 @@
+# 03 — Implementation (fg-83)
+
+> **Light suite:** use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Strip zeros textually** — replace `String(Number(trimmed))` with a
+   leading-zero strip that never converts through `Number` — verify: unit test.
+2. **Lock the long-value case** — a 30-digit string survives normalization
+   exactly — verify: unit test.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/utils/envValidation.js` | MODIFY | Textual leading-zero normalization for `type: 'int'`. |
+| `backend/src/__tests__/envValidation.test.js` | MODIFY | Long digit string, `'0000'`, whitespace-padded zeros. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `planning/fg-81-strict-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 (max policy) points at fg-83. |
+| `planning/fg-83-large-int-env/*` | CREATE | This suite. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `envValidation.test.js` | 30-digit value preserved; `'0000'` → `'0'`; `' 0008080 '` → `'8080'` | `cd backend && npx jest src/__tests__/envValidation.test.js --runInBand` |
+| NFR1 | Backend unit | `envValidation.test.js` | existing strict/default/normalization tests unchanged | same |
+
+Name tests with the requirement ID (`FR1`) so evidence can be mapped. Run
+`node planning/check-planning.js`, `node planning/check-templates.js` plus the
+matrix commands.
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of zero stripping, single zero and long digits. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-03 | pending | — | — |

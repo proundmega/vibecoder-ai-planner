@@ -140,6 +140,31 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(process.env.PORT).toBe('3001');
     });
 
+    it('FG-83 FR1: preserves long digit strings without Number conversion', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const huge = '123456789012345678901234567890';
+      process.env.AUTH_LOCKOUT_WINDOW_MS = huge;
+
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe(huge);
+    });
+
+    it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '0000';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('0');
+
+      process.env.AUTH_LOCKOUT_WINDOW_MS = ' 0008080 ';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('8080');
+    });
+
     it('should normalize a valid GIT_WEBHOOKS_ENABLED flag and reject a typo', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
