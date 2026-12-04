@@ -71,7 +71,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Decisions needed from the user
 
-*None; preserving the exact digits is strictly safer until `D1` sets a max.*
+*None; the max policy is implemented by `fg-86`: values above `Number.MAX_SAFE_INTEGER` fail startup, while textual digit preservation still applies within the cap.*
 
 ## Relationship to other suites
 

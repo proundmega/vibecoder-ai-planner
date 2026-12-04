@@ -16,8 +16,9 @@
 |---|---|---|
 | `backend/src/utils/envValidation.js` | MODIFY | Textual safe-integer cap for `type: 'int'`. |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Boundary, MAX+1, long value, zero-padded MAX. |
-| `.env.example` | MODIFY | Retention integer comment names the safe bound. |
-| `planning/DONE/fg-83-large-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | Relationship note; D1 points at fg-86. |
+| `.env.example` | MODIFY | Global and retention integer comments name the safe bound. |
+| `README.md` | MODIFY | Global integer validation note under the env table. |
+| `planning/DONE/fg-83-large-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | Relationship note, D1 pointer and a decisions line that reflects fg-86. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#395)`. |
 | `planning/fg-86-int-env-cap/*` | CREATE | This suite. |
 
@@ -38,6 +39,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the boundary, MAX+1 and zero padding. | — | — |
+| 1 | independent reviewer | Non-blocking: the fg-83 decisions line still said the max was pending; the cap was documented only in the retention block; the review record had only round 0. | Updated the fg-83 wording, added the global integer note to `.env.example` and the README, and recorded this round. | pending re-review |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
