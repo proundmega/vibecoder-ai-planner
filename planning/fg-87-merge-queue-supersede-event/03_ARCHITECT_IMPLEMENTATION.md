@@ -35,6 +35,7 @@ Lane size: **5 code files**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of one-event-per-supersede, best-effort failure and no-event paths. | — | — |
+| 1 | independent reviewer | No blocking. NFR1's no-event claim was broader than the tests; fg-77 D1 said scheduled while its evidence said deferred; the trace id is fresh per event; best-effort still awaits the sink. | Added no-event assertions for the plain insert, same-head and rolled-back insert-failure paths; fg-77 D1 is now in review. Fresh trace and awaited emission are unchanged (not required). | passed at `b86bacc9` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,3 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `b9684aa1` | Backend 199 suites / 2825 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.superseded` event per committed supersede with both rows/heads and actor; best-effort emission; event/no-event/failing-sink/known-type paths covered. |
+| 2026-12-03 | `53f369bd` | mergeQueue 56/56; lint 0 errors; planning checks pass | Review follow-up: no-event assertions for the plain insert, same-head and rolled-back insert-failure paths; fg-77 D1 marked in review. |
