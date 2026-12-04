@@ -45,3 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `b91b00ac` | Backend 199 suites / 2805 tests; env validation 27/27; lint 0 errors | Strict digit parsing for every `type: 'int'` variable: trailing text, decimals and signs are rejected, digits are trimmed/normalized, and whitespace-only values fall back to the default. |
 | 2026-12-03 | `133a4901` | Backend 199 suites / 2805 tests; env validation 27/27; lint 0 errors | Branch cleanup: restored the unrelated merge-queue retry files to master; no behavior change to the strict integer env parsing. |
+| 2026-12-03 | `3136ad81` | Merged; final head `5334f19a` (backend 199/2805; env 27/27; lint 0) | Merged as #383; closes fg-79 D2. |

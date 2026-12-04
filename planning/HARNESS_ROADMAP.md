@@ -56,8 +56,9 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-76 | `DONE/fg-76-retention-health-alerts` | Merged (#371) | Retention health alerts: failure-streak threshold (default 3) and two-interval staleness raise one log/alert gauge each, a success resets them and logs recovery; closes `fg-66` D3 | fg-66, fg-74 |
 | fg-78 | `DONE/fg-78-webhook-secret-cleanup` | Merged (#375) | Daily cleanup of expired previous webhook secrets, leaving the current secret and live grace windows untouched; closes `fg-72` D4 | fg-72 |
 | fg-79 | `DONE/fg-79-retention-alert-env` | Merged (#380) | Startup validation of the retention alert threshold (default 3), rejecting non-numeric/negative values while runtime clamping stays 1–100; closes `fg-76` D3 | fg-76 |
-| fg-80 | `fg-80-webhook-delivery-offscreen-badge` | In review (#384) | Off-screen live-tail polls keep rows in place and show a bounded “N new deliveries” badge; applying it fetches the newest page and clears the badge; closes `fg-71` D2 | fg-71 |
-| fg-81 | `fg-81-strict-int-env` | In review (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
+| fg-80 | `DONE/fg-80-webhook-delivery-offscreen-badge` | Merged (#384, `f2551d64`) | Off-screen live-tail polls keep rows in place and show a bounded “N new deliveries” badge; applying it fetches the newest page and clears the badge; closes `fg-71` D2 | fg-71 |
+| fg-81 | `DONE/fg-81-strict-int-env` | Merged (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
+| fg-83 | `fg-83-large-int-env` | In review (#389) | Textual leading-zero normalization preserves long integer env values exactly; closes the `fg-81` max-safe-integer follow-up | fg-81 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 | fg-68 | `DONE/fg-68-merge-queue-reconciliation` | Merged (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
@@ -65,6 +66,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-77 | `DONE/fg-77-merge-queue-supersede` | Merged (#372) | Supersede a still-queued merge only for a newer approved head, in one transaction; never cancel an in-flight merge; return the replaced row | fg-36, fg-73 |
 | fg-82 | `DONE/fg-82-merge-queue-retry` | Merged (#385) | Bounded retry/backoff for retryable merge failures: attempt cap, `next_attempt_at`, due filters; non-retryable stays terminal | fg-36, fg-73 |
 | fg-84 | `fg-84-merge-queue-reconcile-event` | In review (#390) | One project-scoped `merge_queue.reconciled` event per stale row with the outcome, queue id, provider/PR/head, error code and warning; best-effort emission; closes `fg-68` D2 | fg-68 |
+| fg-85 | `fg-85-branch-update-poll` | In review (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

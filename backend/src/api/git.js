@@ -691,9 +691,10 @@ router.get(
  *       the reviewed commit; a moved head is a 409. A provider conflict is a
  *       structured `state=conflict`; `unknown`/`unstable` are retryable. A
  *       provider that cannot update without rewriting history (GitLab) returns
- *       `state=unsupported` and the agent updates the branch locally. A
- *       successful update whose mergeability is still the old state (GitHub's
- *       async computation) is retryable.
+ *       `state=unsupported` and the agent updates the branch locally. After a
+ *       successful update the backend re-reads mergeability up to
+ *       `MERGE_UPDATE_POLL_ATTEMPTS` times, waiting `MERGE_UPDATE_POLL_SECONDS`
+ *       for GitHub's async computation; a still-unchanged state is retryable.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -729,6 +730,8 @@ router.get(
  *                     headSha: { type: string, nullable: true }
  *                     message: { type: string, nullable: true }
  *                     error: { type: string, nullable: true }
+ *                     polls: { type: integer, description: Extra mergeability re-reads performed }
+ *                     pollError: { type: string, nullable: true, description: Why the last re-read stopped polling }
  *                     before: { type: object }
  *                     after: { type: object }
  *       400:
