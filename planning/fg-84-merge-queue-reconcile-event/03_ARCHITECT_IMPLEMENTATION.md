@@ -35,7 +35,7 @@ Lane size: **5 code files**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of one-event-per-row, best-effort failure and the project-scoped payload. | — | — |
-| 1 | independent reviewer | No blocking findings. Non-blocking: an `error` outcome could publish an earlier retry’s `errorCode`; the outer-catch emission path had no test; the Results cited unreachable `e4129915`; the branch retained the fg-83 name; the NFR1 known-type assertion was not named. | False codes are now null for `error`; added a pre-existing-code and throwing-`_reconcileEntry` test; Results cite `e254f42d`; NFR1 is in the test names. The branch keeps `feat/fg-83-reconcile-event` because the PR head cannot be renamed in place; it is the only fg-83 reference. | pending |
+| 1 | independent reviewer | No blocking findings. Non-blocking: an `error` outcome could publish an earlier retry’s `errorCode`; the outer-catch emission path had no test; the Results cited unreachable `e4129915`; the branch retained the fg-83 name; the NFR1 known-type assertion was not named. | False codes are now null for `error`; added a pre-existing-code and throwing-`_reconcileEntry` test; Results cite `e254f42d`; NFR1 is in the test names. The branch keeps `feat/fg-83-reconcile-event` because the PR head cannot be renamed in place; it is the only fg-83 reference. | passed at `4be5d0ea` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
