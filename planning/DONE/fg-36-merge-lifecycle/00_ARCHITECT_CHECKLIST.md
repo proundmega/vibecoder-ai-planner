@@ -44,7 +44,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D4 | Merge queue audit events | fg-41 | Observability | DONE/fg-41-harness-observability | open |
 | D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer creates a real merge commit (first parent reviewed SHA, second parent base head) and pushes it fast-forward; no provider update API needed | done |
 | D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | `fg-85`: re-read mergeability a bounded number of times before returning retryable | done (#391) |
-| D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | fg-36c or later (project members) | open |
+| D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | `fg-88`: verify owner/super-admin allowed, non-owner 403, granted-node path unchanged | scheduled |
 | D8 | Deterministic supervisor-side lockfile regeneration | fg-36b | Agent | fg-36b2b follow-up: the fixer is instructed to run the package manager; the supervisor does not run it itself | open |
 | D9 | Priority merge queue for concurrent pending merges (fg-36c1 serializes with a per-project advisory lock) | fg-36c1 | Reliability | fg-36c: DB-backed `merge_queue`, priority order, stale-lease reclaim and a drain route | done |
 | D10 | Post-merge smoke verification, rollback/revert and owner notification | fg-36c1 | Reliability | fg-36d1 covers provider-check verification, incidents and owner notification; fg-36d2 adds the provider revert PR/MR, ticket reopen and rollback notification | done |
