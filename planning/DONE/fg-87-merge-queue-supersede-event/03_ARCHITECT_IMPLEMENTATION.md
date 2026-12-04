@@ -45,3 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `e4ac3711` | Backend 199 suites / 2825 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.superseded` event per committed supersede with both rows/heads and actor; best-effort emission; event/no-event/failing-sink/known-type paths covered. |
 | 2026-12-03 | `b00fa40e` | mergeQueue 56/56; lint 0 errors; planning checks pass | Review follow-up: no-event assertions for the plain insert, same-head and rolled-back insert-failure paths; fg-77 D1 marked in review. |
+| 2026-12-03 | `256894d5` | Jenkins PR-396; backend 199 suites / 2825 tests; real-PG mergeQueue 16/16; lint 0 errors | Merged as #396 (head `ced561f8`); closes `fg-77` D1. D1 (observability surface) remains deferred. |

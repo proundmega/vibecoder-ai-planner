@@ -71,13 +71,13 @@ caller (`fg-73` D2).
 | Plan merged | #372, merged `35a8bdd6` | ☑ |
 | Implementation completed | `85b47ac4`; review fixes `f9e22e82`, `671f0611`, `3a146e66`; merged `35a8bdd6` | ☑ |
 | Verification results | `03` Results (backend 2796; real PG 294, 1 skipped; frontend 681) | ☑ |
-| Suite closed | #372, merged `35a8bdd6`; `fg-73` D2 closed; D1 is in review (fg-87 #396) | ☑ |
+| Suite closed | #372, merged `35a8bdd6`; `fg-73` D2 closed; D1 done (fg-87 #396, `256894d5`) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Dedicated audit event for a supersede (queue row plus ticket phase history cover it today) | self | Observability | fg-87 | in review (fg-87 #396) |
+| D1 | Dedicated audit event for a supersede (queue row plus ticket phase history cover it today) | self | Observability | fg-87 | done (fg-87 #396, `256894d5`) |
 
 ## Decisions needed from the user
 
