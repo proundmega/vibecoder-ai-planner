@@ -48,4 +48,4 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| pending | pending | pending | pending |
+| 2026-12-04 | `967da3ef` | Backend 2824; git routes 80; lint 0 errors | FR1/NFR1 pass: the owner and a super admin on a non-owned project update a review branch; a non-owner `project_admin` gets 403 and the service is not called; a granted pool node still succeeds and a malformed SHA still returns 400. No production change. |

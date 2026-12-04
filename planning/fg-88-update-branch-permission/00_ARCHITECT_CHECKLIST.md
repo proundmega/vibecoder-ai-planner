@@ -62,8 +62,8 @@ the whole boundary and closes D7 without changing production code.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Implementation completed | `967da3ef` | ☑ |
+| Verification results | `03` Results (backend 2824; git routes 80; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
