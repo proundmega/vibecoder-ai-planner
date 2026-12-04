@@ -1,7 +1,7 @@
 ---
 id: "fg-85"
 title: "Poll the Asynchronous Branch-Update Result"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 391
 branch: "feat/fg-85-branch-update-poll"
 depends_on: ["fg-36"]
 ---
@@ -66,7 +66,7 @@ retryable result.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#391) | ☐ |
 | Implementation completed | `f738bf9d` | ☑ |
 | Verification results | `03` Results (backend 2815; branch/route 96; lint 0 errors) | ☑ |
 
