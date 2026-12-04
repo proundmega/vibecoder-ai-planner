@@ -13,16 +13,16 @@
 | File | Action | Change |
 |---|---|---|
 | `backend/src/services/GitProjectService.js` | MODIFY | Read/rotate responses expose `previousSecretExpiresAt` when active. |
-| `backend/src/api/git.js` | MODIFY | Document the additive read/rotate response field. |
+| `backend/src/api/git.js`, `backend/src/api/openapi-generated.json` | MODIFY | Document the additive read/rotate response field; regenerate the spec. |
 | `frontend/src/api/git.ts` | MODIFY | `GitWebhookInfo.previousSecretExpiresAt` normalization. |
 | `frontend/src/components/WebhookSettingsCard.vue` | MODIFY | “Previous secret expires” row. |
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2/NFR1 unit coverage. |
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG read/rotate expiry assertions. |
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | FR3 card coverage. |
 | `frontend/src/__tests__/git.test.js` | MODIFY | Snake_case expiry normalization. |
-| `planning/fg-89-webhook-previous-secret-expiry/*` | CREATE | This suite. |
+| `planning/fg-89-webhook-previous-secret-expiry/*` | CREATE | Full suite: `00`–`03`. |
 
-Lane size: **8 code files**; planning docs are exempt.
+Lane size: **9 code files / 150 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -38,6 +38,7 @@ Lane size: **8 code files**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of future/past expiry, grace 0, secret non-disclosure and card presence. | — | — |
+| 1 | independent reviewer | B1: the read advertised a future expiry even after grace `0` revoked the previous secret. B2: a cross-layer/API change used the light template. | B1: the helper now requires grace `> 0`, with unit and real-PG kill-switch assertions. B2: converted to the full `00`–`03` suite, with `01` requirements/change impact and `02` design/failure/security. Also added absent-row/camelCase tests, regenerated the spec and tightened real-PG equality. | pending |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 

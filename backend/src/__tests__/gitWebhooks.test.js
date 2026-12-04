@@ -148,6 +148,13 @@ describe('fg-63 webhook secret service', () => {
     });
     const expired = await GitProjectService.getWebhookInfo(1, 'github');
     expect(expired.previousSecretExpiresAt).toBeNull();
+
+    process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    pool.query.mockResolvedValueOnce({
+      rows: [{ ...posted, webhook_previous_secret_expires_at: future }],
+    });
+    const killed = await GitProjectService.getWebhookInfo(1, 'github');
+    expect(killed.previousSecretExpiresAt).toBeNull();
   });
 
   it('FR2: returns the retained previous expiry after rotation', async () => {

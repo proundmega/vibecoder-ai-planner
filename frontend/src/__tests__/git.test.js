@@ -211,6 +211,19 @@ describe('git API', () => {
   })
 
 
+  it('normalizes a camelCase previous-secret expiry', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      provider: 'github',
+      configured: true,
+      webhookUrl: null,
+      previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
+    })
+
+    expect((await git.getWebhookInfo('42', 'github')).previousSecretExpiresAt)
+      .toBe('2026-12-03T12:00:00.000Z')
+  })
+
   it('rotates the webhook secret and returns it once', async () => {
     const { post } = await import('../api/client')
     post.mockResolvedValue({

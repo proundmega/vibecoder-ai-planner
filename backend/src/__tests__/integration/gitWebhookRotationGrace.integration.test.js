@@ -104,11 +104,11 @@ describe('git webhook rotation grace (real DB)', () => {
       .toBeGreaterThan(Date.now());
     expect(rotated).not.toHaveProperty('previousSecret');
     expect(new Date(rotated.previousSecretExpiresAt).getTime())
-      .toBeGreaterThan(Date.now());
+      .toBe(new Date(row.webhook_previous_secret_expires_at).getTime());
     const info = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
     expect(info).not.toHaveProperty('previousSecret');
     expect(new Date(info.previousSecretExpiresAt).getTime())
-      .toBeGreaterThan(Date.now());
+      .toBe(new Date(row.webhook_previous_secret_expires_at).getTime());
 
     const body = bodyFor(1);
     const result = await GitWebhookService.receive(
@@ -196,6 +196,9 @@ describe('git webhook rotation grace (real DB)', () => {
     const row = await secretRow(ctx.repoId);
     expect(row.webhook_previous_secret_encrypted).toBeNull();
     expect(row.webhook_previous_secret_expires_at).toBeNull();
+    expect(rotated.previousSecretExpiresAt).toBeNull();
+    expect((await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo'))
+      .previousSecretExpiresAt).toBeNull();
 
     const body = bodyFor(6);
     await expect(

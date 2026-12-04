@@ -346,7 +346,13 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(wrapper.find('[data-testid="webhook-deliveries-more"]').exists()).toBe(false)
   })
 
-  it('FR3: shows the previous-secret expiry when present', async () => {
+  it('FR3: shows the previous-secret expiry only when present', async () => {
+    api.getWebhookInfo.mockResolvedValue(configured())
+    const without = mountCard()
+    await flushPromises()
+    expect(without.find('[data-testid="webhook-previous-expiry"]').exists()).toBe(false)
+    without.unmount()
+
     api.getWebhookInfo.mockResolvedValue({
       ...configured(),
       previousSecretExpiresAt: '2026-12-03T12:00:00Z',

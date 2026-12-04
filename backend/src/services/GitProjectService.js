@@ -16,7 +16,9 @@ const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 function activePreviousSecretExpiry(value, now = Date.now()) {
-  if (!value) return null;
+  // Setting the grace to 0 is an immediate receiver kill switch even if an old
+  // ciphertext and future timestamp are still stored.
+  if (!value || webhookSecretGraceSeconds() <= 0) return null;
   const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isFinite(at) && at > now ? value : null;
 }
@@ -296,7 +298,8 @@ class GitProjectService {
 
   /**
    * fg-63: report whether a provider row has a webhook secret. The secret is
-   * never returned; only the configured flag, URL and creation time.
+   * never returned; only the configured flag, URL, creation time and active
+   * previous-secret expiry.
    */
   async getWebhookInfo(projectId, provider, { baseUrl = null } = {}) {
     const providerId = this._webhookProvider(provider);
