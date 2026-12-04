@@ -1,7 +1,7 @@
 ---
 id: "fg-83"
 title: "Preserve Large Integer Env Values"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 389
 branch: "feat/fg-83-large-int-env"
 depends_on: ["fg-81"]
 ---

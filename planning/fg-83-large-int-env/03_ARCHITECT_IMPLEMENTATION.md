@@ -15,7 +15,7 @@
 |---|---|---|
 | `backend/src/utils/envValidation.js` | MODIFY | Textual leading-zero normalization for `type: 'int'`. |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Long digit string, `'0000'`, whitespace-padded zeros. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#389)`. |
 | `planning/fg-81-strict-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 (max policy) points at fg-83. |
 | `planning/fg-83-large-int-env/*` | CREATE | This suite. |
 
