@@ -16,7 +16,7 @@
 | File | Action | Change |
 |---|---|---|
 | `backend/src/__tests__/gitRoutes.test.js` | MODIFY | `FR1 lets a super admin update a review branch they do not own`. |
-| `planning/fg-88-update-branch-permission/*` | CREATE | This suite. |
+| `planning/DONE/fg-88-update-branch-permission/*` | CREATE | This suite. |
 | `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D7 points at fg-88. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite. |
 
@@ -50,3 +50,4 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-04 | `967da3ef` | Backend 2824; git routes 80; lint 0 errors | FR1/NFR1 pass: the owner and a super admin on a non-owned project update a review branch; a non-owner `project_admin` gets 403 and the service is not called; a granted pool node still succeeds and a malformed SHA still returns 400. No production change. |
+| 2026-12-04 | merged `642e075a` | Jenkins PR-397 #4 SUCCESS (final head `aa4d42ef`); backend 2824; git routes 80 | Merged as #397; closes `fg-36` D7. fg-88 D1 (hide/disable the update-branch UI for non-owners if visible) remains deferred. |
