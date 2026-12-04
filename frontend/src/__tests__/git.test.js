@@ -193,13 +193,20 @@ describe('git API', () => {
 
   it('normalizes a snake_case webhook row and a null receiver URL', async () => {
     const { get } = await import('../api/client')
-    get.mockResolvedValue({ provider: 'github', configured: false, webhook_url: null, created_at: null })
+    get.mockResolvedValue({
+      provider: 'github',
+      configured: false,
+      webhook_url: null,
+      created_at: null,
+      previous_secret_expires_at: '2026-12-03T12:00:00.000Z',
+    })
 
     expect(await git.getWebhookInfo('42', 'github')).toEqual({
       provider: 'github',
       configured: false,
       webhookUrl: null,
       createdAt: null,
+      previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
     })
   })
 

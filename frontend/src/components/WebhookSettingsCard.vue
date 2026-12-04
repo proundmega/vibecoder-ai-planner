@@ -42,6 +42,15 @@
         <span class="webhook-value" data-testid="webhook-created">{{ createdAtLabel }}</span>
       </div>
 
+      <div
+        v-if="info.previousSecretExpiresAt"
+        class="webhook-row"
+        data-testid="webhook-previous-expiry"
+      >
+        <span class="webhook-label">Previous secret expires</span>
+        <span class="webhook-value">{{ formatDate(info.previousSecretExpiresAt) }}</span>
+      </div>
+
       <div class="webhook-actions">
         <button
           type="button"

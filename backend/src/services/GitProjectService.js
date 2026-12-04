@@ -15,6 +15,12 @@ const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 
 const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+function activePreviousSecretExpiry(value, now = Date.now()) {
+  if (!value) return null;
+  const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(at) && at > now ? value : null;
+}
+
 /**
  * Provider-neutral repository connection and publish service.
  *
@@ -268,7 +274,8 @@ class GitProjectService {
               webhook_secret_created_at = NOW(),
               updated_at = NOW()
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
-        RETURNING provider, webhook_secret_created_at`,
+        RETURNING provider, webhook_secret_created_at,
+                  webhook_previous_secret_expires_at`,
       [projectId, providerId, encrypt(secret), graceSeconds, expiresAt]
     );
     const row = result.rows[0];
@@ -281,6 +288,9 @@ class GitProjectService {
       secret,
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at,
+      previousSecretExpiresAt: activePreviousSecretExpiry(
+        row.webhook_previous_secret_expires_at
+      ),
     };
   }
 
@@ -291,7 +301,8 @@ class GitProjectService {
   async getWebhookInfo(projectId, provider, { baseUrl = null } = {}) {
     const providerId = this._webhookProvider(provider);
     const result = await pool.query(
-      `SELECT provider, webhook_secret_encrypted, webhook_secret_created_at
+      `SELECT provider, webhook_secret_encrypted, webhook_secret_created_at,
+              webhook_previous_secret_expires_at
          FROM project_repos
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
         ORDER BY created_at DESC
@@ -308,6 +319,9 @@ class GitProjectService {
       configured: Boolean(row.webhook_secret_encrypted),
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at || null,
+      previousSecretExpiresAt: activePreviousSecretExpiry(
+        row.webhook_previous_secret_expires_at
+      ),
     };
   }
 

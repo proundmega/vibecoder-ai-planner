@@ -295,7 +295,7 @@ router.delete(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Configured flag, receiver URL and creation time (never the secret)
+ *         description: Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)
  */
 router.get(
   '/:projectId/repo/:provider/webhook',
@@ -321,7 +321,7 @@ router.get(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: New secret and receiver URL (the secret is returned once)
+ *         description: New secret, receiver URL and active previous-secret expiry (the secret is returned once)
  */
 router.post(
   '/:projectId/repo/:provider/webhook/secret',
