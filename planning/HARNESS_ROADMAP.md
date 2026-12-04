@@ -65,6 +65,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-73 | `DONE/fg-73-merge-queue-worker` | Merged (#354) | Opt-in merge-queue worker: drain up to 5 queued projects per tick through the normal gate; off by default; renumbered from fg-70; D1 closed by fg-82 (#385) | fg-36 |
 | fg-77 | `DONE/fg-77-merge-queue-supersede` | Merged (#372) | Supersede a still-queued merge only for a newer approved head, in one transaction; never cancel an in-flight merge; return the replaced row | fg-36, fg-73 |
 | fg-82 | `DONE/fg-82-merge-queue-retry` | Merged (#385) | Bounded retry/backoff for retryable merge failures: attempt cap, `next_attempt_at`, due filters; non-retryable stays terminal | fg-36, fg-73 |
+| fg-85 | `fg-85-branch-update-poll` | In review (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

@@ -32,6 +32,24 @@ const {
 
 const UPDATABLE = new Set(['behind', 'conflict', 'unstable']);
 const RETRYABLE = new Set(['unknown', 'unstable']);
+const DEFAULT_POLL_ATTEMPTS = 3;
+const MAX_POLL_ATTEMPTS = 10;
+const DEFAULT_POLL_SECONDS = 2;
+const MIN_POLL_SECONDS = 1;
+const MAX_POLL_SECONDS = 10;
+const MAX_POLL_TOTAL_SECONDS = 20;
+
+function pollAttempts() {
+  const value = parseInt(process.env.MERGE_UPDATE_POLL_ATTEMPTS, 10);
+  if (!Number.isFinite(value)) return DEFAULT_POLL_ATTEMPTS;
+  return Math.max(1, Math.min(MAX_POLL_ATTEMPTS, value));
+}
+
+function pollSeconds() {
+  const value = parseInt(process.env.MERGE_UPDATE_POLL_SECONDS, 10);
+  if (!Number.isFinite(value)) return DEFAULT_POLL_SECONDS;
+  return Math.max(MIN_POLL_SECONDS, Math.min(MAX_POLL_SECONDS, value));
+}
 
 function canUpdate(providerId) {
   if (!providerId) return true;
@@ -48,6 +66,11 @@ function sameSha(left, right) {
 }
 
 class BranchUpdateService {
+  constructor(options = {}) {
+    this.sleep = options.sleep
+      || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  }
+
   async update(projectId, ticketId, {
     expectedHeadSha = null,
     provider = null,
@@ -96,19 +119,51 @@ class BranchUpdateService {
         throw new ReviewUpdateError(
           'The provider reports branch-update support but returned no result');
       }
-      const after = await MergeabilityService.check(projectId, ticketId, {
-        provider,
-      });
       // GitHub updates the branch asynchronously: the immediate re-read can
-      // still report the old state. Treat an unchanged state as retryable.
-      const unchanged = after.state === before.state;
+      // still report the old state. A failed re-read must not turn the
+      // successful update into an error; fall back to `before` and report it.
+      let polls = 0;
+      let pollError = null;
+      let after;
+      try {
+        after = await MergeabilityService.check(projectId, ticketId, {
+          provider,
+        });
+      } catch (error) {
+        pollError = error.message;
+        after = before;
+      }
+      const unchanged = () => after.state === before.state
+        && sameSha(after.headSha, before.headSha);
+      const seconds = pollSeconds();
+      // Keep the whole poll budget below the route timeout even when the
+      // attempts/seconds are configured high.
+      const maxPolls = Math.min(
+        pollAttempts() - 1,
+        Math.floor(MAX_POLL_TOTAL_SECONDS / seconds)
+      );
+      while (!pollError && polls < maxPolls && unchanged()) {
+        await this.sleep(seconds * 1000);
+        polls += 1;
+        try {
+          after = await MergeabilityService.check(projectId, ticketId, {
+            provider,
+          });
+        } catch (error) {
+          pollError = error.message;
+          break;
+        }
+      }
+      const stillUnchanged = unchanged();
       return {
         updated: true,
         state: after.state,
         previousState: before.state,
-        retryable: RETRYABLE.has(after.state) || unchanged,
+        retryable: RETRYABLE.has(after.state) || stillUnchanged,
         headSha: after.headSha,
         message: result.message || null,
+        polls,
+        pollError,
         before,
         after,
       };
@@ -134,3 +189,5 @@ class BranchUpdateService {
 const service = new BranchUpdateService();
 module.exports = service;
 module.exports.BranchUpdateService = BranchUpdateService;
+module.exports.pollAttempts = pollAttempts;
+module.exports.pollSeconds = pollSeconds;
