@@ -41,4 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | Pending | Pending | Pending |
+| 2026-12-03 | `e4129915` | Backend 199 suites / 2813 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.reconciled` event per reconciled row; best-effort emission; merged/failed/error, no-row, failing-sink and known-type paths covered. |

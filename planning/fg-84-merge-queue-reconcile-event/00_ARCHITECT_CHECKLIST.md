@@ -1,7 +1,7 @@
 ---
 id: "fg-84"
 title: "Merge-Queue Reconciliation Event"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-03"
 updated: "2026-12-03"
-pr: null
+pr: 390
 branch: "feat/fg-83-reconcile-event"
 depends_on: ["fg-68"]
 ---
@@ -63,8 +63,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `e4129915` (#390, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2813; real-PG mergeQueue 16/16; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
