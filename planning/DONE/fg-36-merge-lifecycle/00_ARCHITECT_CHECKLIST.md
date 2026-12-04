@@ -29,7 +29,7 @@ The harness opens a PR and stops. It does not handle a moving base branch, merge
 |---|---|---|
 | Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
 | Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
-| Suite closed | #331 merged; D13 remains deferred in the register below; D14 closed by fg-82 (#385); D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
+| Suite closed | #331 merged; D14 closed by fg-82 (#385); D1–D4, D6–D8 and D13 remain open in the register; D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
 
 ## Deferred register (canonical)
 
