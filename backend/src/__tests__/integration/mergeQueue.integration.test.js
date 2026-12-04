@@ -508,6 +508,24 @@ describe('MergeQueueService integration (fg-36c)', () => {
       merge_commit_sha: OTHER,
     });
     expect(rows[0].merged_at).not.toBeNull();
+
+    const events = await global.db.query(
+      `SELECT type, project_id, run_id, payload FROM harness_events
+        WHERE type = 'merge_queue.reconciled'
+          AND project_id = $1
+          AND payload->>'mergeQueueId' = $2`,
+      [fixture.projectId, result.entries[0].entry.id]
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      type: 'merge_queue.reconciled',
+      project_id: fixture.projectId,
+      run_id: null,
+      payload: expect.objectContaining({
+        outcome: 'merged',
+        mergeQueueId: result.entries[0].entry.id,
+      }),
+    });
   });
 
   it('does not reconcile the same expired row twice concurrently', async () => {
