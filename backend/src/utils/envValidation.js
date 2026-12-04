@@ -77,7 +77,9 @@ function validateEnv() {
           expected: 'a positive integer',
         });
       } else {
-        process.env[key] = String(Number(trimmed));
+        // fg-83: strip leading zeros textually so a long value keeps its
+        // digits instead of becoming `1e+21`/`Infinity` through Number().
+        process.env[key] = trimmed.replace(/^0+(?=\d)/, '');
       }
     }
   }
