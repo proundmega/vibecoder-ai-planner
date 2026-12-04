@@ -1,7 +1,7 @@
 ---
 id: "fg-80"
 title: "Webhook Delivery Off-Screen Badge"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -63,8 +63,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `c323bbea`, liveness fix `afb76fb4`, apply fix `0bab6b73` (#384, pending merge) | ☑ |
+| Plan merged | #384, merged `f2551d64` | ☑ |
+| Implementation completed | `c323bbea`, `afb76fb4`, `0bab6b73`; merged head `69f697ba` | ☑ |
 | Verification results | `03` → Results (frontend 72/690; card 43; typecheck/build/lint clean) | ☑ |
 
 ## Deferred register (canonical)
@@ -80,10 +80,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
