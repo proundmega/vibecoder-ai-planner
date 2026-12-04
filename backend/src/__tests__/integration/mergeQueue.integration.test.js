@@ -323,6 +323,71 @@ describe('MergeQueueService integration (fg-36c)', () => {
     expect(rows[0]).toMatchObject({ head_sha: HEAD, status: 'queued' });
   });
 
+  it('FR1 retries a retryable failure until the cap', async () => {
+    const { service, mergeability } = serviceWith({
+      reviews: [
+        review({ headSha: HEAD, state: 'unknown' }),
+        review({ headSha: HEAD, state: 'unknown' }),
+        review({ headSha: HEAD, state: 'unknown' }),
+        review({ headSha: HEAD, state: 'unknown' }),
+      ],
+    });
+    await service.enqueue(fixture.projectId, fixture.ticketId);
+
+    const first = await service.processNext(fixture.projectId);
+    expect(first).toMatchObject({
+      retryScheduled: true,
+      retryDelaySeconds: 60,
+    });
+    let rows = await entryRows(fixture.ticketId);
+    expect(rows[0]).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      error_code: 'MERGE_BLOCKED',
+      retryable: true,
+    });
+    expect(rows[0].next_attempt_at).toBeTruthy();
+    const future = await global.db.query(
+      `SELECT next_attempt_at > NOW() AS future
+         FROM merge_queue WHERE ticket_id = $1`,
+      [fixture.ticketId]
+    );
+    expect(future.rows[0].future).toBe(true);
+
+    await expect(service.claimNext(fixture.projectId)).resolves.toMatchObject({
+      row: null,
+      reason: 'empty',
+    });
+    await expect(service.dueProjects()).resolves.toEqual([]);
+
+    const makeDue = () => global.db.query(
+      `UPDATE merge_queue SET next_attempt_at = NOW() - INTERVAL '1 second'
+        WHERE ticket_id = $1`,
+      [fixture.ticketId]
+    );
+
+    await makeDue();
+    await expect(service.dueProjects())
+      .resolves.toEqual([Number(fixture.projectId)]);
+    const second = await service.processNext(fixture.projectId);
+    expect(second.retryScheduled).toBe(true);
+    rows = await entryRows(fixture.ticketId);
+    expect(rows[0]).toMatchObject({ status: 'queued', attempts: 2 });
+
+    await makeDue();
+    const third = await service.processNext(fixture.projectId);
+    expect(third.retryScheduled).toBeUndefined();
+    expect(third.entry.status).toBe('failed');
+    rows = await entryRows(fixture.ticketId);
+    expect(rows[0]).toMatchObject({
+      status: 'failed',
+      attempts: 3,
+      retryable: true,
+    });
+    // Every attempt re-runs the normal mergeability gate.
+    expect(mergeability.check).toHaveBeenCalledTimes(4);
+  });
+
   it('FR2 never supersedes a merge already in progress', async () => {
     const { service } = serviceWith({
       reviews: [review({ headSha: HEAD }), review({ headSha: OTHER })],

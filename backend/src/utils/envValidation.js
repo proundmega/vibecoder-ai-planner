@@ -63,15 +63,21 @@ function validateEnv() {
     }
 
     if (config.type === 'int') {
-      const num = parseInt(value, 10);
-      if (isNaN(num) || num < 0) {
+      // fg-81: only plain digits. parseInt would accept `3abc` as 3 and
+      // truncate `3.5`, hiding a typo until the value is used.
+      const trimmed = String(value).trim();
+      if (trimmed === '') {
+        process.env[key] = config.default;
+        continue;
+      }
+      if (!/^\d+$/.test(trimmed)) {
         invalid.push({
           key,
           value,
           expected: 'a positive integer',
         });
       } else {
-        process.env[key] = String(num);
+        process.env[key] = String(Number(trimmed));
       }
     }
   }
