@@ -39,3 +39,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `5576ee4e` | Backend 199 suites / 2829 tests (gitWebhooks 35); real-PG rotation 5/5; lint 0 errors | Read/rotate require the stored previous ciphertext as well as an active expiry; inconsistent rows return null; the ciphertext stays server-side. |
+| 2026-12-03 | `05c89025` | gitWebhooks 35/35; planning checks pass | Review follow-up: rotate responses assert the ciphertext/secret are absent; D1 records the decryptability trade-off; A2 wording and the real-PG SQL-column evidence are corrected. |
