@@ -70,6 +70,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-85 | `DONE/fg-85-branch-update-poll` | Merged (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
 | fg-87 | `DONE/fg-87-merge-queue-supersede-event` | Merged (#396, `256894d5`) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
 | fg-88 | `fg-88-update-branch-permission` | In review (#397) | Verify owner/super-admin-only human branch updates; non-owner 403 and granted-node path unchanged | fg-36 |
+| fg-89 | `fg-89-webhook-previous-secret-expiry` | In review (#399) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

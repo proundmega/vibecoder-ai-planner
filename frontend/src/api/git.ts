@@ -205,6 +205,7 @@ export interface GitWebhookInfo {
   configured: boolean
   webhookUrl: string | null
   createdAt: string | null
+  previousSecretExpiresAt: string | null
 }
 
 /** Rotation response: the webhook state plus the secret that is shown once. */
@@ -219,6 +220,8 @@ interface RawWebhookInfo {
   webhook_url?: string | null
   createdAt?: string | null
   created_at?: string | null
+  previousSecretExpiresAt?: string | null
+  previous_secret_expires_at?: string | null
   secret?: string
 }
 
@@ -229,6 +232,9 @@ function normalizeWebhookInfo(raw: RawWebhookInfo | null): GitWebhookInfo | null
     configured: raw.configured === true,
     webhookUrl: raw.webhookUrl ?? raw.webhook_url ?? null,
     createdAt: raw.createdAt ?? raw.created_at ?? null,
+    previousSecretExpiresAt: raw.previousSecretExpiresAt
+      ?? raw.previous_secret_expires_at
+      ?? null,
   }
 }
 
