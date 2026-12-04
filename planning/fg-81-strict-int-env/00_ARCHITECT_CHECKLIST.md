@@ -68,7 +68,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Per-key min/max validation in `envValidation` instead of the service-level clamps | self | Reliability | follow-up | open |
-| D2 | Reject integers above `Number.MAX_SAFE_INTEGER` | self | Reliability | follow-up | open |
+| D2 | Reject integers above `Number.MAX_SAFE_INTEGER` | self | Reliability | fg-83 | in review (fg-83 #389) |
 
 ## Decisions needed from the user
 
