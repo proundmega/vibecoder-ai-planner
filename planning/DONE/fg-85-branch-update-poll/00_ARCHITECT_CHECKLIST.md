@@ -1,7 +1,7 @@
 ---
 id: "fg-85"
 title: "Poll the Asynchronous Branch-Update Result"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -67,9 +67,10 @@ retryable result.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#391) | ☐ |
+| Plan merged | #391, merged `6f5cb4ad` | ☑ |
 | Implementation completed | `f738bf9d`; review fix `bef3f666` | ☑ |
 | Verification results | `03` Results (backend 2817; branch/route 98; lint 0 errors) | ☑ |
+| Suite closed | #391, merged `6f5cb4ad`; `fg-36` D6 closed; D1–D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -85,10 +86,10 @@ disables the extra polls.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
