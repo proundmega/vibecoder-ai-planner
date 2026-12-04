@@ -16,16 +16,17 @@
 | `backend/src/services/MergeQueueService.js` | MODIFY | Inject the event service; emit one event per reconciliation outcome. |
 | `backend/src/services/HarnessEventService.js` | MODIFY | Add `merge_queue.reconciled` to the known types. |
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | FR1/FR2/NFR1 coverage and an events fake in the service helper. |
+| `backend/src/__tests__/integration/mergeQueue.integration.test.js` | MODIFY | Real-PG assertion that one project-scoped event is appended. |
 | `backend/src/__tests__/harnessEventService.test.js` | MODIFY | Assert the new type is known. |
 | `planning/fg-84-merge-queue-reconcile-event/*` | CREATE | This suite. |
 
-Lane size: **4 code files**; planning docs are exempt.
+Lane size: **5 code files**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `mergeQueueService.test.js` | merged/failed/error rows each emit one event; no stale row emits none | `cd backend && npx jest src/__tests__/mergeQueueService.test.js --runInBand` |
+| FR1 | Backend unit + real PG | `mergeQueueService.test.js`, `integration/mergeQueue.integration.test.js` | merged/failed/error each emit one event; no stale row emits none; real PG appends one project-scoped merged event | unit command; `npx jest --config jest.integration.config.js src/__tests__/integration/mergeQueue.integration.test.js --runInBand` |
 | FR2 | Backend unit | same | a rejecting event service does not change the summary or throw | same |
 | NFR1 | Backend unit | same + `harnessEventService.test.js` | known type; project scope/no run; payload has no raw error text | both files |
 
@@ -42,3 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `e4129915` | Backend 199 suites / 2813 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.reconciled` event per reconciled row; best-effort emission; merged/failed/error, no-row, failing-sink and known-type paths covered. |
+| 2026-12-03 | `7deae611` | Real-PG mergeQueue 16/16 (disposable DB) | Added an integration assertion that the merged reconciliation appends one `merge_queue.reconciled` row with project scope, no run and the merged outcome. |
