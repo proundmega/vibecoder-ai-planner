@@ -1,7 +1,7 @@
 ---
 id: "fg-81"
 title: "Strict Integer Env Parsing"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -59,8 +59,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `b91b00ac` (this PR) | ☑ |
+| Plan merged | #383 (plan and implementation together), merged `3136ad81` | ☑ |
+| Implementation completed | `3136ad81` (feature `b91b00ac`; cleanup `133a4901`) | ☑ |
 | Verification results | `03` → Results (backend 199/2805; env validation 27; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
