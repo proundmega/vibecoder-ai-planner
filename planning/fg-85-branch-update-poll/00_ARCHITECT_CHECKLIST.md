@@ -67,8 +67,8 @@ retryable result.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Implementation completed | `f738bf9d` | ☑ |
+| Verification results | `03` Results (backend 2815; branch/route 96; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
