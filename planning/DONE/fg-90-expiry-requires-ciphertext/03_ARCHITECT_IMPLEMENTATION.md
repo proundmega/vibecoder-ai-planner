@@ -15,7 +15,7 @@
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2/NFR1 inconsistent-row coverage; consistent rows include ciphertext. |
 | `planning/fg-90-expiry-requires-ciphertext/*` | CREATE | This suite. |
 
-Lane size: **2 code files / 42 changed lines**; planning docs are exempt.
+Lane size: **2 code files / 44 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -40,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `5576ee4e` | Backend 199 suites / 2829 tests (gitWebhooks 35); real-PG rotation 5/5; lint 0 errors | Read/rotate require the stored previous ciphertext as well as an active expiry; inconsistent rows return null; the ciphertext stays server-side. |
 | 2026-12-03 | `05c89025` | gitWebhooks 35/35; planning checks pass | Review follow-up: rotate responses assert the ciphertext/secret are absent; D1 records the decryptability trade-off; A2 wording and the real-PG SQL-column evidence are corrected. |
+| 2026-12-04 | `bf1eeaf5` | Jenkins PR-401; backend 199/2829; real-PG rotation 5/5; lint 0 errors | Merged as #401 (head `4f659eb2`). The existing real-PG rotation suite is the indirect evidence that the new `SELECT`/`RETURNING` columns stay intact; the unit mocks cannot detect a dropped column. D1 (decryptability) remains open. |

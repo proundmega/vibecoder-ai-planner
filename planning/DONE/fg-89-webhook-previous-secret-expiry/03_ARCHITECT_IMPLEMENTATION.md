@@ -42,10 +42,15 @@ Lane size: **9 code files / 150 changed lines**; planning docs are exempt.
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
+The pre-#399 rows above record the branch heads; the merged row reports the
+squash commit. `21a031fe` is 2829 backend tests because the squash includes
+#395's two tests (corrected 2026-12-04; the original 2827 came from the
+pre-#395 branch head).
+
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `8e83855d` | Backend 199 suites / 2827 tests (gitWebhooks 35); frontend 72 files / 691 tests; real-PG rotation 5/5; lint 0 errors | Read/rotate expose only an active previous-secret expiry; expired/missing values are null; the card shows the UTC expiry; secret non-disclosure and snake_case normalization covered. |
 | 2026-12-03 | `0d63b1c0` | Backend 199 suites / 2827 tests; frontend 72 files / 692 tests; real-PG rotation 5/5; lint 0 errors | Review fix: grace `0` hides the expiry; suite converted to full `00`–`03`; absent-row/camelCase tests, regenerated spec, JSDoc and real-PG equality assertions. |
-| 2026-12-03 | `21a031fe` | Jenkins PR-399; backend 199/2827; frontend 72/692; real-PG rotation 5/5; lint 0 errors | Merged as #399 (head `1b6761c3`); closes `fg-72` D3. D1 (countdown) and D2 (typed OpenAPI schema) remain deferred. |
+| 2026-12-03 | `21a031fe` | Jenkins PR-399; backend 199/2829; frontend 72/692; real-PG rotation 5/5; lint 0 errors | Merged as #399 (head `1b6761c3`); closes `fg-72` D3. D1 (countdown) and D2 (typed OpenAPI schema) remain deferred. |
