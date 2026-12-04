@@ -7,8 +7,8 @@
 1. **Cap the value** — after stripping zeros, compare the digit string with
    `String(Number.MAX_SAFE_INTEGER)` and reject when longer or lexicographically
    greater — verify: unit tests.
-2. **Document it** — name the cap in the `.env.example` retention comment —
-   verify: file review.
+2. **Document it** — name the cap in the global `.env.example` note, the
+   retention comments and the README env table — verify: file review.
 
 ## Per-file changes
 
@@ -39,7 +39,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the boundary, MAX+1 and zero padding. | — | — |
-| 1 | independent reviewer | Non-blocking: the fg-83 decisions line still said the max was pending; the cap was documented only in the retention block; the review record had only round 0. | Updated the fg-83 wording, added the global integer note to `.env.example` and the README, and recorded this round. | pending re-review |
+| 1 | independent reviewer | Non-blocking: the fg-83 decisions line still said the max was pending; the cap was documented only in the retention block; the review record had only round 0. | Updated the fg-83 wording, added the global integer note to `.env.example` and the README, and recorded this round. | approved in `cf9652a3` (Jenkins `PR-395/2` pass) |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -48,3 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `5720210e` | Backend 199 suites / 2824 tests; env validation 30/30; lint 0 errors | Rejects integer env values above `Number.MAX_SAFE_INTEGER` with a textual comparison; the boundary and zero-padded boundary pass, and the existing strict/default normalization is unchanged. |
+| 2026-12-04 | `fb2f50e5` | Merged; feature head `cf9652a3` (backend 199/2824; env 30/30; lint 0) | Merged as #395; closes fg-83 D1. |
