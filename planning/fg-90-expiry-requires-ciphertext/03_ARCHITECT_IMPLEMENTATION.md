@@ -15,7 +15,7 @@
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2/NFR1 inconsistent-row coverage; consistent rows include ciphertext. |
 | `planning/fg-90-expiry-requires-ciphertext/*` | CREATE | This suite. |
 
-Lane size: **2 code files**; planning docs are exempt.
+Lane size: **2 code files / 42 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -37,4 +37,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | Pending | Pending | Pending |
+| 2026-12-03 | `5576ee4e` | Backend 199 suites / 2829 tests (gitWebhooks 35); real-PG rotation 5/5; lint 0 errors | Read/rotate require the stored previous ciphertext as well as an active expiry; inconsistent rows return null; the ciphertext stays server-side. |
