@@ -48,7 +48,7 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the poll loop, bounded waits and the unchanged conflict/unsupported paths. | — | — |
-| 1 | independent reviewer | The initial post-update re-read was outside the try/catch, so a provider failure after a successful update returned 502; `polls`/`pollError` were not in the API contract; PENDING said in progress; the review record was a placeholder. | The first re-read now falls back to `before` with `pollError` and `updated: true`; the OpenAPI schema/client include the two fields; a total poll budget of 20s keeps the default route timeout safe; PENDING says In review (#391); this record is filled. | pending re-review |
+| 1 | independent reviewer | The initial post-update re-read was outside the try/catch, so a provider failure after a successful update returned 502; `polls`/`pollError` were not in the API contract; PENDING said in progress; the review record was a placeholder. | The first re-read now falls back to `before` with `pollError` and `updated: true`; the OpenAPI schema/client include the two fields; a total poll budget of 20s keeps the default route timeout safe; PENDING says In review (#391); this record is filled. | passed at `64af5371` |
 
 ## Results
 

@@ -68,8 +68,8 @@ retryable result.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR (#391) | ☐ |
-| Implementation completed | `f738bf9d` | ☑ |
-| Verification results | `03` Results (backend 2815; branch/route 96; lint 0 errors) | ☑ |
+| Implementation completed | `f738bf9d`; review fix `bef3f666` | ☑ |
+| Verification results | `03` Results (backend 2817; branch/route 98; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
