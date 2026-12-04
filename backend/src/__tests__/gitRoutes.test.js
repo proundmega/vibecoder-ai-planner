@@ -841,6 +841,26 @@ describe('Generic Git routes', () => {
     expect(BranchUpdateService.update).not.toHaveBeenCalled();
   });
 
+  it('FR1 lets a super admin update a review branch they do not own', async () => {
+    asUser('admin-1', 'super_admin');
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+    BranchUpdateService.update.mockResolvedValue({
+      updated: true,
+      state: 'clean',
+      previousState: 'behind',
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/update-branch')
+      .send({}));
+
+    expect(res.statusCode).toBe(200);
+    expect(BranchUpdateService.update).toHaveBeenCalledWith(1, '42', {
+      expectedHeadSha: undefined,
+      provider: null,
+    });
+  });
+
   it('rejects a malformed expected head SHA', async () => {
     const res = await auth(request(app)
       .post('/api/v1/git/42/review/update-branch')
