@@ -45,4 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | pending | — | — |
+| 2026-12-03 | `5720210e` | Backend 199 suites / 2824 tests; env validation 30/30; lint 0 errors | Rejects integer env values above `Number.MAX_SAFE_INTEGER` with a textual comparison; the boundary and zero-padded boundary pass, and the existing strict/default normalization is unchanged. |
