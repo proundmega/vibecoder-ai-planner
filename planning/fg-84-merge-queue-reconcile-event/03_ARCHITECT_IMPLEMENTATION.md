@@ -35,6 +35,7 @@ Lane size: **5 code files**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of one-event-per-row, best-effort failure and the project-scoped payload. | — | — |
+| 1 | independent reviewer | No blocking findings. Non-blocking: an `error` outcome could publish an earlier retry’s `errorCode`; the outer-catch emission path had no test; the Results cited unreachable `e4129915`; the branch retained the fg-83 name; the NFR1 known-type assertion was not named. | False codes are now null for `error`; added a pre-existing-code and throwing-`_reconcileEntry` test; Results cite `e254f42d`; NFR1 is in the test names. The branch keeps `feat/fg-83-reconcile-event` because the PR head cannot be renamed in place; it is the only fg-83 reference. | pending |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -42,5 +43,6 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-03 | `e4129915` | Backend 199 suites / 2813 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.reconciled` event per reconciled row; best-effort emission; merged/failed/error, no-row, failing-sink and known-type paths covered. |
+| 2026-12-03 | `e254f42d` | Backend 199 suites / 2813 tests; real-PG mergeQueue 16/16; lint 0 errors | One project-scoped `merge_queue.reconciled` event per reconciled row; best-effort emission; merged/failed/error, no-row, failing-sink and known-type paths covered. |
 | 2026-12-03 | `7deae611` | Real-PG mergeQueue 16/16 (disposable DB) | Added an integration assertion that the merged reconciliation appends one `merge_queue.reconciled` row with project scope, no run and the merged outcome. |
+| 2026-12-03 | `0d5fb274` | Backend 199 suites / 2814 tests; lint 0 errors | Review fix: `error` outcomes publish `errorCode: null`; a pre-existing retry code and a threw-`_reconcileEntry` path are covered; NFR1 labels the event tests. |
