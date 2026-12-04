@@ -38,7 +38,7 @@ Lane size: **9 code files / 150 changed lines**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of future/past expiry, grace 0, secret non-disclosure and card presence. | — | — |
-| 1 | independent reviewer | B1: the read advertised a future expiry even after grace `0` revoked the previous secret. B2: a cross-layer/API change used the light template. | B1: the helper now requires grace `> 0`, with unit and real-PG kill-switch assertions. B2: converted to the full `00`–`03` suite, with `01` requirements/change impact and `02` design/failure/security. Also added absent-row/camelCase tests, regenerated the spec and tightened real-PG equality. | pending |
+| 1 | independent reviewer | B1: the read advertised a future expiry even after grace `0` revoked the previous secret. B2: a cross-layer/API change used the light template. | B1: the helper now requires grace `> 0`, with unit and real-PG kill-switch assertions. B2: converted to the full `00`–`03` suite, with `01` requirements/change impact and `02` design/failure/security. Also added absent-row/camelCase tests, regenerated the spec and tightened real-PG equality. | passed at `74e30304`; status row corrected after review |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
