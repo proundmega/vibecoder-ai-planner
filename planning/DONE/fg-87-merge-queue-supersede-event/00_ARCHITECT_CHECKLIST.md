@@ -1,7 +1,7 @@
 ---
 id: "fg-87"
 title: "Merge-Queue Supersede Event"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -60,8 +60,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `e4ac3711`, review tests `b00fa40e` (#396, pending merge) | ☑ |
+| Plan merged | #396, merged `256894d5` | ☑ |
+| Implementation completed | `e4ac3711`, review tests `b00fa40e`; merged head `ced561f8` | ☑ |
 | Verification results | `03` → Results (backend 199/2825; real-PG mergeQueue 16/16; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
