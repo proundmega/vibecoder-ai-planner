@@ -68,7 +68,7 @@ Every deliberate omission and follow-up lives here exactly once.
 |---|---|---|---|---|---|
 | D1 | Multiple previous-secret generations; the first slice keeps only one | self | Security | follow-up | open |
 | D2 | Per-project grace windows; the first slice uses one deployment setting | self | Operations | follow-up | open |
-| D3 | Surface the previous-secret expiry in the settings card/API | self | UX | fg-89 | in review (fg-89 #399) |
+| D3 | Surface the previous-secret expiry in the settings card/API | self | UX | fg-89 | done (fg-89 #399, `21a031fe`) |
 | D4 | A cleanup job that clears expired previous secrets; the first slice ignores and overwrites them | self | Operations | fg-78 | done (fg-78 #375) |
 | D5 | Persist/audit rotation events separately from the delivery audit | self | Observability | follow-up | open |
 

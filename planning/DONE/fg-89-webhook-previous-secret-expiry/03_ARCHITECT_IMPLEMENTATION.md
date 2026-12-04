@@ -48,3 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-03 | `8e83855d` | Backend 199 suites / 2827 tests (gitWebhooks 35); frontend 72 files / 691 tests; real-PG rotation 5/5; lint 0 errors | Read/rotate expose only an active previous-secret expiry; expired/missing values are null; the card shows the UTC expiry; secret non-disclosure and snake_case normalization covered. |
 | 2026-12-03 | `0d63b1c0` | Backend 199 suites / 2827 tests; frontend 72 files / 692 tests; real-PG rotation 5/5; lint 0 errors | Review fix: grace `0` hides the expiry; suite converted to full `00`–`03`; absent-row/camelCase tests, regenerated spec, JSDoc and real-PG equality assertions. |
+| 2026-12-03 | `21a031fe` | Jenkins PR-399; backend 199/2827; frontend 72/692; real-PG rotation 5/5; lint 0 errors | Merged as #399 (head `1b6761c3`); closes `fg-72` D3. D1 (countdown) and D2 (typed OpenAPI schema) remain deferred. |
