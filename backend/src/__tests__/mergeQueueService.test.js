@@ -211,6 +211,7 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining('INSERT INTO merge_queue'),
         [1, 42, 7, 'github', HEAD, 'main', OTHER, 'rebase', 0, null]
       );
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
 
     it('rejects a caller-pinned head that no longer matches', async () => {
@@ -231,6 +232,7 @@ describe('MergeQueueService (fg-36c)', () => {
 
       expect(result.created).toBe(false);
       expect(result.entry.headSha).toBe(HEAD);
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
 
     it('FR2 refuses when the locked re-read finds a merge in progress', async () => {
@@ -447,6 +449,7 @@ describe('MergeQueueService (fg-36c)', () => {
       await expect(service.enqueue(1, 42)).rejects.toThrow(
         'actor does not exist'
       );
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
 
     it('returns an already-merged entry for the same head', async () => {
