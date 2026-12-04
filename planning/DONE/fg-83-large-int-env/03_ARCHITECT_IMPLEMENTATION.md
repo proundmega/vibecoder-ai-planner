@@ -43,3 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-03 | `fd876f28` | Backend 199 suites / 2812 tests; env validation 29/29; lint 0 errors | Textual leading-zero stripping preserves a 30-digit value and keeps `0`; ordinary normalization and the default path are unchanged. |
+| 2026-12-03 | `12a2e43b` | Merged; final head `96b03a7a` (backend 199/2812; env 29/29; lint 0) | Merged as #389; closes fg-81 D2. |

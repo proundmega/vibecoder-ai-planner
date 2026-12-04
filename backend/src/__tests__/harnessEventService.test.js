@@ -336,13 +336,14 @@ describe('HarnessEventService', () => {
       expect(pool.query).toHaveBeenCalledTimes(1);
     });
 
-    it('accepts the fg-55 question and notification event types', () => {
+    it('NFR1: accepts the fg-55 and merge_queue.reconciled event types', () => {
       for (const type of [
         'question.asked',
         'question.answered',
         'question.timeout',
         'doom_loop.escalated',
         'notification.created',
+        'merge_queue.reconciled',
       ]) {
         expect(HarnessEventService.isKnownType(type)).toBe(true);
       }
