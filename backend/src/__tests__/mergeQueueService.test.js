@@ -811,7 +811,7 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining("SET status = 'failed'"), expect.anything());
     });
 
-    it('FR1: emits one merged event with the queue outcome', async () => {
+    it('FR1/NFR1: emits one project-scoped merged event with no raw error text', async () => {
       const service = fakeService({
         git: {
           getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
@@ -844,7 +844,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(event.payload).not.toHaveProperty('error');
     });
 
-    it('FR1: emits failed and error outcomes with no raw error text', async () => {
+    it('FR1/NFR1: emits failed and error outcomes with no raw error text', async () => {
       const service = fakeService({
         git: {
           getReviewRequestByNumber: jest.fn()
@@ -853,7 +853,13 @@ describe('MergeQueueService (fg-36c)', () => {
         },
       });
       mockPool({
-        staleRows: [staleRow(), staleRow({ id: '22222222-2222-4222-8222-222222222222' })],
+        staleRows: [
+          staleRow(),
+          staleRow({
+            id: '22222222-2222-4222-8222-222222222222',
+            error_code: 'MERGE_TIMEOUT',
+          }),
+        ],
         updated: entryRow({ status: 'failed', error_code: 'MERGE_TIMEOUT' }),
       });
 
@@ -871,6 +877,40 @@ describe('MergeQueueService (fg-36c)', () => {
         errorCode: null,
       }));
       expect(errored.payload).not.toHaveProperty('error');
+    });
+
+    it('FR1/NFR1: emits an error event when reconciliation throws', async () => {
+      const service = fakeService({
+        git: {
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+        },
+      });
+      mockPool({
+        staleRows: [staleRow({ error_code: 'MERGE_TIMEOUT' })],
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+      const base = pool.query.getMockImplementation();
+      pool.query.mockImplementation(async (sql, params) => {
+        if (sql.includes("SET status = 'merged'")) {
+          throw new Error('db write failed');
+        }
+        return base(sql, params);
+      });
+
+      const result = await service.reconcileStale();
+
+      expect(result).toMatchObject({
+        processed: 1,
+        merged: 0,
+        failed: 0,
+        errors: 1,
+      });
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+      const [event] = service.events.emit.mock.calls[0];
+      expect(event.payload).toMatchObject({
+        outcome: 'error',
+        errorCode: null,
+      });
     });
 
     it('FR2: a failing event service does not change the reconciliation result', async () => {

@@ -630,7 +630,9 @@ class MergeQueueService {
           prNumber: entry.prNumber,
           headSha: entry.headSha,
           outcome: outcome.status,
-          errorCode: entry.errorCode || null,
+          // An `error` outcome did not change the row, so an earlier attempt's
+          // code (left by a retryable failure) would be misleading.
+          errorCode: outcome.status === 'error' ? null : (entry.errorCode || null),
           warning: Boolean(outcome.warning),
         },
       });
