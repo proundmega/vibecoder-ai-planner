@@ -43,7 +43,7 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the owner/super-admin route cases. | — | — |
-| 1 | independent reviewer | Bookkeeping only: PENDING said In progress while `00`/roadmap said In review; the review record was a placeholder. Content otherwise verified. | Committed the PENDING In review row and added this round. `fg-36` D7 stays `scheduled` until merge. | passed at `88c6047e`; bookkeeping commit follows |
+| 1 | independent reviewer | Bookkeeping only: PENDING said In progress while `00`/roadmap said In review; the review record was a placeholder. Content otherwise verified. | Committed the PENDING In review row and added this round. `fg-36` D7 stays `scheduled` until merge. | passed at `88c6047e`; bookkeeping in `30235ec3` |
 
 ## Results
 

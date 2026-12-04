@@ -46,6 +46,7 @@ const KNOWN_EVENT_TYPES = Object.freeze(new Set([
   'doom_loop.escalated',
   'notification.created',
   'merge_queue.reconciled',
+  'merge_queue.superseded',
 ]));
 const AUDIT_TYPES = Object.freeze(new Set([
   'audit.publish',
