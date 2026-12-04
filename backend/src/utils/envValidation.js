@@ -36,6 +36,9 @@ const optionalEnvVars = {
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
+// fg-86: larger integers cannot be represented exactly once a consumer parses
+// them, so reject them at startup instead of silently rounding.
+const MAX_SAFE_INTEGER_DIGITS = String(Number.MAX_SAFE_INTEGER);
 
 function validateEnv() {
   const missing = [];
@@ -79,7 +82,21 @@ function validateEnv() {
       } else {
         // fg-83: strip leading zeros textually so a long value keeps its
         // digits instead of becoming `1e+21`/`Infinity` through Number().
-        process.env[key] = trimmed.replace(/^0+(?=\d)/, '');
+        const digits = trimmed.replace(/^0+(?=\d)/, '');
+        // fg-86: reject values a consumer cannot represent exactly.
+        if (
+          digits.length > MAX_SAFE_INTEGER_DIGITS.length
+          || (digits.length === MAX_SAFE_INTEGER_DIGITS.length
+            && digits > MAX_SAFE_INTEGER_DIGITS)
+        ) {
+          invalid.push({
+            key,
+            value,
+            expected: `an integer no greater than ${MAX_SAFE_INTEGER_DIGITS}`,
+          });
+        } else {
+          process.env[key] = digits;
+        }
       }
     }
   }

@@ -140,15 +140,35 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(process.env.PORT).toBe('3001');
     });
 
-    it('FG-83 FR1: preserves long digit strings without Number conversion', () => {
+    it('FG-86 FR1: rejects integers above Number.MAX_SAFE_INTEGER', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
       process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      const huge = '123456789012345678901234567890';
-      process.env.AUTH_LOCKOUT_WINDOW_MS = huge;
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '9007199254740992';
+
+      const over = validateEnv();
+      expect(over.valid).toBe(false);
+      expect(over.invalid).toContainEqual(expect.objectContaining({
+        key: 'AUTH_LOCKOUT_WINDOW_MS',
+        expected: 'an integer no greater than 9007199254740991',
+      }));
+
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '123456789012345678901234567890';
+      expect(validateEnv().valid).toBe(false);
+    });
+
+    it('FG-86 FR1: accepts the boundary and strips zeros around it', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '9007199254740991';
 
       expect(validateEnv().valid).toBe(true);
-      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe(huge);
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('9007199254740991');
+
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '0009007199254740991';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('9007199254740991');
     });
 
     it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {

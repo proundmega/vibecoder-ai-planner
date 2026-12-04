@@ -73,6 +73,12 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 *None; preserving the exact digits is strictly safer until `D1` sets a max.*
 
+## Relationship to other suites
+
+- `fg-86` bounds this suite's "any length" normalization: values above
+  `Number.MAX_SAFE_INTEGER` are rejected at startup; textual digit preservation
+  still applies within the cap.
+
 ## Completion gate
 
 - [x] Every requirement is met.
