@@ -16,7 +16,7 @@
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG corrupt-ciphertext read/rotate assertions. |
 | `planning/fg-93-decryptable-expiry/*` | CREATE | This suite. |
 
-Lane size: **3 code files / 71 changed lines**; planning docs are exempt.
+Lane size: **3 code files / 82 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -31,6 +31,7 @@ Lane size: **3 code files / 71 changed lines**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the undecryptable read/rotate unit and real-PG cases and the valid-row regression. | — | — |
+| 1 | independent reviewer | No blocking. Current-ciphertext parity gap is pre-existing and outside D1; the real-PG FR2 case did not prove rotate carried the corrupt current into previous; the one-shot decrypt throw was fragile. | Recorded the current-ciphertext gap as D2; cleared previous before the corrupt rotate and asserted the carry-over; switched to a value-scoped decrypt mock with an explicit attempted-value assertion. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -39,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `b0a15c13` | Backend 199 suites / 2830 tests (gitWebhooks 36); real-PG rotation 6/6; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when the stored previous ciphertext decrypts; corrupt values return null while valid rows and the new secret stay unchanged. |
+| 2026-12-05 | `4394d45a` | Backend 199/2830 (gitWebhooks 36); real-PG rotation 6/6; lint 0 errors | Review follow-up: value-scoped decrypt mock with an attempted-value assertion; real-PG FR2 now clears previous and proves the corrupt current is carried over; D2 records the current-ciphertext parity gap. |
