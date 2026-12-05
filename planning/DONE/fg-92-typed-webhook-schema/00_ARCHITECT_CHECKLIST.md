@@ -1,7 +1,7 @@
 ---
 id: "fg-92"
 title: "Typed Webhook Responses in the OpenAPI Spec"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Both"
@@ -42,8 +42,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `ad23242d`, review tests `abaef58a` (#407, pending merge) | ☑ |
+| Plan merged | #407, merged `06043886` | ☑ |
+| Implementation merged | `06043886` (head `40db6d33`) | ☑ |
 | Verification results | `03` → Results (backend 200/2834; frontend 72/692; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -59,11 +59,11 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

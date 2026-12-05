@@ -72,8 +72,8 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-88 | `DONE/fg-88-update-branch-permission` | Merged (#397, `642e075a`) | Verify owner/super-admin-only human branch updates; non-owner 403 and granted-node path unchanged | fg-36 |
 | fg-89 | `DONE/fg-89-webhook-previous-secret-expiry` | Merged (#399, `21a031fe`) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 | fg-90 | `DONE/fg-90-expiry-requires-ciphertext` | Merged (#401, `bf1eeaf5`) | Expose the previous-secret expiry only when the stored previous ciphertext is present, matching the receiver for inconsistent rows | fg-89 |
-| fg-92 | `fg-92-typed-webhook-schema` | In review (#407) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
-| fg-93 | `fg-93-decryptable-expiry` | In review (#408) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
+| fg-92 | `DONE/fg-92-typed-webhook-schema` | Merged (#407, `06043886`) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
+| fg-93 | `DONE/fg-93-decryptable-expiry` | Merged (#408, `380dcc09`) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
