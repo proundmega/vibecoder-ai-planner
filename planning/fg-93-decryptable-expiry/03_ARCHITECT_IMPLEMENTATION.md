@@ -16,7 +16,7 @@
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG corrupt-ciphertext read/rotate assertions. |
 | `planning/fg-93-decryptable-expiry/*` | CREATE | This suite. |
 
-Lane size: **3 code files**; planning docs are exempt.
+Lane size: **3 code files / 71 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -30,7 +30,7 @@ Lane size: **3 code files**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of the undecryptable read/rotate unit and real-PG cases and the valid-row regression. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -38,4 +38,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `b0a15c13` | Backend 199 suites / 2830 tests (gitWebhooks 36); real-PG rotation 6/6; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when the stored previous ciphertext decrypts; corrupt values return null while valid rows and the new secret stay unchanged. |

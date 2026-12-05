@@ -1,7 +1,7 @@
 ---
 id: "fg-93"
 title: "Decryptable Previous-Secret Expiry"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 408
 branch: "feat/fg-93-decryptable-expiry"
 depends_on: ["fg-90"]
 ---
@@ -61,8 +61,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `b0a15c13` (#408, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 199/2830; real-PG rotation 6/6; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
