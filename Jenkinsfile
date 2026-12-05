@@ -159,6 +159,16 @@ pipeline {
                         }
                     }
                 }
+                stage('Generated API') {
+                    steps {
+                        nodejs('Node') {
+                            // Setup installed both node_modules trees; the script
+                            // regenerates the tracked spec and client and fails on
+                            // any diff, including a newly generated model.
+                            sh 'bash scripts/check-generated-api.sh'
+                        }
+                    }
+                }
                 stage('Agent') {
                     steps {
                         dir('agent') {

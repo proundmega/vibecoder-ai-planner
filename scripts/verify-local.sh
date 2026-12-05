@@ -298,6 +298,9 @@ step "Frontend build"
 step "API contract test"
 (cd frontend && ./node_modules/.bin/vitest --run src/__tests__/api-contract.test.ts)
 
+step "Generated API artifacts"
+bash scripts/check-generated-api.sh
+
 step "Planning check"
 node planning/check-planning.js
 node planning/check-templates.js
