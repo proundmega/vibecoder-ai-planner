@@ -45,4 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-05 | `ad23242d` | Backend 200 suites / 2833 tests (contract test 4); frontend 72 files / 692 tests; lint 0 errors; regeneration produces no extra diff | Component schemas match the read/rotate payloads, both routes reference them and the regenerated client types `previousSecretExpiresAt`. Suite renumbered from fg-91 to fg-92 (`650a7f46`) after a parallel lane claimed fg-91. |
 | 2026-12-05 | `abaef58a` | Backend 200 suites / 2834 tests (contract test 5); frontend 72 files / 692 tests; lint 0 errors | Review follow-up: fg-92 label, exact required sets and a tracked-spec/live-JSDoc parity test. |
-| 2026-12-05 | `06043886` | Jenkins PR-407; backend 200/2834 at that merge; frontend 72/692; lint 0 errors | Merged as #407 (head `40db6d33`); closes `fg-89` D2. D1 (CI drift check) and D2 (required wrapper) remain deferred. |
+| 2026-12-05 | `06043886` | Jenkins PR-407; backend 200/2834 at that merge; frontend 72/692; lint 0 errors | Merged as #407 (head `fb1c7521`); closes `fg-89` D2. D1 (fg-98) is in review; D2 closed by fg-96. |

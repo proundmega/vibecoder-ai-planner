@@ -66,6 +66,7 @@ Documentation only; no query, index or runtime path changes.
 | 204/empty 200 path | required field missing | these routes always return a payload; checked in the controller |
 | Codegen churn | unrelated diff | regenerate and inspect; only the two methods change |
 | Consumer typed against optional data | compile-only change | additive strictness; runtime identical |
+| Mixed strictness across services | generated types stay optional on other routes until D1 | documented and intentional; only the two webhook wrappers are strict |
 
 ## Review focus
 
