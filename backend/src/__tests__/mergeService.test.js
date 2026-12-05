@@ -179,6 +179,7 @@ describe('MergeService (fg-36c1)', () => {
         prNumber: 28,
         headSha: HEAD,
         mergeCommitSha: MERGED,
+        mergeQueueId: null,
         approval: expect.objectContaining({
           phase: 'human_approval',
           reviewedSha: HEAD,
