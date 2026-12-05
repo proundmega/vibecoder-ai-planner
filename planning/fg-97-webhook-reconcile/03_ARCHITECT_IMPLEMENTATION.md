@@ -38,5 +38,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `49ec0d63` | Backend 200 suites / 2838 tests (binding 33); frontend 72/692; lint 0 errors | Applied merges start a project-scoped reconcile; non-merge events do not; a reconcile failure leaves the delivery applied and logs a warning. |
-| 2026-12-05 | `2b985315` | Backend 200/2839 (binding 34); lint 0 errors | Review follow-up: sync-throw isolation, message-bearing warning and the applied assertion for non-merge events. |
+| 2026-12-05 | `04e2f623` | Backend 200 suites / 2838 tests (binding 33); frontend 72/692; lint 0 errors | Applied merges start a project-scoped reconcile; non-merge events do not; a reconcile failure leaves the delivery applied and logs a warning. |
+| 2026-12-05 | `7c7d6108` | Backend 200/2839 (binding 34); lint 0 errors | Review follow-up: sync-throw isolation, message-bearing warning and the applied assertion for non-merge events. |
