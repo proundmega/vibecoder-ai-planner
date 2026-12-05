@@ -69,6 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Warn the operator when a stored previous ciphertext cannot be decrypted instead of silently hiding the expiry | self | UX | follow-up | open |
+| D2 | Also gate on the current ciphertext so a corrupt/absent current secret never advertises a previous grace | fg-93 review | Reliability | follow-up | open |
 
 ## Decisions needed from the user
 

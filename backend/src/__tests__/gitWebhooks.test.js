@@ -29,6 +29,7 @@ describe('fg-63 webhook secret service', () => {
     jest.clearAllMocks();
     Project.findById.mockResolvedValue({ id: 1, ownerId: 'user-1' });
     encrypt.mockImplementation(value => `enc:${value}`);
+    decrypt.mockImplementation(value => String(value).replace(/^enc:/, ''));
   });
 
   afterEach(() => {
@@ -170,7 +171,10 @@ describe('fg-63 webhook secret service', () => {
   });
 
   it('FR1: hides an expiry whose previous ciphertext cannot be decrypted', async () => {
-    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
+    decrypt.mockImplementation(value => {
+      if (value === 'corrupt') throw new Error('bad key');
+      return String(value).replace(/^enc:/, '');
+    });
     pool.query.mockResolvedValueOnce({
       rows: [{
         provider: 'github',
@@ -184,6 +188,7 @@ describe('fg-63 webhook secret service', () => {
     const result = await GitProjectService.getWebhookInfo(1, 'github');
 
     expect(result.previousSecretExpiresAt).toBeNull();
+    expect(decrypt).toHaveBeenCalledWith('corrupt');
   });
 
   it('FR2: returns the retained previous expiry after rotation', async () => {
@@ -215,7 +220,10 @@ describe('fg-63 webhook secret service', () => {
     const inconsistent = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(inconsistent.previousSecretExpiresAt).toBeNull();
 
-    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
+    decrypt.mockImplementation(value => {
+      if (value === 'corrupt') throw new Error('bad key');
+      return String(value).replace(/^enc:/, '');
+    });
     pool.query.mockResolvedValueOnce({
       rows: [{
         provider: 'forgejo',
@@ -226,6 +234,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const corrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(corrupt.previousSecretExpiresAt).toBeNull();
+    expect(decrypt).toHaveBeenCalledWith('corrupt');
   });
 
   it('FR1: keeps each provider secret in its own row', async () => {

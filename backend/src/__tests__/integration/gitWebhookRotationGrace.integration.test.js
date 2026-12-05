@@ -289,7 +289,9 @@ describe('git webhook rotation grace (real DB)', () => {
     expect(info.previousSecretExpiresAt).toBeNull();
 
     await pool.query(
-      `UPDATE project_repos SET webhook_secret_encrypted = 'not-ciphertext'
+      `UPDATE project_repos
+          SET webhook_previous_secret_encrypted = NULL,
+              webhook_secret_encrypted = 'not-ciphertext'
         WHERE id = $1`,
       [ctx.repoId]
     );
