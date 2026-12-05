@@ -40,5 +40,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `a0ee0af2` | Backend 201 suites / 2840 tests (check 5); frontend 72/692; lint 0 errors | The check regenerates both artifacts and fails on tracked or untracked drift; verify-local and Jenkins run it. |
-| 2026-12-05 | `5c1f5d0c` | Backend 201/2842 (check 7); lint 0 errors | Review follow-up: sequential Jenkins stage, hidden-untracked and empty-path coverage, stronger wiring assertions. |
+| 2026-12-05 | `a0ee0af2` | Backend 201 suites / 2847 tests (check 5); frontend 72/692; lint 0 errors | The check regenerates both artifacts and fails on tracked or untracked drift; verify-local and Jenkins run it. |
+| 2026-12-05 | `5c1f5d0c` | Backend 201/2849 (check 7); lint 0 errors | Review follow-up: sequential Jenkins stage, hidden-untracked and empty-path coverage, stronger wiring assertions. |
