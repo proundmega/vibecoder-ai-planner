@@ -67,7 +67,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Explicit max policy for integer env values above `Number.MAX_SAFE_INTEGER` (reject or document) | fg-81 D2 | Reliability | fg-86 | in review (fg-86 #395) |
+| D1 | Explicit max policy for integer env values above `Number.MAX_SAFE_INTEGER` (reject or document) | fg-81 D2 | Reliability | fg-86 | done (fg-86 #395) |
 
 ## Decisions needed from the user
 

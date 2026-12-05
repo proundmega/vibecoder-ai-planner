@@ -1,14 +1,14 @@
 ---
 id: "fg-86"
 title: "Cap Integer Env Values at the Safe Integer Bound"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 template: light
 risk: "low"
 created: "2026-12-03"
-updated: "2026-12-03"
+updated: "2026-12-04"
 pr: 395
 branch: "feat/fg-86-int-env-cap"
 depends_on: ["fg-83"]
@@ -31,7 +31,7 @@ value at startup with a clear message instead of letting it drift silently.
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
 | FR1 | Every `type: 'int'` value is rejected at startup when, after removing leading zeros, it is greater than `9007199254740991` (`Number.MAX_SAFE_INTEGER`); the boundary itself is accepted. The comparison is textual, so no rounding is involved. | Unit tests assert `9007199254740991` is valid, `9007199254740992` and a 30-digit value are invalid with the cap in `expected`, and zero-padded `0009007199254740991` normalizes to the boundary. |
-| FR2 | `.env.example` documents that integer values above the safe bound fail startup. | The retention integer comment names the cap. |
+| FR2 | `.env.example` and the README document that integer values above the safe bound fail startup. | The global integer note and the retention comments name the cap; the README env table carries the same rule. |
 | NFR1 | Digits-only validation, the non-numeric error, defaults, whitespace trimming and leading-zero normalization are unchanged below the cap. | Existing env-validation tests pass unchanged except the superseded long-value case. |
 
 ## Assumptions
@@ -60,8 +60,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `5720210e` (this PR) | ☑ |
+| Plan merged | #395 (plan and implementation together), merged `fb2f50e5` | ☑ |
+| Implementation completed | `fb2f50e5` (feature head `cf9652a3`) | ☑ |
 | Verification results | `03` → Results (backend 199/2824; env validation 30; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
