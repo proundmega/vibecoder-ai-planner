@@ -1,7 +1,7 @@
 ---
 id: "fg-96"
 title: "Required Success/Data Wrapper for Webhook Responses"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 412
 branch: "feat/fg-96-required-wrapper"
 depends_on: ["fg-92"]
 ---
@@ -43,8 +43,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `5807cd56` (#412, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 200/2836; frontend 72/692; typecheck clean; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

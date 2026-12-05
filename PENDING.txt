@@ -285,7 +285,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-92** | `DONE/fg-92-typed-webhook-schema` | P3 | fg-89 | **Merged (#407, `06043886`)** — Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2. |
 | **fg-93** | `DONE/fg-93-decryptable-expiry` | P3 | fg-90 | **Merged (#408, `380dcc09`)** — Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1. |
 | **fg-95** | `fg-95-current-secret-guard` | P3 | fg-93 | **In review (#411)** — Hide the previous-secret expiry unless the current ciphertext is present and decryptable, matching the receiver; closes `fg-93` D2. |
-| **fg-96** | `fg-96-required-wrapper` | P3 | fg-92 | **In progress** — Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2. |
+| **fg-96** | `fg-96-required-wrapper` | P3 | fg-92 | **In review (#412)** — Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2. |
 
 ## Other (pa-*)
 

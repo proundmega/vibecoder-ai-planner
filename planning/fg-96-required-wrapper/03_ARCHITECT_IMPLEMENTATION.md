@@ -16,7 +16,7 @@
 | `backend/src/__tests__/openapiGitWebhookContract.test.js` | MODIFY | FR1 required-set assertions. |
 | `planning/fg-96-required-wrapper/*` | CREATE | This suite. |
 
-Lane size: **4 code files (2 generated artifacts)**; planning docs are exempt.
+Lane size: **4 code files / 26 changed lines** (2 generated artifacts); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -29,7 +29,7 @@ Lane size: **4 code files (2 generated artifacts)**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of the required set, the generated diff and the unchanged runtime wrapper. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -37,4 +37,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `5807cd56` | Backend 200 suites / 2836 tests (contract 6); frontend 72/692; typecheck clean; lint 0 errors | Both webhook 200 wrappers require success/data; the regenerated client returns non-optional data; payloads unchanged. |
