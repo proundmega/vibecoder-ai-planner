@@ -5623,6 +5623,10 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
                   "properties": {
                     "success": {
                       "type": "boolean"
@@ -5669,6 +5673,10 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
                   "properties": {
                     "success": {
                       "type": "boolean"
