@@ -1,7 +1,7 @@
 ---
 id: "fg-94"
 title: "Correlate Merge-Queue Audits With the Queue Entry"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 409
 branch: "feat/fg-94-merge-queue-audit"
 depends_on: ["fg-36", "fg-41"]
 ---
@@ -66,9 +66,9 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Plan merged | this PR (#409) | ☐ |
+| Implementation completed | `367d1db8` | ☑ |
+| Verification results | `03` Results (backend 2830; integration queue 17; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

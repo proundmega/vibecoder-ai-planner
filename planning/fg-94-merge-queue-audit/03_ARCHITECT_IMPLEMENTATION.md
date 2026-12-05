@@ -51,10 +51,10 @@ cd backend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | None. Self-check of the queue id pass-through, the audit payload and the persisted integration row. | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| pending | pending | pending | pending |
+| 2026-12-05 | `367d1db8` | Backend 2830; merge/queue 86; integration queue 17; lint 0 errors | FR1/FR2/NFR1 pass: a queued merge persists one `audit.merge` row with `mergeQueueId`, the queue actor, PR/head and merge commit; a direct merge records `null`; the rollback audit producer is unchanged; a failed audit still returns the merge with a warning. No schema/API/frontend/auth change. |
