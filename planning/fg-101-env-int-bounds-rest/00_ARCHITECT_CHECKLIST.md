@@ -1,7 +1,7 @@
 ---
 id: "fg-101"
 title: "Extend Integer Env Bounds to the Remaining Backend Ranges"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 422
 branch: "feat/fg-101-env-int-bounds-rest"
 depends_on: ["fg-91"]
 ---
@@ -65,8 +65,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `d4112af7` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 200/2844; env validation 35; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

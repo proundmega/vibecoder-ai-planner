@@ -73,7 +73,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Apply per-key bounds to the remaining documented ranges (agent fix session and lease, merge-verify delay/batches, fixer attempts/rounds, GitHub token TTL, conditional merge-queue interval) | self | Reliability | fg-101 | in progress (fg-101) |
+| D1 | Apply per-key bounds to the remaining documented ranges (agent fix session and lease, merge-verify delay/batches, fixer attempts/rounds, GitHub token TTL, conditional merge-queue interval) | self | Reliability | fg-101 | in review (fg-101 #422) |
 | D2 | Replace the global `Number.MAX_SAFE_INTEGER` ceiling with an explicit max on every int key | fg-86 D1 | Reliability | follow-up | open |
 
 ## Decisions needed from the user

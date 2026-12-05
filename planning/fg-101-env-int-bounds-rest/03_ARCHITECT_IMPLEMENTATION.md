@@ -20,7 +20,7 @@
 | `.env.example` | MODIFY | Comments name the enforced ranges, including the lease. |
 | `README.md` | MODIFY | Enforced-range list includes the new keys. |
 | `planning/DONE/fg-91-env-int-bounds/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-101. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#422)`. |
 | `planning/fg-101-env-int-bounds-rest/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -48,4 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | pending | — | — |
+| 2026-12-05 | `d4112af7` | Backend 200 suites / 2844 tests; env validation 35/35; lint 0 errors | Bounds the four remaining unconditional ranges and allows `0` or `10–3600` for the merge-queue interval; boundaries, zero padding and the zero branch pass, and the prior keys are unchanged. |
