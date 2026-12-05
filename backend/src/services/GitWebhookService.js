@@ -661,6 +661,30 @@ class GitWebhookService {
   }
 
   /**
+   * fg-68 D4: a merged delivery is the earliest confirmation that the queue row
+   * can be resolved, so start a project-scoped reconcile. Best-effort: the
+   * periodic sweep remains the fallback and a failure never affects the webhook.
+   */
+  _reconcileQueueAfterMerge(projectId) {
+    try {
+      const MergeQueueService = require('./MergeQueueService');
+      MergeQueueService.reconcileStale({ projectId, limit: 5 }).catch(error => {
+        this._warnReconcileFailure(error);
+      });
+    } catch (error) {
+      // A synchronous failure (bad export, load error) must not reach the
+      // receiver's catch and mark an already-committed delivery failed.
+      this._warnReconcileFailure(error);
+    }
+  }
+
+  _warnReconcileFailure(error) {
+    logger.warn(
+      `Merge queue reconcile after a merged webhook failed: ${error && error.message}`
+    );
+  }
+
+  /**
    * The stale check, ticket update and delivery finish run in one transaction
    * with a ticket row lock, so two concurrent deliveries cannot both observe
    * "no prior applied row" and let the older one win.
@@ -733,6 +757,9 @@ class GitWebhookService {
         eventAt,
       });
       await client.query('COMMIT');
+      if (event.state === 'merged') {
+        this._reconcileQueueAfterMerge(repo.project_id);
+      }
       return this._response(
         finished, providerId, false, row.event, row.action, { state: event.state }
       );

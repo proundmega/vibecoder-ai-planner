@@ -22,6 +22,9 @@ jest.mock('../services/FixRequestService', () => ({
 jest.mock('../services/NotificationService', () => ({
   createForGitEvent: jest.fn(),
 }));
+jest.mock('../services/MergeQueueService', () => ({
+  reconcileStale: jest.fn(),
+}));
 
 const { pool } = require('../db');
 const {
@@ -31,6 +34,8 @@ const {
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const NotificationService = require('../services/NotificationService');
+const MergeQueueService = require('../services/MergeQueueService');
+const logger = require('../utils/logger');
 const { ConflictError } = require('../errors/HttpError');
 
 const SECRET = 'super-secret';
@@ -326,6 +331,7 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
       created: true,
     });
     NotificationService.createForGitEvent.mockResolvedValue([{ id: 1 }]);
+    MergeQueueService.reconcileStale.mockResolvedValue({ processed: 0 });
   });
 
   afterEach(() => {
@@ -832,6 +838,74 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
       { client: expect.anything() }
     );
     expect(state.tickets[0].pr_state).toBe('merged');
+  });
+
+  it('FR1: reconciles the merge queue after an applied merge', async () => {
+    makeDb();
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect(MergeQueueService.reconcileStale).toHaveBeenCalledWith({
+      projectId: 1,
+      limit: 5,
+    });
+  });
+
+  it('FR2: does not reconcile for a non-merge event', async () => {
+    makeDb();
+    const body = pullBody({ action: 'opened', updated: '2026-12-01T12:00:00Z' });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'open' });
+    expect(MergeQueueService.reconcileStale).not.toHaveBeenCalled();
+  });
+
+  it('NFR1: a reconcile failure does not fail the applied delivery', async () => {
+    const state = makeDb();
+    MergeQueueService.reconcileStale.mockRejectedValue(
+      new Error('reconcile unavailable')
+    );
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect(state.deliveries[0].outcome).toBe('applied');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Merge queue reconcile after a merged webhook failed: reconcile unavailable')
+    );
+  });
+
+  it('NFR1: a synchronous reconcile throw does not fail the applied delivery', async () => {
+    const state = makeDb();
+    MergeQueueService.reconcileStale.mockImplementation(() => {
+      throw new Error('reconcile bootstrap failed');
+    });
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect(state.deliveries[0].outcome).toBe('applied');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('reconcile bootstrap failed')
+    );
   });
 
   it('marks a merge delivery failed when its notification fails', async () => {
