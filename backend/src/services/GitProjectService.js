@@ -16,11 +16,17 @@ const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 function activePreviousSecretExpiry(value, encrypted, now = Date.now()) {
-  // Match the receiver: grace 0 is a kill switch and the stored ciphertext is
-  // required before an old secret can be accepted.
+  // Match the receiver: grace 0 is a kill switch and the stored ciphertext must
+  // be present and decryptable before an old secret can be accepted.
   if (!value || !encrypted || webhookSecretGraceSeconds() <= 0) return null;
   const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
-  return Number.isFinite(at) && at > now ? value : null;
+  if (!Number.isFinite(at) || at <= now) return null;
+  try {
+    decrypt(encrypted);
+  } catch {
+    return null;
+  }
+  return value;
 }
 
 /**

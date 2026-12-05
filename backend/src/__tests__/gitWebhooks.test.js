@@ -20,7 +20,7 @@ jest.mock('../utils/logger', () => ({
 
 const GitProjectService = require('../services/GitProjectService');
 const { pool } = require('../db');
-const { encrypt } = require('../utils/crypto');
+const { encrypt, decrypt } = require('../utils/crypto');
 const Project = require('../models/project');
 const logger = require('../utils/logger');
 
@@ -169,6 +169,23 @@ describe('fg-63 webhook secret service', () => {
     expect(inconsistent.previousSecretExpiresAt).toBeNull();
   });
 
+  it('FR1: hides an expiry whose previous ciphertext cannot be decrypted', async () => {
+    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        provider: 'github',
+        webhook_secret_encrypted: 'enc:ciphertext',
+        webhook_secret_created_at: new Date('2026-11-29T10:00:00Z'),
+        webhook_previous_secret_encrypted: 'corrupt',
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60 * 1000),
+      }],
+    });
+
+    const result = await GitProjectService.getWebhookInfo(1, 'github');
+
+    expect(result.previousSecretExpiresAt).toBeNull();
+  });
+
   it('FR2: returns the retained previous expiry after rotation', async () => {
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
     pool.query.mockResolvedValueOnce({
@@ -197,6 +214,18 @@ describe('fg-63 webhook secret service', () => {
     });
     const inconsistent = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(inconsistent.previousSecretExpiresAt).toBeNull();
+
+    decrypt.mockImplementationOnce(() => { throw new Error('bad key'); });
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        provider: 'forgejo',
+        webhook_secret_created_at: new Date(),
+        webhook_previous_secret_encrypted: 'corrupt',
+        webhook_previous_secret_expires_at: expiresAt,
+      }],
+    });
+    const corrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+    expect(corrupt.previousSecretExpiresAt).toBeNull();
   });
 
   it('FR1: keeps each provider secret in its own row', async () => {
@@ -271,7 +300,6 @@ describe('fg-63 webhook secret service', () => {
 
 const crypto = require('crypto');
 const GitWebhookService = require('../services/GitWebhookService');
-const { decrypt } = require('../utils/crypto');
 
 const SECRET = 'super-secret';
 const PREVIOUS_SECRET = 'previous-secret';

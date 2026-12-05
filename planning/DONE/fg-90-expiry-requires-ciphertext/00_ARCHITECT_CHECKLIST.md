@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Validate that the stored previous ciphertext decrypts before advertising the expiry | fg-90 review | Reliability | follow-up | open |
+| D1 | Validate that the stored previous ciphertext decrypts before advertising the expiry | fg-90 review | Reliability | fg-93 | in progress (fg-93) |
 
 ## Decisions needed from the user
 
