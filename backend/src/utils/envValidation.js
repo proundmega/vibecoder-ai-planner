@@ -37,6 +37,12 @@ const optionalEnvVars = {
   MERGE_QUEUE_RETRY_BASE_SECONDS: { type: 'int', default: 60, min: 5, max: 3600 },
   MERGE_UPDATE_POLL_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },
   MERGE_UPDATE_POLL_SECONDS: { type: 'int', default: 2, min: 1, max: 10 },
+  MERGE_VERIFY_POLL_SECONDS: { type: 'int', default: 15, min: 5, max: 300 },
+  MERGE_VERIFY_MAX_BATCHES: { type: 'int', default: 5, min: 1, max: 20 },
+  MERGE_QUEUE_LEASE_SECONDS: { type: 'int', default: 900, min: 30, max: 86400 },
+  // 0 disables the worker; any other value is the 10–3600 second cadence.
+  MERGE_QUEUE_INTERVAL_SECONDS: { type: 'int', default: 0, min: 0, max: 3600, minNonZero: 10 },
+  GITHUB_TOKEN_TTL_SECONDS: { type: 'int', default: 3600, min: 60, max: 3600 },
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
@@ -55,6 +61,10 @@ function compareDigits(left, right) {
 }
 
 function integerBoundsError(config) {
+  // fg-101: a zero-or-range key has a distinct disabled value.
+  if (config.minNonZero !== undefined) {
+    return `0 or an integer between ${config.minNonZero} and ${config.max}`;
+  }
   if (config.min !== undefined && config.max !== undefined) {
     return `an integer between ${config.min} and ${config.max}`;
   }
@@ -107,11 +117,14 @@ function validateEnv() {
         // digits instead of becoming `1e+21`/`Infinity` through Number().
         const digits = trimmed.replace(/^0+(?=\d)/, '');
         const boundsError = integerBoundsError(config);
-        const belowMin = config.min !== undefined
+        const zeroAllowed = config.minNonZero !== undefined && digits === '0';
+        const belowMin = !zeroAllowed && config.min !== undefined
           && compareDigits(digits, config.min) < 0;
+        const belowNonZero = !zeroAllowed && config.minNonZero !== undefined
+          && compareDigits(digits, config.minNonZero) < 0;
         const aboveMax = config.max !== undefined
           && compareDigits(digits, config.max) > 0;
-        if (belowMin || aboveMax) {
+        if (belowMin || belowNonZero || aboveMax) {
           // fg-91: a documented range is a startup contract, not a silent clamp.
           invalid.push({
             key,
