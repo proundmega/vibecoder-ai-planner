@@ -68,7 +68,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Per-key min/max metadata instead of one global safe-integer cap | fg-81 D1 | Reliability | follow-up | open |
+| D1 | Per-key min/max metadata instead of one global safe-integer cap | fg-81 D1 | Reliability | fg-91 | in review (fg-91 #405); the global ceiling stays as the fallback |
 
 ## Decisions needed from the user
 
