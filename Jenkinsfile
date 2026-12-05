@@ -114,6 +114,17 @@ pipeline {
             }
         }
 
+        stage('Generated API') {
+            when { expression { env.DOCS_ONLY != 'true' } }
+            steps {
+                nodejs('Node') {
+                    // Sequential: codegen deletes and recreates the tracked client,
+                    // so it must not run beside stages that read those files.
+                    sh 'bash scripts/check-generated-api.sh'
+                }
+            }
+        }
+
         // Independent checks run concurrently. Coverage commands execute the
         // full unit suites, so there is no separate unit-test invocation.
         stage('Checks') {
@@ -156,16 +167,6 @@ pipeline {
                                 // reinstall just for the contract test.
                                 sh './node_modules/.bin/vitest --run src/__tests__/api-contract.test.ts'
                             }
-                        }
-                    }
-                }
-                stage('Generated API') {
-                    steps {
-                        nodejs('Node') {
-                            // Setup installed both node_modules trees; the script
-                            // regenerates the tracked spec and client and fails on
-                            // any diff, including a newly generated model.
-                            sh 'bash scripts/check-generated-api.sh'
                         }
                     }
                 }
