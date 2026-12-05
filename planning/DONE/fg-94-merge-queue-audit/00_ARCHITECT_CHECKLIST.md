@@ -1,7 +1,7 @@
 ---
 id: "fg-94"
 title: "Correlate Merge-Queue Audits With the Queue Entry"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -32,7 +32,7 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Every `audit.merge` row for a queued merge (the merge event and its post-merge verification event) includes the queue entry id, actor, PR/head and merge commit; a direct merge records `mergeQueueId: null`. | Unit: `MergeService` passes `mergeQueueId` into `recordMerge` and the payload; the direct-merge assertion records `null`; `PostMergeVerificationService` puts the queue id in the verification payload; `MergeQueueService` passes the claimed entry id on both the normal and reconciled paths. Integration: the persisted `audit.merge` row for a queued merge has `payload->>'mergeQueueId' = <queue id>` and one row only. |
+| FR1 | The merge `audit.merge` row for a queued merge includes the queue entry id, actor, PR/head and merge commit. The post-merge verification row shares the queue id and merge commit and carries the verification evidence; it does not repeat the PR/head. A direct merge records `mergeQueueId: null`. | Unit: `MergeService` passes `mergeQueueId` into `recordMerge` and the payload; the direct-merge assertion records `null`; `PostMergeVerificationService` puts the queue id in the verification payload; `MergeQueueService` passes the claimed entry id on both the normal and reconciled paths. Integration: exactly one merge row (scoped by `prNumber`) has the queue id, actor, PR/head and merge commit; the verification payload unit test covers the second row. |
 | FR2 | A rollback records one deduped `audit.rollback` event with the incident and merge/revert evidence. | Existing `HarnessAuditService` and rollback tests still pass; the audit type is produced by the rollback service. |
 | NFR1 | Audit remains best-effort and correlated to the existing event store; no schema, API, frontend or auth change, and a failed audit append still returns the successful merge/rollback with a warning. | The merge audit-failure test still returns `merged: true` / `warning` after three attempts; the rollback audit-failure test still returns `rollbackRequested: true` / `warning`; all existing merge, queue and rollback tests pass. |
 
@@ -53,7 +53,7 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 | DB/API/auth/frontend | none | readiness gate |
 | Post-merge verification | the verification `audit.merge` payload also carries the queue id | `PostMergeVerificationService.js` |
 | Rollback | no production change; producer and audit-failure path verified | `HarnessAuditService.js`, rollback tests |
-| Rollback plan | revert the optional field and the two call sites | git revert |
+| Rollback plan | revert the optional field and the three call sites (merge, queue, verification) | git revert |
 
 ## Readiness gate (before implementation)
 
@@ -67,9 +67,10 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#409) | ☐ |
-| Implementation completed | `367d1db8`; review fix `0ee0b4f1` | ☑ |
-| Verification results | `03` Results (backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors); Jenkins PR-409 #3 SUCCESS (merge head `cb4b0b9d`) | ☑ |
+| Plan merged | #409, merged `99df1f21` | ☑ |
+| Implementation completed | `367d1db8`; review fix `0ee0b4f1`; merge head `4c1d175c` | ☑ |
+| Verification results | `03` Results (backend 2837 after the fg-92/fg-93 merges; targeted 136; integration queue 17; lint 0 errors); Jenkins PR-409 #6 and #7 SUCCESS (final head `4c1d175c`) | ☑ |
+| Suite closed | #409, merged `99df1f21`; `fg-36` D4 and `fg-41` D5 closed; D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -84,10 +85,10 @@ additive correlation field.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

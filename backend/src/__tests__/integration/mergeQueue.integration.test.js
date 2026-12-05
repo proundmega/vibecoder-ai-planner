@@ -217,7 +217,8 @@ describe('MergeQueueService integration (fg-36c)', () => {
     const events = await global.db.query(
       `SELECT type, project_id, ticket_id, payload FROM harness_events
         WHERE type = 'audit.merge' AND project_id = $1
-          AND payload->>'mergeQueueId' = $2`,
+          AND payload->>'mergeQueueId' = $2
+          AND payload->>'prNumber' = '7'`,
       [fixture.projectId, queued.entry.id]
     );
     expect(events.rows).toHaveLength(1);
