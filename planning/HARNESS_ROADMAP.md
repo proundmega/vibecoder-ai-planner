@@ -56,7 +56,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-76 | `DONE/fg-76-retention-health-alerts` | Merged (#371) | Retention health alerts: failure-streak threshold (default 3) and two-interval staleness raise one log/alert gauge each, a success resets them and logs recovery; closes `fg-66` D3 | fg-66, fg-74 |
 | fg-78 | `DONE/fg-78-webhook-secret-cleanup` | Merged (#375) | Daily cleanup of expired previous webhook secrets, leaving the current secret and live grace windows untouched; closes `fg-72` D4 | fg-72 |
 | fg-79 | `DONE/fg-79-retention-alert-env` | Merged (#380) | Startup validation of the retention alert threshold (default 3), rejecting non-numeric/negative values while runtime clamping stays 1–100; closes `fg-76` D3 | fg-76 |
-| fg-99 | `fg-99-retention-threshold-log` | In review (#415) | The startup retention cadence line includes the clamped alert threshold; closes the `fg-79` threshold-visibility follow-up | fg-75, fg-79 |
+| fg-99 | `DONE/fg-99-retention-threshold-log` | Merged (#415, `88dff8b7`) | The startup retention cadence line includes the clamped alert threshold; closes the `fg-79` threshold-visibility follow-up | fg-75, fg-79 |
 | fg-80 | `DONE/fg-80-webhook-delivery-offscreen-badge` | Merged (#384, `f2551d64`) | Off-screen live-tail polls keep rows in place and show a bounded “N new deliveries” badge; applying it fetches the newest page and clears the badge; closes `fg-71` D2 | fg-71 |
 | fg-81 | `DONE/fg-81-strict-int-env` | Merged (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
 | fg-83 | `DONE/fg-83-large-int-env` | Merged (#389) | Textual leading-zero normalization preserves long integer env values exactly; closes the `fg-81` max-safe-integer follow-up | fg-81 |
@@ -78,6 +78,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-92 | `DONE/fg-92-typed-webhook-schema` | Merged (#407, `06043886`) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
 | fg-93 | `DONE/fg-93-decryptable-expiry` | Merged (#408, `380dcc09`) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
 | fg-95 | `fg-95-current-secret-guard` | In review (#411) | Hide the previous-secret expiry unless the current ciphertext is present and decryptable; closes `fg-93` D2 | fg-93 |
+| fg-96 | `fg-96-required-wrapper` | In review (#412) | Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2 | fg-92 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

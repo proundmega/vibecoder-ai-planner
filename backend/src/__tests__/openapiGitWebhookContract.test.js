@@ -122,6 +122,14 @@ describe('OpenAPI webhook contract (fg-92)', () => {
     expect(properties.data.$ref).toBe('#/components/schemas/GitWebhookInfo');
   });
 
+  test('FR1: both webhook wrappers require success and data', () => {
+    for (const [path, method] of [[READ_PATH, 'get'], [ROTATE_PATH, 'post']]) {
+      const schema = specs.paths[path][method].responses['200']
+        .content['application/json'].schema;
+      expect([...schema.required].sort()).toEqual(['data', 'success']);
+    }
+  });
+
   test('NFR1: the tracked spec is the live JSDoc output', () => {
     expect(generated).toEqual(specs);
   });

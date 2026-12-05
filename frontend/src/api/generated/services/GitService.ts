@@ -229,8 +229,8 @@ export class GitService {
         projectId: NumericId,
         provider: string,
     ): CancelablePromise<{
-        success?: boolean;
-        data?: GitWebhookInfo;
+        success: boolean;
+        data: GitWebhookInfo;
     }> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -252,8 +252,8 @@ export class GitService {
         projectId: NumericId,
         provider: string,
     ): CancelablePromise<{
-        success?: boolean;
-        data?: GitWebhookSecret;
+        success: boolean;
+        data: GitWebhookSecret;
     }> {
         return __request(OpenAPI, {
             method: 'POST',

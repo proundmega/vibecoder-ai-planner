@@ -300,6 +300,7 @@ router.delete(
  *           application/json:
  *             schema:
  *               type: object
+ *               required: [success, data]
  *               properties:
  *                 success: { type: boolean }
  *                 data: { $ref: '#/components/schemas/GitWebhookInfo' }
@@ -333,6 +334,7 @@ router.get(
  *           application/json:
  *             schema:
  *               type: object
+ *               required: [success, data]
  *               properties:
  *                 success: { type: boolean }
  *                 data: { $ref: '#/components/schemas/GitWebhookSecret' }
