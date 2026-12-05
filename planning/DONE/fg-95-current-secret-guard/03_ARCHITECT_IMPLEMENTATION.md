@@ -41,3 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-05 | `eeffe610` | Backend 200 suites / 2836 tests (gitWebhooks 37); real-PG rotation 7/7; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when both the current and previous ciphertexts decrypt; consistent rows are unchanged. |
 | 2026-12-05 | `c19ac86b` | gitWebhooks 37/37; lint 0 errors | Review follow-up: unit test pins the current ciphertext in the rotate RETURNING clause and asserts the cheap-first checks skip decrypting. |
+| 2026-12-05 | `132ef425` | Jenkins PR-411; backend 200/2841 at the merge (200/2836 on the branch); real-PG rotation 7/7; frontend 72/692; lint 0 errors | Merged as #411 (head `271e18d6`); closes `fg-93` D2. D1 (current-secret health surface) remains open with no ticket yet. |
