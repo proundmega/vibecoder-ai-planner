@@ -79,6 +79,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-93 | `DONE/fg-93-decryptable-expiry` | Merged (#408, `380dcc09`) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
 | fg-95 | `fg-95-current-secret-guard` | In review (#411) | Hide the previous-secret expiry unless the current ciphertext is present and decryptable; closes `fg-93` D2 | fg-93 |
 | fg-96 | `fg-96-required-wrapper` | In review (#412) | Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2 | fg-92 |
+| fg-97 | `fg-97-webhook-reconcile` | In progress | Start a project-scoped merge-queue reconcile after an applied merged webhook; closes `fg-68` D4 | fg-68 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
