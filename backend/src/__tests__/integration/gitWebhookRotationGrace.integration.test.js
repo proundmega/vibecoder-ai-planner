@@ -272,4 +272,33 @@ describe('git webhook rotation grace (real DB)', () => {
       )
     ).rejects.toMatchObject({ statusCode: 401, code: 'WEBHOOK_UNAUTHORIZED' });
   });
+
+  test('FR1/FR2: an undecryptable previous ciphertext hides the expiry', async () => {
+    const ctx = await createProjectRepo();
+    await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+
+    await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_encrypted = 'not-ciphertext'
+        WHERE id = $1`,
+      [ctx.repoId]
+    );
+
+    const info = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
+    expect(info.configured).toBe(true);
+    expect(info.previousSecretExpiresAt).toBeNull();
+
+    await pool.query(
+      `UPDATE project_repos
+          SET webhook_previous_secret_encrypted = NULL,
+              webhook_secret_encrypted = 'not-ciphertext'
+        WHERE id = $1`,
+      [ctx.repoId]
+    );
+    const rotated = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+    expect(rotated.previousSecretExpiresAt).toBeNull();
+    const row = await secretRow(ctx.repoId);
+    expect(row.webhook_previous_secret_encrypted).toBe('not-ciphertext');
+    expect(decrypt(row.webhook_secret_encrypted)).toBe(rotated.secret);
+  });
 });

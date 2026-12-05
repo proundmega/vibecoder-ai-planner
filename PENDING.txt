@@ -280,6 +280,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-89** | `DONE/fg-89-webhook-previous-secret-expiry` | P2 | fg-72 | **Merged (#399, `21a031fe`)** — Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3. |
 | **fg-90** | `DONE/fg-90-expiry-requires-ciphertext` | P2 | fg-89 | **Merged (#401, `bf1eeaf5`)** — The previous-secret expiry is exposed only when the stored previous ciphertext is also present, matching the receiver for inconsistent rows. |
 | **fg-92** | `fg-92-typed-webhook-schema` | P3 | fg-89 | **In review (#407)** — Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2. |
+| **fg-93** | `fg-93-decryptable-expiry` | P3 | fg-90 | **In review (#408)** — Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1. |
 
 ## Other (pa-*)
 
