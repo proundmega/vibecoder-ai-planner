@@ -54,6 +54,7 @@ describe('fg-63 webhook secret service', () => {
     const [sql, params] = pool.query.mock.calls[0];
     expect(sql).toContain('webhook_previous_secret_encrypted');
     expect(sql).toContain('webhook_previous_secret_expires_at');
+    expect(sql.split('RETURNING')[1]).toContain('webhook_secret_encrypted');
     expect(params.slice(0, 4)).toEqual([1, 'forgejo', `enc:${result.secret}`, 86400]);
     expect(params[4]).toBeInstanceOf(Date);
     const expectedExpiry = Date.now() + 86400 * 1000;
@@ -142,6 +143,7 @@ describe('fg-63 webhook secret service', () => {
     const active = await GitProjectService.getWebhookInfo(1, 'github');
     expect(active.previousSecretExpiresAt).toEqual(future);
 
+    decrypt.mockClear();
     pool.query.mockResolvedValueOnce({
       rows: [{
         ...posted,
@@ -150,13 +152,16 @@ describe('fg-63 webhook secret service', () => {
     });
     const expired = await GitProjectService.getWebhookInfo(1, 'github');
     expect(expired.previousSecretExpiresAt).toBeNull();
+    expect(decrypt).not.toHaveBeenCalled();
 
     process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
+    decrypt.mockClear();
     pool.query.mockResolvedValueOnce({
       rows: [{ ...posted, webhook_previous_secret_expires_at: future }],
     });
     const killed = await GitProjectService.getWebhookInfo(1, 'github');
     expect(killed.previousSecretExpiresAt).toBeNull();
+    expect(decrypt).not.toHaveBeenCalled();
     delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
 
     pool.query.mockResolvedValueOnce({
