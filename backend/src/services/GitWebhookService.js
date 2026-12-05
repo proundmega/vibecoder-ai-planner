@@ -666,13 +666,22 @@ class GitWebhookService {
    * periodic sweep remains the fallback and a failure never affects the webhook.
    */
   _reconcileQueueAfterMerge(projectId) {
-    const MergeQueueService = require('./MergeQueueService');
-    MergeQueueService.reconcileStale({ projectId, limit: 5 }).catch(error => {
-      logger.warn(
-        'Merge queue reconcile after a merged webhook failed: {}',
-        error.message
-      );
-    });
+    try {
+      const MergeQueueService = require('./MergeQueueService');
+      MergeQueueService.reconcileStale({ projectId, limit: 5 }).catch(error => {
+        this._warnReconcileFailure(error);
+      });
+    } catch (error) {
+      // A synchronous failure (bad export, load error) must not reach the
+      // receiver's catch and mark an already-committed delivery failed.
+      this._warnReconcileFailure(error);
+    }
+  }
+
+  _warnReconcileFailure(error) {
+    logger.warn(
+      `Merge queue reconcile after a merged webhook failed: ${error && error.message}`
+    );
   }
 
   /**

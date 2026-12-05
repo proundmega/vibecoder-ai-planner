@@ -861,8 +861,9 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     makeDb();
     const body = pullBody({ action: 'opened', updated: '2026-12-01T12:00:00Z' });
 
-    await service.receiveAndBind('1', 'github', headers(body), body);
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
 
+    expect(result).toMatchObject({ outcome: 'applied', state: 'open' });
     expect(MergeQueueService.reconcileStale).not.toHaveBeenCalled();
   });
 
@@ -883,8 +884,27 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
     expect(state.deliveries[0].outcome).toBe('applied');
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('Merge queue reconcile'),
-      'reconcile unavailable'
+      expect.stringContaining('Merge queue reconcile after a merged webhook failed: reconcile unavailable')
+    );
+  });
+
+  it('NFR1: a synchronous reconcile throw does not fail the applied delivery', async () => {
+    const state = makeDb();
+    MergeQueueService.reconcileStale.mockImplementation(() => {
+      throw new Error('reconcile bootstrap failed');
+    });
+    const body = pullBody({
+      action: 'closed',
+      merged: true,
+      updated: '2026-12-01T13:00:00Z',
+    });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
+    expect(state.deliveries[0].outcome).toBe('applied');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('reconcile bootstrap failed')
     );
   });
 
