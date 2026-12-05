@@ -43,15 +43,15 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #407, merged `06043886` | ☑ |
-| Implementation merged | `06043886` (head `40db6d33`) | ☑ |
+| Implementation merged | `06043886` (head `fb1c7521`) | ☑ |
 | Verification results | `03` → Results (backend 200/2834; frontend 72/692; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Add a CI check that regenerating the spec/client produces no diff | self | Developer experience | follow-up | open |
-| D2 | Mark the `success`/`data` wrapper required so generated clients do not return optional data | self | Developer experience | follow-up | open |
+| D1 | Add a CI check that regenerating the spec/client produces no diff | self | Developer experience | fg-98 | in review (fg-98 #414) |
+| D2 | Mark the `success`/`data` wrapper required so generated clients do not return optional data | self | Developer experience | fg-96 | in review (fg-96 #412) |
 
 ## Decisions needed from the user
 
