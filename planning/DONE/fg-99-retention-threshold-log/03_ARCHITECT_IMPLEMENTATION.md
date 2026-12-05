@@ -35,6 +35,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the default, explicit and both clamped paths. | — | — |
+| 1 | independent reviewer | Non-blocking: the closeout should move the suite, flip fg-79 D1, record this review, and name the count SHA. | Applied in the closeout; Results names both the PR head and the merged master. | approved; merged as #415 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,3 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `4a5f3ee4` | Backend 200 suites / 2836 tests; retention 34/34; lint 0 errors | The startup cadence line now ends with `threshold=<n>` using the clamped value: default 3, explicit 7 and env 500/0 render as 100/1; the other fields and the single log call are unchanged. |
+| 2026-12-05 | `88dff8b7` | Merged master 200 suites / 2842 tests (PR head `43c5555b` on base `380dcc09`: 200/2836); retention 34/34; lint 0 errors | Merged as #415; closes fg-79 D1. |
