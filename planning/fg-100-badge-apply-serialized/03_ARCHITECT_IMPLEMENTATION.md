@@ -44,4 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `93a66edf` | Frontend 72 files / 693 tests; typecheck clean; lint 0 errors | The apply waits for a held poll (no reload until it settles) and new polls are skipped during the apply; the poll row survives and the badge clears. Existing badge/failure/filter/retry behavior is unchanged. |
+| 2026-12-05 | `2ac1ab10` | Frontend 72 files / 693 tests; typecheck clean; lint 0 errors | The apply waits for a held poll (no reload until it settles) and new polls are skipped during the apply; the poll row survives and the badge clears. Existing badge/failure/filter/retry behavior is unchanged. |
