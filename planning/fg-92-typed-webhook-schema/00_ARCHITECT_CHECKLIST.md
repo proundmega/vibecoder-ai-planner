@@ -1,5 +1,5 @@
 ---
-id: "fg-91"
+id: "fg-92"
 title: "Typed Webhook Responses in the OpenAPI Spec"
 status: in_progress
 priority: "P3"
@@ -10,11 +10,11 @@ risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
 pr: null
-branch: "feat/fg-91-typed-webhook-schema"
+branch: "feat/fg-92-typed-webhook-schema"
 depends_on: ["fg-89", "fg-90"]
 ---
 
-# 00 — Typed Webhook Responses in the OpenAPI Spec (fg-91)
+# 00 — Typed Webhook Responses in the OpenAPI Spec (fg-92)
 
 > **Full suite.** Requirements live in `01`, design in `02`, verification and
 > results in `03`. Cross-layer because the tracked generated client is

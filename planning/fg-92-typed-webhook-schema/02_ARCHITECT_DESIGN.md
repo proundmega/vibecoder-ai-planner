@@ -1,4 +1,4 @@
-# 02 — Design (fg-91)
+# 02 — Design (fg-92)
 
 > **Owns:** current-state audit, design, API contract, failure modes, security
 > and risks. **Not here:** requirements (`01`), verification (`03`), status.

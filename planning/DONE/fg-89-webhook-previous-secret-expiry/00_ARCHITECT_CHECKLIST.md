@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Show a countdown/“expires in” label instead of an absolute UTC time | self | UX | follow-up | open |
-| D2 | Add a typed OpenAPI WebhookInfo response schema so generated clients expose `previousSecretExpiresAt` (descriptions alone do not) | fg-89 review | Developer experience | fg-91 | in progress (fg-91) |
+| D2 | Add a typed OpenAPI WebhookInfo response schema so generated clients expose `previousSecretExpiresAt` (descriptions alone do not) | fg-89 review | Developer experience | fg-92 | in progress (fg-92) |
 
 ## Decisions needed from the user
 
