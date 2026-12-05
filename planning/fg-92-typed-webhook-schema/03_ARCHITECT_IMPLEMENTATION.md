@@ -20,7 +20,7 @@
 | `frontend/src/api/generated/index.ts` | MODIFY (generated) | Model exports. |
 | `backend/src/__tests__/openapiGitWebhookContract.test.js` | CREATE | Parity and route-ref regression tests. |
 
-Lane size: **8 code files (5 generated artifacts)**; planning docs are exempt.
+Lane size: **8 code files / 326 changed lines** (5 generated artifacts; the spec and client are most of the diff); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -34,7 +34,7 @@ Lane size: **8 code files (5 generated artifacts)**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of schema/payload parity, route refs, nullable expiry and the generated diff. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `ad23242d` | Backend 200 suites / 2833 tests (contract test 4); frontend 72 files / 692 tests; lint 0 errors; regeneration produces no extra diff | Component schemas match the read/rotate payloads, both routes reference them and the regenerated client types `previousSecretExpiresAt`. Suite renumbered from fg-91 to fg-92 (`650a7f46`) after a parallel lane claimed fg-91. |
