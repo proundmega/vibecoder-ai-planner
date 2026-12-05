@@ -1,7 +1,7 @@
 ---
 id: "fg-97"
 title: "Webhook-Triggered Queue Reconcile"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 413
 branch: "feat/fg-97-webhook-reconcile"
 depends_on: ["fg-68", "fg-63"]
 ---
@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `49ec0d63` (#413, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 200/2838; frontend 72/692; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

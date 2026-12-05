@@ -15,7 +15,7 @@
 | `backend/src/__tests__/gitWebhookBinding.test.js` | MODIFY | FR1/FR2/NFR1 receiver coverage with a mocked queue service. |
 | `planning/fg-97-webhook-reconcile/*` | CREATE | This suite. |
 
-Lane size: **2 code files**; planning docs are exempt.
+Lane size: **2 code files / 72 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -29,7 +29,7 @@ Lane size: **2 code files**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of the merge trigger, the non-merge case and failure isolation. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -37,4 +37,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `49ec0d63` | Backend 200 suites / 2838 tests (binding 33); frontend 72/692; lint 0 errors | Applied merges start a project-scoped reconcile; non-merge events do not; a reconcile failure leaves the delivery applied and logs a warning. |
