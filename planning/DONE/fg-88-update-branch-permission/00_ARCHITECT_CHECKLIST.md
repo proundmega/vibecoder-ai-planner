@@ -1,7 +1,7 @@
 ---
 id: "fg-88"
 title: "Verify Branch-Update Permission Boundary"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -61,9 +61,10 @@ the whole boundary and closes D7 without changing production code.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#397) | ☐ |
-| Implementation completed | `967da3ef` | ☑ |
+| Plan merged | #397, merged `642e075a` | ☑ |
+| Implementation completed | `967da3ef`; bookkeeping `30235ec3`; reviewed `88c6047e`; final head `aa4d42ef` | ☑ |
 | Verification results | `03` Results (backend 2824; git routes 80; lint 0 errors) | ☑ |
+| Suite closed | #397, merged `642e075a`; `fg-36` D7 closed; D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -78,10 +79,10 @@ separate follow-up.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
