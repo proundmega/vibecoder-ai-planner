@@ -1,7 +1,7 @@
 ---
 id: "fg-91"
 title: "Validate Per-Key Integer Env Bounds at Startup"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 405
 branch: "feat/fg-91-env-int-bounds"
 depends_on: ["fg-86"]
 ---
@@ -66,8 +66,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `118ce539` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 199/2832; env validation 33; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
