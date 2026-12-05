@@ -17,7 +17,7 @@
 | `backend/src/__tests__/generatedApiArtifacts.test.js` | CREATE | FR1/FR2/NFR1 coverage. |
 | `planning/fg-98-generated-api-check/*` | CREATE | This suite. |
 
-Lane size: **4 code files / 134 changed lines**; planning docs are exempt.
+Lane size: **4 code files / 171 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -32,6 +32,7 @@ Lane size: **4 code files / 134 changed lines**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the clean/modified/untracked cases and the real-repo failure path. | — | — |
+| 1 | independent reviewer | No blocking. The stage shared the workspace with readers of the files codegen rewrites; `git status` could hide untracked files under a user config; an empty path override degraded to the whole repo; the wiring test was presence-only. | Moved the stage to a sequential slot after Setup; added `-uall` and an empty-path guard; strengthened the wiring assertions and added hidden-untracked and empty-path tests. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -40,3 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `a04c65e4` | Backend 201 suites / 2840 tests (check 5); frontend 72/692; lint 0 errors | The check regenerates both artifacts and fails on tracked or untracked drift; verify-local and Jenkins run it. |
+| 2026-12-05 | `827762c2` | Backend 201/2842 (check 7); lint 0 errors | Review follow-up: sequential Jenkins stage, hidden-untracked and empty-path coverage, stronger wiring assertions. |
