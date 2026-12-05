@@ -73,6 +73,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-94 | `fg-94-merge-queue-audit` | In review (#409) | Correlate a queued merge with its `merge_queue` row in `audit.merge`; verify the rollback audit producer | fg-36, fg-41 |
 | fg-89 | `DONE/fg-89-webhook-previous-secret-expiry` | Merged (#399, `21a031fe`) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 | fg-90 | `DONE/fg-90-expiry-requires-ciphertext` | Merged (#401, `bf1eeaf5`) | Expose the previous-secret expiry only when the stored previous ciphertext is present, matching the receiver for inconsistent rows | fg-89 |
+| fg-92 | `fg-92-typed-webhook-schema` | In review (#407) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

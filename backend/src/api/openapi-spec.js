@@ -167,6 +167,44 @@ const options = {
             hasMore: { type: 'boolean' },
           },
         },
+        GitWebhookInfo: {
+          type: 'object',
+          required: ['provider', 'configured', 'webhookUrl', 'createdAt', 'previousSecretExpiresAt'],
+          properties: {
+            provider: { type: 'string' },
+            configured: { type: 'boolean' },
+            webhookUrl: { type: 'string', nullable: true },
+            createdAt: { type: 'string', format: 'date-time', nullable: true },
+            previousSecretExpiresAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'Active previous-secret grace expiry; null when none or revoked',
+            },
+          },
+        },
+        GitWebhookSecret: {
+          type: 'object',
+          required: [
+            'provider', 'webhookUrl', 'createdAt',
+            'previousSecretExpiresAt', 'secret',
+          ],
+          properties: {
+            provider: { type: 'string' },
+            webhookUrl: { type: 'string', nullable: true },
+            createdAt: { type: 'string', format: 'date-time', nullable: true },
+            previousSecretExpiresAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'Active previous-secret grace expiry; null when none or revoked',
+            },
+            secret: {
+              type: 'string',
+              description: 'Returned once on rotation; never read back',
+            },
+          },
+        },
       },
     },
     security: [{ BearerAuth: [] }],
