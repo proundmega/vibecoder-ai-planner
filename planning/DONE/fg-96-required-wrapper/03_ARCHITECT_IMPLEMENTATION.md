@@ -38,3 +38,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `28945183` | Backend 200 suites / 2843 tests (contract 6); frontend 72/692; typecheck clean; lint 0 errors | Both webhook 200 wrappers require success/data; the regenerated client returns non-optional data; payloads unchanged. |
+| 2026-12-05 | `d6699377` | Jenkins PR-412; backend 200/2843 at the merge; frontend 72/692; lint 0 errors | Merged as #412 (head `2d23cab8`); closes `fg-92` D2. D1 (repo-wide wrapper) remains open. |
