@@ -114,6 +114,17 @@ pipeline {
             }
         }
 
+        stage('Generated API') {
+            when { expression { env.DOCS_ONLY != 'true' } }
+            steps {
+                nodejs('Node') {
+                    // Sequential: codegen deletes and recreates the tracked client,
+                    // so it must not run beside stages that read those files.
+                    sh 'bash scripts/check-generated-api.sh'
+                }
+            }
+        }
+
         // Independent checks run concurrently. Coverage commands execute the
         // full unit suites, so there is no separate unit-test invocation.
         stage('Checks') {
