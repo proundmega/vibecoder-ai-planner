@@ -18,7 +18,7 @@
 | `frontend/src/components/WebhookSettingsCard.vue` | MODIFY | Poll completion promise, apply guard and awaited serialization. |
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | Held-poll regression test for the apply click. |
 | `planning/DONE/fg-80-webhook-delivery-offscreen-badge/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-100. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#417)`. |
 | `planning/fg-100-badge-apply-serialized/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -44,4 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | pending | — | — |
+| 2026-12-05 | `93a66edf` | Frontend 72 files / 693 tests; typecheck clean; lint 0 errors | The apply waits for a held poll (no reload until it settles) and new polls are skipped during the apply; the poll row survives and the badge clears. Existing badge/failure/filter/retry behavior is unchanged. |
