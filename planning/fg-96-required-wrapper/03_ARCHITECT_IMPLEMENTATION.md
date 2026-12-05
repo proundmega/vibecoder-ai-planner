@@ -37,4 +37,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `28945183` | Backend 200 suites / 2836 tests (contract 6); frontend 72/692; typecheck clean; lint 0 errors | Both webhook 200 wrappers require success/data; the regenerated client returns non-optional data; payloads unchanged. |
+| 2026-12-05 | `28945183` | Backend 200 suites / 2843 tests (contract 6); frontend 72/692; typecheck clean; lint 0 errors | Both webhook 200 wrappers require success/data; the regenerated client returns non-optional data; payloads unchanged. |
