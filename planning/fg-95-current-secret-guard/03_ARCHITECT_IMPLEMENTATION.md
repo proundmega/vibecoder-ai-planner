@@ -16,7 +16,7 @@
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG corrupt/missing current assertions. |
 | `planning/fg-95-current-secret-guard/*` | CREATE | This suite. |
 
-Lane size: **3 code files**; planning docs are exempt.
+Lane size: **3 code files / 106 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -30,7 +30,7 @@ Lane size: **3 code files**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of missing/corrupt current on read/rotate and the valid-row regression. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -38,4 +38,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `eeffe610` | Backend 200 suites / 2836 tests (gitWebhooks 37); real-PG rotation 7/7; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when both the current and previous ciphertexts decrypt; consistent rows are unchanged. |
