@@ -29,7 +29,7 @@ The harness opens a PR and stops. It does not handle a moving base branch, merge
 |---|---|---|
 | Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
 | Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
-| Suite closed | #331 merged; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D1–D4, D8 and D13 remain open in the register; D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
+| Suite closed | #331 merged; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by this PR; D1, D3, D4, D8 and D13 remain open in the register; D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -39,7 +39,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Reviewer should check mergeability before review | fg-31 | Review | fg-31 follow-up | open |
-| D2 | Fixer round for conflicts | fg-32 | Agent | fg-32 follow-up | open |
+| D2 | Fixer round for conflicts | fg-32 | Agent | `fg-36b2`: a source conflict creates a fix request through the completed review attempt (round cap, no-progress, lease and idempotency apply); a lockfile-only conflict returns regenerate; verified by `conflictHandoffService.test.js` (21) and `gitRoutes.test.js` (80) | done (this PR) |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
 | D4 | Merge queue audit events | fg-41 | Observability | `fg-94`: queued merges carry the `merge_queue` id in `audit.merge`; the rollback producer is verified | scheduled |
 | D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer creates a real merge commit (first parent reviewed SHA, second parent base head) and pushes it fast-forward; no provider update API needed | done |
