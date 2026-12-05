@@ -1,0 +1,42 @@
+# 03 — Implementation (fg-98)
+
+## Plan
+
+1. Add `scripts/check-generated-api.sh`: regenerate spec/client, then fail on
+   any `git status` entry in the configured paths.
+2. Wire it into `scripts/verify-local.sh` and a Jenkins `Generated API` stage.
+3. Test clean, modified, untracked, unrelated-file and entry-point cases.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `scripts/check-generated-api.sh` | CREATE | Regenerate and drift check. |
+| `scripts/verify-local.sh` | MODIFY | Run the check after the API contract test. |
+| `Jenkinsfile` | MODIFY | `Generated API` stage in the parallel checks. |
+| `backend/src/__tests__/generatedApiArtifacts.test.js` | CREATE | FR1/FR2/NFR1 coverage. |
+| `planning/fg-98-generated-api-check/*` | CREATE | This suite. |
+
+Lane size: **4 code files**; planning docs are exempt.
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Node + shell | `generatedApiArtifacts.test.js` | clean passes; modified/untracked fail | `cd backend && npx jest src/__tests__/generatedApiArtifacts.test.js --runInBand` |
+| FR2 | Repo wiring | same | verify-local and Jenkinsfile reference the script | same |
+| NFR1 | Node + shell | same | unrelated files are ignored | same |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | Pending self-check. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-05 | Pending | Pending | Pending |
