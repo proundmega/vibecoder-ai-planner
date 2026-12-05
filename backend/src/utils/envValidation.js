@@ -28,17 +28,40 @@ const optionalEnvVars = {
   LOG_AGGREGATION_SOURCE: { type: 'string', default: 'vibecode-api' },
   GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300 },
   GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: { type: 'int', default: 90 },
-  GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600 },
-  GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000 },
-  GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20 },
-  GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: { type: 'int', default: 3 },
-  GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600, min: 60, max: 604800 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000, min: 1, max: 1000 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20, min: 1, max: 20 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: { type: 'int', default: 3, min: 1, max: 100 },
+  GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400, min: 0, max: 2592000 },
+  MERGE_QUEUE_MAX_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },
+  MERGE_QUEUE_RETRY_BASE_SECONDS: { type: 'int', default: 60, min: 5, max: 3600 },
+  MERGE_UPDATE_POLL_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },
+  MERGE_UPDATE_POLL_SECONDS: { type: 'int', default: 2, min: 1, max: 10 },
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
 // fg-86: larger integers cannot be represented exactly once a consumer parses
 // them, so reject them at startup instead of silently rounding.
 const MAX_SAFE_INTEGER_DIGITS = String(Number.MAX_SAFE_INTEGER);
+
+// fg-91: compare normalized digit strings so a long value cannot be rounded
+// before its per-key bound is checked.
+function compareDigits(left, right) {
+  const a = String(left);
+  const b = String(right);
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+function integerBoundsError(config) {
+  if (config.min !== undefined && config.max !== undefined) {
+    return `an integer between ${config.min} and ${config.max}`;
+  }
+  if (config.min !== undefined) return `an integer no less than ${config.min}`;
+  if (config.max !== undefined) return `an integer no greater than ${config.max}`;
+  return null;
+}
 
 function validateEnv() {
   const missing = [];
@@ -83,8 +106,20 @@ function validateEnv() {
         // fg-83: strip leading zeros textually so a long value keeps its
         // digits instead of becoming `1e+21`/`Infinity` through Number().
         const digits = trimmed.replace(/^0+(?=\d)/, '');
-        // fg-86: reject values a consumer cannot represent exactly.
-        if (
+        const boundsError = integerBoundsError(config);
+        const belowMin = config.min !== undefined
+          && compareDigits(digits, config.min) < 0;
+        const aboveMax = config.max !== undefined
+          && compareDigits(digits, config.max) > 0;
+        if (belowMin || aboveMax) {
+          // fg-91: a documented range is a startup contract, not a silent clamp.
+          invalid.push({
+            key,
+            value,
+            expected: boundsError,
+          });
+        } else if (
+          // fg-86: reject values a consumer cannot represent exactly.
           digits.length > MAX_SAFE_INTEGER_DIGITS.length
           || (digits.length === MAX_SAFE_INTEGER_DIGITS.length
             && digits > MAX_SAFE_INTEGER_DIGITS)
