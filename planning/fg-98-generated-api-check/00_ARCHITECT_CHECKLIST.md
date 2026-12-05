@@ -1,7 +1,7 @@
 ---
 id: "fg-98"
 title: "Generated API Artifact Drift Check"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Infra"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 414
 branch: "feat/fg-98-generated-api-check"
 depends_on: ["fg-92"]
 ---
@@ -61,8 +61,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `a04c65e4` (#414, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 201/2840; frontend 72/692; script passes on master and fails on a mutated spec) | ☑ |
 
 ## Deferred register (canonical)
 
