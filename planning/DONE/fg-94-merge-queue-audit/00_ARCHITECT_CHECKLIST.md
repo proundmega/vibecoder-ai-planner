@@ -1,7 +1,7 @@
 ---
 id: "fg-94"
 title: "Correlate Merge-Queue Audits With the Queue Entry"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -67,9 +67,10 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#409) | ☐ |
-| Implementation completed | `367d1db8`; review fix `0ee0b4f1` | ☑ |
-| Verification results | `03` Results (backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors); Jenkins PR-409 #3 SUCCESS (merge head `cb4b0b9d`) | ☑ |
+| Plan merged | #409, merged `99df1f21` | ☑ |
+| Implementation completed | `367d1db8`; review fix `0ee0b4f1`; merge head `4c1d175c` | ☑ |
+| Verification results | `03` Results (backend 2837 after the fg-92/fg-93 merges; targeted 72; integration queue 17; lint 0 errors); Jenkins PR-409 #6 and #7 SUCCESS (final head `4c1d175c`) | ☑ |
+| Suite closed | #409, merged `99df1f21`; `fg-36` D4 and `fg-41` D5 closed; D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -84,10 +85,10 @@ additive correlation field.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

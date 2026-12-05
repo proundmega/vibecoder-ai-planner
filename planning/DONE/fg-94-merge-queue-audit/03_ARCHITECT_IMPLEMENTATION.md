@@ -24,7 +24,7 @@
 | `backend/src/__tests__/integration/mergeQueue.integration.test.js` | MODIFY | persisted `audit.merge` row for a queued merge. |
 | `backend/src/__tests__/postMergeVerificationService.test.js` | MODIFY | assert the verification audit payload carries the queue id. |
 | `backend/src/__tests__/postMergeRollbackService.test.js` | MODIFY | rollback audit-failure warning case. |
-| `planning/fg-94-merge-queue-audit/*` | CREATE | This suite. |
+| `planning/fg-94-merge-queue-audit/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 | `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the accepted file-count overage. |
 | `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D4 points at fg-94. |
 | `planning/DONE/fg-41-harness-observability/00_ARCHITECT_CHECKLIST.md` | MODIFY | D5 points at fg-94. |
@@ -66,3 +66,4 @@ cd backend && npm run lint
 | 2026-12-05 | `0ee0b4f1` | Backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors | Review fix: the direct-merge assertion records `mergeQueueId: null`; the post-merge verification `audit.merge` payload also carries the queue id; a failed rollback audit append still reports the rollback with a warning. |
 | 2026-12-05 | `8776277c` | Jenkins PR-409 #2 SUCCESS (full head `8776277c`); backend 2831; targeted 72; integration 17; lint 0 errors | Final-head evidence: the review fixes pass the full PR-409 pipeline and the queue/verification/rollback audit cases. |
 | 2026-12-05 | `cb4b0b9d` | Jenkins PR-409 #3 SUCCESS (merge head `cb4b0b9d`); backend 2831; targeted 72; integration 17; lint 0 errors | Merged current master (fg-92) into the branch; the full PR-409 pipeline passes on the merge head. |
+| 2026-12-05 | merged `99df1f21` | Jenkins PR-409 #6 and #7 SUCCESS (final head `4c1d175c`); backend 2837; targeted 72; integration 17; lint 0 errors | Merged as #409; closes `fg-36` D4 and `fg-41` D5. fg-94 D1 (queue failure/retry audit) remains deferred. |
