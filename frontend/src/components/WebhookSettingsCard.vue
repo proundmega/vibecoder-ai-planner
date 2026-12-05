@@ -245,6 +245,10 @@ const pendingNewCount = ref(0)
 const pendingNewIds = new Set<string>()
 let liveTimer: ReturnType<typeof setInterval> | null = null
 let liveInFlight = false
+// fg-100 (fg-80 D2): let an apply wait for the poll it overlaps.
+let applyInFlight = false
+let liveDone: Promise<void> = Promise.resolve()
+let resolveLiveDone: (() => void) | null = null
 let requestSeq = 0
 let deliverySeq = 0
 
@@ -368,8 +372,9 @@ function toggleLive() {
 }
 
 async function fetchNewest(): Promise<boolean> {
-  if (liveInFlight || !liveEnabled.value || !info.value) return false
+  if (liveInFlight || applyInFlight || !liveEnabled.value || !info.value) return false
   liveInFlight = true
+  liveDone = new Promise((resolve) => { resolveLiveDone = resolve })
   // A filter change or reload bumps deliverySeq; a response started before it
   // must not prepend rows for the previous filter set.
   const seq = deliverySeq
@@ -415,6 +420,8 @@ async function fetchNewest(): Promise<boolean> {
     return false
   } finally {
     liveInFlight = false
+    resolveLiveDone?.()
+    resolveLiveDone = null
   }
 }
 
@@ -423,10 +430,20 @@ async function pollLive() {
 }
 
 async function applyNewDeliveries() {
+  if (applyInFlight) return
   // Reload from the newest row instead of prepending a bounded page: this makes
   // every counted delivery reachable through the normal Load more cursor and
   // sets hasMore from the fresh page. The badge clears only on success.
-  await loadDeliveries(false)
+  applyInFlight = true
+  try {
+    // fg-100: a poll already in flight owns newer rows; let it merge before
+    // this reload so its older snapshot cannot replace them. New polls are
+    // skipped while applyInFlight is set.
+    if (liveInFlight) await liveDone
+    await loadDeliveries(false)
+  } finally {
+    applyInFlight = false
+  }
 }
 
 function retryDeliveries() {
