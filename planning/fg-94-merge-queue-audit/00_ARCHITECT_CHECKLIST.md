@@ -32,9 +32,9 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | A merge processed through the queue records one `audit.merge` event whose payload includes the queue entry id, actor, PR/head and merge commit; a direct merge records `mergeQueueId: null`. | Unit: `MergeService` passes `mergeQueueId` into `recordMerge` and the payload; `MergeQueueService` passes the claimed entry id to `MergeService.merge` for both the normal and reconciled paths. Integration: the persisted `audit.merge` row for a queued merge has `payload->>'mergeQueueId' = <queue id>` and one row only. |
+| FR1 | Every `audit.merge` row for a queued merge (the merge event and its post-merge verification event) includes the queue entry id, actor, PR/head and merge commit; a direct merge records `mergeQueueId: null`. | Unit: `MergeService` passes `mergeQueueId` into `recordMerge` and the payload; the direct-merge assertion records `null`; `PostMergeVerificationService` puts the queue id in the verification payload; `MergeQueueService` passes the claimed entry id on both the normal and reconciled paths. Integration: the persisted `audit.merge` row for a queued merge has `payload->>'mergeQueueId' = <queue id>` and one row only. |
 | FR2 | A rollback records one deduped `audit.rollback` event with the incident and merge/revert evidence. | Existing `HarnessAuditService` and rollback tests still pass; the audit type is produced by the rollback service. |
-| NFR1 | Audit remains best-effort and correlated to the existing event store; no schema, API, frontend or auth change, and a failed audit append still returns the successful merge/rollback with a warning. | The merge audit-failure test still returns `merged: true` / `warning` after three attempts; all existing merge, queue and rollback tests pass. |
+| NFR1 | Audit remains best-effort and correlated to the existing event store; no schema, API, frontend or auth change, and a failed audit append still returns the successful merge/rollback with a warning. | The merge audit-failure test still returns `merged: true` / `warning` after three attempts; the rollback audit-failure test still returns `rollbackRequested: true` / `warning`; all existing merge, queue and rollback tests pass. |
 
 ## Assumptions
 
@@ -51,7 +51,8 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 | Merge service | optional `mergeQueueId` argument and audit payload field | `MergeService.js` |
 | Merge queue | passes the claimed/reconciled entry id to the merge gate | `MergeQueueService.js` |
 | DB/API/auth/frontend | none | readiness gate |
-| Rollback | no change; producer verified | `HarnessAuditService.js`, rollback tests |
+| Post-merge verification | the verification `audit.merge` payload also carries the queue id | `PostMergeVerificationService.js` |
+| Rollback | no production change; producer and audit-failure path verified | `HarnessAuditService.js`, rollback tests |
 | Rollback plan | revert the optional field and the two call sites | git revert |
 
 ## Readiness gate (before implementation)
@@ -67,8 +68,8 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR (#409) | ☐ |
-| Implementation completed | `367d1db8` | ☑ |
-| Verification results | `03` Results (backend 2830; integration queue 17; lint 0 errors) | ☑ |
+| Implementation completed | `367d1db8`; review fix `0ee0b4f1` | ☑ |
+| Verification results | `03` Results (backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
