@@ -188,19 +188,21 @@ function start({
   failureAlertThreshold = resolveFailureAlertThreshold(),
 } = {}) {
   const interval = Math.max(1, Number(intervalMs) || RETENTION_INTERVAL_MS);
-  // fg-75 (fg-74 D1): show the cadence actually in effect, after the clamps.
-  log.info(
-    'Git webhook delivery retention scheduled: '
-    + `interval=${interval / 1000}s `
-    + `batch=${resolveBatchSize()} `
-    + `maxBatches=${resolveMaxBatches()} `
-    + `retentionDays=${resolveRetentionDays()}`
-  );
   const threshold = clampInt(
     failureAlertThreshold,
     DEFAULT_FAILURE_ALERT_THRESHOLD,
     MIN_FAILURE_ALERT_THRESHOLD,
     MAX_FAILURE_ALERT_THRESHOLD
+  );
+  // fg-75 (fg-74 D1): show the cadence actually in effect, after the clamps.
+  // fg-99 (fg-79 D1): include the effective alert threshold alongside it.
+  log.info(
+    'Git webhook delivery retention scheduled: '
+    + `interval=${interval / 1000}s `
+    + `batch=${resolveBatchSize()} `
+    + `maxBatches=${resolveMaxBatches()} `
+    + `retentionDays=${resolveRetentionDays()} `
+    + `threshold=${threshold}`
   );
   const staleAfterMs = interval * 2;
   const deliveryMetrics = service.metrics;
