@@ -41,7 +41,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D1 | Reviewer should check mergeability before review | fg-31 | Review | fg-31 follow-up | open |
 | D2 | Fixer round for conflicts | fg-32 | Agent | fg-32 follow-up | open |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
-| D4 | Merge queue audit events | fg-41 | Observability | DONE/fg-41-harness-observability | open |
+| D4 | Merge queue audit events | fg-41 | Observability | `fg-94`: queued merges carry the `merge_queue` id in `audit.merge`; the rollback producer is verified | scheduled |
 | D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer creates a real merge commit (first parent reviewed SHA, second parent base head) and pushes it fast-forward; no provider update API needed | done |
 | D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | `fg-85`: re-read mergeability a bounded number of times before returning retryable | done (#391) |
 | D7 | Human branch update is owner/super-admin only | fg-36b | Security/UX | `fg-88`: verified owner/super-admin allowed, non-owner 403, granted-node path unchanged | done (#397) |

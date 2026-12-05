@@ -588,6 +588,7 @@ class PostMergeVerificationService {
         afterSha: row.merge_commit_sha,
         dedupeKey: `verify:${row.merge_queue_id}:${outcome}`,
         payload: {
+          mergeQueueId: row.merge_queue_id || null,
           verification: {
             id: row.id,
             status: row.status,
