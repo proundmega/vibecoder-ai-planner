@@ -69,7 +69,7 @@ pinned head. This ticket adds that link and verifies the rollback producer.
 |---|---|---|
 | Plan merged | this PR (#409) | ☐ |
 | Implementation completed | `367d1db8`; review fix `0ee0b4f1` | ☑ |
-| Verification results | `03` Results (backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors) | ☑ |
+| Verification results | `03` Results (backend 2831; merge/queue/verification/rollback 72; integration queue 17; lint 0 errors); Jenkins PR-409 #2 SUCCESS (full head `8776277c`) | ☑ |
 
 ## Deferred register (canonical)
 
