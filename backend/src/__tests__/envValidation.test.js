@@ -218,6 +218,7 @@ describe('BP-10: Environment Variable Validation', () => {
       process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
       const cases = [
+        ['PORT', '3001', '1', '65535'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS', '21600', '60', '604800'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE', '1000', '1', '1000'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES', '20', '1', '20'],

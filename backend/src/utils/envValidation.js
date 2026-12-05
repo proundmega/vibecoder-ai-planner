@@ -12,7 +12,7 @@ const productionRequiredEnvVars = [
 
 const optionalEnvVars = {
   NODE_ENV: { validValues: ['development', 'test', 'production'], default: 'development' },
-  PORT: { type: 'int', default: 3001 },
+  PORT: { type: 'int', default: 3001, min: 1, max: 65535 },
   LOG_LEVEL: { validValues: ['error', 'warn', 'info', 'debug'], default: 'info' },
   AUTH_LOCKOUT_ATTEMPTS: { type: 'int', default: 10 },
   AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000 },

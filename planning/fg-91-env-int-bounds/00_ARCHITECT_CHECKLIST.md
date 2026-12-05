@@ -34,7 +34,7 @@ an explicit `min`/`max` and rejects an out-of-range value at startup.
 |---|---|---|
 | FR1 | An `optionalEnvVars` entry with `type: 'int'` may declare inclusive `min`/`max`. After normalization, a value below `min` or above `max` is invalid, the boundary itself is valid, and the error's `expected` names the range textually. | Tests assert `60`/`604800` are valid, `30`/`604801` are invalid with `an integer between 60 and 604800`, and a zero-padded boundary normalizes. |
 | FR2 | Bounds are declared for the documented git webhook/merge integer ranges: retention interval `60–604800`, batch `1–1000`, max batches `1–20`, alert threshold `1–100`, secret grace `0–2592000`, merge-queue max attempts `1–10`, retry base `5–3600`, and merge-update poll attempts/seconds `1–10`; `PORT` is `1–65535`. The four merge keys join the validated set with defaults `3`, `60`, `3` and `2`. | A table-driven test covers each default, both boundaries and both out-of-range sides; the poll vars reject `3abc` under the shared digit rule. |
-| FR3 | `.env.example` and the README say that an out-of-range value fails startup; the service clamps stay as defense-in-depth for direct calls that skip validation. | The global integer note and the affected comments name the startup rejection; the README range rows include the secret-grace maximum. |
+| FR3 | `.env.example` and the README say that an out-of-range value fails startup for the keys bounded here; the service clamps stay as defense-in-depth for direct calls that skip validation, and ranges deferred to D1 keep clamping. | The notes and the affected comments name the startup rejection for the enforced ranges; the README rows include the secret-grace maximum and the PORT range. |
 | NFR1 | Digits-only parsing, defaults, whitespace trimming, leading-zero stripping, the global `Number.MAX_SAFE_INTEGER` ceiling and unbounded keys are unchanged. | The existing env-validation suite passes; a value above the safe bound on an unbounded key still reports the `fg-86` message. |
 
 ## Assumptions
@@ -67,7 +67,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
 | Implementation completed | `68f6d58a` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 199/2832; env validation 33; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend 200/2838; env validation 33; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

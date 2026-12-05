@@ -16,10 +16,10 @@
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/utils/envValidation.js` | MODIFY | `min`/`max` metadata, textual range check, bounded keys. |
+| `backend/src/utils/envValidation.js` | MODIFY | `min`/`max` metadata, textual range check, bounded keys (including `PORT`). |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Boundary/out-of-range, defaults and poll-var cases. |
 | `.env.example` | MODIFY | Global and per-key comments name the startup rejection. |
-| `README.md` | MODIFY | Global integer note and the secret-grace range. |
+| `README.md` | MODIFY | Scoped integer note, secret-grace range and the PORT range. |
 | `planning/DONE/fg-81-strict-int-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-91. |
 | `planning/DONE/fg-86-int-env-cap/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-91. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#405)`. |
@@ -43,6 +43,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the inclusive boundaries, the huge-value path and the unbounded fallback. | — | — |
+| 1 | independent reviewer | Blocking: `PORT` bounds were claimed in FR2 but not declared or tested; the global notes overstated coverage of the ranges deferred to D1. | Added `min: 1, max: 65535` and a PORT row to the existing table test (count stays 33); narrowed both notes to the enforced webhook/merge ranges and documented the PORT range. | pending re-review |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -50,4 +51,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `68f6d58a` | Backend 199 suites / 2832 tests; env validation 33/33; lint 0 errors | Adds inclusive per-key `min`/`max` to the validator and rejects out-of-range documented values at startup with a range message; boundaries and zero-padded boundaries pass, and unbounded keys keep the safe-integer ceiling. |
+| 2026-12-05 | `68f6d58a` | Backend 200 suites / 2838 tests; env validation 33/33; lint 0 errors | Adds inclusive per-key `min`/`max` to the validator and rejects out-of-range documented values at startup with a range message; boundaries and zero-padded boundaries pass, and unbounded keys keep the safe-integer ceiling. |
