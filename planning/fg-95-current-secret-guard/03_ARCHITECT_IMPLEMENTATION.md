@@ -16,7 +16,7 @@
 | `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG corrupt/missing current assertions. |
 | `planning/fg-95-current-secret-guard/*` | CREATE | This suite. |
 
-Lane size: **3 code files / 106 changed lines**; planning docs are exempt.
+Lane size: **3 code files / 111 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -31,6 +31,7 @@ Lane size: **3 code files / 106 changed lines**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of missing/corrupt current on read/rotate and the valid-row regression. | — | — |
+| 1 | independent reviewer | No blocking. The changed RETURNING column was only covered by the real-PG suite; the cheap-first decrypt skip was asserted only behaviorally. | Pinned the RETURNING current column in the unit test; assert no decrypt for expired and grace-0 rows. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -39,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `eeffe610` | Backend 200 suites / 2836 tests (gitWebhooks 37); real-PG rotation 7/7; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when both the current and previous ciphertexts decrypt; consistent rows are unchanged. |
+| 2026-12-05 | `c19ac86b` | gitWebhooks 37/37; lint 0 errors | Review follow-up: unit test pins the current ciphertext in the rotate RETURNING clause and asserts the cheap-first checks skip decrypting. |
