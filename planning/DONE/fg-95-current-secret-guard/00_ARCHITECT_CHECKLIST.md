@@ -1,7 +1,7 @@
 ---
 id: "fg-95"
 title: "Current-Secret Guard for the Previous Expiry"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -60,9 +60,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `eeffe610`, review tests `c19ac86b` (#411, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 200/2836; real-PG rotation 7/7; frontend 72/692; lint 0 errors) | ☑ |
+| Plan merged | #411, merged `132ef425` | ☑ |
+| Implementation merged | `132ef425` (head `271e18d6`) | ☑ |
+| Verification results | `03` → Results (backend 200/2841 at the merge; real-PG rotation 7/7; frontend 72/692; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
