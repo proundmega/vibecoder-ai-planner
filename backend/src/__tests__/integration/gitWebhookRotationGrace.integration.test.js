@@ -301,4 +301,26 @@ describe('git webhook rotation grace (real DB)', () => {
     expect(row.webhook_previous_secret_encrypted).toBe('not-ciphertext');
     expect(decrypt(row.webhook_secret_encrypted)).toBe(rotated.secret);
   });
+
+  test('FR1/NFR1: a corrupt or missing current ciphertext hides the expiry', async () => {
+    const ctx = await createProjectRepo();
+    await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
+
+    await pool.query(
+      `UPDATE project_repos SET webhook_secret_encrypted = 'not-ciphertext'
+        WHERE id = $1`,
+      [ctx.repoId]
+    );
+    const corrupt = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
+    expect(corrupt.configured).toBe(true);
+    expect(corrupt.previousSecretExpiresAt).toBeNull();
+
+    await pool.query(
+      'UPDATE project_repos SET webhook_secret_encrypted = NULL WHERE id = $1',
+      [ctx.repoId]
+    );
+    const missing = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
+    expect(missing.configured).toBe(false);
+    expect(missing.previousSecretExpiresAt).toBeNull();
+  });
 });

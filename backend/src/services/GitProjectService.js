@@ -15,18 +15,30 @@ const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
 
 const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-function activePreviousSecretExpiry(value, encrypted, now = Date.now()) {
-  // Match the receiver: grace 0 is a kill switch and the stored ciphertext must
-  // be present and decryptable before an old secret can be accepted.
-  if (!value || !encrypted || webhookSecretGraceSeconds() <= 0) return null;
+function decryptable(value) {
+  if (!value) return false;
+  try {
+    decrypt(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function activePreviousSecretExpiry(
+  value,
+  previousEncrypted,
+  currentEncrypted,
+  now = Date.now()
+) {
+  // Match the receiver: grace 0 is a kill switch, and both the current and the
+  // previous ciphertext must be present and decryptable before an old secret
+  // can be accepted.
+  if (!value || !previousEncrypted || !currentEncrypted) return null;
+  if (webhookSecretGraceSeconds() <= 0) return null;
   const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
   if (!Number.isFinite(at) || at <= now) return null;
-  try {
-    decrypt(encrypted);
-  } catch {
-    return null;
-  }
-  return value;
+  return decryptable(previousEncrypted) && decryptable(currentEncrypted) ? value : null;
 }
 
 /**
@@ -283,6 +295,7 @@ class GitProjectService {
               updated_at = NOW()
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
         RETURNING provider, webhook_secret_created_at,
+                  webhook_secret_encrypted,
                   webhook_previous_secret_encrypted,
                   webhook_previous_secret_expires_at`,
       [projectId, providerId, encrypt(secret), graceSeconds, expiresAt]
@@ -299,7 +312,8 @@ class GitProjectService {
       createdAt: row.webhook_secret_created_at,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted
+        row.webhook_previous_secret_encrypted,
+        row.webhook_secret_encrypted
       ),
     };
   }
@@ -333,7 +347,8 @@ class GitProjectService {
       createdAt: row.webhook_secret_created_at || null,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted
+        row.webhook_previous_secret_encrypted,
+        row.webhook_secret_encrypted
       ),
     };
   }

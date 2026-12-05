@@ -1,7 +1,7 @@
 ---
 id: "fg-93"
 title: "Decryptable Previous-Secret Expiry"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -40,6 +40,7 @@ window while old-secret deliveries are rejected. This closes `fg-90` D1.
 |---|---|---|---|
 | A1 | A per-response decrypt is cheap enough for the settings read. | Read latency would grow. | One AES-256-GCM decrypt of a 64-char secret; only on an active grace. |
 | A2 | The receiver's "cannot decrypt means unusable" rule is the right parity. | The UI could still differ for verify-only failures. | `GitWebhookService` wraps `decrypt` in the previous-secret branch. |
+| A3 | A decryptable but signature-invalid old secret cannot be detected without a delivery payload, so decryptability is the practical parity limit. | The card may show a grace for a secret the provider signs incorrectly. | Documented limitation; the receiver still rejects the delivery. |
 
 ## Change impact
 
@@ -60,9 +61,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `b0a15c13`, review tests `4394d45a` (#408, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 199/2830; real-PG rotation 6/6; lint 0 errors) | ☑ |
+| Plan merged | #408, merged `380dcc09` | ☑ |
+| Implementation merged | `380dcc09` (head `2a41ac2c`) | ☑ |
+| Verification results | `03` → Results (backend 199/2830 on the branch, 200/2835 at the merge commit; real-PG rotation 6/6; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -77,10 +78,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

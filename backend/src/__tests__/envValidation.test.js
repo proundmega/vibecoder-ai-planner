@@ -171,6 +171,117 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('9007199254740991');
     });
 
+    it('FG-91 FR1: accepts inclusive bounds and rejects values outside them', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const key = 'GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS';
+
+      process.env[key] = '60';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env[key]).toBe('60');
+
+      process.env[key] = '000604800';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env[key]).toBe('604800');
+
+      process.env[key] = '30';
+      const below = validateEnv();
+      expect(below.valid).toBe(false);
+      expect(below.invalid).toContainEqual(expect.objectContaining({
+        key,
+        expected: 'an integer between 60 and 604800',
+      }));
+
+      process.env[key] = '604801';
+      const above = validateEnv();
+      expect(above.valid).toBe(false);
+      expect(above.invalid).toContainEqual(expect.objectContaining({
+        key,
+        expected: 'an integer between 60 and 604800',
+      }));
+
+      process.env[key] = '123456789012345678901234567890';
+      const huge = validateEnv();
+      expect(huge.valid).toBe(false);
+      expect(huge.invalid).toContainEqual(expect.objectContaining({
+        key,
+        expected: 'an integer between 60 and 604800',
+      }));
+
+      process.env[key] = '21600';
+    });
+
+    it('FG-91 FR2: validates the documented bounds of the git webhook and merge keys', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      const cases = [
+        ['PORT', '3001', '1', '65535'],
+        ['GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS', '21600', '60', '604800'],
+        ['GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE', '1000', '1', '1000'],
+        ['GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES', '20', '1', '20'],
+        ['GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD', '3', '1', '100'],
+        ['GIT_WEBHOOK_SECRET_GRACE_SECONDS', '86400', '0', '2592000'],
+        ['MERGE_QUEUE_MAX_ATTEMPTS', '3', '1', '10'],
+        ['MERGE_QUEUE_RETRY_BASE_SECONDS', '60', '5', '3600'],
+        ['MERGE_UPDATE_POLL_ATTEMPTS', '3', '1', '10'],
+        ['MERGE_UPDATE_POLL_SECONDS', '2', '1', '10'],
+      ];
+
+      for (const [key, fallback, min, max] of cases) {
+        delete process.env[key];
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(fallback);
+
+        process.env[key] = min;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(min);
+
+        process.env[key] = max;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(max);
+
+        if (min !== '0') {
+          process.env[key] = String(Number(min) - 1);
+          const tooLow = validateEnv();
+          expect(tooLow.valid).toBe(false);
+          expect(tooLow.invalid).toContainEqual(expect.objectContaining({
+            key,
+            expected: `an integer between ${min} and ${max}`,
+          }));
+        }
+
+        process.env[key] = String(Number(max) + 1);
+        const tooHigh = validateEnv();
+        expect(tooHigh.valid).toBe(false);
+        expect(tooHigh.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: `an integer between ${min} and ${max}`,
+        }));
+
+        process.env[key] = fallback;
+      }
+    });
+
+    it('FG-91 FR2: the merge poll vars reject trailing text', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      for (const key of ['MERGE_UPDATE_POLL_ATTEMPTS', 'MERGE_UPDATE_POLL_SECONDS']) {
+        process.env[key] = '3abc';
+        const malformed = validateEnv();
+        expect(malformed.valid).toBe(false);
+        expect(malformed.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: 'a positive integer',
+        }));
+        process.env[key] = key.endsWith('ATTEMPTS') ? '3' : '2';
+      }
+    });
+
     it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
