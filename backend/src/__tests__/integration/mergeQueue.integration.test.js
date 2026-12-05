@@ -1,4 +1,5 @@
 const { MergeQueueService } = require('../../services/MergeQueueService');
+const { MergeService } = require('../../services/MergeService');
 const { ConflictError, MergeQueueBusyError } = require('../../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
@@ -161,6 +162,7 @@ describe('MergeQueueService integration (fg-36c)', () => {
         actorId: null,
         requireChecks: true,
         requiredChecks: [],
+        mergeQueueId: result.entry.id,
       });
 
     const [row] = await entryRows(fixture.ticketId);
@@ -168,6 +170,69 @@ describe('MergeQueueService integration (fg-36c)', () => {
     expect(row.merge_commit_sha).toBe(OTHER);
     expect(row.checks).toMatchObject({ required: true, state: 'success' });
     expect(row.merged_at).not.toBeNull();
+  });
+
+  it('FR1 records the merge-queue id on the merge audit event', async () => {
+    const prUrl = 'https://github.com/acme/merge-queue/pull/7';
+    await global.db.query(
+      'UPDATE projects SET merge_require_checks = FALSE WHERE id = $1',
+      [fixture.projectId]
+    );
+    await approve(fixture.ticketId, HEAD, fixture.userId);
+    await global.db.query(
+      'UPDATE tickets SET pr_url = $2 WHERE id = $1',
+      [fixture.ticketId, prUrl]
+    );
+
+    const queuedReview = review({ state: 'clean' });
+    const mergeReview = {
+      ...review({ state: 'open', mergeable: true, mergeableState: 'clean' }),
+      number: 7,
+      url: prUrl,
+    };
+    const git = {
+      getReviewRequest: jest.fn().mockResolvedValue(mergeReview),
+      getReviewChecks: jest.fn(),
+      mergeReview: jest.fn().mockResolvedValue({ merged: true, sha: OTHER }),
+    };
+    const merge = new MergeService({
+      git,
+      phase: { transition: jest.fn().mockResolvedValue({ toPhase: 'done' }) },
+      config: { MERGE_REQUIRE_CHECKS: 'false', MERGE_METHOD: 'squash' },
+    });
+    const service = new MergeQueueService({
+      mergeability: { check: jest.fn().mockResolvedValue(queuedReview) },
+      merge,
+      git,
+      verification: { start: jest.fn().mockResolvedValue({ status: 'skipped' }) },
+    });
+
+    const queued = await service.enqueue(fixture.projectId, fixture.ticketId, {
+      expectedHeadSha: HEAD,
+      actorId: fixture.userId,
+    });
+    const result = await service.processNext(fixture.projectId);
+
+    expect(result).toMatchObject({ processed: true, merged: true });
+    const events = await global.db.query(
+      `SELECT type, project_id, ticket_id, payload FROM harness_events
+        WHERE type = 'audit.merge' AND project_id = $1
+          AND payload->>'mergeQueueId' = $2`,
+      [fixture.projectId, queued.entry.id]
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      type: 'audit.merge',
+      project_id: fixture.projectId,
+      ticket_id: String(fixture.ticketId),
+      payload: expect.objectContaining({
+        mergeQueueId: queued.entry.id,
+        prNumber: 7,
+        headSha: HEAD,
+        mergeCommitSha: OTHER,
+        actor: { type: 'human', id: String(fixture.userId) },
+      }),
+    });
   });
 
   it('fails the entry when the head moves between enqueue and merge', async () => {

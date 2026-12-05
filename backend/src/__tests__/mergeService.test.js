@@ -120,6 +120,24 @@ describe('MergeService (fg-36c1)', () => {
     }));
   });
 
+  it('FR1 records the merge-queue id when the queue calls the merge', async () => {
+    const { service, events } = setup();
+
+    const result = await service.merge(PROJECT_ID, TICKET_ID, {
+      actorId: 'user-1',
+      mergeQueueId: '11111111-1111-4111-8111-111111111111',
+    });
+
+    expect(result.merged).toBe(true);
+    expect(events.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      payload: expect.objectContaining({
+        mergeQueueId: '11111111-1111-4111-8111-111111111111',
+      }),
+    }));
+  });
+
   it('merges an approved review, audits it and moves the ticket to done', async () => {
     const { service, client, git, events, phase } = setup();
 

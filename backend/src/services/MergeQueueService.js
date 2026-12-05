@@ -739,6 +739,7 @@ class MergeQueueService {
           actorId: entry.actorId,
           requireChecks: settings.mergeRequireChecks,
           requiredChecks: settings.mergeChecksRequired,
+          mergeQueueId: entry.id,
         });
       } else if (phase !== 'done' && phase !== 'deployed') {
         warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} is in ${phase || 'unknown'}; not finalized`;
@@ -860,6 +861,7 @@ class MergeQueueService {
         actorId: entry.actorId,
         requireChecks: settings.mergeRequireChecks,
         requiredChecks: settings.mergeChecksRequired,
+        mergeQueueId: entry.id,
       });
       const row = await this.markMerged(entry.id, merged.mergeCommitSha || null, {
         checks: merged.checks || null,

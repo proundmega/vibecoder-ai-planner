@@ -756,6 +756,7 @@ describe('MergeQueueService (fg-36c)', () => {
         actorId: null,
         requireChecks: true,
         requiredChecks: [],
+        mergeQueueId: entryRow().id,
       });
       expect(service.verification.start).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1114,6 +1115,7 @@ describe('MergeQueueService (fg-36c)', () => {
         actorId: '9',
         requireChecks: true,
         requiredChecks: ['build'],
+        mergeQueueId: entryRow().id,
       });
       const mergedCall = pool.query.mock.calls.find(
         ([sql]) => String(sql).includes("SET status = 'merged'"));

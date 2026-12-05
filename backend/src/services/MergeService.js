@@ -309,6 +309,7 @@ class MergeService {
     actorId,
     approval,
     alreadyMerged = false,
+    mergeQueueId = null,
   }) {
     if (!this.events || typeof this.events.recordMerge !== 'function') {
       return { recorded: false, error: 'audit service unavailable' };
@@ -332,6 +333,7 @@ class MergeService {
         names: allChecks.slice(0, 50).map(check => check.name),
       },
       mergeCommitSha: merged.sha || null,
+      mergeQueueId: mergeQueueId || null,
       approval,
     };
 
@@ -371,6 +373,7 @@ class MergeService {
     actorId = null,
     requireChecks = null,
     requiredChecks = null,
+    mergeQueueId = null,
   } = {}) {
     const mergeMethod = this.resolveMethod(method);
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
@@ -545,6 +548,7 @@ class MergeService {
       actorId,
       approval,
       alreadyMerged,
+      mergeQueueId,
     });
 
     let ticketPhase = null;
