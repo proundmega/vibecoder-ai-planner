@@ -62,7 +62,7 @@ the whole boundary and closes D7 without changing production code.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #397, merged `642e075a` | ☑ |
-| Implementation completed | `967da3ef`; bookkeeping `30235ec3`; reviewed head `aa4d42ef` | ☑ |
+| Implementation completed | `967da3ef`; bookkeeping `30235ec3`; reviewed `88c6047e`; final head `aa4d42ef` | ☑ |
 | Verification results | `03` Results (backend 2824; git routes 80; lint 0 errors) | ☑ |
 | Suite closed | #397, merged `642e075a`; `fg-36` D7 closed; D1 remains deferred | ☑ |
 
