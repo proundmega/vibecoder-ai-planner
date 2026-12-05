@@ -13,6 +13,8 @@ export type { ErrorDetailsArray } from './models/ErrorDetailsArray';
 export type { ErrorDetailsObject } from './models/ErrorDetailsObject';
 export { GitWebhookDelivery } from './models/GitWebhookDelivery';
 export type { GitWebhookDeliveryPage } from './models/GitWebhookDeliveryPage';
+export type { GitWebhookInfo } from './models/GitWebhookInfo';
+export type { GitWebhookSecret } from './models/GitWebhookSecret';
 export type { NumericId } from './models/NumericId';
 export type { Project } from './models/Project';
 export { Ticket } from './models/Ticket';

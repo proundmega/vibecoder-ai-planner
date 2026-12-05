@@ -296,6 +296,13 @@ router.delete(
  *     responses:
  *       200:
  *         description: Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/GitWebhookInfo' }
  */
 router.get(
   '/:projectId/repo/:provider/webhook',
@@ -322,6 +329,13 @@ router.get(
  *     responses:
  *       200:
  *         description: New secret, receiver URL and active previous-secret expiry (the secret is returned once)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/GitWebhookSecret' }
  */
 router.post(
   '/:projectId/repo/:provider/webhook/secret',
