@@ -43,7 +43,8 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the inclusive boundaries, the huge-value path and the unbounded fallback. | — | — |
-| 1 | independent reviewer | Blocking: `PORT` bounds were claimed in FR2 but not declared or tested; the global notes overstated coverage of the ranges deferred to D1. | Added `min: 1, max: 65535` and a PORT row to the existing table test (count stays 33); narrowed both notes to the enforced webhook/merge ranges and documented the PORT range. | pending re-review |
+| 1 | independent reviewer | Blocking: `PORT` bounds were claimed in FR2 but not declared or tested; the global notes overstated coverage of the ranges deferred to D1. | Added `min: 1, max: 65535` and a PORT row to the existing table test (count stays 33); narrowed both notes to the enforced webhook/merge ranges and documented the PORT range. | approved at `df8ff5df` (Jenkins `PR-405/2` pass) |
+| 2 | independent reviewer | Non-blocking: the README enforced-range list omitted PORT; the suite still cited the pre-rebase commit; the README first sentence was broader than the validator; round 1 still said pending re-review. | Added PORT to the list, cited `9c903374`, scoped the sentence to validated settings, and recorded the approval. | pending final CI |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -51,4 +52,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `68f6d58a` | Backend 200 suites / 2838 tests; env validation 33/33; lint 0 errors | Adds inclusive per-key `min`/`max` to the validator and rejects out-of-range documented values at startup with a range message; boundaries and zero-padded boundaries pass, and unbounded keys keep the safe-integer ceiling. |
+| 2026-12-05 | `9c903374` | Backend 200 suites / 2838 tests; env validation 33/33; lint 0 errors | Adds inclusive per-key `min`/`max` to the validator and rejects out-of-range documented values at startup with a range message; boundaries and zero-padded boundaries pass, and unbounded keys keep the safe-integer ceiling. |
