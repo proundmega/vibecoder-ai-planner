@@ -79,9 +79,39 @@ describe('generated API artifact check (fg-98)', () => {
     const root = path.join(__dirname, '../../..');
     const verify = fs.readFileSync(path.join(root, 'scripts/verify-local.sh'), 'utf8');
     const jenkins = fs.readFileSync(path.join(root, 'Jenkinsfile'), 'utf8');
+    const backendPkg = JSON.parse(
+      fs.readFileSync(path.join(root, 'backend/package.json'), 'utf8')
+    );
+    const frontendPkg = JSON.parse(
+      fs.readFileSync(path.join(root, 'frontend/package.json'), 'utf8')
+    );
 
-    expect(verify).toContain('scripts/check-generated-api.sh');
-    expect(jenkins).toContain('scripts/check-generated-api.sh');
+    expect(verify).toContain('bash scripts/check-generated-api.sh');
+    expect(jenkins).toContain("stage('Generated API')");
+    expect(jenkins).toContain('bash scripts/check-generated-api.sh');
+    expect(backendPkg.scripts['generate:spec']).toBeDefined();
+    expect(frontendPkg.scripts['generate:api']).toBeDefined();
+  });
+
+  test('FR1: detects untracked artifacts even when git status hides them', () => {
+    const dir = make();
+    const cfg = path.join(dir, 'gitconfig');
+    fs.writeFileSync(cfg, '[status]\n\tshowUntrackedFiles = no\n');
+
+    const result = run(dir, {
+      CHECK_GENERATED_API_CMD: 'touch ../artifacts/new-model.ts',
+      GIT_CONFIG_GLOBAL: cfg,
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('new-model.ts');
+  });
+
+  test('NFR1: rejects an empty path override', () => {
+    const result = run(make(), { CHECK_GENERATED_PATHS: ' ' });
+
+    expect(result.status).toBe(2);
+    expect(result.output).toContain('CHECK_GENERATED_PATHS is empty');
   });
 
   test('NFR1: only the configured paths are inspected', () => {
