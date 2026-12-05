@@ -19,6 +19,7 @@ jest.mock('../utils/logger', () => ({
 }));
 
 const specs = require('../api/openapi-spec');
+const generated = require('../api/openapi-generated.json');
 const GitProjectService = require('../services/GitProjectService');
 const Project = require('../models/project');
 const { pool } = require('../db');
@@ -32,7 +33,7 @@ function responseDataRef(path, method) {
     .content['application/json'].schema.properties.data.$ref;
 }
 
-describe('OpenAPI webhook contract (fg-91)', () => {
+describe('OpenAPI webhook contract (fg-92)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     pool.query.mockReset();
@@ -59,7 +60,7 @@ describe('OpenAPI webhook contract (fg-91)', () => {
     const schema = specs.components.schemas.GitWebhookInfo;
 
     expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(result).sort());
-    expect(schema.required).toEqual(expect.arrayContaining(Object.keys(result)));
+    expect([...schema.required].sort()).toEqual(Object.keys(result).sort());
     expect(schema.properties.previousSecretExpiresAt).toMatchObject({
       type: 'string', format: 'date-time', nullable: true,
     });
@@ -87,6 +88,7 @@ describe('OpenAPI webhook contract (fg-91)', () => {
 
     expect(Object.keys(schema.properties).sort()).toEqual(rotateKeys.sort());
     expect(Object.keys(result).sort()).toEqual(Object.keys(schema.properties).sort());
+    expect([...schema.required].sort()).toEqual(Object.keys(result).sort());
     expect(schema.properties.secret).toMatchObject({ type: 'string' });
     expect(result).not.toHaveProperty('previous_secret_expires_at');
     expect(result).not.toHaveProperty('webhook_previous_secret_encrypted');
@@ -118,5 +120,9 @@ describe('OpenAPI webhook contract (fg-91)', () => {
     expect(read).not.toHaveProperty('webhook_previous_secret_encrypted');
     expect(properties.success).toEqual({ type: 'boolean' });
     expect(properties.data.$ref).toBe('#/components/schemas/GitWebhookInfo');
+  });
+
+  test('NFR1: the tracked spec is the live JSDoc output', () => {
+    expect(generated).toEqual(specs);
   });
 });

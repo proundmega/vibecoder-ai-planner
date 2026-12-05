@@ -28,13 +28,14 @@ Lane size: **8 code files / 326 changed lines** (5 generated artifacts; the spec
 |---|---|---|---|---|
 | FR1 | Backend spec + service | `openapiGitWebhookContract.test.js` | read keys equal the schema; nullable date-time; no snake_case | `cd backend && npx jest src/__tests__/openapiGitWebhookContract.test.js --runInBand` |
 | FR2 | Backend spec | same | rotate keys/secret and both 200 route refs | same |
-| NFR1 | Backend + generated client | same, `gitWebhooks.test.js`, frontend typecheck | payload unchanged, no secret in read, client typechecks | same + `cd frontend && npm run typecheck` |
+| NFR1 | Backend + generated client | same, `gitWebhooks.test.js`, frontend typecheck | payload unchanged, no secret in read, tracked spec equals the live JSDoc output, client typechecks | same + `cd frontend && npm run typecheck` |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of schema/payload parity, route refs, nullable expiry and the generated diff. | — | — |
+| 1 | independent reviewer | No blocking. The test label still said fg-91; schema `required` was checked one-directionally; NFR1 reproducibility was manual; rotate nullability is a safe superset. | Renamed the label to fg-92; both schemas now assert the exact required set; added a test that compares the tracked spec with the live JSDoc output; kept the superset nullability. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
