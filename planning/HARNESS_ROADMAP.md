@@ -60,6 +60,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-81 | `DONE/fg-81-strict-int-env` | Merged (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
 | fg-83 | `DONE/fg-83-large-int-env` | Merged (#389) | Textual leading-zero normalization preserves long integer env values exactly; closes the `fg-81` max-safe-integer follow-up | fg-81 |
 | fg-86 | `DONE/fg-86-int-env-cap` | Merged (#395, `fb2f50e5`) | Rejects integer env values above `Number.MAX_SAFE_INTEGER` at startup; the boundary is accepted; closes the `fg-83` max-policy follow-up | fg-83 |
+| fg-91 | `fg-91-env-int-bounds` | In review (#405) | Inclusive per-key integer bounds: documented out-of-range values fail startup instead of clamping; the global safe-integer ceiling stays as the fallback | fg-86 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 | fg-68 | `DONE/fg-68-merge-queue-reconciliation` | Merged (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
@@ -70,10 +71,11 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-85 | `DONE/fg-85-branch-update-poll` | Merged (#391) | Poll GitHub’s asynchronous branch-update mergeability a bounded number of times before returning retryable | fg-36 |
 | fg-87 | `DONE/fg-87-merge-queue-supersede-event` | Merged (#396, `256894d5`) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
 | fg-88 | `DONE/fg-88-update-branch-permission` | Merged (#397, `642e075a`) | Verify owner/super-admin-only human branch updates; non-owner 403 and granted-node path unchanged | fg-36 |
+| fg-94 | `fg-94-merge-queue-audit` | In review (#409) | Correlate a queued merge with its `merge_queue` row in `audit.merge`; verify the rollback audit producer | fg-36, fg-41 |
 | fg-89 | `DONE/fg-89-webhook-previous-secret-expiry` | Merged (#399, `21a031fe`) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 | fg-90 | `DONE/fg-90-expiry-requires-ciphertext` | Merged (#401, `bf1eeaf5`) | Expose the previous-secret expiry only when the stored previous ciphertext is present, matching the receiver for inconsistent rows | fg-89 |
-| fg-92 | `fg-92-typed-webhook-schema` | In review (#407) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
-| fg-93 | `fg-93-decryptable-expiry` | In review (#408) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
+| fg-92 | `DONE/fg-92-typed-webhook-schema` | Merged (#407, `06043886`) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
+| fg-93 | `DONE/fg-93-decryptable-expiry` | Merged (#408, `380dcc09`) | Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1 | fg-90 |
 | fg-95 | `fg-95-current-secret-guard` | In review (#411) | Hide the previous-secret expiry unless the current ciphertext is present and decryptable; closes `fg-93` D2 | fg-93 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)

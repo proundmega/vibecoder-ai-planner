@@ -189,6 +189,27 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
     expect(state.ticketState).toBe('reverted');
   });
 
+  it('NFR1 still reports the rollback when the audit append fails', async () => {
+    const { db } = fakeDb();
+    const service = fakeService({
+      db,
+      audit: {
+        recordRollback: jest.fn().mockRejectedValue(new Error('event store down')),
+      },
+    });
+
+    const result = await service.rollback(PROJECT_ID, TICKET_ID);
+
+    expect(result).toMatchObject({
+      rollbackRequested: true,
+      auditRecorded: false,
+    });
+    expect(result.rollback.url).toBe('https://github.com/acme/gtd/pull/9');
+    expect(result.warning).toContain('rollback audit failed');
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Rollback audit failed'));
+  });
+
   it('is idempotent once the rollback URL is recorded', async () => {
     const { db } = fakeDb({
       incident: incidentRow({

@@ -380,6 +380,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
         ticketId: TICKET_ID,
         afterSha: MERGE_SHA,
         dedupeKey: `verify:${QUEUE_ID}:passed`,
+        payload: expect.objectContaining({ mergeQueueId: QUEUE_ID }),
       }));
     expect(service.notifications.createForMergeVerification)
       .not.toHaveBeenCalled();
@@ -415,6 +416,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
         actorType: 'user',
         actorId: '7',
         dedupeKey: `verify:${QUEUE_ID}:failed`,
+        payload: expect.objectContaining({ mergeQueueId: QUEUE_ID }),
       }));
   });
 

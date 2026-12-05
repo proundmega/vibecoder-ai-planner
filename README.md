@@ -110,7 +110,7 @@ Required for `docker compose --env-file .env.local up`:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `NODE_ENV` | Environment | `development` |
-| `PORT` | API port | `3001` |
+| `PORT` | API port (1–65535) | `3001` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:changeme@localhost:5432/vibecode` |
 | `JWT_SECRET` | JWT signing secret | _(required)_ |
 | `TOKEN_EXPIRY_HOURS` | JWT token expiry | `24` |
@@ -138,7 +138,7 @@ Required for `docker compose --env-file .env.local up`:
 | `GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE` | Rows deleted per batch (1–1000) | `1000` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` | Consecutive failed passes before alerting (1–100) | `3` |
-| `GIT_WEBHOOK_SECRET_GRACE_SECONDS` | Seconds the previous webhook secret remains valid after rotation (`0` disables) | `86400` |
+| `GIT_WEBHOOK_SECRET_GRACE_SECONDS` | Seconds the previous webhook secret remains valid after rotation (`0–2592000`; `0` disables) | `86400` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |
 | `METRICS_TOKEN` | Auth token for `/metrics` endpoint | _(none = no auth)_ |
@@ -152,7 +152,7 @@ Required for `docker compose --env-file .env.local up`:
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
-All integer variables reject non-numeric, negative, or greater-than-`9007199254740991` values at startup.
+All integer variables reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace, merge-queue attempts/retry-base and merge-update poll ranges are also enforced; other documented ranges still clamp at runtime.
 
 ### Frontend `.env.local`
 

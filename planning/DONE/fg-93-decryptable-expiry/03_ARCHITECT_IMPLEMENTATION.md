@@ -41,3 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-05 | `b0a15c13` | Backend 199 suites / 2830 tests (gitWebhooks 36); real-PG rotation 6/6; frontend 72/692; lint 0 errors | Read/rotate advertise the expiry only when the stored previous ciphertext decrypts; corrupt values return null while valid rows and the new secret stay unchanged. |
 | 2026-12-05 | `4394d45a` | Backend 199/2830 (gitWebhooks 36); real-PG rotation 6/6; lint 0 errors | Review follow-up: value-scoped decrypt mock with an attempted-value assertion; real-PG FR2 now clears previous and proves the corrupt current is carried over; D2 records the current-ciphertext parity gap. |
+| 2026-12-05 | `380dcc09` | Jenkins PR-408; backend 200/2835 at the merge (199/2830 on the branch); real-PG rotation 6/6; lint 0 errors | Merged as #408 (head `2a41ac2c`); closes `fg-90` D1. D1 (operator warning) and D2 (current-ciphertext parity) remain open. |
