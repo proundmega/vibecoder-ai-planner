@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Include the effective alert threshold in the startup cadence log | self | Observability | fg-99 | in progress (fg-99) |
+| D1 | Include the effective alert threshold in the startup cadence log | self | Observability | fg-99 | in review (fg-99 #415) |
 | D2 | Strict integer parsing for env ints: `parseInt` accepts `3abc` as 3 and truncates `3.5`; reject them (ideally for every int variable) | review | Reliability | fg-81 | done (fg-81 #383) |
 
 ## Decisions needed from the user

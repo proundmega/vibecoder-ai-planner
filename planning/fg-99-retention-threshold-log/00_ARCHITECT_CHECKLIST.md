@@ -1,7 +1,7 @@
 ---
 id: "fg-99"
 title: "Include the Effective Alert Threshold in the Startup Cadence Log"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 415
 branch: "feat/fg-99-retention-threshold-log"
 depends_on: ["fg-75", "fg-79"]
 ---
@@ -60,8 +60,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `4a5f3ee4` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 200/2836; retention 34; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

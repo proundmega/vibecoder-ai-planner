@@ -16,7 +16,7 @@
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | MODIFY | Clamp before the log; append `threshold`. |
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Update the three cadence expectations; add the threshold cases. |
 | `planning/DONE/fg-79-retention-alert-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-99. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#415)`. |
 | `planning/fg-99-retention-threshold-log/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | pending | — | — |
+| 2026-12-05 | `4a5f3ee4` | Backend 200 suites / 2836 tests; retention 34/34; lint 0 errors | The startup cadence line now ends with `threshold=<n>` using the clamped value: default 3, explicit 7 and env 500/0 render as 100/1; the other fields and the single log call are unchanged. |
