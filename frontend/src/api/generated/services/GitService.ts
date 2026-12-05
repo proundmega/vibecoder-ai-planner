@@ -3,6 +3,8 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { GitWebhookDeliveryPage } from '../models/GitWebhookDeliveryPage';
+import type { GitWebhookInfo } from '../models/GitWebhookInfo';
+import type { GitWebhookSecret } from '../models/GitWebhookSecret';
 import type { NumericId } from '../models/NumericId';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
@@ -220,13 +222,16 @@ export class GitService {
      * Read webhook configuration for one connected provider
      * @param projectId
      * @param provider
-     * @returns any Configured flag, receiver URL and creation time (never the secret)
+     * @returns any Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)
      * @throws ApiError
      */
     public static getGitRepoWebhook(
         projectId: NumericId,
         provider: string,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: GitWebhookInfo;
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/git/{projectId}/repo/{provider}/webhook',
@@ -240,13 +245,16 @@ export class GitService {
      * Rotate the webhook secret for one connected provider
      * @param projectId
      * @param provider
-     * @returns any New secret and receiver URL (the secret is returned once)
+     * @returns any New secret, receiver URL and active previous-secret expiry (the secret is returned once)
      * @throws ApiError
      */
     public static postGitRepoWebhookSecret(
         projectId: NumericId,
         provider: string,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: GitWebhookSecret;
+    }> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/git/{projectId}/repo/{provider}/webhook/secret',
