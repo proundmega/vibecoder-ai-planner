@@ -139,6 +139,7 @@ Required for `docker compose --env-file .env.local up`:
 | `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` | Consecutive failed passes before alerting (1–100) | `3` |
 | `GIT_WEBHOOK_SECRET_GRACE_SECONDS` | Seconds the previous webhook secret remains valid after rotation (`0–2592000`; `0` disables) | `86400` |
+| `GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS` | Seconds between expired previous-secret cleanup passes (60–604800) | `86400` |
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |
 | `METRICS_TOKEN` | Auth token for `/metrics` endpoint | _(none = no auth)_ |
@@ -152,7 +153,7 @@ Required for `docker compose --env-file .env.local up`:
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
-Validated integer settings reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace, merge-queue attempts/retry-base/lease/interval, merge-update poll, merge-verify poll/batches, GitHub token TTL and PORT ranges are also enforced; agent-side `FIX_*` settings are validated by the agent.
+Validated integer settings reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace/cleanup, merge-queue attempts/retry-base/lease/interval, merge-update poll, merge-verify poll/batches, GitHub token TTL and PORT ranges are also enforced; agent-side `FIX_*` settings are validated by the agent.
 
 ### Frontend `.env.local`
 

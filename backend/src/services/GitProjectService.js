@@ -12,8 +12,27 @@ const logger = require('../utils/logger');
 const gitProviders = require('../providers/git');
 const BaseBranchResolver = require('./BaseBranchResolver');
 const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
+const webhookSecretMetrics = require('./GitWebhookSecretMetrics');
 
-const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60;
+const MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 60;
+const MAX_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
+const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS * 1000;
+
+/** fg-105 (fg-78 D1): operator-tunable cleanup cadence, daily by default. */
+function webhookSecretCleanupIntervalMs() {
+  const raw = process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return WEBHOOK_SECRET_CLEANUP_INTERVAL_MS;
+  }
+  const parsed = Number(String(raw).trim());
+  if (!Number.isFinite(parsed)) return WEBHOOK_SECRET_CLEANUP_INTERVAL_MS;
+  const seconds = Math.min(
+    MAX_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS,
+    Math.max(MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS, Math.floor(parsed))
+  );
+  return seconds * 1000;
+}
 
 function decryptable(value) {
   if (!value) return false;
@@ -27,18 +46,16 @@ function decryptable(value) {
 
 function activePreviousSecretExpiry(
   value,
-  previousEncrypted,
-  currentEncrypted,
+  previousUsable,
+  currentUsable,
   now = Date.now()
 ) {
   // Match the receiver: grace 0 is a kill switch, and both the current and the
-  // previous ciphertext must be present and decryptable before an old secret
-  // can be accepted.
-  if (!value || !previousEncrypted || !currentEncrypted) return null;
+  // previous ciphertext must be usable before an old secret can be accepted.
+  if (!value || previousUsable !== true || currentUsable !== true) return null;
   if (webhookSecretGraceSeconds() <= 0) return null;
   const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
-  if (!Number.isFinite(at) || at <= now) return null;
-  return decryptable(previousEncrypted) && decryptable(currentEncrypted) ? value : null;
+  return Number.isFinite(at) && at > now ? value : null;
 }
 
 /**
@@ -305,15 +322,21 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
+    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const previousSecretUsable = row.webhook_previous_secret_encrypted
+      ? decryptable(row.webhook_previous_secret_encrypted)
+      : null;
     return {
       provider: providerId,
       secret,
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at,
+      currentSecretUsable,
+      previousSecretUsable,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted,
-        row.webhook_secret_encrypted
+        previousSecretUsable,
+        currentSecretUsable
       ),
     };
   }
@@ -340,15 +363,21 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
+    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const previousSecretUsable = row.webhook_previous_secret_encrypted
+      ? decryptable(row.webhook_previous_secret_encrypted)
+      : null;
     return {
       provider: providerId,
       configured: Boolean(row.webhook_secret_encrypted),
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at || null,
+      currentSecretUsable,
+      previousSecretUsable,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted,
-        row.webhook_secret_encrypted
+        previousSecretUsable,
+        currentSecretUsable
       ),
     };
   }
@@ -925,14 +954,16 @@ const instance = new GitProjectService();
  * Returns a stop function for graceful shutdown.
  */
 function startWebhookSecretCleanup({
-  intervalMs = WEBHOOK_SECRET_CLEANUP_INTERVAL_MS,
+  intervalMs = webhookSecretCleanupIntervalMs(),
   service = instance,
   log = logger,
+  metrics = webhookSecretMetrics,
 } = {}) {
   const tick = () => {
     service.cleanupExpiredWebhookSecrets()
       .then((cleared) => {
         if (cleared > 0) {
+          metrics.recordCleared(cleared);
           log.info(`Cleared ${cleared} expired webhook previous secret(s).`);
         }
       })

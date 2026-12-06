@@ -198,6 +198,8 @@ describe('git API', () => {
       configured: false,
       webhook_url: null,
       created_at: null,
+      current_secret_usable: false,
+      previous_secret_usable: false,
       previous_secret_expires_at: '2026-12-03T12:00:00.000Z',
     })
 
@@ -206,6 +208,8 @@ describe('git API', () => {
       configured: false,
       webhookUrl: null,
       createdAt: null,
+      currentSecretUsable: false,
+      previousSecretUsable: false,
       previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
     })
   })
@@ -217,11 +221,25 @@ describe('git API', () => {
       provider: 'github',
       configured: true,
       webhookUrl: null,
+      currentSecretUsable: true,
+      previousSecretUsable: null,
       previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
     })
 
-    expect((await git.getWebhookInfo('42', 'github')).previousSecretExpiresAt)
-      .toBe('2026-12-03T12:00:00.000Z')
+    const info = await git.getWebhookInfo('42', 'github')
+    expect(info.previousSecretExpiresAt).toBe('2026-12-03T12:00:00.000Z')
+    expect(info.currentSecretUsable).toBe(true)
+    expect(info.previousSecretUsable).toBeNull()
+  })
+
+  it('defaults missing usability fields to null', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({ provider: 'github', configured: true })
+
+    const info = await git.getWebhookInfo('42', 'github')
+
+    expect(info.currentSecretUsable).toBeNull()
+    expect(info.previousSecretUsable).toBeNull()
   })
 
   it('rotates the webhook secret and returns it once', async () => {

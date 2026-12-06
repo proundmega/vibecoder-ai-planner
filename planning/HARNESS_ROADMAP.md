@@ -55,8 +55,10 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-75 | `DONE/fg-75-retention-cadence-visibility` | Merged (#370) | Startup validation of the three retention tuning vars plus one log line with the effective interval, batch, cap and retention days (including clamped values); closes `fg-74` D1 | fg-74 |
 | fg-76 | `DONE/fg-76-retention-health-alerts` | Merged (#371) | Retention health alerts: failure-streak threshold (default 3) and two-interval staleness raise one log/alert gauge each, a success resets them and logs recovery; closes `fg-66` D3 | fg-66, fg-74 |
 | fg-78 | `DONE/fg-78-webhook-secret-cleanup` | Merged (#375) | Daily cleanup of expired previous webhook secrets, leaving the current secret and live grace windows untouched; closes `fg-72` D4 | fg-72 |
+| fg-105 | `fg-105-secret-cleanup-interval` | In review (#433) | Tunable previous-secret cleanup cadence and a cleared-rows counter; closes the `fg-78` observability follow-up | fg-78 |
 | fg-79 | `DONE/fg-79-retention-alert-env` | Merged (#380) | Startup validation of the retention alert threshold (default 3), rejecting non-numeric/negative values while runtime clamping stays 1–100; closes `fg-76` D3 | fg-76 |
 | fg-99 | `DONE/fg-99-retention-threshold-log` | Merged (#415, `88dff8b7`) | The startup retention cadence line includes the clamped alert threshold; closes the `fg-79` threshold-visibility follow-up | fg-75, fg-79 |
+| fg-103 | `DONE/fg-103-structured-cadence-log` | Merged (#429, `7b9a8141`) | The startup cadence log carries structured fields for interval, batch, max batches, retention days and threshold | fg-75, fg-99 |
 | fg-80 | `DONE/fg-80-webhook-delivery-offscreen-badge` | Merged (#384, `f2551d64`) | Off-screen live-tail polls keep rows in place and show a bounded “N new deliveries” badge; applying it fetches the newest page and clears the badge; closes `fg-71` D2 | fg-71 |
 | fg-100 | `DONE/fg-100-badge-apply-serialized` | Merged (#417, `4c0ab672`) | A badge apply waits for an in-flight poll and polls skip during the apply, so neither can overwrite a newer row | fg-80 |
 | fg-81 | `DONE/fg-81-strict-int-env` | Merged (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
@@ -83,7 +85,8 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-95 | `DONE/fg-95-current-secret-guard` | Merged (#411, `132ef425`) | Hide the previous-secret expiry unless the current ciphertext is present and decryptable; closes `fg-93` D2 | fg-93 |
 | fg-96 | `DONE/fg-96-required-wrapper` | Merged (#412, `d6699377`) | Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2 | fg-92 |
 | fg-97 | `DONE/fg-97-webhook-reconcile` | Merged (#413, `9e8dcfea`) | Start a project-scoped merge-queue reconcile after an applied merged webhook; closes `fg-68` D4 | fg-68 |
-| fg-98 | `fg-98-generated-api-check` | In review (#414) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
+| fg-98 | `DONE/fg-98-generated-api-check` | Merged (#414, `515bd75d`) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
+| fg-104 | `fg-104-secret-usable` | In review (#431) | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

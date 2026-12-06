@@ -295,7 +295,7 @@ router.delete(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)
+ *         description: Configured flag, current/previous-secret usability, receiver URL, creation time and active previous-secret expiry (never the secret)
  *         content:
  *           application/json:
  *             schema:
@@ -329,7 +329,7 @@ router.get(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: New secret, receiver URL and active previous-secret expiry (the secret is returned once)
+ *         description: New secret, receiver URL, current/previous-secret usability and active previous-secret expiry (the secret is returned once)
  *         content:
  *           application/json:
  *             schema:

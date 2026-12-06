@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Emit the effective cadence as a structured log field or metric instead of a message | self | Observability | follow-up | open |
+| D1 | Emit the effective cadence as a structured log field or metric instead of a message | self | Observability | fg-103 | done (fg-103 #429) |
 | D2 | Per-project retention overrides | fg-74 D2 | Operations | fg-74 | open |
 
 ## Decisions needed from the user

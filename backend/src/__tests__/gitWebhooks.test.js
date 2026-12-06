@@ -123,6 +123,8 @@ describe('fg-63 webhook secret service', () => {
       configured: true,
       webhookUrl: 'https://api.example.com/api/v1/git/webhooks/1/github',
       createdAt,
+      currentSecretUsable: true,
+      previousSecretUsable: null,
       previousSecretExpiresAt: null,
     });
     expect(result).not.toHaveProperty('secret');
@@ -142,6 +144,7 @@ describe('fg-63 webhook secret service', () => {
 
     const active = await GitProjectService.getWebhookInfo(1, 'github');
     expect(active.previousSecretExpiresAt).toEqual(future);
+    expect(active.previousSecretUsable).toBe(true);
 
     decrypt.mockClear();
     pool.query.mockResolvedValueOnce({
@@ -152,7 +155,9 @@ describe('fg-63 webhook secret service', () => {
     });
     const expired = await GitProjectService.getWebhookInfo(1, 'github');
     expect(expired.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).not.toHaveBeenCalled();
+    expect(decrypt).toHaveBeenCalledTimes(2);
+    expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
+    expect(decrypt).toHaveBeenCalledWith('enc:previous');
 
     process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
     decrypt.mockClear();
@@ -161,7 +166,9 @@ describe('fg-63 webhook secret service', () => {
     });
     const killed = await GitProjectService.getWebhookInfo(1, 'github');
     expect(killed.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).not.toHaveBeenCalled();
+    expect(decrypt).toHaveBeenCalledTimes(2);
+    expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
+    expect(decrypt).toHaveBeenCalledWith('enc:previous');
     delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
 
     pool.query.mockResolvedValueOnce({
@@ -193,6 +200,8 @@ describe('fg-63 webhook secret service', () => {
     const result = await GitProjectService.getWebhookInfo(1, 'github');
 
     expect(result.previousSecretExpiresAt).toBeNull();
+    expect(result.previousSecretUsable).toBe(false);
+    expect(result.currentSecretUsable).toBe(true);
     expect(decrypt).toHaveBeenCalledWith('corrupt');
   });
 
@@ -210,6 +219,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const missing = await GitProjectService.getWebhookInfo(1, 'github');
     expect(missing.previousSecretExpiresAt).toBeNull();
+    expect(missing.currentSecretUsable).toBe(false);
 
     decrypt.mockImplementation(value => {
       if (value === 'corrupt-current') throw new Error('bad key');
@@ -220,6 +230,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const corrupt = await GitProjectService.getWebhookInfo(1, 'github');
     expect(corrupt.previousSecretExpiresAt).toBeNull();
+    expect(corrupt.currentSecretUsable).toBe(false);
     expect(decrypt).toHaveBeenCalledWith('corrupt-current');
   });
 
@@ -238,6 +249,8 @@ describe('fg-63 webhook secret service', () => {
     const result = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
 
     expect(result.previousSecretExpiresAt).toEqual(expiresAt);
+    expect(result.currentSecretUsable).toBe(true);
+    expect(result.previousSecretUsable).toBe(true);
     expect(result).not.toHaveProperty('previousSecret');
     expect(result).not.toHaveProperty('webhook_previous_secret_encrypted');
     expect(result).not.toHaveProperty('previousSecretEncrypted');
@@ -819,5 +832,37 @@ describe('fg-78 expired webhook secret cleanup', () => {
     await Promise.resolve();
     expect(cleanup).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  // fg-105 FR1/FR2
+  it('FG-105: uses the configured interval and records only cleared rows', async () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = '120';
+    const cleanup = jest.fn().mockResolvedValueOnce(4).mockResolvedValue(0);
+    const log = { info: jest.fn(), error: jest.fn() };
+    const recordCleared = jest.fn();
+
+    const stop = GitProjectService.startWebhookSecretCleanup({
+      service: { cleanupExpiredWebhookSecrets: cleanup },
+      log,
+      metrics: { recordCleared },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(recordCleared).toHaveBeenCalledWith(4);
+
+    jest.advanceTimersByTime(119000);
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(recordCleared).toHaveBeenCalledTimes(1);
+
+    stop();
+    delete process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS;
   });
 });

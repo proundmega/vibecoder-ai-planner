@@ -357,6 +357,35 @@ describe('BP-10: Environment Variable Validation', () => {
       process.env[key] = '0';
     });
 
+    it('FG-105 FR1: defaults and bounds the secret-cleanup interval', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const key = 'GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS';
+
+      delete process.env[key];
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env[key]).toBe('86400');
+
+      for (const value of ['60', '604800']) {
+        process.env[key] = value;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(value);
+      }
+
+      for (const value of ['59', '604801']) {
+        process.env[key] = value;
+        const result = validateEnv();
+        expect(result.valid).toBe(false);
+        expect(result.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: 'an integer between 60 and 604800',
+        }));
+      }
+
+      process.env[key] = '86400';
+    });
+
     it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';

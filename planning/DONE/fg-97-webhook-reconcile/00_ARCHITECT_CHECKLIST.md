@@ -63,7 +63,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | #413, merged `9e8dcfea` | ☑ |
 | Implementation merged | `9e8dcfea` (head `c8334b6c`) | ☑ |
-| Verification results | `03` → Results (backend 200/2847 at the merge; frontend 72/692; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend 200/2847 at the merge; real-PG merge queue 17/17; frontend 72/692; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

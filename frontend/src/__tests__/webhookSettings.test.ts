@@ -365,6 +365,61 @@ describe('WebhookSettingsCard (fg-64)', () => {
     wrapper.unmount()
   })
 
+  it('FR1: warns when the stored secret cannot be decrypted', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+
+    const warning = wrapper.get('[data-testid="webhook-secret-unusable"]')
+    expect(warning.text()).toContain('cannot be decrypted')
+    wrapper.unmount()
+  })
+
+  it('FR1: warns when the retained previous secret cannot be decrypted', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: true,
+      previousSecretUsable: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+
+    const warning = wrapper.get('[data-testid="webhook-previous-unusable"]')
+    expect(warning.text()).toContain('previous secret cannot be decrypted')
+    wrapper.unmount()
+  })
+
+  it('FR1: shows no warning when the secret is usable or unknown', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: true,
+    })
+    const usable = mountCard()
+    await flushPromises()
+    expect(usable.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    usable.unmount()
+
+    api.getWebhookInfo.mockResolvedValue(configured())
+    const unknown = mountCard()
+    await flushPromises()
+    expect(unknown.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    unknown.unmount()
+
+    api.getWebhookInfo.mockResolvedValue({
+      ...notConfigured(),
+      currentSecretUsable: false,
+      previousSecretUsable: false,
+    })
+    const unconfigured = mountCard()
+    await flushPromises()
+    expect(unconfigured.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    expect(unconfigured.find('[data-testid="webhook-previous-unusable"]').exists()).toBe(false)
+    unconfigured.unmount()
+  })
+
   it('shows an empty state when there are no deliveries', async () => {
     const wrapper = mountCard()
     await flushPromises()

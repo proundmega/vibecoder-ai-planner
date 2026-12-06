@@ -42,3 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-05 | `f21ba48a` | Backend 201 suites / 2854 tests (check 5); frontend 72/692; lint 0 errors | The check regenerates both artifacts and fails on tracked or untracked drift; verify-local and Jenkins run it. |
 | 2026-12-05 | `5396838c` | Backend 201/2856 (check 7); lint 0 errors | Review follow-up: sequential Jenkins stage, hidden-untracked and empty-path coverage, stronger wiring assertions. |
+| 2026-12-05 | `515bd75d` | Jenkins PR-414; backend 201/2856 at the merge; frontend 72/693; lint 0 errors | Merged as #414 (head `e2bc5535`); closes `fg-92` D1. D1 (path-scoped runs) remains open. |
