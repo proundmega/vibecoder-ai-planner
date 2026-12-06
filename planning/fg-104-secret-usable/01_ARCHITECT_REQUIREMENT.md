@@ -24,7 +24,7 @@ only fix is a rotation. `fg-93` D1 and `fg-95` D1 track this.
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
 | A1 | An older backend omits the field, and the card must stay silent then. | A missing field could warn falsely. | Normalizer maps absence to `null`; the card warns only on `false`. | open |
-| A2 | One decrypt of the current ciphertext per response is acceptable. | Read latency grows. | Existing helper already decrypts on an active grace; this adds one cheap call. | open |
+| A2 | At most two decrypts per response (current and previous) are acceptable. | Read latency grows. | Each stored secret is decrypted once; the expiry checks use the booleans and add no decrypt. | open |
 
 ## Functional requirements
 

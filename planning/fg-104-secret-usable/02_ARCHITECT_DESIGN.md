@@ -57,9 +57,9 @@ The field is additive; older clients ignore it.
 
 ## Performance
 
-One extra AES-256-GCM decrypt of the current secret per settings response; no
-query or provider call. The previous-secret decrypt still runs only on an
-active grace.
+At most two AES-256-GCM decrypts per settings response (current and previous);
+no query or provider call. The expiry helper takes the usability booleans, so
+it adds no extra decrypt.
 
 ## Risks & edge cases
 
