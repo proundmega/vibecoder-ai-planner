@@ -41,4 +41,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-05 | `479e75e1` | Backend 200 suites / 2846 tests (binding 33); frontend 72/692; lint 0 errors | Applied merges start a project-scoped reconcile; non-merge events do not; a reconcile failure leaves the delivery applied and logs a warning. |
 | 2026-12-05 | `0d3ad70e` | Backend 200/2847 (binding 34); lint 0 errors | Review follow-up: sync-throw isolation, message-bearing warning and the applied assertion for non-merge events. |
 | 2026-12-05 | `9e8dcfea` | Jenkins PR-413; backend 200/2847 at the merge; frontend 72/692; lint 0 errors | Merged as #413 (head `c8334b6c`); closes `fg-68` D4. D1 (move the reconcile to the worker/queue) remains open. |
+| 2026-12-05 | `9e8dcfea` | Real-PG `mergeQueue.integration.test.js` **17/17** on a disposable database | The reconcile target passes against real PostgreSQL; the webhook trigger stays unit-tested with a mocked service. |
 | 2026-12-05 | `397954e3` | binding 34/34; backend 200/2847; lint 0 errors | Post-merge review nit: the reconcile warning names the project id, asserted in the async and sync failure tests. |
