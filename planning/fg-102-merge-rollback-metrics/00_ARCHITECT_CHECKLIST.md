@@ -31,17 +31,17 @@ dashboards can consume them without scanning the event store.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Merge attempts record an outcome and duration by provider. | `harness_merge_outcomes_total{outcome,provider}` increments for `merged`, `already_merged` and `failed`; `harness_merge_duration_seconds{outcome,provider}` observes successful and failed attempts; direct and queued merges both pass through `MergeService`. |
+| FR1 | Merge attempts record an outcome and duration by provider. | `MergeService` records `merged`/`already_merged`/`failed` plus duration for attempts that reach it. `MergeQueueService` records `retry` for a scheduled retry, `failed` for a terminal/stale queue failure, and `merged` for a provider-confirmed reconciliation that does not call `MergeService`. |
 | FR2 | Rollback attempts and resolutions record an outcome by provider. | `harness_rollback_outcomes_total{outcome,provider}` increments for `requested`, `already_requested`, `in_progress`, `already_completed`, `completed`, `reopened` and `failed`. |
 | FR3 | Post-merge verification records its terminal outcome by provider. | `harness_merge_verification_outcomes_total{outcome,provider}` increments for `passed`, `failed` and `timeout` only for the transition winner. |
-| NFR1 | Metrics are additive and best-effort: no DB/API/frontend/auth change, a metrics failure never fails the merge/rollback/verification, and labels stay bounded. | The metrics-failure tests keep the successful operation and log a warning; unknown provider/outcome values normalize to `unknown`; the existing merge, queue, verification and rollback suites pass. |
+| NFR1 | Metrics are additive and best-effort: no DB/API/frontend/auth change, a metrics failure never fails the merge/rollback/verification, and labels stay bounded. | The metrics-failure tests keep the successful operation and log a warning; closed outcome/provider allowlists normalize an unknown value to `unknown` (tested with `mystery`/`bitbucket`); the existing merge, queue, verification and rollback suites pass. |
 
 ## Assumptions
 
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
 | A1 | The existing Prometheus registry and `/metrics` endpoint expose new counters and histograms automatically. | The metrics would not be scrapeable. | `metrics.js` registers every created metric; the registry is already served. |
-| A2 | Provider and outcome labels are bounded (known providers, closed outcome sets). | Card-scoped labels could grow unbounded. | `labelValue` normalizes unknown values to `unknown`. |
+| A2 | Provider and outcome labels are bounded (known providers, closed outcome sets). | Card-scoped labels could grow unbounded. | `labelValue` checks the closed allowlists and maps anything else to `unknown`; the unknown-label test covers it. |
 | A3 | A metrics append is safe to swallow after logging. | A metrics outage would fail an otherwise successful merge. | Dedicated NFR1 tests for merge, rollback and verification. |
 
 ## Change impact
@@ -67,8 +67,8 @@ dashboards can consume them without scanning the event store.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR (#428) | ☐ |
-| Implementation completed | `e9d0112e` | ☑ |
-| Verification results | `03` Results (backend 2853; targeted 79; lint 0 errors) | ☑ |
+| Implementation completed | `e9d0112e`; review fix `ab30dad8` | ☑ |
+| Verification results | `03` Results (backend 2855; targeted 137; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
