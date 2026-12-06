@@ -45,7 +45,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #452 (plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `620f67e7` (feature commit; head follows) | ☑ |
+| Implementation completed | `64605ed3` (feature commit; head follows) | ☑ |
 | Verification results | `03` → Results (V2 client 24/24; full agent 1325; live V2 run `10c23f58`, head `993fc9a`) | ☑ |
 
 ## Deferred register (canonical)
