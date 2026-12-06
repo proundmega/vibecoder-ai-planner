@@ -140,35 +140,100 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(process.env.PORT).toBe('3001');
     });
 
-    it('FG-86 FR1: rejects integers above Number.MAX_SAFE_INTEGER', () => {
+    it('FG-106 FR1: rejects values above the per-key maximum (retires the global ceiling)', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
       process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      process.env.AUTH_LOCKOUT_WINDOW_MS = '9007199254740992';
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '86400001';
 
       const over = validateEnv();
       expect(over.valid).toBe(false);
       expect(over.invalid).toContainEqual(expect.objectContaining({
         key: 'AUTH_LOCKOUT_WINDOW_MS',
-        expected: 'an integer no greater than 9007199254740991',
+        expected: 'an integer between 0 and 86400000',
       }));
 
       process.env.AUTH_LOCKOUT_WINDOW_MS = '123456789012345678901234567890';
       expect(validateEnv().valid).toBe(false);
+
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '900000';
     });
 
-    it('FG-86 FR1: accepts the boundary and strips zeros around it', () => {
+    it('FG-106 FR1: accepts a zero-padded per-key boundary', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
       process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      process.env.AUTH_LOCKOUT_WINDOW_MS = '9007199254740991';
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '86400000';
 
       expect(validateEnv().valid).toBe(true);
-      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('9007199254740991');
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('86400000');
 
-      process.env.AUTH_LOCKOUT_WINDOW_MS = '0009007199254740991';
+      process.env.AUTH_LOCKOUT_WINDOW_MS = '00086400000';
       expect(validateEnv().valid).toBe(true);
-      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('9007199254740991');
+      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('86400000');
+    });
+
+    it('FG-106 FR1: bounds every remaining int key', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      const cases = [
+        ['AUTH_LOCKOUT_ATTEMPTS', '10', '1', '1000'],
+        ['AUTH_LOCKOUT_WINDOW_MS', '900000', '0', '86400000'],
+        ['REQUEST_TIMEOUT_MS', '30000', '1000', '600000'],
+        ['SLOW_REQUEST_THRESHOLD_MS', '5000', '0', '600000'],
+        ['DATABASE_POOL_MAX', '20', '1', '1000'],
+        ['DATABASE_IDLE_TIMEOUT_MS', '30000', '0', '3600000'],
+        ['DATABASE_CONNECTION_TIMEOUT_MS', '5000', '0', '600000'],
+        ['DATABASE_MAX_USES', '10000', '1', '1000000'],
+        ['GIT_WEBHOOK_RECEIVED_STALE_SECONDS', '300', '0', '604800'],
+        ['GIT_WEBHOOK_DELIVERY_RETENTION_DAYS', '90', '0', '36500'],
+        ['MERGE_VERIFY_INTERVAL_SECONDS', '300', '0', '3600'],
+      ];
+
+      for (const [key, fallback, min, max] of cases) {
+        delete process.env[key];
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(fallback);
+
+        process.env[key] = min;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(min);
+
+        process.env[key] = max;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(max);
+
+        if (min !== '0') {
+          process.env[key] = String(Number(min) - 1);
+          const tooLow = validateEnv();
+          expect(tooLow.valid).toBe(false);
+          expect(tooLow.invalid).toContainEqual(expect.objectContaining({
+            key,
+            expected: `an integer between ${min} and ${max}`,
+          }));
+        }
+
+        process.env[key] = String(Number(max) + 1);
+        const tooHigh = validateEnv();
+        expect(tooHigh.valid).toBe(false);
+        expect(tooHigh.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: `an integer between ${min} and ${max}`,
+        }));
+
+        process.env[key] = fallback;
+      }
+    });
+
+    it('FG-106 FR2: every int entry declares min and max', () => {
+      const ints = Object.entries(optionalEnvVars).filter(([, config]) => config.type === 'int');
+      expect(ints.length).toBeGreaterThan(20);
+      expect(ints.filter(([, config]) => (
+        typeof config.min !== 'number' || typeof config.max !== 'number'
+      ))).toEqual([]);
+      expect(ints.every(([, config]) => config.min <= config.max)).toBe(true);
     });
 
     it('FG-91 FR1: accepts inclusive bounds and rejects values outside them', () => {

@@ -25,6 +25,9 @@ only fix is a rotation. `fg-93` D1 and `fg-95` D1 track this.
 |---|---|---|---|---|
 | A1 | An older backend omits the field, and the card must stay silent then. | A missing field could warn falsely. | Normalizer maps absence to `null`; the card warns only on `false`. | open |
 | A2 | At most two decrypts per response (current and previous) are acceptable. | Read latency grows. | Each stored secret is decrypted once; the expiry checks use the booleans and add no decrypt. | open |
+| A3 | `currentSecretUsable` is `false` when no current secret exists; only `configured` distinguishes absence. | API consumers may read false as corruption. | The card gates on `configured`; D2 tracks an explicit absent signal. | open |
+| A4 | The previous warning reflects decryptability, so it also appears for a stored-but-expired previous ciphertext. | It can look like a grace warning. | Matches `fg-93` D1 (corrupt value); D3 tracks grace-aware suppression. | open |
+| A5 | Usability is computed on every read/rotate (at most two decrypts), not only while grace is active. | Minor read cost. | Cheap AES calls; documented in `02` performance and accepted. | open |
 
 ## Functional requirements
 

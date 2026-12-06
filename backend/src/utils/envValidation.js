@@ -14,20 +14,20 @@ const optionalEnvVars = {
   NODE_ENV: { validValues: ['development', 'test', 'production'], default: 'development' },
   PORT: { type: 'int', default: 3001, min: 1, max: 65535 },
   LOG_LEVEL: { validValues: ['error', 'warn', 'info', 'debug'], default: 'info' },
-  AUTH_LOCKOUT_ATTEMPTS: { type: 'int', default: 10 },
-  AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000 },
-  REQUEST_TIMEOUT_MS: { type: 'int', default: 30000 },
-  SLOW_REQUEST_THRESHOLD_MS: { type: 'int', default: 5000 },
+  AUTH_LOCKOUT_ATTEMPTS: { type: 'int', default: 10, min: 1, max: 1000 },
+  AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000, min: 0, max: 86400000 },
+  REQUEST_TIMEOUT_MS: { type: 'int', default: 30000, min: 1000, max: 600000 },
+  SLOW_REQUEST_THRESHOLD_MS: { type: 'int', default: 5000, min: 0, max: 600000 },
   ALLOWED_ORIGINS: { type: 'string', default: 'http://localhost:3000,http://localhost:3002' },
-  DATABASE_POOL_MAX: { type: 'int', default: 20 },
-  DATABASE_IDLE_TIMEOUT_MS: { type: 'int', default: 30000 },
-  DATABASE_CONNECTION_TIMEOUT_MS: { type: 'int', default: 5000 },
-  DATABASE_MAX_USES: { type: 'int', default: 10000 },
+  DATABASE_POOL_MAX: { type: 'int', default: 20, min: 1, max: 1000 },
+  DATABASE_IDLE_TIMEOUT_MS: { type: 'int', default: 30000, min: 0, max: 3600000 },
+  DATABASE_CONNECTION_TIMEOUT_MS: { type: 'int', default: 5000, min: 0, max: 600000 },
+  DATABASE_MAX_USES: { type: 'int', default: 10000, min: 1, max: 1000000 },
   LOG_AGGREGATION_URL: { type: 'string', default: '' },
   LOG_AGGREGATION_API_KEY: { type: 'string', default: '' },
   LOG_AGGREGATION_SOURCE: { type: 'string', default: 'vibecode-api' },
-  GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300 },
-  GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: { type: 'int', default: 90 },
+  GIT_WEBHOOK_RECEIVED_STALE_SECONDS: { type: 'int', default: 300, min: 0, max: 604800 },
+  GIT_WEBHOOK_DELIVERY_RETENTION_DAYS: { type: 'int', default: 90, min: 0, max: 36500 },
   GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600, min: 60, max: 604800 },
   GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000, min: 1, max: 1000 },
   GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20, min: 1, max: 20 },
@@ -38,6 +38,7 @@ const optionalEnvVars = {
   MERGE_QUEUE_RETRY_BASE_SECONDS: { type: 'int', default: 60, min: 5, max: 3600 },
   MERGE_UPDATE_POLL_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },
   MERGE_UPDATE_POLL_SECONDS: { type: 'int', default: 2, min: 1, max: 10 },
+  MERGE_VERIFY_INTERVAL_SECONDS: { type: 'int', default: 300, min: 0, max: 3600 },
   MERGE_VERIFY_POLL_SECONDS: { type: 'int', default: 15, min: 5, max: 300 },
   MERGE_VERIFY_MAX_BATCHES: { type: 'int', default: 5, min: 1, max: 20 },
   MERGE_QUEUE_LEASE_SECONDS: { type: 'int', default: 900, min: 30, max: 86400 },
@@ -47,9 +48,6 @@ const optionalEnvVars = {
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
-// fg-86: larger integers cannot be represented exactly once a consumer parses
-// them, so reject them at startup instead of silently rounding.
-const MAX_SAFE_INTEGER_DIGITS = String(Number.MAX_SAFE_INTEGER);
 
 // fg-91: compare normalized digit strings so a long value cannot be rounded
 // before its per-key bound is checked.
@@ -131,17 +129,6 @@ function validateEnv() {
             key,
             value,
             expected: boundsError,
-          });
-        } else if (
-          // fg-86: reject values a consumer cannot represent exactly.
-          digits.length > MAX_SAFE_INTEGER_DIGITS.length
-          || (digits.length === MAX_SAFE_INTEGER_DIGITS.length
-            && digits > MAX_SAFE_INTEGER_DIGITS)
-        ) {
-          invalid.push({
-            key,
-            value,
-            expected: `an integer no greater than ${MAX_SAFE_INTEGER_DIGITS}`,
           });
         } else {
           process.env[key] = digits;

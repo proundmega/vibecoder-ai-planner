@@ -64,6 +64,12 @@ describe('OpenAPI webhook contract (fg-92)', () => {
     expect(schema.properties.previousSecretExpiresAt).toMatchObject({
       type: 'string', format: 'date-time', nullable: true,
     });
+    expect(schema.properties.currentSecretUsable).toMatchObject({
+      type: 'boolean', nullable: true,
+    });
+    expect(schema.properties.previousSecretUsable).toMatchObject({
+      type: 'boolean', nullable: true,
+    });
     expect(Object.keys(schema.properties).some(key => key.includes('_'))).toBe(false);
   });
 

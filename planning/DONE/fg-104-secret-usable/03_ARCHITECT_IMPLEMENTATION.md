@@ -50,3 +50,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `ecbbfe30` | Backend 201/2856; real-PG rotation 7/7; frontend 72/697; typecheck/build clean; lint 0 errors | Read/rotate expose current and previous usability; the card warns per unusable secret and stays silent for older payloads; at most two decrypts run; real-PG and boundary cases asserted. |
+| 2026-12-05 | `f357f7c4` | Jenkins PR-431; backend 201/2859 at the merge; real-PG rotation 7/7; frontend 72/697; lint 0 errors | Merged as #431 (head `1d044f8f`); closes `fg-93` D1 and `fg-95` D1. Lane was 13 code files / 240 lines (4 generated artifacts), over the 8-file guideline for a cross-layer change; documented as accepted. |

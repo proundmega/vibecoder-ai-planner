@@ -114,12 +114,12 @@ Required for `docker compose --env-file .env.local up`:
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:changeme@localhost:5432/vibecode` |
 | `JWT_SECRET` | JWT signing secret | _(required)_ |
 | `TOKEN_EXPIRY_HOURS` | JWT token expiry | `24` |
-| `DATABASE_POOL_MAX` | Max DB pool connections | `20` |
-| `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout | `30000` |
-| `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout | `5000` |
-| `DATABASE_MAX_USES` | Max connections uses before recycle | `10000` |
-| `REQUEST_TIMEOUT_MS` | Request timeout | `30000` |
-| `SLOW_REQUEST_THRESHOLD_MS` | Slow request log threshold | `5000` |
+| `DATABASE_POOL_MAX` | Max DB pool connections (1–1000) | `20` |
+| `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout (0–3600000) | `30000` |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout (0–600000) | `5000` |
+| `DATABASE_MAX_USES` | Max connections uses before recycle (1–1000000) | `10000` |
+| `REQUEST_TIMEOUT_MS` | Request timeout (1000–600000) | `30000` |
+| `SLOW_REQUEST_THRESHOLD_MS` | Slow request log threshold (0–600000) | `5000` |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) | `http://localhost:3000,http://localhost:3002` |
 | `DOCKER_API_URL` | Docker socket URL | `http://docker-proxy:2375` |
 | `ENCRYPTION_KEY` | 64 hex chars for AES-256 | _(required)_ |
@@ -132,8 +132,8 @@ Required for `docker compose --env-file .env.local up`:
 | `ALLOW_PAT` | Enables the stored-PAT fallback in `pat` mode | `false` |
 | `GIT_WEBHOOKS_ENABLED` | Signed Git webhook receiver (`true`/`false`; blank = on outside production) | _(auto)_ |
 | `GIT_WEBHOOK_BASE_URL` | Public receiver base URL used in rotate/read responses | _(request host)_ |
-| `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` | Age before an unprocessed `received` delivery is retried | `300` |
-| `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` | Days to retain accepted webhook deliveries (`0` keeps them) | `90` |
+| `GIT_WEBHOOK_RECEIVED_STALE_SECONDS` | Age before an unprocessed `received` delivery is retried (0–604800) | `300` |
+| `GIT_WEBHOOK_DELIVERY_RETENTION_DAYS` | Days to retain accepted webhook deliveries (0–36500; `0` keeps them) | `90` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS` | Seconds between retention passes (60–604800) | `21600` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE` | Rows deleted per batch (1–1000) | `1000` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
@@ -153,7 +153,7 @@ Required for `docker compose --env-file .env.local up`:
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
-Validated integer settings reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace/cleanup, merge-queue attempts/retry-base/lease/interval, merge-update poll, merge-verify poll/batches, GitHub token TTL and PORT ranges are also enforced; agent-side `FIX_*` settings are validated by the agent.
+Validated integer settings reject non-numeric, negative or out-of-range values at startup; each key has an explicit range. Agent-side `FIX_*` settings are validated by the agent.
 
 ### Frontend `.env.local`
 

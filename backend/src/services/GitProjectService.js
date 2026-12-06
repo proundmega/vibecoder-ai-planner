@@ -311,7 +311,7 @@ class GitProjectService {
               webhook_secret_created_at = NOW(),
               updated_at = NOW()
         WHERE project_id = $1 AND provider = $2 AND is_active = TRUE
-        RETURNING provider, webhook_secret_created_at,
+        RETURNING id, provider, webhook_secret_created_at,
                   webhook_secret_encrypted,
                   webhook_previous_secret_encrypted,
                   webhook_previous_secret_expires_at`,
@@ -322,7 +322,26 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
-    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    // A rotation copies the old secret into `previous`; if that value cannot be
+    // decrypted there is nothing to preserve, so clear it instead of keeping a
+    // warning the operator cannot act on.
+    if (row.webhook_previous_secret_encrypted
+        && !decryptable(row.webhook_previous_secret_encrypted)) {
+      await pool.query(
+        `UPDATE project_repos
+            SET webhook_previous_secret_encrypted = NULL,
+                webhook_previous_secret_expires_at = NULL,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [row.id]
+      );
+      row.webhook_previous_secret_encrypted = null;
+      row.webhook_previous_secret_expires_at = null;
+    }
+
+    const currentSecretUsable = row.webhook_secret_encrypted
+      ? decryptable(row.webhook_secret_encrypted)
+      : null;
     const previousSecretUsable = row.webhook_previous_secret_encrypted
       ? decryptable(row.webhook_previous_secret_encrypted)
       : null;
@@ -363,7 +382,9 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
-    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const currentSecretUsable = row.webhook_secret_encrypted
+      ? decryptable(row.webhook_secret_encrypted)
+      : null;
     const previousSecretUsable = row.webhook_previous_secret_encrypted
       ? decryptable(row.webhook_previous_secret_encrypted)
       : null;

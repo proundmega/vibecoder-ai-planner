@@ -177,7 +177,8 @@ const options = {
             createdAt: { type: 'string', format: 'date-time', nullable: true },
             currentSecretUsable: {
               type: 'boolean',
-              description: 'False when the stored current secret cannot be decrypted',
+              nullable: true,
+              description: 'Null when no current secret is stored; false when it cannot be decrypted',
             },
             previousSecretUsable: {
               type: 'boolean',
@@ -205,7 +206,8 @@ const options = {
             createdAt: { type: 'string', format: 'date-time', nullable: true },
             currentSecretUsable: {
               type: 'boolean',
-              description: 'False when the stored current secret cannot be decrypted',
+              nullable: true,
+              description: 'Null when no current secret is stored; false when it cannot be decrypted',
             },
             previousSecretUsable: {
               type: 'boolean',
