@@ -1,0 +1,84 @@
+---
+id: "fg-115"
+title: "Post-Merge Smoke Command"
+status: planned
+priority: "P3"
+effort: "Medium"
+scope: "Both"
+template: light
+risk: "medium"
+created: "2026-12-06"
+updated: "2026-12-06"
+pr: null
+branch: null
+depends_on: ["fg-36", "fg-114"]
+---
+
+# 00 — Post-Merge Smoke Command (fg-115)
+
+> Light suite: the second half of fg-36 D13; planned after the deploy gate.
+
+## Why this ticket exists
+
+fg-36d1 verifies provider checks and fg-114 adds a deploy-preview poll, but a
+project may need its own command smoke (for example `npm run smoke`) against the
+merged commit. Running arbitrary project code needs the agent/sandbox path, so
+this is a separate ticket from the backend-only deploy gate.
+
+## Requirements
+
+| ID | Requirement | Acceptance (testable) |
+|---|---|---|
+| FR1 | A project can opt in with a bounded `post_merge_smoke_command` and timeout; the value is untrusted input and is never run on the backend host. | Route/validator tests reject empty/oversized/control-character commands; the setting is exposed on `PUT /projects/:id`. |
+| FR2 | After the merge and the fg-114 deploy gate (when enabled), the agent runs the command at the merge commit in an isolated workspace with a bounded timeout and sanitized environment; it never publishes. | Agent/processor tests assert the command, working directory, timeout, no publish and no credential env. |
+| FR3 | A non-zero/timeout smoke result opens one incident and records `VERIFY_SMOKE_FAILED`/`VERIFY_SMOKE_TIMEOUT`; an unavailable sandbox fails closed. | Service/agent tests cover success, failure, timeout and sandbox-unavailable; only the transition winner notifies. |
+| NFR1 | No merge/rollback/ticket transition change; the command cannot read credentials or write to the repository; existing verification behavior is unchanged when unset. | Existing suites pass; the agent uses the existing sandbox bridge and secretless environment. |
+
+## Assumptions
+
+| ID | Assumption | Impact if wrong | Validation / evidence |
+|---|---|---|---|
+| A1 | The fix sandbox can be reused for a one-shot smoke run. | A new runtime/run type would be needed. | Design proposes a bounded reuse of the sandbox workspace. |
+| A2 | A command string is acceptable after validation and shell wrapping. | An unsafe command could escape the sandbox. | The sandbox is the boundary; the backend never executes it. |
+| A3 | Smoke runs after deploy verification when both are enabled. | Ordering could hide a failed deploy. | The merge-verification state machine runs deploy first. |
+
+## Change impact
+
+Backend project setting/verification state, agent run/processor and sandbox
+execution, tests and docs. No merge, rollback, ticket transition or frontend
+change in the first slice.
+
+## Readiness gate (before implementation)
+
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed with a validation path.
+- [x] The verification command/test is identified.
+- [ ] No agent-boundary change is involved (this is the agent-boundary half; design review required).
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | This PR (planned; pending) | ☐ |
+| Implementation completed | not started | ☐ |
+| Verification results | `03` → Results (planned) | ☐ |
+
+## Deferred register (canonical)
+
+| ID | Item | Source | Category | Follow-up | State |
+|---|---|---|---|---|---|
+| D1 | Per-environment smoke commands and matrix support | fg-36 D13 | Agent | follow-up | open |
+| D2 | Frontend editor for the smoke command | fg-36 D13 | UX | follow-up | open |
+
+## Decisions needed from the user
+
+*None yet. The design starts only after fg-114 lands.*
+
+## Completion gate
+
+- [ ] Every requirement is met.
+- [ ] `03` Results has a dated, non-placeholder row.
+- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
