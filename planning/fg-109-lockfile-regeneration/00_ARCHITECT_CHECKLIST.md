@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 444
 branch: "feat/fg-36d8-lockfile-regen"
 depends_on: ["fg-36"]
 ---
@@ -70,9 +70,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `LockfileRegenerator`, `FixWorker` wiring and tests (pending verification) | ☑ |
-| Verification results | `03` → Results (agent full 1332, 10 skipped; targeted LockfileRegenerator 8, FixWorker 49, WorkspaceManager 137; 0 failures) | ☑ |
+| Plan merged | This PR (#444, plan and implementation together; pending merge) | ☐ |
+| Implementation completed | `c043214c` (regenerator, `FixWorker` wiring and tests); merge head `98527015` | ☑ |
+| Verification results | `03` → Results (agent full 1332, 10 skipped; targeted LockfileRegenerator 8, FixWorker 49, WorkspaceManager 137; 0 failures); Jenkins PR-444 #1 SUCCESS (content head `98527015`); final head in PR-444 checks | ☑ |
 
 ## Deferred register (canonical)
 

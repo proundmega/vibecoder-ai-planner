@@ -51,7 +51,7 @@ cd agent && mvn -q test
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | working tree | Agent full 1332 (10 skipped); targeted LockfileRegenerator 8, FixWorker 49, WorkspaceManager 137; 0 failures | FR1–FR3/NFR1 pass: a conflicted `package-lock.json` is deleted and regenerated before verification, unsupported lockfiles stay model-owned, path escapes/symlinks are refused, and a failed regeneration aborts before publish. No backend/API/DB/frontend/auth change. |
+| 2026-12-06 | `c043214c` | Agent full 1332 (10 skipped); targeted LockfileRegenerator 8, FixWorker 49, WorkspaceManager 137; 0 failures; Jenkins PR-444 #1 SUCCESS (content head `98527015`) | FR1–FR3/NFR1 pass: a conflicted `package-lock.json` is deleted and regenerated before verification, unsupported lockfiles stay model-owned, path escapes/symlinks are refused, and a failed regeneration aborts before publish. No backend/API/DB/frontend/auth change. |
 
 ## Review record
 
