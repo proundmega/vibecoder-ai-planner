@@ -41,6 +41,7 @@ Lane size: **12 code files / 146 changed lines** (4 generated artifacts); planni
 |---|---|---|---|---|
 | 0 | author | None; self-check of absence → null, action visibility and the rotate-clears-warning flow. | — | — |
 | 1 | independent reviewer | B1: the real-PG suite still expected `false` for an absent current secret (CI failure). B2: rotating a corrupt current left a corrupt previous, so the action did not clear the warning; the test mocked an impossible response. Non-blocking: nullable schema, hidden/disabled states and real-PG coverage were unasserted in places. | Updated the real-PG expectation; rotation now clears an undecryptable previous (unit + real-PG); added nullable-schema, hidden/disabled and real-PG coverage; corrected the matrix wording. | passed |
+| 2 | post-merge reviewer | Non-blocking: the self-heal `UPDATE` matched by id only, so a concurrent rotation could be clobbered; a failed clear returned 500 after the secret had rotated. The separate action row is the intended single-action design. | Carried the two code nits into `fg-108` (#439); the merged behavior is unchanged here. | tracked |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -49,3 +50,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `6f03e87d` + review fix | Backend 201/2859; real-PG rotation 7/7; frontend 72/699; typecheck/build clean; lint 0 errors | `currentSecretUsable` is null when absent; one rotate action appears with either warning, is hidden otherwise and disabled while pending, and clears both by dropping an undecryptable previous. |
+| 2026-12-06 | `957b3ab9` | Merged master 201 suites / 2861 tests (PR head `0a9a823c`: 201/2859); real-PG rotation 7/7; frontend 72/699; typecheck/build/lint clean | Merged as #437; closes `fg-104` D1/D2. Post-merge nits (self-heal race, failed-clear 500) are tracked in `fg-108` (#439). |
