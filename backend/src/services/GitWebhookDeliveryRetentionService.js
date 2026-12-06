@@ -167,6 +167,76 @@ class GitWebhookDeliveryRetentionService {
       throw error;
     }
   }
+
+  /**
+   * fg-110 (fg-76 D2): read-only health view for platform admins. Reuses the
+   * same inventory query as a purge pass and the in-process gauges for the
+   * runtime state, so an operator sees what the alerting rules see.
+   */
+  async health({ now = new Date() } = {}) {
+    const at = now instanceof Date ? now : new Date(now);
+    if (Number.isNaN(at.getTime())) {
+      throw new TypeError('now must be a valid date');
+    }
+
+    const retentionDays = resolveRetentionDays();
+    const intervalSeconds = resolveRetentionIntervalMs() / 1000;
+    let runtime = { lastSuccessAt: null, consecutiveFailures: 0, activeAlerts: [] };
+    if (typeof this.metrics.snapshot === 'function') {
+      try {
+        runtime = await this.metrics.snapshot();
+      } catch {
+        // The inventory view is still useful if the gauge snapshot fails.
+      }
+    }
+
+    let inventory = null;
+    let inventoryAvailable = true;
+    try {
+      const result = await this.db.query(INVENTORY_SQL);
+      const row = (result.rows && result.rows[0]) || {};
+      const rows = {
+        received: Number(row.received) || 0,
+        applied: Number(row.applied) || 0,
+        ignored: Number(row.ignored) || 0,
+        failed: Number(row.failed) || 0,
+      };
+      inventory = {
+        rows,
+        total: rows.received + rows.applied + rows.ignored + rows.failed,
+        oldestReceivedAt: row.oldest || null,
+      };
+    } catch {
+      inventoryAvailable = false;
+    }
+
+    const activeAlerts = Array.isArray(runtime.activeAlerts) ? runtime.activeAlerts : [];
+    let status = 'healthy';
+    if (retentionDays === 0) status = 'disabled';
+    else if (!inventoryAvailable) status = 'degraded';
+    else if (activeAlerts.length > 0) status = 'alerting';
+    else if (!runtime.lastSuccessAt) status = 'unknown';
+
+    return {
+      status,
+      retention: {
+        days: retentionDays,
+        intervalSeconds,
+        batchSize: resolveBatchSize(),
+        maxBatches: resolveMaxBatches(),
+        failureAlertThreshold: resolveFailureAlertThreshold(),
+        staleAfterSeconds: intervalSeconds * 2,
+      },
+      inventory,
+      inventoryAvailable,
+      runtime: {
+        lastSuccessAt: runtime.lastSuccessAt || null,
+        consecutiveFailures: Number(runtime.consecutiveFailures) || 0,
+        activeAlerts,
+      },
+      checkedAt: at,
+    };
+  }
 }
 
 const instance = new GitWebhookDeliveryRetentionService();

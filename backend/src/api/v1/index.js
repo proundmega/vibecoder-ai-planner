@@ -38,6 +38,7 @@ const milestonesRouter = require('../milestones');
 const deploymentsRouter = require('../deployments');
 const computeNodesRouter = require('../compute-nodes');
 const IpWhitelistService = require('../../services/IpWhitelistService');
+const GitWebhookDeliveryRetentionService = require('../../services/GitWebhookDeliveryRetentionService');
 
 // Template routes (under /projects/:projectId/templates) — must be before router.use('/projects')
 router.get('/projects/:projectId/templates', verifyToken, requireAnyPermission('TICKET_UPDATE'), (req, res, next) => templateController.listTemplates(req, res, next).catch(next));
@@ -225,6 +226,16 @@ router.use('/harness', harnessRunsRouter);
 router.use('/harness', questionsRouter);
 router.use('/notifications', notificationsRouter);
 router.use('/csp-violations', cspViolationsRouter);
+
+// fg-110 (fg-76 D2): read-only webhook-retention health for platform admins.
+router.get('/admin/retention/health', verifyToken, requireAnyPermission('USER_VIEW_ALL'), async (req, res, next) => {
+  try {
+    const health = await GitWebhookDeliveryRetentionService.health();
+    res.json({ success: true, data: health });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // IP Whitelist routes (super admin only)
 router.get('/admin/ip-whitelist', verifyToken, requireAnyPermission('USER_VIEW_ALL'), async (req, res, next) => {

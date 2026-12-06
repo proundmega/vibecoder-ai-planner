@@ -794,3 +794,133 @@ describe('fg-76 retention health alerts', () => {
     stop();
   });
 });
+
+describe('fg-110 retention health', () => {
+  it('FR2: returns the config, fresh inventory and runtime state', async () => {
+    Metrics.recordSuccess(NOW);
+    Metrics.recordHealth({ consecutiveFailures: 0, reasons: [] });
+    pool.query.mockResolvedValueOnce(inventory({
+      received: 1,
+      applied: 2,
+      ignored: 3,
+      failed: 4,
+      oldest: new Date('2026-11-01T00:00:00.000Z'),
+    }));
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.status).toBe('healthy');
+    expect(health.retention).toEqual({
+      days: 90,
+      intervalSeconds: 21600,
+      batchSize: 1000,
+      maxBatches: 20,
+      failureAlertThreshold: 3,
+      staleAfterSeconds: 43200,
+    });
+    expect(health.inventory).toEqual({
+      rows: { received: 1, applied: 2, ignored: 3, failed: 4 },
+      total: 10,
+      oldestReceivedAt: new Date('2026-11-01T00:00:00.000Z'),
+    });
+    expect(health.inventoryAvailable).toBe(true);
+    expect(health.runtime).toEqual({
+      lastSuccessAt: NOW,
+      consecutiveFailures: 0,
+      activeAlerts: [],
+    });
+    expect(health.checkedAt).toEqual(NOW);
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('FROM git_webhook_deliveries')
+    );
+  });
+
+  it('FR2: reports the effective config read from env', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '120';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '25';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '4';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD = '7';
+    Metrics.recordSuccess(NOW);
+    pool.query.mockResolvedValueOnce(inventory());
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.retention).toEqual({
+      days: 90,
+      intervalSeconds: 120,
+      batchSize: 25,
+      maxBatches: 4,
+      failureAlertThreshold: 7,
+      staleAfterSeconds: 240,
+    });
+  });
+
+  it('FR3: alerting when the metrics report active reasons', async () => {
+    Metrics.recordSuccess(NOW);
+    Metrics.recordHealth({ consecutiveFailures: 3, reasons: ['failures', 'stale'] });
+    pool.query.mockResolvedValueOnce(inventory());
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.status).toBe('alerting');
+    expect(health.runtime.consecutiveFailures).toBe(3);
+    expect(health.runtime.activeAlerts).toEqual(['failures', 'stale']);
+  });
+
+  it('FR3: unknown before the first successful pass', async () => {
+    pool.query.mockResolvedValueOnce(inventory());
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.status).toBe('unknown');
+    expect(health.runtime.lastSuccessAt).toBeNull();
+    expect(health.runtime.consecutiveFailures).toBe(0);
+  });
+
+  it('FR3: disabled when retention days is zero', async () => {
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '0';
+    Metrics.recordSuccess(NOW);
+    pool.query.mockResolvedValueOnce(inventory({ received: 2 }));
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.status).toBe('disabled');
+    expect(health.retention.days).toBe(0);
+    expect(health.inventory.total).toBe(2);
+  });
+
+  it('FR3: degraded without leaking the inventory error', async () => {
+    Metrics.recordSuccess(NOW);
+    pool.query.mockRejectedValueOnce(new Error('db down'));
+
+    const health = await service.health({ now: NOW });
+
+    expect(health.status).toBe('degraded');
+    expect(health.inventory).toBeNull();
+    expect(health.inventoryAvailable).toBe(false);
+    expect(health.runtime.lastSuccessAt).toEqual(NOW);
+    expect(JSON.stringify(health)).not.toContain('db down');
+  });
+
+  it('FR2/FR3: rejects an invalid clock before querying', async () => {
+    await expect(service.health({ now: new Date('nope') }))
+      .rejects.toBeInstanceOf(TypeError);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('FR2: Metrics.snapshot reflects the gauges', async () => {
+    Metrics.recordRows({ received: 1, applied: 2, ignored: 3, failed: 4 });
+    Metrics.recordOldest(new Date('2026-11-01T00:00:00.000Z'));
+    Metrics.recordSuccess(NOW);
+    Metrics.recordHealth({ consecutiveFailures: 2, reasons: ['stale'] });
+
+    const snapshot = await Metrics.snapshot();
+
+    expect(snapshot.rows).toEqual({ received: 1, applied: 2, ignored: 3, failed: 4 });
+    expect(snapshot.oldestReceivedAt).toEqual(new Date('2026-11-01T00:00:00.000Z'));
+    expect(snapshot.lastSuccessAt).toEqual(NOW);
+    expect(snapshot.consecutiveFailures).toBe(2);
+    expect(snapshot.activeAlerts).toEqual(['stale']);
+  });
+});

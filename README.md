@@ -309,6 +309,7 @@ All responses: `{ success: boolean, data: ..., requestId?: string }` or `{ succe
 | GET/POST | `/api/v1/projects/*` | JWT | Project CRUD |
 | GET/POST/PUT/DELETE | `/api/v1/tickets/*` | JWT | Ticket CRUD + status transitions |
 | GET/POST/PATCH | `/api/v1/agent-nodes/*` | JWT / node token | Node fleet management, enrollment and runtime heartbeat |
+| GET | `/api/v1/admin/retention/health` | JWT (super_admin) | Read-only webhook-retention health: config, inventory, last success/streak and active alerts |
 | POST | `/api/v1/providers/resolve` | JWT | Resolve a verified registry model by role or phase |
 
 **Auth:**
