@@ -61,7 +61,7 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | working tree | Backend full 2904; targeted 246; lint 0 errors | FR1–FR3/NFR1 implemented: the opt-in `post_merge_deploy_environment` is validated, GitHub Deployments are normalized, green checks plus a successful deploy pass, and failure/timeout/unsupported/provider-error outcomes are distinct. No auth/frontend/existing-data change. |
+| 2026-12-06 | `da06723c` | Backend full 2904; targeted 246; lint 0 errors | FR1–FR3/NFR1 implemented: the opt-in `post_merge_deploy_environment` is validated, GitHub Deployments are normalized, green checks plus a successful deploy pass, and failure/timeout/unsupported/provider-error outcomes are distinct. No auth/frontend/existing-data change. |
 
 ## Review record
 
