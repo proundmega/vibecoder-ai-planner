@@ -1,7 +1,7 @@
 ---
 id: "fg-104"
 title: "Surface an Unusable Stored Webhook Secret"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Both"
@@ -41,15 +41,17 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `b0fcae97`, review fix `ecbbfe30` (#431, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 201/2856; real-PG rotation 7/7; frontend 72/697; typecheck/build clean; lint 0 errors) | ☑ |
+| Plan merged | #431, merged `f357f7c4` | ☑ |
+| Implementation merged | `f357f7c4` (head `1d044f8f`) | ☑ |
+| Verification results | `03` → Results (backend 201/2859 at the merge; real-PG rotation 7/7; frontend 72/697; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Offer the rotate action directly inside the warning row | self | UX | follow-up | open |
+| D2 | Distinguish "absent" from "unusable" in the API so consumers do not read `currentSecretUsable: false` as corruption | fg-104 closeout | API | follow-up | open |
+| D3 | Suppress the previous warning once the grace expires; it reflects decryptability only, not grace state | fg-104 closeout | UX | follow-up | open |
 
 ## Decisions needed from the user
 
@@ -57,11 +59,11 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
