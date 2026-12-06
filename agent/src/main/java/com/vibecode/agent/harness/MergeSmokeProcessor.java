@@ -32,7 +32,7 @@ public final class MergeSmokeProcessor {
     private final java.util.function.Function<String, WorkspaceManager> workspaceFactory;
     private final VerificationRunner verificationRunner;
     private final LongSupplier nowNanos;
-    private volatile boolean warnedHostMode = false;
+    private volatile boolean warnedNoSandbox = false;
 
     public MergeSmokeProcessor(
         AgentConfig config,
@@ -95,7 +95,8 @@ public final class MergeSmokeProcessor {
         this.config = config;
         this.apiService = apiService;
         this.sandboxConfig = sandboxConfig == null ? SandboxConfig.defaults() : sandboxConfig;
-        this.sandboxRunner = sandboxRunner == null ? SandboxRunnerFactory.hostOnly() : sandboxRunner;
+        // Never substitute a host runner: project code must run in the sandbox.
+        this.sandboxRunner = sandboxRunner;
         this.workspaceFactory = workspaceFactory;
         this.verificationRunner = verificationRunner == null
             ? new VerificationRunner()
@@ -118,10 +119,17 @@ public final class MergeSmokeProcessor {
         if (!sandboxConfig.isDocker()) {
             // Project code must never run on the supervisor host. Refuse before
             // claiming so a host agent cannot strand a job for a docker agent.
-            if (!warnedHostMode) {
-                warnedHostMode = true;
+            if (!warnedNoSandbox) {
+                warnedNoSandbox = true;
                 log.warn("Post-merge smoke commands require SANDBOX_MODE=docker; "
                     + "host mode is not a security boundary");
+            }
+            return;
+        }
+        if (sandboxRunner == null) {
+            if (!warnedNoSandbox) {
+                warnedNoSandbox = true;
+                log.warn("No sandbox runner is available for post-merge smoke commands");
             }
             return;
         }

@@ -157,6 +157,18 @@ class MergeSmokeProcessorTest {
     }
 
     @Test
+    void refusesWhenNoSandboxRunnerIsAvailable() throws Exception {
+        MergeSmokeProcessor processor = new MergeSmokeProcessor(
+            config, api, sandboxConfig, null, name -> workspace, runner);
+
+        processor.pollOnce();
+
+        verify(api, never()).claimMergeSmoke(anyLong(), any());
+        verify(api, never()).finishMergeSmoke(
+            anyLong(), anyString(), anyString(), any(), any(), any());
+    }
+
+    @Test
     void chargesCloneAndCommandAgainstOneTotalDeadline() throws Exception {
         when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
         AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1_000));

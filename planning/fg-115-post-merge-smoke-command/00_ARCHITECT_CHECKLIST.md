@@ -62,7 +62,7 @@ change in the first slice.
 |---|---|---|
 | Plan merged | #451 merged as `74eb4545` | ☑ |
 | Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3` | ☑ |
-| Verification results | `03` → Results (backend full 2943; targeted 161; agent full 1354/10 skipped; targeted 11; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend full 2943; targeted 161; agent full 1355/10 skipped; targeted 12; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
