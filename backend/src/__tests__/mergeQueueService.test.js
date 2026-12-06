@@ -71,6 +71,7 @@ function fakeService({
   git = {},
   verification = {},
   events = { emit: jest.fn() },
+  metrics = { recordMerge: jest.fn() },
   db = { pool, transaction },
 } = {}) {
   return new MergeQueueService({
@@ -88,6 +89,7 @@ function fakeService({
       ...verification,
     },
     events,
+    metrics,
     db,
   });
 }
@@ -785,6 +787,10 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result).toMatchObject({ processed: 1, merged: 1 });
       expect(service.merge.merge).not.toHaveBeenCalled();
       expect(service.verification.start).toHaveBeenCalled();
+      expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+        outcome: 'merged',
+        provider: 'github',
+      });
     });
 
     it('records the merge and warns when the ticket is not awaiting approval', async () => {
@@ -1268,6 +1274,10 @@ describe('MergeQueueService (fg-36c)', () => {
       });
       expect(result.entry.status).toBe('queued');
       expect(result.retryDelaySeconds).toBe(60);
+      expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+        outcome: 'retry',
+        provider: 'github',
+      });
       const retryCall = pool.query.mock.calls.find(
         ([sql]) => String(sql).includes('make_interval(secs => $5)'));
       expect(retryCall[1]).toEqual([
@@ -1308,6 +1318,10 @@ describe('MergeQueueService (fg-36c)', () => {
 
         expect(result.retryScheduled).toBeUndefined();
         expect(result.entry.status).toBe('failed');
+        expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+          outcome: 'failed',
+          provider: 'github',
+        });
         expect(pool.query).not.toHaveBeenCalledWith(
           expect.stringContaining('make_interval(secs => $5)'),
           expect.anything()
@@ -1454,6 +1468,7 @@ describe('MergeQueueService (fg-36c)', () => {
       const row = await service.markFailed('queue-1', 'MERGE_BLOCKED', 'x');
 
       expect(row.status).toBe('merged');
+      expect(service.metrics.recordMerge).not.toHaveBeenCalled();
     });
 
     it('rehydrates retryable and check evidence for a failed entry', () => {

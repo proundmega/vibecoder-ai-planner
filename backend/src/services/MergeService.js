@@ -394,7 +394,13 @@ class MergeService {
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
     const startedAt = Date.now();
 
-    const client = await this.pool.connect();
+    let client;
+    try {
+      client = await this.pool.connect();
+    } catch (error) {
+      this.recordMergeMetric('failed', provider, startedAt);
+      throw error;
+    }
     let committed = false;
     let review;
     let checks;

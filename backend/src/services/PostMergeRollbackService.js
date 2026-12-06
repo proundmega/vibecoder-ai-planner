@@ -112,7 +112,8 @@ class PostMergeRollbackService {
     return rows[0] || null;
   }
 
-  async failRollback(incidentId, error) {
+  async failRollback(incidentId, error, provider = null) {
+    this.recordRollbackMetric('failed', provider);
     await this.db.pool.query(
       `UPDATE merge_incidents
           SET status = 'open', rollback_error = $2, updated_at = NOW()
@@ -195,6 +196,7 @@ class PostMergeRollbackService {
         }
       } catch (error) {
         summary.errors += 1;
+        this.recordRollbackMetric('failed', incident.provider);
         this.log.warn(
           `Rollback reconciliation failed for incident ${incident.id}: ${error.message}`);
       }
@@ -379,8 +381,8 @@ class PostMergeRollbackService {
     if (!capabilities || capabilities.supportsRevert !== true) {
       await this.failRollback(
         incident.id,
-        `The ${incident.provider || 'selected'} provider does not support reverts`);
-      this.recordRollbackMetric('failed', incident.provider);
+        `The ${incident.provider || 'selected'} provider does not support reverts`,
+        incident.provider);
       const error = new ConflictError(
         'The Git provider does not support review reverts');
       error.details = {
@@ -397,8 +399,7 @@ class PostMergeRollbackService {
         expectedMergeCommitSha: incident.merge_commit_sha,
       });
     } catch (error) {
-      await this.failRollback(incident.id, error.message);
-      this.recordRollbackMetric('failed', incident.provider);
+      await this.failRollback(incident.id, error.message, incident.provider);
       throw error;
     }
 

@@ -237,6 +237,22 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
       expect.stringContaining('Rollback metric failed'));
   });
 
+  it('reports an already-completed incident', async () => {
+    const { db } = fakeDb({ incident: incidentRow({ status: 'rolled_back' }) });
+    const service = fakeService({ db });
+
+    const result = await service.rollback(PROJECT_ID, TICKET_ID);
+
+    expect(result).toMatchObject({
+      rollbackRequested: true,
+      alreadyCompleted: true,
+    });
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'already_completed',
+      provider: 'github',
+    });
+  });
+
   it('is idempotent once the rollback URL is recorded', async () => {
     const { db } = fakeDb({
       incident: incidentRow({
@@ -254,6 +270,10 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
       alreadyRequested: true,
     });
     expect(service.git.revertReview).not.toHaveBeenCalled();
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'already_requested',
+      provider: 'github',
+    });
   });
 
   it('returns in progress when another request owns a fresh claim', async () => {
@@ -269,6 +289,10 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
       inProgress: true,
     });
     expect(service.git.revertReview).not.toHaveBeenCalled();
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'in_progress',
+      provider: 'github',
+    });
   });
 
   it('restores the incident to open when the provider refuses', async () => {
@@ -411,6 +435,10 @@ describe('PostMergeRollbackService reconcile (fg-67)', () => {
         afterSha: REVERT_SHA,
         reason: expect.stringContaining('merged'),
       }));
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'completed',
+      provider: 'github',
+    });
   });
 
   it('reopens the incident when the revert closed without merging', async () => {
@@ -443,6 +471,10 @@ describe('PostMergeRollbackService reconcile (fg-67)', () => {
       expect.objectContaining({
         dedupeKey: expect.stringContaining(`rollback-reopen:${INCIDENT_ID}:`),
       }));
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'reopened',
+      provider: 'github',
+    });
   });
 
   it('leaves an open revert untouched', async () => {

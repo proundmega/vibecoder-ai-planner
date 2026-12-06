@@ -42,6 +42,7 @@ describe('HarnessMetrics', () => {
       durationSeconds: 1.5,
     });
     HarnessMetrics.recordMerge({ outcome: 'failed', provider: 'GitLab' });
+    HarnessMetrics.recordMerge({ outcome: 'mystery', provider: 'bitbucket' });
     HarnessMetrics.recordRollback({ outcome: 'requested', provider: 'github' });
     HarnessMetrics.recordVerification({ outcome: 'passed', provider: 'github' });
 
@@ -50,6 +51,8 @@ describe('HarnessMetrics', () => {
       && row.labels.provider === 'github').value).toBe(1);
     expect(merge.find((row) => row.labels.outcome === 'failed'
       && row.labels.provider === 'gitlab').value).toBe(1);
+    expect(merge.find((row) => row.labels.outcome === 'unknown'
+      && row.labels.provider === 'unknown').value).toBe(1);
     const rollback = (await HarnessMetrics.counters.rollbackOutcomes.get()).values;
     expect(rollback.find((row) => row.labels.outcome === 'requested').value).toBe(1);
     const verification = (await HarnessMetrics.counters.verificationOutcomes.get()).values;

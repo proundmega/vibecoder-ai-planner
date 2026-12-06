@@ -126,16 +126,34 @@ const verificationOutcomes = createCounter(
   ['outcome', 'provider']
 );
 
-function labelValue(value, fallback = 'unknown') {
+const MERGE_OUTCOMES = Object.freeze(new Set([
+  'merged', 'already_merged', 'failed', 'retry',
+]));
+const ROLLBACK_OUTCOMES = Object.freeze(new Set([
+  'requested', 'already_requested', 'in_progress', 'already_completed',
+  'completed', 'reopened', 'failed',
+]));
+const VERIFICATION_OUTCOMES = Object.freeze(new Set([
+  'passed', 'failed', 'timeout',
+]));
+const PROVIDERS = Object.freeze(new Set([
+  'github', 'gitlab', 'forgejo', 'gitea', 'local',
+]));
+
+function labelValue(value, allowed, fallback = 'unknown') {
   const text = value == null ? '' : String(value).trim().toLowerCase();
-  return /^[a-z0-9_]+$/.test(text) ? text : fallback;
+  return allowed.has(text) ? text : fallback;
+}
+
+function labelsFor(outcome, provider, outcomes) {
+  return {
+    outcome: labelValue(outcome, outcomes),
+    provider: labelValue(provider, PROVIDERS),
+  };
 }
 
 function recordMerge({ outcome, provider, durationSeconds = null } = {}) {
-  const labels = {
-    outcome: labelValue(outcome),
-    provider: labelValue(provider),
-  };
+  const labels = labelsFor(outcome, provider, MERGE_OUTCOMES);
   mergeOutcomes.inc(labels);
   const seconds = Number(durationSeconds);
   if (Number.isFinite(seconds) && seconds >= 0) {
@@ -144,17 +162,11 @@ function recordMerge({ outcome, provider, durationSeconds = null } = {}) {
 }
 
 function recordRollback({ outcome, provider } = {}) {
-  rollbackOutcomes.inc({
-    outcome: labelValue(outcome),
-    provider: labelValue(provider),
-  });
+  rollbackOutcomes.inc(labelsFor(outcome, provider, ROLLBACK_OUTCOMES));
 }
 
 function recordVerification({ outcome, provider } = {}) {
-  verificationOutcomes.inc({
-    outcome: labelValue(outcome),
-    provider: labelValue(provider),
-  });
+  verificationOutcomes.inc(labelsFor(outcome, provider, VERIFICATION_OUTCOMES));
 }
 
 const OBSERVED_EVENT_TYPES = new Set([

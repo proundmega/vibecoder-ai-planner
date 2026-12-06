@@ -151,6 +151,7 @@ describe('MergeService (fg-36c1)', () => {
     expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
       outcome: 'merged',
       provider: 'github',
+      durationSeconds: expect.any(Number),
     }));
     expect(result).toMatchObject({
       merged: true,
@@ -555,6 +556,26 @@ describe('MergeService (fg-36c1)', () => {
       expect.stringContaining('Merge metric failed'));
   });
 
+  it('FR1 records a failed attempt when the database connection fails', async () => {
+    const metrics = { recordMerge: jest.fn() };
+    const service = new MergeService({
+      pool: { connect: jest.fn().mockRejectedValue(new Error('no db')) },
+      git: { getReviewRequest: jest.fn() },
+      events: { recordMerge: jest.fn() },
+      phase: { transition: jest.fn() },
+      metrics,
+      config: { MERGE_REQUIRE_CHECKS: 'true', MERGE_METHOD: 'squash' },
+      log: { warn: jest.fn() },
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID))
+      .rejects.toThrow('no db');
+    expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'failed',
+      durationSeconds: expect.any(Number),
+    }));
+  });
+
   it('still reports the merge when the ticket transition fails', async () => {
     const { service, phase } = setup();
     phase.transition.mockRejectedValueOnce(new Error('transition refused'));
@@ -575,6 +596,7 @@ describe('MergeService (fg-36c1)', () => {
     expect(events.recordMerge).not.toHaveBeenCalled();
     expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
       outcome: 'failed',
+      durationSeconds: expect.any(Number),
     }));
   });
 
