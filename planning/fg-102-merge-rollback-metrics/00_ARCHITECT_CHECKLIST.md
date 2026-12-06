@@ -31,10 +31,10 @@ dashboards can consume them without scanning the event store.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Merge attempts record an outcome and duration by provider. | `MergeService` records `merged`/`already_merged`/`failed` plus duration for attempts that reach it. `MergeQueueService` records `retry` for a scheduled retry, `failed` for a terminal/stale queue failure, and `merged` for a provider-confirmed reconciliation that does not call `MergeService`. |
+| FR1 | Merge attempts record an outcome and duration by provider; queue attempts record a count-only outcome in a separate metric. | `MergeService` records `merged`/`already_merged`/`failed` plus duration in `harness_merge_outcomes_total` / `harness_merge_duration_seconds`. `MergeQueueService` records `merged`/`retry`/`failed` in `harness_merge_queue_outcomes_total` (count-only). A queued merge increments both metrics, each for its own layer, so one attempt cannot add a second merge-gate outcome. |
 | FR2 | Rollback attempts and resolutions record an outcome by provider. | `harness_rollback_outcomes_total{outcome,provider}` increments for `requested`, `already_requested`, `in_progress`, `already_completed`, `completed`, `reopened` and `failed`. |
 | FR3 | Post-merge verification records its terminal outcome by provider. | `harness_merge_verification_outcomes_total{outcome,provider}` increments for `passed`, `failed` and `timeout` only for the transition winner. |
-| NFR1 | Metrics are additive and best-effort: no DB/API/frontend/auth change, a metrics failure never fails the merge/rollback/verification, and labels stay bounded. | The metrics-failure tests keep the successful operation and log a warning; closed outcome/provider allowlists normalize an unknown value to `unknown` (tested with `mystery`/`bitbucket`); the existing merge, queue, verification and rollback suites pass. |
+| NFR1 | Metrics are additive and best-effort: no DB/API/frontend/auth change, a metrics failure never fails the merge/rollback/verification, and labels stay bounded. | The metrics-failure tests keep the successful operation and log a warning; closed outcome/provider allowlists (including queue outcomes) normalize an unknown value to `unknown` (tested with `mystery`/`bitbucket`); the existing merge, queue, verification and rollback suites pass. |
 
 ## Assumptions
 
@@ -67,8 +67,8 @@ dashboards can consume them without scanning the event store.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR (#428) | ☐ |
-| Implementation completed | `e9d0112e`; review fix `ab30dad8` | ☑ |
-| Verification results | `03` Results (backend 2855; targeted 137; lint 0 errors) | ☑ |
+| Implementation completed | `e9d0112e`; review fix `ab30dad8`; queue split `ca725582` | ☑ |
+| Verification results | `03` Results (backend 2862; targeted 137; lint 0 errors); Jenkins PR-428 #5 SUCCESS (docs head `e3650f63`) | ☑ |
 
 ## Deferred register (canonical)
 

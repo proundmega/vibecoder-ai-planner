@@ -8,8 +8,8 @@
    histogram and closed outcome/provider allowlists — verify:
    `harnessMetrics.test.js`.
 2. **Instrument the merge paths** — outcome/duration around the `MergeService`
-   gate, plus queue retry/failed and reconciled-merged outcomes — verify:
-   `mergeService.test.js`, `mergeQueueService.test.js`.
+   gate, plus count-only queue `merged`/`retry`/`failed` in a separate metric —
+   verify: `mergeService.test.js`, `mergeQueueService.test.js`.
 3. **Instrument rollback and verification** — terminal outcomes without
    changing behavior — verify: `postMergeRollbackService.test.js`,
    `postMergeVerificationService.test.js`.
@@ -60,7 +60,8 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the bounded labels, the three call sites and the best-effort metrics failures. | — | — |
-| 1 | independent reviewer | Queued preflight/retry/reconcile outcomes were missing; label allowlists and unknown normalization were unimplemented; rollback/verification outcome assertions and duration/winner coverage were incomplete; the review record and evidence were stale. | Instrumented `MergeQueueService` (retry/failed/reconciled-merged), added closed outcome/provider allowlists with an unknown test, asserted every rollback outcome plus an already-completed case, added timeout/loser verification assertions and duration/connect-failure coverage, and aligned the record, matrix and overage row. | passed at `ab30dad8`; final head `32fad867`; Jenkins PR-428 #2 SUCCESS |
+| 1 | independent reviewer | Queued preflight/retry/reconcile outcomes were missing; label allowlists and unknown normalization were unimplemented; rollback/verification outcome assertions and duration/winner coverage were incomplete; the review record and evidence were stale. | Instrumented `MergeQueueService` (retry/failed/reconciled-merged), added closed outcome/provider allowlists with an unknown test, asserted every rollback outcome plus an already-completed case, added timeout/loser verification assertions and duration/connect-failure coverage, and aligned the record, matrix and overage row. | passed at `ab30dad8`; final head `e3650f63`; Jenkins PR-428 #5 SUCCESS |
+| 3 | independent reviewer | Queue outcomes could double-count or mislabel a MergeService failure, queue outcomes had no duration while FR1 claimed one, and the final-head counts/CI were stale. | Split queue attempts into the separate count-only `harness_merge_queue_outcomes_total`; `MergeService` remains the only outcome+duration source for the gate. Added combined tests proving one gate failure plus one queue outcome, narrowed the duration claim, added the `e3650f63` Results row (backend 2862), and updated Round 1 to #5. | passed at `ca725582`; CI pending |
 
 ## Results
 
@@ -68,3 +69,5 @@ cd backend && npm run lint
 |---|---|---|---|
 | 2026-12-05 | `e9d0112e` | Backend 2853; targeted 79; lint 0 errors | FR1–FR3/NFR1 pass: merge outcomes (`merged`/`already_merged`/`failed`) and duration are recorded through the single merge gate; rollback outcomes cover requested/in-progress/completed/reopened/failed; verification records passed/failed/timeout for the transition winner; a metrics failure is logged and never fails the operation; unknown labels normalize to `unknown`. No DB/API/frontend/auth change. |
 | 2026-12-05 | `ab30dad8` | Backend 2855; targeted 137; lint 0 errors | Review fix: queue retry/failed and reconciled-merged outcomes are recorded; all rollback outcomes and the verification timeout/winner cases are asserted; `mystery`/`bitbucket` normalize to `unknown`; duration and connect-failure edges covered. No DB/API/frontend/auth change. |
+| 2026-12-05 | `e3650f63` | Backend 2862; targeted 137; Jenkins PR-428 #5 SUCCESS (docs head) | Final-head evidence before the queue-layer split; full backend at the docs head. |
+| 2026-12-05 | `ca725582` | Backend 2862; targeted 137; lint 0 errors | Review fix: queue outcomes now live in a separate count-only metric; combined tests prove one merge-gate failure plus one queue outcome; duration is documented as MergeService-only. |
