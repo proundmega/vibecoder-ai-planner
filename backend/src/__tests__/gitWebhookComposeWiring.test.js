@@ -58,6 +58,9 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
       GIT_WEBHOOK_SECRET_GRACE_SECONDS: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES: '',
     });
     if (!environment) return;
     expect(environment).toHaveProperty('GIT_WEBHOOKS_ENABLED');
@@ -68,6 +71,9 @@ describe('git webhook compose wiring', () => {
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE');
     expect(environment).toHaveProperty('GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES');
     expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_GRACE_SECONDS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE');
+    expect(environment).toHaveProperty('GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES');
   });
 
   it('interpolates the rollout flag, base URL and stale threshold', () => {
@@ -81,6 +87,9 @@ describe('git webhook compose wiring', () => {
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '3',
       GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: '5',
       GIT_WEBHOOK_SECRET_GRACE_SECONDS: '3600',
+      GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS: '120',
+      GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE: '250',
+      GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES: '3',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOKS_ENABLED).toBe('false');
@@ -92,6 +101,9 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('3');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD).toBe('5');
     expect(environment.GIT_WEBHOOK_SECRET_GRACE_SECONDS).toBe('3600');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS).toBe('120');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE).toBe('250');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES).toBe('3');
   });
 
   it('preserves an explicit 0 retention window', () => {
@@ -110,18 +122,24 @@ describe('git webhook compose wiring', () => {
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS).toBe('90');
   });
 
-  it('defaults the retention cadence, batches and alert threshold when unset', () => {
+  it('defaults the retention and secret-cleanup cadences when unset', () => {
     const environment = apiEnvironment({
       GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: '',
       GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE: '',
+      GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES: '',
     });
     if (!environment) return;
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS).toBe('21600');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE).toBe('1000');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES).toBe('20');
     expect(environment.GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD).toBe('3');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS).toBe('86400');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE).toBe('1000');
+    expect(environment.GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES).toBe('20');
   });
 
   it('preserves an explicit 0 grace window', () => {

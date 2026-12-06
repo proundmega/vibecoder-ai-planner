@@ -47,8 +47,8 @@ long lock over the whole table.
 ## Change impact
 
 `GitProjectService` (SQL, env resolvers, loop), `envValidation`, the two test
-files and env docs. No database schema, route, frontend or agent-boundary
-change.
+files, the Compose API environment and its wiring test, and env docs. No
+database schema, route, frontend or agent-boundary change.
 
 Failure modes and security:
 
@@ -73,7 +73,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
 | Implementation completed | `a88d058c` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 203/2894; targeted 82; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend 203/2894; targeted 82; compose 7/7; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
