@@ -1,7 +1,7 @@
 ---
 id: "fg-105"
 title: "Tune the Previous-Secret Cleanup Interval and Count Cleared Rows"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -61,8 +61,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `b9f56f8c` (this PR) | ☑ |
+| Plan merged | #433 (plan and implementation together), merged `f668095b` | ☑ |
+| Implementation completed | `b9f56f8c` (feature commit; final head `a854d0ce`) | ☑ |
 | Verification results | `03` → Results (backend 201/2859; env validation 36; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -77,10 +77,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
