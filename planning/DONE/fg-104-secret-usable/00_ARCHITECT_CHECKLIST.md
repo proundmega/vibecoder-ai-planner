@@ -49,8 +49,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Offer the rotate action directly inside the warning row | self | UX | follow-up | open |
-| D2 | Distinguish "absent" from "unusable" in the API so consumers do not read `currentSecretUsable: false` as corruption | fg-104 closeout | API | follow-up | open |
+| D1 | Offer the rotate action directly inside the warning row | self | UX | fg-107 (#437) | done (#437) |
+| D2 | Distinguish "absent" from "unusable" in the API so consumers do not read `currentSecretUsable: false` as corruption | fg-104 closeout | API | fg-107 (#437) | done (#437) |
 | D3 | Suppress the previous warning once the grace expires; it reflects decryptability only, not grace state | fg-104 closeout | UX | follow-up | open |
 
 ## Decisions needed from the user

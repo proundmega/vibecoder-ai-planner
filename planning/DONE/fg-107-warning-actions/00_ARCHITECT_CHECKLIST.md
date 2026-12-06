@@ -1,14 +1,14 @@
 ---
 id: "fg-107"
 title: "Actionable Secret-Usability Warnings"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Both"
 template: full
 risk: "low"
 created: "2026-12-05"
-updated: "2026-12-05"
+updated: "2026-12-06"
 pr: 437
 branch: "feat/fg-107-warning-actions"
 depends_on: ["fg-104"]
@@ -40,15 +40,17 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `6f03e87d` (#437, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 201/2859; frontend 72/699; typecheck/build clean; lint 0 errors) | ☑ |
+| Plan merged | #437 (plan and implementation together), merged `957b3ab9` | ☑ |
+| Implementation completed | `0a9a823c` (final PR head; feature `6f03e87d`, review fix `0ffed487`) | ☑ |
+| Verification results | `03` → Results (merged master backend 201/2861; PR head 201/2859; real-PG 7/7; frontend 72/699; typecheck/build clean; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Hide the action while a rotate is already pending from the main button | self | UX | follow-up | open |
+| D2 | Scope the self-heal clear to the ciphertext read so a concurrent rotation is not clobbered | post-merge review | Data integrity | fg-108 (#439) | in review (fg-108 #439) |
+| D3 | Return the one-time secret even when the self-heal clear fails | post-merge review | Reliability | fg-108 (#439) | in review (fg-108 #439) |
 
 ## Decisions needed from the user
 
@@ -56,11 +58,11 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

@@ -294,7 +294,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-97** | `DONE/fg-97-webhook-reconcile` | P3 | fg-68 | **Merged (#413, `9e8dcfea`)** — Start a project-scoped merge-queue reconcile after an applied merged webhook, keeping the sweep as the fallback; closes `fg-68` D4. |
 | **fg-98** | `DONE/fg-98-generated-api-check` | P3 | fg-92 | **Merged (#414, `515bd75d`)** — Regenerate the OpenAPI spec and client in CI/local verification and fail on drift, including new untracked models; closes `fg-92` D1. |
 | **fg-104** | `DONE/fg-104-secret-usable` | P3 | fg-95 | **Merged (#431, `f357f7c4`)** — Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1. |
-| **fg-107** | `fg-107-warning-actions` | P3 | fg-104 | **In review (#437)** — Make `currentSecretUsable` nullable for absence and add a rotate action to the usability warnings; closes `fg-104` D1/D2. |
+| **fg-107** | `DONE/fg-107-warning-actions` | P3 | fg-104 | **Merged (#437, `957b3ab9`)** — Make `currentSecretUsable` nullable for absence and add a rotate action to the usability warnings; closes `fg-104` D1/D2. |
 
 ## Other (pa-*)
 
