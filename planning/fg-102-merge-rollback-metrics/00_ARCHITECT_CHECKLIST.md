@@ -1,7 +1,7 @@
 ---
 id: "fg-102"
 title: "Record Merge, Rollback and Verification Outcomes"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 428
 branch: "feat/fg-102-merge-rollback-metrics"
 depends_on: ["fg-36", "fg-41"]
 ---
@@ -66,7 +66,7 @@ dashboards can consume them without scanning the event store.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR | ☐ |
+| Plan merged | this PR (#428) | ☐ |
 | Implementation completed | `e9d0112e` | ☑ |
 | Verification results | `03` Results (backend 2853; targeted 79; lint 0 errors) | ☑ |
 
