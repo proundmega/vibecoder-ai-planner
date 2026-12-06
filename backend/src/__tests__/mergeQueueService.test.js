@@ -12,6 +12,7 @@ const {
   MergeHeadMovedError,
   MergeQueueBusyError,
   MergeError,
+  NotFoundError,
 } = require('../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
@@ -508,6 +509,23 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.row.status).toBe('merging');
     });
 
+    it('FG-118 FR1: claims a specific queued entry when a queue id is given', async () => {
+      const service = fakeService();
+      const row = entryRow();
+      const client = mockClaim({
+        next: row,
+        claimed: { ...row, status: 'merging' },
+      });
+
+      const result = await service.claimNext(1, { queueId: row.id });
+
+      expect(result.row.status).toBe('merging');
+      const select = client.query.mock.calls.find(
+        ([sql]) => String(sql).includes("status = 'queued'"));
+      expect(select[0]).toContain('AND id = $2::uuid');
+      expect(select[1]).toEqual([1, row.id]);
+    });
+
     it('FR1 only claims a due entry and records the attempt', async () => {
       const service = fakeService();
       const row = entryRow({ attempts: 0 });
@@ -536,6 +554,56 @@ describe('MergeQueueService (fg-36c)', () => {
         row: null,
         reason: 'empty',
       });
+    });
+  });
+
+  describe('forceNow (fg-118)', () => {
+    it('FG-118 FR1: clears the target backoff and processes that entry', async () => {
+      const service = fakeService();
+      const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z' });
+      pool.query.mockReset();
+      pool.query.mockResolvedValueOnce({ rows: [{ id: row.id }] });
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: true,
+        entry: { id: row.id, status: 'merged' },
+      });
+
+      const result = await service.forceNow(1, row.id, { provider: 'github' });
+
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('next_attempt_at = NULL'),
+        [row.id, 1]
+      );
+      expect(service.processNext).toHaveBeenCalledWith(1, {
+        provider: 'github',
+        queueId: row.id,
+      });
+      expect(result).toMatchObject({ processed: true });
+    });
+
+    it('FG-118 FR2: rejects an unknown entry', async () => {
+      const service = fakeService();
+      pool.query.mockReset();
+      pool.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] });
+
+      await expect(service.forceNow(1, 'missing'))
+        .rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    it('FG-118 FR2: rejects an entry that is not queued', async () => {
+      const service = fakeService();
+      pool.query.mockReset();
+      pool.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ status: 'merging' }] });
+
+      await expect(service.forceNow(1, 'active'))
+        .rejects.toMatchObject({
+          code: 'MERGE_BLOCKED',
+          details: { state: 'merging' },
+        });
     });
   });
 

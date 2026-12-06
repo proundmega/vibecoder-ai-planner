@@ -1,0 +1,99 @@
+---
+id: "fg-118"
+title: "Force Now for a Queued Merge Backoff"
+status: in_progress
+priority: "P2"
+effort: "Small"
+scope: "Backend"
+template: light
+risk: "medium"
+created: "2026-12-06"
+updated: "2026-12-06"
+pr: null
+branch: "feat/fg-118-merge-force-now"
+depends_on: ["fg-82"]
+---
+
+# 00 — Force Now for a Queued Merge Backoff (fg-118)
+
+> **Light suite (default for a small single-layer ticket).** Owns status,
+> requirements, assumptions, change impact, gates, deferred scope and decisions.
+
+## Why this ticket exists
+
+`fg-82` requeues a retryable merge failure with exponential backoff. While a row
+is waiting, an operator has no way to say “retry it now” without waiting for the
+window or manually editing the database. `fg-82` D3 asks for a manual bypass.
+This ticket adds a human-only endpoint that clears one queued entry's backoff
+and processes that specific entry through the normal merge gate.
+
+## Requirements
+
+| ID | Requirement | Acceptance (testable) |
+|---|---|---|
+| FR1 | `POST /api/v1/git/:projectId/merge-queue/:queueId/force` is human owner/super-admin only and requires `TICKET_STATUS_CHANGE`. It clears only the target row's `next_attempt_at` when the row is `queued`; an unknown id is 404 and a non-queued row is `MERGE_BLOCKED` with its state. | Route tests cover 200 and non-owner 403; service tests cover unknown and non-queued rows. |
+| FR2 | After clearing the backoff it processes that specific entry, not merely the oldest due row, and returns the normal process result. Other queued entries and their backoff are untouched. | Service test asserts the target id is passed into `processNext`; a `claimNext` test asserts `AND id = $2::uuid` and the target parameters. |
+| NFR1 | No schema, migration, env or frontend change. The normal claim/due/worker/reconcile paths and every merge gate (head pin, checks, approval, audit) still run; forcing only opens the window. | The existing merge-queue suite passes; the force path calls the normal `processNext`. |
+
+## Assumptions
+
+| ID | Assumption | Impact if wrong | Validation / evidence |
+|---|---|---|---|
+| A1 | Forcing should bypass only the backoff, not the merge gates. | A force could merge an unapproved or moved head. | `forceNow` calls `processNext`, which re-checks the head, checks and approval. |
+| A2 | A race with another worker is acceptable. | The force may return busy/empty while another merge runs. | The subsequent claim is still serialized by the advisory lock and `FOR UPDATE SKIP LOCKED`. |
+| A3 | A terminal (`failed`/`merged`) row should not be force-processed. | An operator could expect a failed row to retry. | The update matches `status = 'queued'`; other states return `MERGE_BLOCKED`. |
+
+## Change impact
+
+`MergeQueueService.forceNow`, the optional `queueId` on `claimNext`/`processNext`,
+one controller method, one route, and tests. No database schema, env, frontend
+or agent-boundary change.
+
+Failure modes and security:
+
+- Only a human project owner or super admin can call it; an agent or other user
+  is rejected before the service runs.
+- Unknown ids and non-queued rows are rejected; a forced row still passes the
+  pinned-head, checks, approval and audit gates.
+- A concurrent claim can win the row; the force returns the normal busy/empty
+  result rather than merging twice.
+
+## Readiness gate (before implementation)
+
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed with a validation path.
+- [x] The verification command/test is identified.
+- [x] No database schema, migration or agent-boundary change is involved.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | This PR (plan and implementation together) | ☐ |
+| Implementation completed | Pending | ☐ |
+| Verification results | `03` → Results | ☐ |
+
+## Deferred register (canonical)
+
+| ID | Item | Source | Category | Follow-up | State |
+|---|---|---|---|---|---|
+| D1 | Emit an audit/event entry for a manual force | self | Observability | follow-up | open |
+| D2 | Rate-limit repeated force calls | self | Operations | follow-up | open |
+| D3 | Expose a “Force now” control in the merge-queue UI | self | UX | follow-up | open |
+
+## Decisions needed from the user
+
+*None; forcing opens the backoff window and still runs every merge gate.*
+
+## Completion gate
+
+- [ ] Every requirement is met.
+- [ ] `03` Results has a dated, non-placeholder row.
+- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

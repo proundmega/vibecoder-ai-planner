@@ -1,0 +1,50 @@
+# 03 — Implementation (fg-118)
+
+> **Light suite:** use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Open the window** — clear `next_attempt_at` for the target queued row and
+   reject unknown/non-queued rows — verify: service tests.
+2. **Process the target** — let `claimNext`/`processNext` accept an optional
+   `queueId` and filter the claim — verify: targeted-claim test.
+3. **Expose it** — human-only controller and route — verify: route tests.
+4. **Link the deferred item** — point `fg-82` D3 here and index the suite.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/MergeQueueService.js` | MODIFY | `forceNow`, optional `queueId` on claim/process. |
+| `backend/src/controllers/gitController.js` | MODIFY | `forceMergeQueueEntry` with project-owner access. |
+| `backend/src/api/git.js` | MODIFY | `POST /:projectId/merge-queue/:queueId/force`. |
+| `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Target claim, clear+process, unknown/non-queued cases. |
+| `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Owner 200 and non-owner 403. |
+| `planning/DONE/fg-82-merge-queue-retry/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-118. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `planning/fg-118-merge-force-now/*` | CREATE | This suite. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit/route | `mergeQueueService.test.js`, `gitRoutes.test.js` | clear+process, unknown, non-queued, owner/non-owner | `cd backend && npx jest src/__tests__/mergeQueueService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
+| FR2 | Backend unit | `mergeQueueService.test.js` | targeted `AND id = $2::uuid` claim | same |
+| NFR1 | Backend unit | existing merge-queue suite | existing claim/process/worker paths unchanged | `cd backend && npm test` |
+
+Name tests with the requirement ID (`FG-118 FR1`) so evidence can be mapped.
+Run `node planning/check-planning.js` and `node planning/check-templates.js`.
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of the target claim, the non-queued rejection and the project-owner gate. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-06 | pending | — | — |

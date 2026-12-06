@@ -58,7 +58,7 @@ after the implementation PR is merged and `03` has a dated Results row.
 |---|---|---|---|---|---|
 | D1 | Classify more provider failures as retryable (the current set is `unknown`/explicitly classified errors) | self | Reliability | fg-111 | done (fg-111 #449) |
 | D2 | Operator-visible retry history per entry (the row keeps only the latest error and attempts) | self | Observability | follow-up | open |
-| D3 | Force-now / manual bypass for a queued backoff window | self | Operations | follow-up | open |
+| D3 | Force-now / manual bypass for a queued backoff window | self | Operations | fg-118 | in progress (fg-118) |
 
 ## Decisions needed from the user
 

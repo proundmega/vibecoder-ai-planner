@@ -538,6 +538,15 @@ router.post(
   gitController.processMergeQueue
 );
 
+// fg-118 (fg-82 D3): manual bypass for one queued entry's backoff window.
+router.post(
+  '/:projectId/merge-queue/:queueId/force',
+  verifyToken,
+  validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
+  requireAnyPermission('TICKET_STATUS_CHANGE'),
+  gitController.forceMergeQueueEntry
+);
+
 /**
  * @openapi
  * /git/{projectId}/merge-verify/process:
