@@ -35,16 +35,16 @@ No auth, frontend or existing-data migration.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `projectService.test.js`, `validation.test.js`, `projectModel.test.js` | command set/clear, timeout bounds, control-character rejection | `cd backend && npx jest src/__tests__/projectService.test.js src/__tests__/validation.test.js src/__tests__/projectModel.test.js --runInBand` |
-| FR2 | Agent unit | `MergeSmokeProcessorTest` | merge-commit clone, command, timeout, no publish, no-base failure | `cd agent && mvn -q -Dtest=MergeSmokeProcessorTest test` |
-| FR3 | Backend unit | `postMergeVerificationService.test.js`, `mergeSmokeService.test.js` | enqueue/wait, passed, `VERIFY_SMOKE_FAILED`, `VERIFY_SMOKE_TIMEOUT`, claimed pending | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js --runInBand` |
-| NFR1 | Both | existing suites | blank setting unchanged; output/error redacted; idempotent finish/ownership | `cd backend && npx jest src/__tests__/mergeSmokeService.test.js --runInBand && cd agent && mvn -q test` |
+| FR1 | Backend unit | `projectService.test.js`, `validation.test.js`, `projectModel.test.js`, `projectControllerSmoke.test.js` | command set/clear, timeout bounds, control-character rejection, controller plumbing | `cd backend && npx jest src/__tests__/projectService.test.js src/__tests__/validation.test.js src/__tests__/projectModel.test.js src/__tests__/projectControllerSmoke.test.js --runInBand` |
+| FR2 | Agent unit | `MergeSmokeProcessorTest`, `MergeSmokeJobContractTest` | camelCase payload, docker-only fail closed, one clone+command deadline, merge-commit clone, timeout, no publish, sandbox-unavailable | `cd agent && mvn -q -Dtest=MergeSmokeProcessorTest,MergeSmokeJobContractTest test` |
+| FR3 | Backend unit/route | `postMergeVerificationService.test.js`, `mergeSmokeService.test.js`, `mergeSmokeRoute.test.js` | enqueue/wait, passed, `VERIFY_SMOKE_FAILED`, `VERIFY_SMOKE_TIMEOUT`, no-agent-before-deadline expiry, claim/finish auth/scope/invalid status | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js src/__tests__/mergeSmokeRoute.test.js --runInBand` |
+| NFR1 | Both | existing suites + route/contract | blank setting unchanged; output/error redacted; idempotent finish; route-project scope; host mode refused | `cd backend && npx jest src/__tests__/mergeSmokeRoute.test.js src/__tests__/mergeSmokeService.test.js --runInBand && cd agent && mvn -q test` |
 
 ## Verification commands
 
 ```bash
-cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js src/__tests__/projectModel.test.js src/__tests__/projectService.test.js src/__tests__/validation.test.js --runInBand
-cd agent && mvn -q -Dtest=MergeSmokeProcessorTest test
+cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js src/__tests__/mergeSmokeRoute.test.js src/__tests__/projectModel.test.js src/__tests__/projectService.test.js src/__tests__/validation.test.js src/__tests__/projectControllerSmoke.test.js src/__tests__/agentProjectScopeWiring.test.js --runInBand
+cd agent && mvn -q -Dtest=MergeSmokeProcessorTest,MergeSmokeJobContractTest test
 cd backend && npm test
 cd agent && mvn -q test
 cd backend && npm run lint
@@ -54,10 +54,12 @@ cd backend && npm run lint
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | working tree | Backend full 2924; targeted 135; agent full 1349 (10 skipped); targeted 6; lint 0 errors | FR1–FR3/NFR1 implemented: the setting is validated, the verifier queues one job after checks/deploy, the agent runs the command at the merge commit in the sandbox, and passed/failed/timed-out results map to verification outcomes. No auth/frontend/existing-data change. |
+| 2026-12-06 | `73ab16e7` | Backend full 2924; targeted 135; agent full 1349 (10 skipped); targeted 6; lint 0 errors | FR1–FR3/NFR1 implemented: the setting is validated, the verifier queues one job after checks/deploy, the agent runs the command at the merge commit in the sandbox, and passed/failed/timed-out results map to verification outcomes. No auth/frontend/existing-data change. |
+| 2026-12-06 | `c0b705b3` | Backend full 2943; targeted 161; agent full 1354 (10 skipped); targeted 11; lint 0 errors | Review round 1: the backend/agent payload is camelCase with a contract test; host mode is refused before claim; clone+command share one deadline; claims require a pending verification and queued jobs expire on verifier timeout; finish is scoped to the route project and keeps a null exit code; merged current master. Route/controller/contract/deadline/host tests added. |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Planned as the agent-boundary half of fg-36 D13. | — | — |
+| 1 | reviewer | Payload mismatch (snake_case vs camelCase); host-mode execution; clone+command double timeout vs lease; verifier timeout left a queued job; finish ignored the route project/null exit; branch behind master reverted #459; placeholder evidence; missing route/contract/deadline/host coverage. | Fixed in `c0b705b3`: camelCase DTO plus `MergeSmokeJobContractTest`; docker-only before claim; one total deadline; claim joins pending verifications and `expire()` retires queued jobs; finish filters by `project_id` and normalizes null; merged `ae6269db`; evidence updated; route/controller/contract/deadline/host tests added. | pending |

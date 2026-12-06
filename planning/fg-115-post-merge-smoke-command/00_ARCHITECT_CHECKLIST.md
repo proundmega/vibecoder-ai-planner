@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 460
 branch: "feat/fg-115-smoke-command"
 depends_on: ["fg-36", "fg-114"]
 ---
@@ -60,9 +60,9 @@ change in the first slice.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (planned; pending) | ☐ |
-| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor` (pending PR) | ☑ |
-| Verification results | `03` → Results (backend full 2924; targeted smoke 135; agent full 1349/10 skipped; targeted 6; lint 0 errors) | ☑ |
+| Plan merged | #451 merged as `74eb4545` | ☑ |
+| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3` | ☑ |
+| Verification results | `03` → Results (backend full 2943; targeted 161; agent full 1354/10 skipped; targeted 11; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
