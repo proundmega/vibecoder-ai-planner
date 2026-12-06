@@ -448,7 +448,7 @@ describe('WebhookSettingsCard (fg-64)', () => {
     unconfigured.unmount()
   })
 
-  it('D1: disables the action while a rotate is pending', async () => {
+  it('FG-116 FR1: hides the warning action while its rotate is pending', async () => {
     api.getWebhookInfo.mockResolvedValue({
       ...configured(),
       currentSecretUsable: false,
@@ -463,7 +463,41 @@ describe('WebhookSettingsCard (fg-64)', () => {
     const button = wrapper.get('[data-testid="webhook-rotate-unusable"]')
     await button.trigger('click')
 
-    expect(button.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(false)
+    const main = wrapper.get('[data-testid="webhook-rotate"]')
+    expect(main.attributes('disabled')).toBeDefined()
+    expect(main.text()).toBe('Rotating…')
+
+    resolveRotate({
+      ...configured(),
+      currentSecretUsable: true,
+      previousSecretUsable: true,
+      secret: SECRET,
+    })
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('FG-116 FR1: hides the warning action while the main rotate is pending', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: false,
+    })
+    let resolveRotate: (value: unknown) => void = () => {}
+    api.rotateWebhookSecret.mockReturnValue(new Promise((resolve) => {
+      resolveRotate = resolve
+    }))
+    const wrapper = mountCard()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(true)
+    const main = wrapper.get('[data-testid="webhook-rotate"]')
+    await main.trigger('click')
+
+    expect(wrapper.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(false)
+    expect(main.attributes('disabled')).toBeDefined()
+    expect(main.text()).toBe('Rotating…')
+
     resolveRotate({
       ...configured(),
       currentSecretUsable: true,

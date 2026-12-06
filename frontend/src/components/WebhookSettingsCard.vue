@@ -65,17 +65,16 @@
       </div>
 
       <div
-        v-if="info.configured && (info.currentSecretUsable === false || info.previousSecretUsable === false)"
+        v-if="info.configured && !rotating && (info.currentSecretUsable === false || info.previousSecretUsable === false)"
         class="webhook-warning-action"
       >
         <button
           type="button"
           class="btn-secondary"
-          :disabled="rotating"
           data-testid="webhook-rotate-unusable"
           @click="rotate"
         >
-          {{ rotating ? 'Rotating…' : 'Rotate secret to fix this' }}
+          Rotate secret to fix this
         </button>
       </div>
 
