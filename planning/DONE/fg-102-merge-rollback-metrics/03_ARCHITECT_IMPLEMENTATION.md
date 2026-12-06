@@ -30,7 +30,7 @@
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | queue retry/failed/reconciled-merged assertions |
 | `backend/src/__tests__/postMergeRollbackService.test.js` | MODIFY | requested/failed assertions and the metrics-failure case |
 | `backend/src/__tests__/postMergeVerificationService.test.js` | MODIFY | passed/failed assertions and the metrics-failure case |
-| `planning/fg-102-merge-rollback-metrics/*` | CREATE | This suite |
+| `planning/fg-102-merge-rollback-metrics/*` | CREATE | This suite (moved to `DONE/` on closeout) |
 | `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-102 |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite |
 | `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the accepted overage |
@@ -61,7 +61,7 @@ cd backend && npm run lint
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the bounded labels, the three call sites and the best-effort metrics failures. | — | — |
 | 1 | independent reviewer | Queued preflight/retry/reconcile outcomes were missing; label allowlists and unknown normalization were unimplemented; rollback/verification outcome assertions and duration/winner coverage were incomplete; the review record and evidence were stale. | Instrumented `MergeQueueService` (retry/failed/reconciled-merged), added closed outcome/provider allowlists with an unknown test, asserted every rollback outcome plus an already-completed case, added timeout/loser verification assertions and duration/connect-failure coverage, and aligned the record, matrix and overage row. | passed at `ab30dad8`; final head `e3650f63`; Jenkins PR-428 #5 SUCCESS |
-| 2 | independent reviewer | Queue outcomes could double-count or mislabel a MergeService failure, queue outcomes had no duration while FR1 claimed one, and the final-head counts/CI were stale. | Split queue attempts into the separate count-only `harness_merge_queue_outcomes_total`; `MergeService` remains the only outcome+duration source for the gate. Added combined tests proving one gate failure plus one queue outcome, narrowed the duration claim, added the `e3650f63` Results row (backend 2862), and updated Round 1 to #5. | passed at `ca725582`; content head `b2ae1369`; backend 2867; final branch head in PR-428 checks |
+| 2 | independent reviewer | Queue outcomes could double-count or mislabel a MergeService failure, queue outcomes had no duration while FR1 claimed one, and the final-head counts/CI were stale. | Split queue attempts into the separate count-only `harness_merge_queue_outcomes_total`; `MergeService` remains the only outcome+duration source for the gate. Added combined tests proving one gate failure plus one queue outcome, narrowed the duration claim, added the `e3650f63` Results row (backend 2862), and updated Round 1 to #5. | Review fix passed at `ca725582`; re-verified at content head `b2ae1369` (backend 2867); final head in PR-428 #12/#13 checks |
 
 ## Results
 
@@ -74,3 +74,4 @@ cd backend && npm run lint
 | 2026-12-05 | `19a250bb` | Jenkins PR-428 #6 SUCCESS (content head); backend 2865; targeted 137; lint 0 errors | Merged current master into the queue-split branch; the full backend and targeted suites pass on the content head. |
 | 2026-12-05 | `13895a98` | Jenkins PR-428 #10 SUCCESS (final head); backend 2865; targeted 137 | Final merge of current master; the full PR-428 pipeline passes. |
 | 2026-12-06 | `b2ae1369` | Backend 2867; targeted 137; lint 0 errors | Merged the current master again; the full backend and targeted suites pass at the content merge head. |
+| 2026-12-06 | merged `059f8699` | Jenkins PR-428 #12/#13 SUCCESS (final head `2bd7e536`); backend 2867; targeted 137; lint 0 errors | Merged as #428; closes `fg-36` D3. fg-102 D1 (dashboards/alerts) remains deferred. |

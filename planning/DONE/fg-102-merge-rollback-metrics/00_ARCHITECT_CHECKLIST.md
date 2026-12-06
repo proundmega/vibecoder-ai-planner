@@ -1,14 +1,14 @@
 ---
 id: "fg-102"
 title: "Record Merge, Rollback and Verification Outcomes"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
 template: light
 risk: "low"
 created: "2026-12-05"
-updated: "2026-12-05"
+updated: "2026-12-06"
 pr: 428
 branch: "feat/fg-102-merge-rollback-metrics"
 depends_on: ["fg-36", "fg-41"]
@@ -66,9 +66,10 @@ dashboards can consume them without scanning the event store.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | this PR (#428) | ☐ |
-| Implementation completed | `e9d0112e`; review fix `ab30dad8`; queue split `ca725582` | ☑ |
-| Verification results | `03` Results (backend 2867 at content head `b2ae1369`; targeted 137; lint 0 errors); the final branch head is verified by the PR-428 Jenkins check. | ☑ |
+| Plan merged | #428, merged `059f8699` | ☑ |
+| Implementation completed | `e9d0112e`; review fix `ab30dad8`; queue split `ca725582`; merge head `2bd7e536` | ☑ |
+| Verification results | `03` Results (backend 2867 at content head `b2ae1369`; targeted 137; lint 0 errors); Jenkins PR-428 #12/#13 SUCCESS (final head `2bd7e536`) | ☑ |
+| Suite closed | #428, merged `059f8699`; `fg-36` D3 closed; D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -83,10 +84,10 @@ label sets.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
