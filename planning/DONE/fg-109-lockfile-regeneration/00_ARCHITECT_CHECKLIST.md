@@ -1,7 +1,7 @@
 ---
 id: "fg-109"
 title: "Deterministic npm Lockfile Regeneration"
-status: in_progress
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -70,9 +70,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (#444, plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `c043214c` (regenerator, `FixWorker` wiring and tests); review fix `79e14277` (symlink-parent refusal); merge heads `98527015`, `ee3f3579` | ☑ |
-| Verification results | `03` → Results (agent full 1335, 10 skipped; targeted LockfileRegenerator 11, FixWorker 49, WorkspaceManager 137 = 197; 0 failures); Jenkins PR-444 #1 (`98527015`), #2/#3 (`b246079c`) and #4 (`d0baa2ee`) SUCCESS | ☑ |
+| Plan merged | #444, merged `351aa510` | ☑ |
+| Implementation completed | `c043214c` (regenerator, `FixWorker` wiring and tests); review fix `79e14277` (symlink-parent refusal); merge heads `98527015`, `ee3f3579`, `351aa510` | ☑ |
+| Verification results | `03` → Results (agent full 1335, 10 skipped; targeted LockfileRegenerator 11, FixWorker 49, WorkspaceManager 137 = 197; 0 failures); Jenkins PR-444 #1 (`98527015`), #2/#3 (`b246079c`), #4 (`d0baa2ee`) and #5 (`d1b6f868`) SUCCESS; merged as `351aa510` | ☑ |
+| Suite closed | #444, merged `351aa510`; `fg-36` D8 closed for npm; D1/D2/D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -89,8 +90,8 @@ toolchain and is present in the sandbox image.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
