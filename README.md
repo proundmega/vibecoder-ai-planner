@@ -115,11 +115,11 @@ Required for `docker compose --env-file .env.local up`:
 | `JWT_SECRET` | JWT signing secret | _(required)_ |
 | `TOKEN_EXPIRY_HOURS` | JWT token expiry | `24` |
 | `DATABASE_POOL_MAX` | Max DB pool connections (1–1000) | `20` |
-| `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout (0–3600000) | `30000` |
-| `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout (0–600000) | `5000` |
+| `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout (1–3600000) | `30000` |
+| `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout (1–600000) | `5000` |
 | `DATABASE_MAX_USES` | Max connections uses before recycle (1–1000000) | `10000` |
 | `REQUEST_TIMEOUT_MS` | Request timeout (1000–600000) | `30000` |
-| `SLOW_REQUEST_THRESHOLD_MS` | Slow request log threshold (0–600000) | `5000` |
+| `SLOW_REQUEST_THRESHOLD_MS` | Slow request log threshold (1–600000) | `5000` |
 | `ALLOWED_ORIGINS` | CORS origins (comma-separated) | `http://localhost:3000,http://localhost:3002` |
 | `DOCKER_API_URL` | Docker socket URL | `http://docker-proxy:2375` |
 | `ENCRYPTION_KEY` | 64 hex chars for AES-256 | _(required)_ |
