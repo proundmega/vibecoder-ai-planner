@@ -502,7 +502,7 @@ class MergeQueueService {
    * because it calls the provider); a live one means the project is busy. The
    * caller performs the provider merge after this transaction commits.
    */
-  async claimNext(projectId) {
+  async claimNext(projectId, { queueId = null } = {}) {
     return this.db.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock($1)', [projectId]);
       const busy = await client.query(
@@ -517,13 +517,20 @@ class MergeQueueService {
           stale: [],
         };
       }
+      const params = [projectId];
+      let target = '';
+      if (queueId != null) {
+        params.push(queueId);
+        target = 'AND id = $2::uuid';
+      }
       const next = await client.query(
         `SELECT * FROM merge_queue
           WHERE project_id = $1 AND status = 'queued'
             AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+            ${target}
           ORDER BY priority DESC, enqueued_at ASC
           LIMIT 1 FOR UPDATE SKIP LOCKED`,
-        [projectId]
+        params
       );
       if (!next.rows[0]) {
         return {
@@ -802,7 +809,7 @@ class MergeQueueService {
    * error is returned with the failed entry, so a caller that enqueued another
    * ticket does not receive someone else's failure.
    */
-  async processNext(projectId, { provider = null } = {}) {
+  async processNext(projectId, { provider = null, queueId = null } = {}) {
     // fg-68: confirm an expired attempt before letting it block the project.
     // A provider/DB error here must not prevent a normal claim attempt.
     let reconciliation = null;
@@ -812,7 +819,7 @@ class MergeQueueService {
       logger.warn(
         `Merge queue reconciliation failed for project ${projectId}: ${error.message}`);
     }
-    const claim = await this.claimNext(projectId);
+    const claim = await this.claimNext(projectId, { queueId });
     if (!claim.row) {
       return {
         processed: false,
@@ -973,6 +980,37 @@ class MergeQueueService {
         reconciliation,
       };
     }
+  }
+
+  /**
+   * fg-118 (fg-82 D3): clear a queued entry's backoff and process that entry.
+   * Only a queued row can be forced; a terminal or active row must use the
+   * normal re-enqueue/reconcile path.
+   */
+  async forceNow(projectId, queueId, { provider = null } = {}) {
+    const cleared = await this.db.pool.query(
+      `UPDATE merge_queue
+          SET next_attempt_at = NULL,
+              updated_at = NOW()
+        WHERE id = $1 AND project_id = $2 AND status = 'queued'
+        RETURNING id`,
+      [queueId, projectId]
+    );
+    if (!cleared.rows[0]) {
+      const existing = await this.db.pool.query(
+        `SELECT status FROM merge_queue
+          WHERE id = $1 AND project_id = $2`,
+        [queueId, projectId]
+      );
+      if (!existing.rows[0]) {
+        throw new NotFoundError('Merge queue entry not found');
+      }
+      throw new MergeBlockedError(
+        `The merge queue entry is ${existing.rows[0].status} and cannot be forced`,
+        { state: existing.rows[0].status }
+      );
+    }
+    return this.processNext(projectId, { provider, queueId });
   }
 
   /**

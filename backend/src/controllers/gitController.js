@@ -690,6 +690,29 @@ async function processMergeQueue(req, res, next) {
   }
 }
 
+async function forceMergeQueueEntry(req, res, next) {
+  try {
+    if (req.agent) {
+      throw new ForbiddenError('Only a human can force merges');
+    }
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can force the merge queue'
+    );
+    const result = await MergeQueueService.forceNow(
+      req.params.projectId,
+      req.params.queueId,
+      { provider: requestedProvider(req) }
+    );
+    send(res, result.error
+      ? { ...result, error: serializedError(result.error) }
+      : result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function receiveWebhook(req, res, next) {
   try {
     const result = await GitWebhookService.receiveAndBind(
@@ -730,6 +753,7 @@ module.exports = {
   listMergeQueue,
   getMergeQueueEntry,
   processMergeQueue,
+  forceMergeQueueEntry,
   receiveWebhook,
   getReviewVerification,
   verifyReview,

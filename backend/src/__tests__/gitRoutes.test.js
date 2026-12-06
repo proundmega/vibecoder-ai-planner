@@ -55,6 +55,7 @@ jest.mock('../services/MergeQueueService', () => ({
   list: jest.fn(),
   get: jest.fn(),
   processNext: jest.fn(),
+  forceNow: jest.fn(),
 }));
 jest.mock('../services/MergeService', () => ({
   checks: jest.fn(),
@@ -1014,6 +1015,34 @@ describe('Generic Git routes', () => {
     expect(res.statusCode).toBe(200);
     expect(MergeQueueService.processNext).toHaveBeenCalledWith(
       '1', { provider: 'github' });
+  });
+
+  it('FG-118 FR1: forces a queued backoff for the owner', async () => {
+    const queueId = '11111111-1111-4111-8111-111111111111';
+    MergeQueueService.forceNow.mockResolvedValue({
+      processed: true,
+      entry: { id: queueId, status: 'merged' },
+    });
+
+    const res = await auth(request(app)
+      .post(`/api/v1/git/1/merge-queue/${queueId}/force`)
+      .send({ provider: 'github' }));
+
+    expect(res.statusCode).toBe(200);
+    expect(MergeQueueService.forceNow).toHaveBeenCalledWith(
+      '1', queueId, { provider: 'github' });
+  });
+
+  it('FG-118 FR1: rejects a non-owner force attempt', async () => {
+    const queueId = '11111111-1111-4111-8111-111111111111';
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 'someone-else' });
+
+    const res = await auth(request(app)
+      .post(`/api/v1/git/1/merge-queue/${queueId}/force`)
+      .send({}));
+
+    expect(res.statusCode).toBe(403);
+    expect(MergeQueueService.forceNow).not.toHaveBeenCalled();
   });
 
   it('serializes a queue processing error instead of an empty object', async () => {
