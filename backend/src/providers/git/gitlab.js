@@ -9,6 +9,7 @@ const {
 const {
   getCapabilities, webhookHeader, verifySharedSecret,
 } = require('./GitProvider');
+const { isRetryableStatus } = require('../retryable');
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_PAGES = 50;
@@ -323,7 +324,7 @@ function classifyGitlabRevert(status, text) {
   }
   return new ReviewUpdateError(
     `GitLab could not revert the merge (HTTP ${status}): ${message}`,
-    { retryable: status === 429 || status >= 500, providerStatus: status });
+    { retryable: isRetryableStatus(status, message), providerStatus: status });
 }
 
 function mergeErrorText(status, text) {
@@ -754,7 +755,7 @@ class GitLabGitProvider {
     if (!response.ok) {
       throw new MergeError(
         `Failed to read review checks: HTTP ${response.status}`,
-        { retryable: response.status === 429 || response.status >= 500, providerStatus: response.status }
+        { retryable: isRetryableStatus(response.status), providerStatus: response.status }
       );
     }
     const data = JSON.parse(text);
@@ -813,7 +814,7 @@ class GitLabGitProvider {
         throw new MergeError(
           `Failed to read commit checks: HTTP ${response.status}`,
           {
-            retryable: response.status === 429 || response.status >= 500,
+            retryable: isRetryableStatus(response.status),
             providerStatus: response.status,
           }
         );
@@ -892,7 +893,7 @@ class GitLabGitProvider {
       throw new MergeError(
         `GitLab could not merge the review (HTTP ${response.status})`,
         {
-          retryable: response.status === 429 || response.status >= 500,
+          retryable: isRetryableStatus(response.status, text),
           providerStatus: response.status,
         }
       );
