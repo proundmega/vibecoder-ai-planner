@@ -1067,6 +1067,16 @@ public class WorkspaceManager {
     }
 
     /**
+     * fg-36 D8: the paths the base merge reported as conflicted. Unlike
+     * {@link #unmergedPaths()} this is stable after the model edits or stages
+     * the worktree, so the lockfile regenerator can still see the original
+     * lockfile conflict.
+     */
+    public List<String> conflictPaths() {
+        return List.copyOf(mergeConflictPaths);
+    }
+
+    /**
      * fg-36b2b: conflicting paths whose worktree file still contains conflict
      * markers. The index alone is not evidence: an unstaged resolution is
      * valid (the supervisor stages the worktree), while a staged marker is not.

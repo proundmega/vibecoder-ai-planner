@@ -2647,6 +2647,8 @@ class WorkspaceManagerTest {
         assertTrue(Files.readString(wm.getRepoDir().resolve("README.md"))
             .contains("<<<<<<<"));
         assertEquals(List.of("README.md"), wm.unmergedPaths());
+        assertEquals(List.of("README.md"), wm.conflictPaths(),
+            "the original conflict set stays visible after the worktree changes");
     }
 
     @Test
@@ -2753,6 +2755,8 @@ class WorkspaceManagerTest {
         assertEquals(0, gitExit(wm.getRepoDir(), "merge-base", "--is-ancestor",
             repo.baseHead(), commit), "the base head must be an ancestor");
         assertFalse(wm.hasPendingMerge(), "a published merge clears the state");
+        assertTrue(wm.conflictPaths().isEmpty(),
+            "a published merge clears the original conflict set");
     }
 
     @Test
