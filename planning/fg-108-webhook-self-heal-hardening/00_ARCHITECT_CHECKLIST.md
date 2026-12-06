@@ -61,7 +61,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (#439, plan and implementation together; pending merge) | ☑ |
+| Plan merged | This PR (#439, plan and implementation together; pending merge) | ☐ |
 | Implementation completed | `141f7fb1` (#439, pending merge) | ☑ |
 | Verification results | `03` → Results (backend 201/2863; real-PG 7/7; lint 0 errors) | ☑ |
 
