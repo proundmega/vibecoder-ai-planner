@@ -30,7 +30,8 @@ Lane size: **2 code files / 100 changed lines**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of the scoped write, the `rowCount: 0` race, the failed-write path and the unchanged success path. | — | — |
+| 1 | independent reviewer | Non-blocking: the suite had no `PENDING`/roadmap row and marked "Plan merged" before the PR merged. | Added both index rows in #439 and left the box unchecked until merge. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -39,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `141f7fb1` | Backend 201 suites / 2863 tests; real-PG rotation 7/7; lint 0 errors | The self-heal matches the ciphertext it read and does not clobber a concurrent previous; a failed clear still returns the one-time secret with the truthful warning. |
+| 2026-12-06 | `62a6334c` | Merged master 201 suites / 2869 tests (PR head `34ca19d3`: 201/2863); real-PG rotation 7/7; lint 0 errors | Merged as #439. The write is scoped to the ciphertext read and best-effort, so a concurrent rotate is not clobbered and the one-time secret survives a failed cleanup. |

@@ -49,8 +49,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Hide the action while a rotate is already pending from the main button | self | UX | follow-up | open |
-| D2 | Scope the self-heal clear to the ciphertext read so a concurrent rotation is not clobbered | post-merge review | Data integrity | fg-108 (#439) | in review (fg-108 #439) |
-| D3 | Return the one-time secret even when the self-heal clear fails | post-merge review | Reliability | fg-108 (#439) | in review (fg-108 #439) |
+| D2 | Scope the self-heal clear to the ciphertext read so a concurrent rotation is not clobbered | post-merge review | Data integrity | fg-108 (#439) | done (#439) |
+| D3 | Return the one-time secret even when the self-heal clear fails | post-merge review | Reliability | fg-108 (#439) | done (#439) |
 
 ## Decisions needed from the user
 
