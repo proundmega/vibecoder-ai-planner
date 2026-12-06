@@ -797,22 +797,25 @@ describe('fg-78 expired webhook secret cleanup', () => {
     expect(cleanup).toHaveBeenCalledTimes(2);
   });
 
-  it('NFR1: a failed cleanup is logged without stopping the schedule', async () => {
+  it('FG-105 FR2/NFR1: a failed cleanup records no metric and keeps the schedule', async () => {
     jest.useFakeTimers();
     const cleanup = jest.fn()
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValue(0);
     const log = { info: jest.fn(), error: jest.fn() };
+    const recordCleared = jest.fn();
 
     const stop = GitProjectService.startWebhookSecretCleanup({
       intervalMs: 1000,
       service: { cleanupExpiredWebhookSecrets: cleanup },
       log,
+      metrics: { recordCleared },
     });
 
     await Promise.resolve();
     await Promise.resolve();
     expect(log.error).toHaveBeenCalledWith('Webhook secret cleanup failed:', 'boom');
+    expect(recordCleared).not.toHaveBeenCalled();
 
     jest.advanceTimersByTime(1000);
     await Promise.resolve();

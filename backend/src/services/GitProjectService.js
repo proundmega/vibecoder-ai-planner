@@ -940,7 +940,8 @@ class GitProjectService {
 const instance = new GitProjectService();
 
 /**
- * fg-78: run the expired previous-secret cleanup once immediately, then daily.
+ * fg-78: run the expired previous-secret cleanup once immediately, then on the
+ * configured interval (daily by default).
  * Returns a stop function for graceful shutdown.
  */
 function startWebhookSecretCleanup({
