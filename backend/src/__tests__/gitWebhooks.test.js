@@ -273,6 +273,7 @@ describe('fg-63 webhook secret service', () => {
     });
     pool.query.mockResolvedValueOnce({
       rows: [{
+        id: 7,
         provider: 'forgejo',
         webhook_secret_created_at: new Date(),
         webhook_secret_encrypted: 'enc:new',
@@ -280,11 +281,13 @@ describe('fg-63 webhook secret service', () => {
         webhook_previous_secret_expires_at: expiresAt,
       }],
     });
-    pool.query.mockResolvedValueOnce({ rows: [] });
+    pool.query.mockResolvedValueOnce({ rowCount: 1, rows: [] });
     const corrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(corrupt.previousSecretExpiresAt).toBeNull();
     expect(corrupt.previousSecretUsable).toBeNull();
     expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = NULL');
+    expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = $2');
+    expect(pool.query.mock.calls.at(-1)[1]).toEqual([7, 'corrupt']);
     expect(decrypt).toHaveBeenCalledWith('corrupt');
 
     decrypt.mockImplementation(value => {
@@ -293,6 +296,7 @@ describe('fg-63 webhook secret service', () => {
     });
     pool.query.mockResolvedValueOnce({
       rows: [{
+        id: 7,
         provider: 'forgejo',
         webhook_secret_created_at: new Date(),
         webhook_secret_encrypted: 'corrupt-current',
@@ -300,12 +304,70 @@ describe('fg-63 webhook secret service', () => {
         webhook_previous_secret_expires_at: expiresAt,
       }],
     });
-    pool.query.mockResolvedValueOnce({ rows: [] });
+    pool.query.mockResolvedValueOnce({ rowCount: 1, rows: [] });
     const currentCorrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(currentCorrupt.previousSecretExpiresAt).toBeNull();
     expect(currentCorrupt.previousSecretUsable).toBeNull();
     expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = NULL');
+    expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = $2');
+    expect(pool.query.mock.calls.at(-1)[1]).toEqual([7, 'corrupt-current']);
     expect(decrypt).toHaveBeenCalledWith('corrupt-current');
+  });
+
+  it('FG-108 FR1: scopes the self-heal to the ciphertext it read', async () => {
+    decrypt.mockImplementation(value => {
+      if (value === 'corrupt') throw new Error('bad key');
+      return String(value).replace(/^enc:/, '');
+    });
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        id: 7,
+        provider: 'forgejo',
+        webhook_secret_created_at: new Date(),
+        webhook_secret_encrypted: 'enc:new',
+        webhook_previous_secret_encrypted: 'corrupt',
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60000),
+      }],
+    });
+    // A concurrent rotation already replaced the previous value, so the
+    // conditional clear matches nothing and must not null this response.
+    pool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+
+    const result = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    const [sql, params] = pool.query.mock.calls.at(-1);
+    expect(sql).toContain('WHERE id = $1 AND webhook_previous_secret_encrypted = $2');
+    expect(params).toEqual([7, 'corrupt']);
+    expect(result.previousSecretUsable).toBe(false);
+    expect(result.previousSecretExpiresAt).toBeNull();
+  });
+
+  it('FG-108 FR2: still returns the rotated secret when the self-heal write fails', async () => {
+    decrypt.mockImplementation(value => {
+      if (value === 'corrupt') throw new Error('bad key');
+      return String(value).replace(/^enc:/, '');
+    });
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        id: 7,
+        provider: 'forgejo',
+        webhook_secret_created_at: new Date(),
+        webhook_secret_encrypted: 'enc:new',
+        webhook_previous_secret_encrypted: 'corrupt',
+        webhook_previous_secret_expires_at: new Date(Date.now() + 60000),
+      }],
+    });
+    pool.query.mockRejectedValueOnce(new Error('write failed'));
+
+    const result = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
+
+    expect(result.secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.currentSecretUsable).toBe(true);
+    expect(result.previousSecretUsable).toBe(false);
+    expect(result.previousSecretExpiresAt).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Could not clear an undecryptable previous webhook secret')
+    );
   });
 
   it('FR1: keeps each provider secret in its own row', async () => {

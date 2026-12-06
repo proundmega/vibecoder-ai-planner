@@ -1,0 +1,41 @@
+# 03 — Implementation (fg-108)
+
+## Plan
+
+1. Scope the self-heal `UPDATE` to the ciphertext that was read and only reset
+   the response row when it matched.
+2. Treat the self-heal as best-effort: log a failure and still return the
+   rotated one-time secret with the truthful usability flags.
+3. Cover the scoped write, the `rowCount: 0` race and the failed-write path.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/GitProjectService.js` | MODIFY | Conditional self-heal write; best-effort failure. |
+| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2 regression tests. |
+| `planning/fg-108-webhook-self-heal-hardening/*` | CREATE | This suite. |
+
+Lane size: **2 code files / small**; planning docs are exempt.
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `gitWebhooks.test.js` | scoped `WHERE`/params; `rowCount: 0` leaves state | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
+| FR2 | Backend unit | `gitWebhooks.test.js` | clear write rejects → secret returned, warning stays, warn logged | same |
+| NFR1 | Backend unit + real PG | `gitWebhooks.test.js`, `gitWebhookRotationGrace.integration.test.js` | success path and existing info fields unchanged | `cd backend && npm test`; real-PG command |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | Pending self-check. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-06 | Pending | Pending | Pending |
