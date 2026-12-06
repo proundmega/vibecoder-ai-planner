@@ -54,7 +54,7 @@ only fix is a rotation. `fg-93` D1 and `fg-95` D1 track this.
 
 ## Out of scope
 
-- Previous-secret usability (D2) and an inline rotate action (D1).
+- An inline rotate action (D1).
 
 ## Dependencies
 

@@ -2,16 +2,17 @@
 
 ## Plan
 
-1. Add `currentSecretUsable` to both service responses via `decryptable()`.
-2. Add it to the schemas and regenerate the spec/client.
-3. Normalize it in the manual client and add the card warning.
+1. Add `currentSecretUsable` and `previousSecretUsable` to both service
+   responses via `decryptable()`.
+2. Add them to the schemas and regenerate the spec/client.
+3. Normalize them in the manual client and add the card warnings.
 4. Cover corrupt/missing/valid reads, rotate, normalization and card presence.
 
 ## Per-file changes
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/services/GitProjectService.js` | MODIFY | `currentSecretUsable` on read/rotate. |
+| `backend/src/services/GitProjectService.js` | MODIFY | Current/previous usability on read/rotate. |
 | `backend/src/api/openapi-spec.js` | MODIFY | Field on both schemas. |
 | `backend/src/api/git.js` | MODIFY | Response descriptions. |
 | `backend/src/api/openapi-generated.json` | MODIFY (generated) | Regenerated spec. |
