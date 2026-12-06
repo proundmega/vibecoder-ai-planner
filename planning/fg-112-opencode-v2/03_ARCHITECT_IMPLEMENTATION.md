@@ -38,7 +38,7 @@ Lane size: **7 code files** + this suite; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the V2 paths, event normalization, plugin registration, legacy default and the live V2 run. | — | — |
-| 1 | independent reviewer | B1: V2 `/prompt` only queues, so the harness closed before the model finished. B2: V2 usage/tool events were invisible to the budget and doom-loop. B3: the claimed V2 E2E was the still-running legacy worker. B4: tests did not guard the V2 prompt path, start/plugin wiring, delete/diff/permission or error. | Wait for idle/error in `sendPrompt`; normalize V2 tool/usage events; ran a V2-only worker (`v2.4.5`, `HARNESS_OPENCODE_API=v2`) on ticket 3; added path/start/delete/diff/permission/error/usage tests and fixed the diff/session/question/ordinal/test-seam/Docker-version items | pending re-review |
+| 1 | independent reviewer | B1: V2 `/prompt` only queues, so the harness closed before the model finished. B2: V2 usage/tool events were invisible to the budget and doom-loop. B3: the claimed V2 E2E was the still-running legacy worker. B4: tests did not guard the V2 prompt path, start/plugin wiring, delete/diff/permission or error. | Wait for idle/error in `sendPrompt`; normalize V2 tool/usage events; ran a V2-only worker (`v2.4.5`, `HARNESS_OPENCODE_API=v2`) on ticket 3; added path/start/delete/diff/permission/error/usage tests and fixed the diff/session/question/ordinal/test-seam/Docker-version items | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
