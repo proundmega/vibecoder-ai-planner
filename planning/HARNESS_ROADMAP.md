@@ -97,6 +97,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-112 | `DONE/fg-112-opencode-v2` | Merged (#452, `8284c30f`) | Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E | fg-113 |
 | fg-114 | `fg-114-post-merge-deploy-preview` | Planned | Opt-in deploy-preview polling after green merge checks; distinct failure/timeout/unsupported outcomes | fg-36 |
 | fg-115 | `fg-115-post-merge-smoke-command` | Planned | Project smoke command at the merge commit in the sandbox after the deploy gate; never publish | fg-36, fg-114 |
+| fg-116 | `fg-116-hide-pending-rotate` | In review (#455) | Hide the warning rotate action while a rotation is pending; the main button keeps the disabled pending state; closes the `fg-107` D1 follow-up | fg-107 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
