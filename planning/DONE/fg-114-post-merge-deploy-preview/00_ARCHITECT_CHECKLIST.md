@@ -1,7 +1,7 @@
 ---
 id: "fg-114"
 title: "Post-Merge Deploy-Preview Verification"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -68,8 +68,9 @@ verified.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #451, merged `74eb4545` | ☑ |
-| Implementation completed | `da06723c`; review fix `57d3e25f`; PR #456 | ☑ |
-| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`) and #2 (`a433797f`) SUCCESS | ☑ |
+| Implementation completed | `da06723c`; review fix `57d3e25f`; merge head `09e711e1` | ☑ |
+| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`), #2 (`a433797f`) and #3 (`4cd230f6`) SUCCESS; merged as `09e711e1` | ☑ |
+| Suite closed | #456, merged `09e711e1`; `fg-36` D13 deploy preview closed; fg-114 D1/D2 and the fg-115 smoke command remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -85,8 +86,8 @@ verified.
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
