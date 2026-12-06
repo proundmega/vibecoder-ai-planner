@@ -391,6 +391,48 @@ describe('GitHub review merge (fg-36c1)', () => {
     });
   });
 
+  it('FG-111 FR2: keeps a 408 timeout retryable', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('Request Timeout'),
+      { status: 408 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: true, providerStatus: 408 },
+    });
+  });
+
+  it('FG-111 FR2: keeps a 403 rate limit retryable', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('API rate limit exceeded for installation'),
+      { status: 403 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: true, providerStatus: 403 },
+    });
+  });
+
+  it('FG-111 FR2: keeps a non-rate-limit 403 terminal', async () => {
+    const octokit = octokitFor();
+    octokit.pulls.merge.mockRejectedValueOnce(Object.assign(
+      new Error('Resource not accessible by integration'),
+      { status: 403 }
+    ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.mergeReview(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: false, providerStatus: 403 },
+    });
+  });
+
   it('opens a revert PR for a merged review and pins the merge commit', async () => {
     const octokit = octokitFor({
       pull: {

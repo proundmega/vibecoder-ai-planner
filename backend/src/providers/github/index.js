@@ -8,6 +8,7 @@ const {
   ReviewUpdateError,
   ValidationError,
 } = require('../../errors/HttpError');
+const { isRetryableStatus } = require('../retryable');
 
 const CONFLICT_MESSAGE = /merge conflict|cannot be merged/i;
 const MOVED_HEAD_MESSAGE = /head branch (?:was |has been )?modified|expected_head_sha/i;
@@ -45,7 +46,7 @@ function classifyUpdateError(error) {
     `GitHub could not update the review branch`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status === 429 || (typeof status === 'number' && status >= 500),
+      retryable: isRetryableStatus(status, text),
       providerStatus: status || null,
     }
   );
@@ -176,8 +177,7 @@ function classifyMergeError(error) {
     `GitHub could not merge the review`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status == null || status === 429
-        || (typeof status === 'number' && status >= 500),
+      retryable: status == null || isRetryableStatus(status, text),
       providerStatus: status || null,
     }
   );
@@ -196,8 +196,7 @@ function classifyRevertError(error) {
     `GitHub could not revert the review`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status == null || status === 429
-        || (typeof status === 'number' && status >= 500),
+      retryable: status == null || isRetryableStatus(status, text),
       providerStatus: status || null,
     }
   );
@@ -211,8 +210,7 @@ function classifyChecksError(error) {
     `GitHub could not read review checks`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
-      retryable: status == null || status === 429
-        || (typeof status === 'number' && status >= 500),
+      retryable: status == null || isRetryableStatus(status, text),
       providerStatus: status || null,
     }
   );
