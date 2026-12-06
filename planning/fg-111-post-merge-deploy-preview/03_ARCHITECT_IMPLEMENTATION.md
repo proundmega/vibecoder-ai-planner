@@ -30,10 +30,10 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `postMergeVerificationService.test.js`, `gitRoutes.test.js` | green checks + success deploy; pending→success; blank setting unchanged | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
+| FR1 | Backend unit | `postMergeVerificationService.test.js`, `gitRoutes.test.js` | green checks + success deploy; pending→success; blank setting unchanged; route accepts blank/bounded environment and rejects invalid | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/gitRoutes.test.js --runInBand` |
 | FR2 | Backend unit | `postMergeVerificationService.test.js` | failure/error/inactive; timeout; unsupported provider | same |
 | FR3 | Backend unit | `githubProvider.test.js` / `gitProvider.test.js` | newest deployment, status normalization, empty, pagination, provider error | `cd backend && npx jest src/__tests__/githubProvider.test.js src/__tests__/gitProvider.test.js --runInBand` |
-| NFR1 | Backend unit | existing merge-verification suites | blank setting keeps the old path; provider error retryable | same |
+| NFR1 | Backend unit | existing merge-verification suites | blank setting keeps the old path; provider error retryable; provider error text is redacted in the incident/audit | same |
 
 ## Verification commands
 

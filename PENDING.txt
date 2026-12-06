@@ -299,8 +299,8 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-107** | `DONE/fg-107-warning-actions` | P3 | fg-104 | **Merged (#437, `957b3ab9`)** — Make `currentSecretUsable` nullable for absence and add a rotate action to the usability warnings; closes `fg-104` D1/D2. |
 | **fg-108** | `DONE/fg-108-webhook-self-heal-hardening` | P3 | fg-107 | **Merged (#439, `62a6334c`)** — Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned. |
 | **fg-109** | `DONE/fg-109-lockfile-regeneration` | P2 | fg-36 | **Merged (#444, `351aa510`)** — after the model session, delete a conflicted `package-lock.json` and regenerate it from the merged manifest before verification; fail-closed; closes `fg-36` D8 for npm. Other package managers remain fg-109 D1; D3 tracks the plan/delete TOCTOU. |
-| **fg-111** | `planning/fg-111-post-merge-deploy-preview` | P2 | fg-36 | **Planned** — opt-in `post_merge_deploy_environment`; after green merge checks, poll the provider deployment status for the merge commit with distinct failure/timeout/unsupported outcomes. |
-| **fg-112** | `planning/fg-112-post-merge-smoke-command` | P3 | fg-36, fg-111 | **Planned** — run a project smoke command at the merge commit in the sandbox after the deploy gate; never publish. |
+| **fg-111** | `fg-111-post-merge-deploy-preview` | P2 | fg-36 | **Planned** — opt-in `post_merge_deploy_environment`; after green merge checks, poll the provider deployment status for the merge commit with distinct failure/timeout/unsupported outcomes. |
+| **fg-112** | `fg-112-post-merge-smoke-command` | P3 | fg-36, fg-111 | **Planned** — run a project smoke command at the merge commit in the sandbox after the deploy gate; never publish. |
 
 ## Other (pa-*)
 

@@ -26,15 +26,15 @@
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | project route/validator tests | bounded command; blank disables | `cd backend && npx jest src/__tests__/gitRoutes.test.js --runInBand` |
-| FR2 | Agent unit | smoke-runner/processor tests | command, cwd, timeout, no publish | `cd agent && mvn -q -Dtest=... test` |
-| FR3 | Backend/agent | service + processor tests | success, failure, timeout, sandbox unavailable | both suites |
-| NFR1 | Both | existing suites | blank setting unchanged; no credential env | both suites |
+| FR2 | Agent unit | smoke-runner/processor tests | command, cwd, timeout, no publish | `cd agent && mvn -q test` |
+| FR3 | Backend/agent | service + processor tests | success, failure, timeout, sandbox unavailable; only the transition winner notifies | both suites |
+| NFR1 | Both | existing suites | blank setting unchanged; no credential env is passed to the sandbox command | both suites |
 
 ## Verification commands
 
 ```bash
 cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/gitRoutes.test.js --runInBand
-cd agent && mvn -q -Dtest=... test
+cd agent && mvn -q test
 cd backend && npm test
 ```
 
