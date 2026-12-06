@@ -38,6 +38,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of every default/boundary, the invariant and the retired ceiling. | — | — |
+| 1 | independent reviewer | Non-blocking: `0` was accepted for four keys whose consumers use `parseInt(...) || default` (so it actually meant the default); `integerBoundsError` had unreachable min-only/max-only branches; historical fg-86/fg-91 notes still said the ceiling was the fallback; the closeout was still needed. | Changed the four keys to `min: 1` and documented why, simplified the helper, annotated the historical notes, and this closeout records the merge. | approved; merged as #436 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -46,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `44ca02f2` | Backend 201 suites / 2861 tests; env validation 38/38; lint 0 errors | Bounds the eleven remaining int keys, retires the global ceiling and enforces the every-int-entry-has-min/max invariant; boundaries and zero padding pass and the existing keys are unchanged. |
+| 2026-12-06 | `39166fc5` | Merged master 201 suites / 2861 tests (PR head `c32dc36e`: 201/2861); env validation 38/38; lint 0 errors | Merged as #436; closes fg-101 D1. The closeout changes the four `parseInt(...) || default` keys to `min: 1` and simplifies the helper; the count is unchanged. |
