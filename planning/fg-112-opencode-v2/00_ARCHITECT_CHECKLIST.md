@@ -45,8 +45,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #452 (plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `64605ed3` (feature commit; head follows) | ☑ |
-| Verification results | `03` → Results (V2 client 24/24; full agent 1325; live V2 run `10c23f58`, head `993fc9a`) | ☑ |
+| Implementation completed | `64605ed3` (feature) + `de887d2b` (review fixes; head follows) | ☑ |
+| Verification results | `03` → Results (V2 client 28/28; focused 46/46; full agent 1343; real V2 run `d28f91f6`, head `5cf0d2d`, usage 5291/753/7 tool calls) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -55,6 +55,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Map V2 `form.created`/`form.replied` to the fg-55 question loop | self | Agent | follow-up | open |
 | D2 | Detect the client version automatically instead of `HARNESS_OPENCODE_API` | self | Agent | follow-up | open |
 | D3 | Live Docker-mode V2 `sandbox_bash` run (the V2 E2E used host mode) | self | Agent | follow-up | open |
+| D4 | Port the V1 `sandbox_bash` 502/503/504 retry and progress metadata to the V2 plugin | fg-112 review | Agent | follow-up | open |
 
 ## Decisions needed from the user
 
