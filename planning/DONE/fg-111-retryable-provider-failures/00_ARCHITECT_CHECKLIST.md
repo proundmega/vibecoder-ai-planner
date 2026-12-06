@@ -1,7 +1,7 @@
 ---
 id: "fg-111"
 title: "Classify More Provider Failures as Retryable"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -73,9 +73,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `91475bfc` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 203/2888; targeted 120; lint 0 errors) | ☑ |
+| Plan merged | #449 (plan and implementation together), merged `6a8e38cc` | ☑ |
+| Implementation completed | `91475bfc` (feature commit; final head `79f84bd8`) | ☑ |
+| Verification results | `03` → Results (merged master 203/2888; closeout head 203/2890; targeted 122/122; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -83,7 +83,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Apply the same retry classification to the Forgejo/Gitea provider | self | Reliability | follow-up | open |
 | D2 | Make the retryable status set configurable if operators need a narrower/wider policy | self | Operations | follow-up | open |
-| D3 | Distinguish a moved-head 409 from a permanent conflict (already handled by the conflict classifiers) | self | Reliability | follow-up | open |
+| D3 | Distinguish a moved-head 409 from a permanent conflict (already handled by the conflict classifiers) | self | Reliability | — | done (409 maps to MergeHeadMovedError/ConflictError; no separate retry path) |
 
 ## Decisions needed from the user
 
@@ -91,10 +91,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
