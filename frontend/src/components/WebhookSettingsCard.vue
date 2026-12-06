@@ -65,6 +65,21 @@
       </div>
 
       <div
+        v-if="info.configured && (info.currentSecretUsable === false || info.previousSecretUsable === false)"
+        class="webhook-warning-action"
+      >
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="rotating"
+          data-testid="webhook-rotate-unusable"
+          @click="rotate"
+        >
+          {{ rotating ? 'Rotating…' : 'Rotate secret to fix this' }}
+        </button>
+      </div>
+
+      <div
         v-if="info.previousSecretExpiresAt"
         class="webhook-row"
         data-testid="webhook-previous-expiry"
@@ -616,6 +631,8 @@ onBeforeUnmount(() => {
 .webhook-error { margin-top: 0.75rem; color: var(--color-danger, #b3261e); font-size: 0.85rem; }
 
 .webhook-warning { color: var(--color-danger, #b3261e); }
+
+.webhook-warning-action { margin-top: 0.5rem; }
 
 .webhook-actions {
   display: flex;

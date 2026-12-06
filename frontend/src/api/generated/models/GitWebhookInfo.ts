@@ -8,9 +8,9 @@ export type GitWebhookInfo = {
     webhookUrl: string | null;
     createdAt: string | null;
     /**
-     * False when the stored current secret cannot be decrypted
+     * Null when no current secret is stored; false when it cannot be decrypted
      */
-    currentSecretUsable: boolean;
+    currentSecretUsable: boolean | null;
     /**
      * Null when no previous secret is stored; false when it cannot be decrypted
      */

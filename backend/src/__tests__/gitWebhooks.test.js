@@ -219,7 +219,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const missing = await GitProjectService.getWebhookInfo(1, 'github');
     expect(missing.previousSecretExpiresAt).toBeNull();
-    expect(missing.currentSecretUsable).toBe(false);
+    expect(missing.currentSecretUsable).toBeNull();
 
     decrypt.mockImplementation(value => {
       if (value === 'corrupt-current') throw new Error('bad key');
@@ -280,8 +280,11 @@ describe('fg-63 webhook secret service', () => {
         webhook_previous_secret_expires_at: expiresAt,
       }],
     });
+    pool.query.mockResolvedValueOnce({ rows: [] });
     const corrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(corrupt.previousSecretExpiresAt).toBeNull();
+    expect(corrupt.previousSecretUsable).toBeNull();
+    expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = NULL');
     expect(decrypt).toHaveBeenCalledWith('corrupt');
 
     decrypt.mockImplementation(value => {
@@ -293,12 +296,15 @@ describe('fg-63 webhook secret service', () => {
         provider: 'forgejo',
         webhook_secret_created_at: new Date(),
         webhook_secret_encrypted: 'corrupt-current',
-        webhook_previous_secret_encrypted: 'enc:previous',
+        webhook_previous_secret_encrypted: 'corrupt-current',
         webhook_previous_secret_expires_at: expiresAt,
       }],
     });
+    pool.query.mockResolvedValueOnce({ rows: [] });
     const currentCorrupt = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
     expect(currentCorrupt.previousSecretExpiresAt).toBeNull();
+    expect(currentCorrupt.previousSecretUsable).toBeNull();
+    expect(pool.query.mock.calls.at(-1)[0]).toContain('webhook_previous_secret_encrypted = NULL');
     expect(decrypt).toHaveBeenCalledWith('corrupt-current');
   });
 

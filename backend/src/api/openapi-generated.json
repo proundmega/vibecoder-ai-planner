@@ -366,7 +366,8 @@
           },
           "currentSecretUsable": {
             "type": "boolean",
-            "description": "False when the stored current secret cannot be decrypted"
+            "nullable": true,
+            "description": "Null when no current secret is stored; false when it cannot be decrypted"
           },
           "previousSecretUsable": {
             "type": "boolean",
@@ -407,7 +408,8 @@
           },
           "currentSecretUsable": {
             "type": "boolean",
-            "description": "False when the stored current secret cannot be decrypted"
+            "nullable": true,
+            "description": "Null when no current secret is stored; false when it cannot be decrypted"
           },
           "previousSecretUsable": {
             "type": "boolean",
@@ -5640,7 +5642,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Configured flag, current/previous-secret usability, receiver URL, creation time and active previous-secret expiry (never the secret)",
+            "description": "Configured flag, current/previous-secret usability (null current when unconfigured), receiver URL, creation time and active previous-secret expiry (never the secret)",
             "content": {
               "application/json": {
                 "schema": {

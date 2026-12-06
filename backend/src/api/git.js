@@ -295,7 +295,7 @@ router.delete(
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Configured flag, current/previous-secret usability, receiver URL, creation time and active previous-secret expiry (never the secret)
+ *         description: Configured flag, current/previous-secret usability (null current when unconfigured), receiver URL, creation time and active previous-secret expiry (never the secret)
  *         content:
  *           application/json:
  *             schema:
