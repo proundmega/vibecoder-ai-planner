@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { pool, transaction } = require('../db');
 const HarnessEventService = require('./HarnessEventService');
+const HarnessMetrics = require('./HarnessMetrics');
 const MergeabilityService = require('./MergeabilityService');
 const MergeService = require('./MergeService');
 const GitProjectService = require('./GitProjectService');
@@ -171,7 +172,20 @@ class MergeQueueService {
     this.git = options.git || GitProjectService;
     this.verification = options.verification || PostMergeVerificationService;
     this.events = options.events || HarnessEventService;
+    this.metrics = options.metrics || HarnessMetrics;
     this.db = options.db || { pool, transaction };
+  }
+
+  recordQueueMetric(outcome, provider) {
+    try {
+      this.metrics.recordQueueOutcome({ outcome, provider: provider || 'unknown' });
+    } catch (error) {
+      logger.warn(
+        'Merge queue metric failed for {}: {}',
+        outcome,
+        error.message
+      );
+    }
   }
 
   async settings(projectId) {
@@ -1149,7 +1163,10 @@ class MergeQueueService {
         RETURNING *`,
       [id, mergeCommitSha || null, baseSha, checks ? JSON.stringify(checks) : null]
     );
-    if (rows[0]) return rows[0];
+    if (rows[0]) {
+      this.recordQueueMetric('merged', rows[0].provider);
+      return rows[0];
+    }
     // The row was reclaimed or already recorded by another attempt. Never
     // overwrite a terminal row; return it as it stands for the caller.
     const current = await this.db.pool.query(
@@ -1184,6 +1201,7 @@ class MergeQueueService {
         Math.max(0, Math.floor(Number(delaySeconds) || 0)),
       ]
     );
+    if (rows[0]) this.recordQueueMetric('retry', rows[0].provider);
     return rows[0] || null;
   }
 
@@ -1201,7 +1219,10 @@ class MergeQueueService {
         RETURNING *`,
       [id, code, message, checks ? JSON.stringify(checks) : null, retryable === true]
     );
-    if (rows[0]) return rows[0];
+    if (rows[0]) {
+      this.recordQueueMetric('failed', rows[0].provider);
+      return rows[0];
+    }
     const current = await this.db.pool.query(
       'SELECT * FROM merge_queue WHERE id = $1', [id]);
     return current.rows[0] || null;

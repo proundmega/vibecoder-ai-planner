@@ -241,6 +241,7 @@ function fakeService({
   db = fakeDb().db,
   git = {},
   audit = {},
+  metrics = {},
   notifications = {},
   now = () => Date.now(),
 } = {}) {
@@ -258,6 +259,10 @@ function fakeService({
       notifications: {
         createForMergeVerification: jest.fn().mockResolvedValue([]),
         ...notifications,
+      },
+      metrics: {
+        recordVerification: jest.fn(),
+        ...metrics,
       },
       now,
       log: { warn: jest.fn() },
@@ -384,6 +389,37 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       }));
     expect(service.notifications.createForMergeVerification)
       .not.toHaveBeenCalled();
+    expect(service.metrics.recordVerification).toHaveBeenCalledWith({
+      outcome: 'passed',
+      provider: 'github',
+    });
+  });
+
+  it('NFR1 keeps the verification result when the metrics append fails', async () => {
+    const { db } = fakeDb();
+    const { service } = fakeService({
+      db,
+      metrics: {
+        recordVerification: jest.fn(() => {
+          throw new Error('metrics down');
+        }),
+      },
+    });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('passed');
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Verification metric failed'));
   });
 
   it('opens one incident, notifies and audits a failure', async () => {
@@ -418,6 +454,10 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
         dedupeKey: `verify:${QUEUE_ID}:failed`,
         payload: expect.objectContaining({ mergeQueueId: QUEUE_ID }),
       }));
+    expect(service.metrics.recordVerification).toHaveBeenCalledWith({
+      outcome: 'failed',
+      provider: 'github',
+    });
   });
 
   it('waits while a check is pending and passes once it turns green', async () => {
@@ -471,6 +511,10 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.errorCode).toBe('VERIFY_TIMEOUT');
     expect(result.incident).toMatchObject({ id: 'i1', severity: 'medium' });
     expect(state.incident).not.toBeNull();
+    expect(service.metrics.recordVerification).toHaveBeenCalledWith({
+      outcome: 'timeout',
+      provider: 'github',
+    });
   });
 
   it('times out no evidence with VERIFY_NO_CHECKS and medium severity', async () => {
@@ -492,6 +536,10 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.errorCode).toBe('VERIFY_NO_CHECKS');
     expect(state.incident).toMatchObject({ severity: 'medium' });
     expect(state.incident.reason).toContain('VERIFY_NO_CHECKS');
+    expect(service.metrics.recordVerification).toHaveBeenCalledWith({
+      outcome: 'timeout',
+      provider: 'github',
+    });
   });
 
   it('retries a provider error until the deadline', async () => {
@@ -553,6 +601,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(service.audit.recordMerge).not.toHaveBeenCalled();
     expect(service.notifications.createForMergeVerification)
       .not.toHaveBeenCalled();
+    expect(service.metrics.recordVerification).not.toHaveBeenCalled();
   });
 
   it('sweeps due rows only', async () => {

@@ -1,4 +1,4 @@
-const { createCounter, createGauge } = require('../metrics');
+const { createCounter, createGauge, createHistogram } = require('../metrics');
 
 const reaped = createCounter(
   'harness_runs_reaped_total',
@@ -103,6 +103,84 @@ const killSwitch = createGauge(
   ['scope']
 );
 
+// fg-102: merge, rollback and post-merge verification outcomes.
+const mergeOutcomes = createCounter(
+  'harness_merge_outcomes_total',
+  'Review merge outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+const mergeDuration = createHistogram(
+  'harness_merge_duration_seconds',
+  'Time spent merging a review by outcome and provider',
+  ['outcome', 'provider'],
+  [0.5, 1, 2, 5, 10, 30, 60, 120, 300]
+);
+const queueOutcomes = createCounter(
+  'harness_merge_queue_outcomes_total',
+  'Merge queue attempt outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+const rollbackOutcomes = createCounter(
+  'harness_rollback_outcomes_total',
+  'Post-merge rollback outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+const verificationOutcomes = createCounter(
+  'harness_merge_verification_outcomes_total',
+  'Post-merge verification outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+
+const MERGE_OUTCOMES = Object.freeze(new Set([
+  'merged', 'already_merged', 'failed',
+]));
+const QUEUE_OUTCOMES = Object.freeze(new Set([
+  'merged', 'failed', 'retry',
+]));
+const ROLLBACK_OUTCOMES = Object.freeze(new Set([
+  'requested', 'already_requested', 'in_progress', 'already_completed',
+  'completed', 'reopened', 'failed',
+]));
+const VERIFICATION_OUTCOMES = Object.freeze(new Set([
+  'passed', 'failed', 'timeout',
+]));
+const PROVIDERS = Object.freeze(new Set([
+  'github', 'gitlab', 'forgejo', 'gitea', 'local',
+]));
+
+function labelValue(value, allowed, fallback = 'unknown') {
+  const text = value == null ? '' : String(value).trim().toLowerCase();
+  return allowed.has(text) ? text : fallback;
+}
+
+function labelsFor(outcome, provider, outcomes) {
+  return {
+    outcome: labelValue(outcome, outcomes),
+    provider: labelValue(provider, PROVIDERS),
+  };
+}
+
+function recordMerge({ outcome, provider, durationSeconds = null } = {}) {
+  const labels = labelsFor(outcome, provider, MERGE_OUTCOMES);
+  mergeOutcomes.inc(labels);
+  const seconds = Number(durationSeconds);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    mergeDuration.observe(labels, seconds);
+  }
+}
+
+function recordQueueOutcome({ outcome, provider } = {}) {
+  queueOutcomes.inc(labelsFor(outcome, provider, QUEUE_OUTCOMES));
+}
+
+function recordRollback({ outcome, provider } = {}) {
+  rollbackOutcomes.inc(labelsFor(outcome, provider, ROLLBACK_OUTCOMES));
+}
+
+function recordVerification({ outcome, provider } = {}) {
+  verificationOutcomes.inc(labelsFor(outcome, provider, VERIFICATION_OUTCOMES));
+}
+
 const OBSERVED_EVENT_TYPES = new Set([
   'run.started', 'step.changed', 'prompt.sent', 'tool.called', 'file.edited',
   'verification.result', 'diff.collected', 'publish.started', 'pr.opened',
@@ -179,6 +257,10 @@ module.exports = {
   recordBudgetWarning,
   recordBudgetBreach,
   recordUsage,
+  recordMerge,
+  recordQueueOutcome,
+  recordRollback,
+  recordVerification,
   setStuckRuns,
   setKillSwitch,
   counters: {
@@ -199,7 +281,12 @@ module.exports = {
     budgetBreaches,
     usageCostTotal,
     usageTokens,
+    mergeOutcomes,
+    queueOutcomes,
+    rollbackOutcomes,
+    verificationOutcomes,
   },
+  histograms: { mergeDuration },
   gauges: { stuckRuns, killSwitch },
   lastSuccess,
 };

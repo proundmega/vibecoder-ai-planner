@@ -78,6 +78,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-87 | `DONE/fg-87-merge-queue-supersede-event` | Merged (#396, `256894d5`) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
 | fg-88 | `DONE/fg-88-update-branch-permission` | Merged (#397, `642e075a`) | Verify owner/super-admin-only human branch updates; non-owner 403 and granted-node path unchanged | fg-36 |
 | fg-94 | `DONE/fg-94-merge-queue-audit` | Merged (#409, `99df1f21`) | Correlate a queued merge with its `merge_queue` row in `audit.merge`; verify the rollback audit producer | fg-36, fg-41 |
+| fg-102 | `fg-102-merge-rollback-metrics` | In review (#428) | Bounded merge/rollback/verification outcome counters and a merge-duration histogram | fg-36, fg-41 |
 | fg-89 | `DONE/fg-89-webhook-previous-secret-expiry` | Merged (#399, `21a031fe`) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 | fg-90 | `DONE/fg-90-expiry-requires-ciphertext` | Merged (#401, `bf1eeaf5`) | Expose the previous-secret expiry only when the stored previous ciphertext is present, matching the receiver for inconsistent rows | fg-89 |
 | fg-92 | `DONE/fg-92-typed-webhook-schema` | Merged (#407, `06043886`) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |
@@ -87,7 +88,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-97 | `DONE/fg-97-webhook-reconcile` | Merged (#413, `9e8dcfea`) | Start a project-scoped merge-queue reconcile after an applied merged webhook; closes `fg-68` D4 | fg-68 |
 | fg-98 | `DONE/fg-98-generated-api-check` | Merged (#414, `515bd75d`) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
 | fg-104 | `DONE/fg-104-secret-usable` | Merged (#431, `f357f7c4`) | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
-| fg-107 | `fg-107-warning-actions` | In review (#437) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
+| fg-107 | `DONE/fg-107-warning-actions` | Merged (#437, `957b3ab9`) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
 | fg-108 | `fg-108-webhook-self-heal-hardening` | In review (#439) | Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned | fg-107 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)

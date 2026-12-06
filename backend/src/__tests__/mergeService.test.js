@@ -74,12 +74,14 @@ function setup({
   };
   const events = { recordMerge: jest.fn().mockResolvedValue({ event: {} }) };
   const phase = { transition: jest.fn().mockResolvedValue({ toPhase: 'done' }) };
+  const metrics = { recordMerge: jest.fn() };
   const log = { warn: jest.fn() };
   const service = new MergeService({
     pool,
     git,
     events,
     phase,
+    metrics,
     config: {
       MERGE_REQUIRE_CHECKS: 'true',
       MERGE_METHOD: 'squash',
@@ -87,7 +89,7 @@ function setup({
     },
     log,
   });
-  return { service, client, pool, git, events, phase, log };
+  return { service, client, pool, git, events, phase, metrics, log };
 }
 
 describe('MergeService (fg-36c1)', () => {
@@ -139,13 +141,18 @@ describe('MergeService (fg-36c1)', () => {
   });
 
   it('merges an approved review, audits it and moves the ticket to done', async () => {
-    const { service, client, git, events, phase } = setup();
+    const { service, client, git, events, phase, metrics } = setup();
 
     const result = await service.merge(PROJECT_ID, TICKET_ID, {
       expectedHeadSha: HEAD,
       actorId: 'user-1',
     });
 
+    expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'merged',
+      provider: 'github',
+      durationSeconds: expect.any(Number),
+    }));
     expect(result).toMatchObject({
       merged: true,
       alreadyMerged: false,
@@ -238,7 +245,7 @@ describe('MergeService (fg-36c1)', () => {
   });
 
   it('reconciles an already-merged review at the approved head', async () => {
-    const { service, git, phase } = setup({
+    const { service, git, phase, metrics } = setup({
       reviewRow: review({ merged: true, mergeCommitSha: MERGED }),
     });
 
@@ -251,6 +258,9 @@ describe('MergeService (fg-36c1)', () => {
     });
     expect(git.mergeReview).not.toHaveBeenCalled();
     expect(phase.transition).toHaveBeenCalled();
+    expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'already_merged',
+    }));
   });
 
   it('refuses an already-merged review at a never-approved head', async () => {
@@ -533,6 +543,39 @@ describe('MergeService (fg-36c1)', () => {
     expect(events.recordMerge).toHaveBeenCalledTimes(3);
   });
 
+  it('NFR1 keeps the merge when the metrics append fails', async () => {
+    const { service, metrics } = setup();
+    metrics.recordMerge.mockImplementation(() => {
+      throw new Error('metrics down');
+    });
+
+    const result = await service.merge(PROJECT_ID, TICKET_ID);
+
+    expect(result.merged).toBe(true);
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Merge metric failed'));
+  });
+
+  it('FR1 records a failed attempt when the database connection fails', async () => {
+    const metrics = { recordMerge: jest.fn() };
+    const service = new MergeService({
+      pool: { connect: jest.fn().mockRejectedValue(new Error('no db')) },
+      git: { getReviewRequest: jest.fn() },
+      events: { recordMerge: jest.fn() },
+      phase: { transition: jest.fn() },
+      metrics,
+      config: { MERGE_REQUIRE_CHECKS: 'true', MERGE_METHOD: 'squash' },
+      log: { warn: jest.fn() },
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID))
+      .rejects.toThrow('no db');
+    expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'failed',
+      durationSeconds: expect.any(Number),
+    }));
+  });
+
   it('still reports the merge when the ticket transition fails', async () => {
     const { service, phase } = setup();
     phase.transition.mockRejectedValueOnce(new Error('transition refused'));
@@ -545,12 +588,16 @@ describe('MergeService (fg-36c1)', () => {
   });
 
   it('rolls back and does not audit when the provider merge fails', async () => {
-    const { service, client, git, events } = setup();
+    const { service, client, git, events, metrics } = setup();
     git.mergeReview.mockRejectedValueOnce(new Error('provider down'));
 
     await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toThrow('provider down');
     expect(client.query).toHaveBeenCalledWith('ROLLBACK');
     expect(events.recordMerge).not.toHaveBeenCalled();
+    expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
+      outcome: 'failed',
+      durationSeconds: expect.any(Number),
+    }));
   });
 
   it('exposes an unsupported checks view without throwing', async () => {
