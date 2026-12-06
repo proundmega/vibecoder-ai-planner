@@ -324,19 +324,31 @@ class GitProjectService {
 
     // A rotation copies the old secret into `previous`; if that value cannot be
     // decrypted there is nothing to preserve, so clear it instead of keeping a
-    // warning the operator cannot act on.
+    // warning the operator cannot act on. Match the ciphertext we read so a
+    // concurrent rotation's fresh grace value is never cleared, and treat the
+    // cleanup as best-effort: the rotation has already committed and its
+    // one-time secret must still reach the operator even if this write fails.
     if (row.webhook_previous_secret_encrypted
         && !decryptable(row.webhook_previous_secret_encrypted)) {
-      await pool.query(
-        `UPDATE project_repos
-            SET webhook_previous_secret_encrypted = NULL,
-                webhook_previous_secret_expires_at = NULL,
-                updated_at = NOW()
-          WHERE id = $1`,
-        [row.id]
-      );
-      row.webhook_previous_secret_encrypted = null;
-      row.webhook_previous_secret_expires_at = null;
+      const unusablePrevious = row.webhook_previous_secret_encrypted;
+      try {
+        const cleared = await pool.query(
+          `UPDATE project_repos
+              SET webhook_previous_secret_encrypted = NULL,
+                  webhook_previous_secret_expires_at = NULL,
+                  updated_at = NOW()
+            WHERE id = $1 AND webhook_previous_secret_encrypted = $2`,
+          [row.id, unusablePrevious]
+        );
+        if (cleared.rowCount > 0) {
+          row.webhook_previous_secret_encrypted = null;
+          row.webhook_previous_secret_expires_at = null;
+        }
+      } catch (error) {
+        logger.warn(
+          `Could not clear an undecryptable previous webhook secret for project ${projectId} (${providerId}): ${error.message}`
+        );
+      }
     }
 
     const currentSecretUsable = row.webhook_secret_encrypted
