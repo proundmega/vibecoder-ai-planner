@@ -61,8 +61,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `6f48b75e`, review tests `da27e27c` (#414, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 201/2850; frontend 72/692; script passes on master and fails on drift, including hidden untracked files) | ☑ |
+| Implementation completed | `4f953794`, review tests `bef8cde9` (#414, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 201/2854; frontend 72/692; script passes on master and fails on drift, including hidden untracked files) | ☑ |
 
 ## Deferred register (canonical)
 
