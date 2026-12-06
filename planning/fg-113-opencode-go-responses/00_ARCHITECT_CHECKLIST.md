@@ -1,7 +1,7 @@
 ---
 id: "fg-113"
 title: "Use the OpenCode Responses API for OpenCode Go"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 448
 branch: "fix/fg-109-opencode-go-responses"
 depends_on: []
 ---
@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `84daba34` (feature commit; PR head follows) | ☑ |
+| Plan merged | #448 (plan and implementation together; pending merge) | ☐ |
+| Implementation completed | `84daba34` (feature commit; head `4ee7a115` + this docs commit) | ☑ |
 | Verification results | `03` → Results (config 13/13; full agent 1322 tests; live local-repo E2E run `9797420e`, head `33bc8a0`) | ☑ |
 
 ## Deferred register (canonical)
