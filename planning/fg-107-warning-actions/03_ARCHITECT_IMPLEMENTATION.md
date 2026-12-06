@@ -11,7 +11,7 @@
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/services/GitProjectService.js` | MODIFY | Nullable current usability. |
+| `backend/src/services/GitProjectService.js` | MODIFY | Nullable current usability; rotation clears an undecryptable previous. |
 | `backend/src/api/openapi-spec.js` | MODIFY | Nullable field. |
 | `backend/src/api/git.js` | MODIFY | Response description. |
 | `backend/src/api/openapi-generated.json` | MODIFY (generated) | Regenerated spec. |
@@ -19,18 +19,20 @@
 | `frontend/src/api/generated/models/GitWebhookSecret.ts` | MODIFY (generated) | Nullable field. |
 | `frontend/src/api/generated/services/GitService.ts` | MODIFY (generated) | Description. |
 | `frontend/src/components/WebhookSettingsCard.vue` | MODIFY | Action row. |
-| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Absence → null. |
+| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Absence → null; rotation self-heal. |
+| `backend/src/__tests__/openapiGitWebhookContract.test.js` | MODIFY | Nullable schema assertions. |
+| `backend/src/__tests__/integration/gitWebhookRotationGrace.integration.test.js` | MODIFY | Real-PG absence and self-heal assertions. |
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | FR2 action and flow. |
 | `planning/fg-107-warning-actions/*` | CREATE | This suite. |
 
-Lane size: **10 code files / 78 changed lines** (4 generated artifacts); planning docs are exempt.
+Lane size: **12 code files / 146 changed lines** (4 generated artifacts); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit + spec | `gitWebhooks.test.js`, `openapiGitWebhookContract.test.js` | absent → null, corrupt → false, valid → true | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/openapiGitWebhookContract.test.js --runInBand` |
-| FR2 | Frontend | `webhookSettings.test.ts` | action on either warning; click rotates and clears | `cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts` |
+| FR1 | Backend unit + real PG + spec | `gitWebhooks.test.js`, rotation integration, `openapiGitWebhookContract.test.js` | absent → null, corrupt → false, valid → true; nullable schema; rotation drops an undecryptable previous | unit + integration + contract commands |
+| FR2 | Frontend | `webhookSettings.test.ts` | action only with a warning, hidden when usable/unknown, disabled while pending; click rotates and clears both | `cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts` |
 | NFR1 | Backend + frontend | all | no secret fields; disabled while rotating | same commands |
 
 ## Review record
@@ -38,6 +40,7 @@ Lane size: **10 code files / 78 changed lines** (4 generated artifacts); plannin
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of absence → null, action visibility and the rotate-clears-warning flow. | — | — |
+| 1 | independent reviewer | B1: the real-PG suite still expected `false` for an absent current secret (CI failure). B2: rotating a corrupt current left a corrupt previous, so the action did not clear the warning; the test mocked an impossible response. Non-blocking: nullable schema, hidden/disabled states and real-PG coverage were unasserted in places. | Updated the real-PG expectation; rotation now clears an undecryptable previous (unit + real-PG); added nullable-schema, hidden/disabled and real-PG coverage; corrected the matrix wording. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -45,4 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `6f03e87d` | Backend 201 suites / 2859 tests (webhook 38, contract 6); frontend 72 files / 698 tests; typecheck/build clean; lint 0 errors | `currentSecretUsable` is null when absent; one rotate action appears with either warning and clears it on success. |
+| 2026-12-05 | `6f03e87d` + review fix | Backend 201/2859; real-PG rotation 7/7; frontend 72/699; typecheck/build clean; lint 0 errors | `currentSecretUsable` is null when absent; one rotate action appears with either warning, is hidden otherwise and disabled while pending, and clears both by dropping an undecryptable previous. |

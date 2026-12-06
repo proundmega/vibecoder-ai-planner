@@ -298,8 +298,10 @@ describe('git webhook rotation grace (real DB)', () => {
     );
     const rotated = await GitProjectService.rotateWebhookSecret(ctx.projectId, 'forgejo');
     expect(rotated.previousSecretExpiresAt).toBeNull();
+    expect(rotated.previousSecretUsable).toBeNull();
     const row = await secretRow(ctx.repoId);
-    expect(row.webhook_previous_secret_encrypted).toBe('not-ciphertext');
+    expect(row.webhook_previous_secret_encrypted).toBeNull();
+    expect(row.webhook_previous_secret_expires_at).toBeNull();
     expect(decrypt(row.webhook_secret_encrypted)).toBe(rotated.secret);
   });
 
@@ -324,7 +326,7 @@ describe('git webhook rotation grace (real DB)', () => {
     );
     const missing = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
     expect(missing.configured).toBe(false);
-    expect(missing.currentSecretUsable).toBe(false);
+    expect(missing.currentSecretUsable).toBeNull();
     expect(missing.previousSecretUsable).toBe(true);
     expect(missing.previousSecretExpiresAt).toBeNull();
   });

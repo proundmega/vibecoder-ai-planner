@@ -26,7 +26,7 @@ the general button to fix it.
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
 | A1 | `currentSecretUsable` was added days ago and no client depends on `false` for absence. | A consumer would need a compatibility note. | The field is unreleased; older clients ignore null. | open |
-| A2 | A successful rotate always returns a usable current and replaces the previous, clearing both warnings. | The action would appear to do nothing. | Rotate writes a fresh secret and copies the old one; tests assert the cleared state. | open |
+| A2 | A successful rotate returns a usable current and clears an undecryptable previous, so both warnings go away. | The action would appear to do nothing. | Rotate drops a previous ciphertext that cannot decrypt; unit and real-PG tests assert the cleared state. | open |
 | A3 | Reusing the existing rotate handler keeps the error path and request sequencing. | Duplicate logic or races. | The action calls the same `rotate()` used by the main button. | open |
 
 ## Functional requirements

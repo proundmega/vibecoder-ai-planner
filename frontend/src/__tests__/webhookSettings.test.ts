@@ -425,12 +425,14 @@ describe('WebhookSettingsCard (fg-64)', () => {
     const usable = mountCard()
     await flushPromises()
     expect(usable.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    expect(usable.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(false)
     usable.unmount()
 
     api.getWebhookInfo.mockResolvedValue(configured())
     const unknown = mountCard()
     await flushPromises()
     expect(unknown.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    expect(unknown.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(false)
     unknown.unmount()
 
     api.getWebhookInfo.mockResolvedValue({
@@ -442,7 +444,34 @@ describe('WebhookSettingsCard (fg-64)', () => {
     await flushPromises()
     expect(unconfigured.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
     expect(unconfigured.find('[data-testid="webhook-previous-unusable"]').exists()).toBe(false)
+    expect(unconfigured.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(false)
     unconfigured.unmount()
+  })
+
+  it('D1: disables the action while a rotate is pending', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: false,
+    })
+    let resolveRotate: (value: unknown) => void = () => {}
+    api.rotateWebhookSecret.mockReturnValue(new Promise((resolve) => {
+      resolveRotate = resolve
+    }))
+    const wrapper = mountCard()
+    await flushPromises()
+
+    const button = wrapper.get('[data-testid="webhook-rotate-unusable"]')
+    await button.trigger('click')
+
+    expect(button.attributes('disabled')).toBeDefined()
+    resolveRotate({
+      ...configured(),
+      currentSecretUsable: true,
+      previousSecretUsable: true,
+      secret: SECRET,
+    })
+    await flushPromises()
+    wrapper.unmount()
   })
 
   it('shows an empty state when there are no deliveries', async () => {

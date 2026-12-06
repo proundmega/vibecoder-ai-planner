@@ -15,9 +15,11 @@
 ## Design summary
 
 Return `null` for `currentSecretUsable` when the current ciphertext is absent;
-mark the schema nullable and regenerate. In the card, render one action row when
-either warning is visible, calling the existing `rotate()` handler, disabled
-while rotating. No new endpoint or query.
+mark the schema nullable and regenerate. Rotation also clears a copied previous
+ciphertext that cannot decrypt, so one rotate removes both warnings instead of
+carrying a corrupt value into the grace window. In the card, render one action
+row when either warning is visible, calling the existing `rotate()` handler,
+disabled while rotating. No new endpoint.
 
 ## Alternatives considered
 
@@ -44,6 +46,7 @@ while rotating. No new endpoint or query.
 | Race with load | concurrent refresh | `requestSeq` guard | existing sequencing; no new logic | none |
 | Older backend | field absent | normalized to `null` | action hidden unless `false` | upgrade |
 | Both warnings | current and previous corrupt | action shown once | single condition | rotate |
+| Corrupt previous after rotation | old current copied into previous | response `previousSecretUsable` | rotate clears the undecryptable copy (extra UPDATE only in that case) | none |
 
 ## Security considerations
 
