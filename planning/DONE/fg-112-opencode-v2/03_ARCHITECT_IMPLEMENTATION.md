@@ -47,3 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `64605ed3` + `de887d2b` | V2 client 28/28; focused 46/46; full agent 1343 (0 failures); real V2 run `d28f91f6` | V2-only worker (2.4.5, `HARNESS_OPENCODE_API=v2`) completed ticket 3: the prompt waited for `session.execution.succeeded`, the plugin registered the guarded tools, usage/tool events were recorded (5291/753 tokens, 7 tool calls), `hello.txt` + `test/hello.test.js` were pushed and `npm test` passed; ticket 3 → `review`, head `5cf0d2d`. The earlier `10c23f58` run was the legacy worker and is superseded. |
+| 2026-12-06 | `8284c30f` | Merged master agent 1343; V2 client 28; real V2 run `d28f91f6` | Merged as #452; final head `462d11ab`. The V2 client/plugin and usage/tool normalization are live; open follow-ups D1-D6. |
