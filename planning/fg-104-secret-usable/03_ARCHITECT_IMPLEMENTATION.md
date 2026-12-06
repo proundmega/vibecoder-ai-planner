@@ -25,14 +25,14 @@
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | FR2 card tests. |
 | `planning/fg-104-secret-usable/*` | CREATE | This suite. |
 
-Lane size: **12 code files / 106 changed lines** (4 generated artifacts); planning docs are exempt.
+Lane size: **13 code files / 240 changed lines** (4 generated artifacts; the two card warnings and their tests are most of it); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit + spec | `gitWebhooks.test.js`, `openapiGitWebhookContract.test.js` | missing/corrupt → false, valid → true, keys match | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/openapiGitWebhookContract.test.js --runInBand` |
-| FR2 | Frontend | `webhookSettings.test.ts`, `git.test.js` | warning on false; none on true/absent; camel/snake normalization | `cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests__/git.test.js` |
+| FR1 | Backend unit + real PG + spec | `gitWebhooks.test.js`, rotation integration, `openapiGitWebhookContract.test.js` | current/previous missing/corrupt → false, none → null, valid → true, keys match | unit command + `npx jest --config jest.integration.config.js src/__tests__/integration/gitWebhookRotationGrace.integration.test.js --runInBand` |
+| FR2 | Frontend | `webhookSettings.test.ts`, `git.test.js` | one warning per unusable secret; silent on true/null/unconfigured; camel/snake/omitted normalization | `cd frontend && npx vitest run src/__tests__/webhookSettings.test.ts src/__tests__/git.test.js` |
 | NFR1 | Backend + frontend | all four | no secret fields; existing contract preserved | same commands |
 
 ## Review record
@@ -47,4 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `b0fcae97` | Backend 201 suites / 2856 tests (webhook 37, contract 6); frontend 72 files / 695 tests; typecheck/build clean; lint 0 errors | Read/rotate expose `currentSecretUsable`; the card warns only when the configured secret cannot be decrypted; older payloads stay silent. |
+| 2026-12-05 | `b0fcae97` + review fix | Backend 201/2856; real-PG rotation 7/7; frontend 72/697; typecheck/build clean; lint 0 errors | Read/rotate expose current and previous usability; the card warns per unusable secret and stays silent for older payloads; the expiry helper takes the booleans so at most two decrypts run. |

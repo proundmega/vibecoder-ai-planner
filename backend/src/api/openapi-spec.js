@@ -169,7 +169,7 @@ const options = {
         },
         GitWebhookInfo: {
           type: 'object',
-          required: ['provider', 'configured', 'webhookUrl', 'createdAt', 'currentSecretUsable', 'previousSecretExpiresAt'],
+          required: ['provider', 'configured', 'webhookUrl', 'createdAt', 'currentSecretUsable', 'previousSecretUsable', 'previousSecretExpiresAt'],
           properties: {
             provider: { type: 'string' },
             configured: { type: 'boolean' },
@@ -178,6 +178,11 @@ const options = {
             currentSecretUsable: {
               type: 'boolean',
               description: 'False when the stored current secret cannot be decrypted',
+            },
+            previousSecretUsable: {
+              type: 'boolean',
+              nullable: true,
+              description: 'Null when no previous secret is stored; false when it cannot be decrypted',
             },
             previousSecretExpiresAt: {
               type: 'string',
@@ -191,7 +196,8 @@ const options = {
           type: 'object',
           required: [
             'provider', 'webhookUrl', 'createdAt',
-            'currentSecretUsable', 'previousSecretExpiresAt', 'secret',
+            'currentSecretUsable', 'previousSecretUsable', 'previousSecretExpiresAt',
+            'secret',
           ],
           properties: {
             provider: { type: 'string' },
@@ -200,6 +206,11 @@ const options = {
             currentSecretUsable: {
               type: 'boolean',
               description: 'False when the stored current secret cannot be decrypted',
+            },
+            previousSecretUsable: {
+              type: 'boolean',
+              nullable: true,
+              description: 'Null when no previous secret is stored; false when it cannot be decrypted',
             },
             previousSecretExpiresAt: {
               type: 'string',

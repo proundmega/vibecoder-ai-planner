@@ -11,14 +11,13 @@ only fix is a rotation. `fg-93` D1 and `fg-95` D1 track this.
 
 ## Goals
 
-1. Report whether the stored current secret can be decrypted.
-2. Warn in the card when it cannot, without exposing secret material.
+1. Report whether the stored current and previous secrets can be decrypted.
+2. Warn in the card when either cannot, without exposing secret material.
 3. Keep older backends/frontends compatible.
 
 ## Non-goals
 
 - Detecting a decryptable but signature-invalid secret (needs a payload).
-- Surfacing previous-secret usability separately (D2).
 
 ## Assumptions
 
@@ -31,8 +30,8 @@ only fix is a rotation. `fg-93` D1 and `fg-95` D1 track this.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | The read and rotate responses include `currentSecretUsable`, true only when the stored current ciphertext is present and decrypts; the OpenAPI schemas and generated client expose it. | Missing/corrupt current → `false`; valid → `true`; contract test compares schema keys with the service output. |
-| FR2 | The settings card shows a warning only when the webhook is configured and `currentSecretUsable` is `false`. | False → warning row; true or absent → no warning. |
+| FR1 | The read and rotate responses include `currentSecretUsable` (true only when the current ciphertext is present and decrypts) and `previousSecretUsable` (`null` when no previous is stored, otherwise its decryptability); the schemas and generated client expose both. | Missing/corrupt current → `false`; no previous → `null`; corrupt previous → `false`; valid → `true`; contract test compares schema keys. |
+| FR2 | The settings card warns when configured and either usability flag is `false`, and stays silent for `true`, `null` or an older payload. | One warning row per unusable secret; none for usable/absent/unconfigured. |
 
 ## Non-functional / safety requirements
 

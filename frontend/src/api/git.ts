@@ -206,6 +206,7 @@ export interface GitWebhookInfo {
   webhookUrl: string | null
   createdAt: string | null
   currentSecretUsable: boolean | null
+  previousSecretUsable: boolean | null
   previousSecretExpiresAt: string | null
 }
 
@@ -223,6 +224,8 @@ interface RawWebhookInfo {
   created_at?: string | null
   currentSecretUsable?: boolean | null
   current_secret_usable?: boolean | null
+  previousSecretUsable?: boolean | null
+  previous_secret_usable?: boolean | null
   previousSecretExpiresAt?: string | null
   previous_secret_expires_at?: string | null
   secret?: string
@@ -237,6 +240,9 @@ function normalizeWebhookInfo(raw: RawWebhookInfo | null): GitWebhookInfo | null
     createdAt: raw.createdAt ?? raw.created_at ?? null,
     currentSecretUsable: raw.currentSecretUsable
       ?? raw.current_secret_usable
+      ?? null,
+    previousSecretUsable: raw.previousSecretUsable
+      ?? raw.previous_secret_usable
       ?? null,
     previousSecretExpiresAt: raw.previousSecretExpiresAt
       ?? raw.previous_secret_expires_at

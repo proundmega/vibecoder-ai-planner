@@ -54,6 +54,17 @@
       </div>
 
       <div
+        v-if="info.configured && info.previousSecretUsable === false"
+        class="webhook-row"
+        data-testid="webhook-previous-unusable"
+      >
+        <span class="webhook-label">Previous secret</span>
+        <span class="webhook-value webhook-warning">
+          The retained previous secret cannot be decrypted; deliveries signed with it will fail until it is cleared.
+        </span>
+      </div>
+
+      <div
         v-if="info.previousSecretExpiresAt"
         class="webhook-row"
         data-testid="webhook-previous-expiry"

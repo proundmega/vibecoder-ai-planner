@@ -124,6 +124,7 @@ describe('fg-63 webhook secret service', () => {
       webhookUrl: 'https://api.example.com/api/v1/git/webhooks/1/github',
       createdAt,
       currentSecretUsable: true,
+      previousSecretUsable: null,
       previousSecretExpiresAt: null,
     });
     expect(result).not.toHaveProperty('secret');
@@ -143,6 +144,7 @@ describe('fg-63 webhook secret service', () => {
 
     const active = await GitProjectService.getWebhookInfo(1, 'github');
     expect(active.previousSecretExpiresAt).toEqual(future);
+    expect(active.previousSecretUsable).toBe(true);
 
     decrypt.mockClear();
     pool.query.mockResolvedValueOnce({
@@ -153,8 +155,9 @@ describe('fg-63 webhook secret service', () => {
     });
     const expired = await GitProjectService.getWebhookInfo(1, 'github');
     expect(expired.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(decrypt).toHaveBeenCalledTimes(2);
     expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
+    expect(decrypt).toHaveBeenCalledWith('enc:previous');
 
     process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
     decrypt.mockClear();
@@ -163,8 +166,9 @@ describe('fg-63 webhook secret service', () => {
     });
     const killed = await GitProjectService.getWebhookInfo(1, 'github');
     expect(killed.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(decrypt).toHaveBeenCalledTimes(2);
     expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
+    expect(decrypt).toHaveBeenCalledWith('enc:previous');
     delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
 
     pool.query.mockResolvedValueOnce({
@@ -196,6 +200,8 @@ describe('fg-63 webhook secret service', () => {
     const result = await GitProjectService.getWebhookInfo(1, 'github');
 
     expect(result.previousSecretExpiresAt).toBeNull();
+    expect(result.previousSecretUsable).toBe(false);
+    expect(result.currentSecretUsable).toBe(true);
     expect(decrypt).toHaveBeenCalledWith('corrupt');
   });
 
@@ -244,6 +250,7 @@ describe('fg-63 webhook secret service', () => {
 
     expect(result.previousSecretExpiresAt).toEqual(expiresAt);
     expect(result.currentSecretUsable).toBe(true);
+    expect(result.previousSecretUsable).toBe(true);
     expect(result).not.toHaveProperty('previousSecret');
     expect(result).not.toHaveProperty('webhook_previous_secret_encrypted');
     expect(result).not.toHaveProperty('previousSecretEncrypted');

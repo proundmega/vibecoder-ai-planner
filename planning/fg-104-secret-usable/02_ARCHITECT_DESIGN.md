@@ -15,10 +15,11 @@
 ## Design summary
 
 Reuse the `decryptable()` helper: the read and rotate responses add
-`currentSecretUsable` computed from `webhook_secret_encrypted`. Add the boolean
-to `GitWebhookInfo`/`GitWebhookSecret`, regenerate the spec/client, normalize
-both camel and snake case, and render a plain-text warning row when the field is
-explicitly `false` on a configured webhook. No new query or route.
+`currentSecretUsable` and `previousSecretUsable` (null when no previous secret
+is stored). The expiry helper takes those booleans, so each response performs at
+most two decrypts. Add both to the schemas, regenerate the spec/client,
+normalize camel and snake case, and render one plain-text warning per unusable
+secret on a configured webhook. No new query or route.
 
 ## Alternatives considered
 
@@ -32,7 +33,7 @@ explicitly `false` on a configured webhook. No new query or route.
 
 | Method | Path | 200 `data` |
 |---|---|---|
-| GET | `/git/:projectId/repo/:provider/webhook` | `GitWebhookInfo` + `currentSecretUsable: boolean` |
+| GET | `/git/:projectId/repo/:provider/webhook` | `GitWebhookInfo` + `currentSecretUsable: boolean`, `previousSecretUsable: boolean \| null` |
 | POST | `/git/:projectId/repo/:provider/webhook/secret` | same + one-time `secret` |
 
 The field is additive; older clients ignore it.
@@ -42,8 +43,9 @@ The field is additive; older clients ignore it.
 | Failure mode | Trigger | Detection | Mitigation / test | Operator action |
 |---|---|---|---|---|
 | Older backend | field absent | normalized to `null` | card warns only on `false` | upgrade backend |
-| Corrupt current ciphertext | key rotation/corruption | field `false` | read/real-PG tests | rotate the secret |
-| Extra decrypt cost | every response | one AES call | documented; only a 64-char value | none |
+| Corrupt current ciphertext | key rotation/corruption | `currentSecretUsable: false` | unit and real-PG tests | rotate the secret |
+| Corrupt previous only | manual corruption | `previousSecretUsable: false` | unit and real-PG tests | rotate or clear it |
+| Extra decrypt cost | every response | at most two AES calls | expiry helper takes the booleans, no duplicate decrypt | none |
 | Wrong warning on null | configured false | condition requires configured | card tests | none |
 
 ## Security considerations
@@ -65,6 +67,7 @@ active grace.
 |---|---|---|
 | Field false while no grace | warning only, rotate still works | warning text says rotate |
 | Field absent (old backend) | no warning | nullable normalization |
+| Generated vs manual nullability | generated models require `boolean`; the manual client keeps `null` | documented: backend always sends the booleans, the manual client tolerates older payloads |
 | Mixed generated types | other routes unaffected | scoped schema change |
 
 ## Review focus

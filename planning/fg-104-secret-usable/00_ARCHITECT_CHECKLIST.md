@@ -24,7 +24,7 @@ depends_on: ["fg-93", "fg-95"]
 `fg-93`/`fg-95` hide the previous-secret expiry when the stored ciphertexts
 cannot be decrypted, but the card still looks healthy while every delivery is
 rejected. This closes `fg-93` D1 / `fg-95` D1 by exposing
-`currentSecretUsable` and warning the owner to rotate.
+`currentSecretUsable` and `previousSecretUsable` and warning the owner to rotate.
 
 ## Readiness gate (before implementation)
 
@@ -50,7 +50,6 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Offer the rotate action directly inside the warning row | self | UX | follow-up | open |
-| D2 | Expose previous-secret usability separately from its expiry | self | UX | follow-up | open |
 
 ## Decisions needed from the user
 
