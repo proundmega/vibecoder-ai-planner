@@ -56,6 +56,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D2 | Detect the client version automatically instead of `HARNESS_OPENCODE_API` | self | Agent | follow-up | open |
 | D3 | Live Docker-mode V2 `sandbox_bash` run (the V2 E2E used host mode) | self | Agent | follow-up | open |
 | D4 | Port the V1 `sandbox_bash` 502/503/504 retry and progress metadata to the V2 plugin | fg-112 review | Agent | follow-up | open |
+| D5 | Pin or checksum the V2 installer archive instead of trusting the fetched install script | fg-112 review | Supply chain | follow-up | open |
 
 ## Decisions needed from the user
 
