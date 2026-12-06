@@ -451,6 +451,41 @@ describe('BP-10: Environment Variable Validation', () => {
       process.env[key] = '86400';
     });
 
+    it('FG-117 FR1: defaults and bounds the cleanup batch settings', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      const cases = [
+        ['GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE', '1000', '1', '1000'],
+        ['GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES', '20', '1', '20'],
+      ];
+
+      for (const [key, fallback, min, max] of cases) {
+        delete process.env[key];
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(fallback);
+
+        for (const value of [min, max]) {
+          process.env[key] = value;
+          expect(validateEnv().valid).toBe(true);
+          expect(process.env[key]).toBe(value);
+        }
+
+        for (const value of [String(Number(min) - 1), String(Number(max) + 1)]) {
+          process.env[key] = value;
+          const result = validateEnv();
+          expect(result.valid).toBe(false);
+          expect(result.invalid).toContainEqual(expect.objectContaining({
+            key,
+            expected: `an integer between ${min} and ${max}`,
+          }));
+        }
+
+        process.env[key] = fallback;
+      }
+    });
+
     it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
