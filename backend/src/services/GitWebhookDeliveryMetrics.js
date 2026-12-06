@@ -82,6 +82,48 @@ function recordSuccess(at = new Date()) {
   );
 }
 
+async function unlabeledValue(gauge) {
+  const value = await gauge.get();
+  const values = value.values || [];
+  return values.length > 0 ? values[0].value : 0;
+}
+
+async function labeledValue(gauge, labelName, labelValue) {
+  const value = await gauge.get();
+  const match = (value.values || []).find(
+    (point) => point.labels && point.labels[labelName] === labelValue
+  );
+  return match ? match.value : 0;
+}
+
+/** fg-109 (fg-76 D2): current gauge values for the admin health endpoint. */
+async function snapshot() {
+  const lastSuccessSeconds = await unlabeledValue(lastSuccess);
+  const oldestSeconds = await unlabeledValue(oldest);
+  const failures = await unlabeledValue(consecutiveFailures);
+  const activeAlerts = [];
+  for (const reason of ALERT_REASONS) {
+    if (await labeledValue(alert, 'reason', reason) === 1) {
+      activeAlerts.push(reason);
+    }
+  }
+  const rowsByOutcome = {};
+  for (const outcome of OUTCOMES) {
+    rowsByOutcome[outcome] = await labeledValue(rows, 'outcome', outcome);
+  }
+  return {
+    lastSuccessAt: lastSuccessSeconds > 0
+      ? new Date(lastSuccessSeconds * 1000)
+      : null,
+    consecutiveFailures: failures,
+    activeAlerts,
+    rows: rowsByOutcome,
+    oldestReceivedAt: oldestSeconds > 0
+      ? new Date(oldestSeconds * 1000)
+      : null,
+  };
+}
+
 module.exports = {
   counters: { purged, failures },
   gauges: { rows, oldest, lastSuccess, consecutiveFailures, alert },
@@ -93,4 +135,5 @@ module.exports = {
   recordOldest,
   recordSuccess,
   recordHealth,
+  snapshot,
 };
