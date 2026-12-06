@@ -27,6 +27,8 @@ final class FakeOpenCodeServer implements AutoCloseable {
     private final AtomicInteger createSessionCalls = new AtomicInteger();
     private final AtomicInteger deletedSessions = new AtomicInteger();
     private final AtomicReference<String> lastPrompt = new AtomicReference<>("");
+    private final AtomicReference<String> lastPromptPath = new AtomicReference<>("");
+    private final AtomicReference<String> lastPath = new AtomicReference<>("");
     private final AtomicReference<String> lastPermissionBody = new AtomicReference<>("");
     private final AtomicReference<String> lastQuestionReplyBody = new AtomicReference<>("");
     private final AtomicReference<String> questionReplyResponse = new AtomicReference<>("true");
@@ -89,6 +91,14 @@ final class FakeOpenCodeServer implements AutoCloseable {
         return lastPrompt.get();
     }
 
+    String lastPath() {
+        return lastPath.get();
+    }
+
+    String lastPromptPath() {
+        return lastPromptPath.get();
+    }
+
     String lastPermissionBody() {
         return lastPermissionBody.get();
     }
@@ -113,6 +123,7 @@ final class FakeOpenCodeServer implements AutoCloseable {
         try {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
+            lastPath.set(path);
             String authorization = exchange.getRequestHeaders().getFirst("Authorization");
             if (authorization != null) {
                 lastAuthorization.set(authorization);
@@ -136,6 +147,7 @@ final class FakeOpenCodeServer implements AutoCloseable {
             if (v2 && path.startsWith("/api/session/") && path.endsWith("/prompt")
                 && "POST".equals(method)) {
                 lastPrompt.set(readBody(exchange));
+                lastPromptPath.set(path);
                 respond(exchange, 200, "{\"data\":{\"id\":\"msg_1\"}}");
                 return;
             }
@@ -163,7 +175,7 @@ final class FakeOpenCodeServer implements AutoCloseable {
             if (v2 && path.startsWith("/api/session/") && path.endsWith("/diff")
                 && "GET".equals(method)) {
                 respond(exchange, 200,
-                    "{\"files\":[{\"path\":\"src/App.java\",\"additions\":2,"
+                    "{\"data\":[{\"path\":\"src/App.java\",\"additions\":2,"
                         + "\"deletions\":1,\"status\":\"modified\"}]}");
                 return;
             }

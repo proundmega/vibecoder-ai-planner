@@ -29,9 +29,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
@@ -62,6 +65,8 @@ public final class OpenCodeClient implements HarnessClient {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ConcurrentLinkedDeque<String> logTail = new ConcurrentLinkedDeque<>();
     private final List<Subscription> subscriptions = new CopyOnWriteArrayList<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, String> v2ToolNames =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     private volatile Process process;
     private volatile int port = -1;
@@ -74,7 +79,7 @@ public final class OpenCodeClient implements HarnessClient {
     private volatile boolean closed;
 
     public OpenCodeClient(HarnessConfig config, ProviderSettings provider, Path tempDir) {
-        this(config, provider, tempDir, null);
+        this(config, provider, tempDir, (SandboxBashBridge) null);
     }
 
     public OpenCodeClient(
@@ -104,11 +109,21 @@ public final class OpenCodeClient implements HarnessClient {
      * Test seam: talks to an already-running server without spawning a process.
      */
     OpenCodeClient(String baseUrl, String password, Path tempDir) {
-        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.fromEnv());
+        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY);
     }
 
     OpenCodeClient(String baseUrl, String password, Path tempDir, HarnessConfig config) {
-        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.fromEnv());
+        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY);
+    }
+
+    /** Process-backed client with an explicit API mode, for the start wiring. */
+    OpenCodeClient(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        ApiMode apiMode
+    ) {
+        this(config, provider, tempDir, false, null, null, null, false, apiMode);
     }
 
     OpenCodeClient(
@@ -278,10 +293,37 @@ public final class OpenCodeClient implements HarnessClient {
     @Override
     public void sendPrompt(String sessionId, String prompt) throws IOException {
         if (apiMode == ApiMode.V2) {
-            // V2 takes the text directly and runs the session loop from the
-            // prompt endpoint; the call still blocks for the whole run.
+            // V2 only queues the prompt and returns immediately. Wait for the
+            // session terminal event so the caller can close the harness only
+            // after the model finished (the legacy POST blocks on its own).
+            CompletableFuture<Void> terminal = new CompletableFuture<>();
+            subscribe(sessionId, event -> {
+                if (event == null || terminal.isDone()) {
+                    return;
+                }
+                if (event.isError()) {
+                    terminal.completeExceptionally(
+                        new IOException("OpenCode reported an error"));
+                } else if (event.isIdle()) {
+                    terminal.complete(null);
+                }
+            });
             postJson(apiPath("/session/" + sessionId + "/prompt"),
                 Map.of("text", prompt), true);
+            Duration timeout = config == null || config.maxDuration() == null
+                ? Duration.ofMinutes(45)
+                : config.maxDuration();
+            try {
+                terminal.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                throw new IOException(
+                    "OpenCode did not report a terminal event within " + timeout);
+            } catch (ExecutionException e) {
+                throw new IOException("OpenCode reported an error", e.getCause());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while waiting for OpenCode", e);
+            }
             return;
         }
         Map<String, Object> body = Map.of(
@@ -593,6 +635,14 @@ public final class OpenCodeClient implements HarnessClient {
                 if (!messageId.isBlank()) {
                     part.put("messageID", messageId);
                 }
+                String ordinal = data.path("ordinal").asText("");
+                if (!messageId.isBlank() && !ordinal.isBlank()) {
+                    part.put("id", messageId + "-" + ordinal);
+                }
+                String sessionId = data.path("sessionID").asText("");
+                if (!sessionId.isBlank()) {
+                    properties.put("sessionID", sessionId);
+                }
                 com.fasterxml.jackson.databind.node.ObjectNode root =
                     objectMapper.createObjectNode();
                 root.set("properties", properties);
@@ -604,12 +654,83 @@ public final class OpenCodeClient implements HarnessClient {
             case "session.execution.failed":
             case "session.execution.interrupted":
                 return new HarnessEvent("session.error", payload, now);
-            default:
-                if (type != null && type.startsWith("session.tool.")) {
-                    return new HarnessEvent("tool", payload, now);
+            case "session.tool.input.started": {
+                JsonNode data = payload.path("data");
+                String id = data.path("id").asText("");
+                String name = data.path("name").asText("");
+                if (!id.isBlank() && !name.isBlank()) {
+                    v2ToolNames.put(id, name);
                 }
+                return v2ProgressEvent(data, now);
+            }
+            case "session.tool.called": {
+                JsonNode data = payload.path("data");
+                String id = data.path("id").asText("");
+                String name = v2ToolNames.getOrDefault(id, data.path("name").asText(""));
+                if (name.isBlank()) {
+                    return v2ProgressEvent(data, now);
+                }
+                return v2ToolEvent(
+                    data.path("sessionID").asText(""), name, id,
+                    data.path("input"), "running", now);
+            }
+            case "session.tool.success":
+            case "session.tool.failed": {
+                JsonNode data = payload.path("data");
+                String id = data.path("id").asText("");
+                String name = v2ToolNames.remove(id);
+                if (name == null || name.isBlank()) {
+                    return v2ProgressEvent(data, now);
+                }
+                return v2ToolEvent(
+                    data.path("sessionID").asText(""), name, id, null,
+                    type != null && type.endsWith("failed") ? "error" : "completed",
+                    now);
+            }
+            case "session.tool.input.delta":
+            case "session.tool.input.ended":
+            case "session.tool.progress":
+                return v2ProgressEvent(payload.path("data"), now);
+            default:
                 return new HarnessEvent(type, payload, now);
         }
+    }
+
+    /** Intermediate tool lifecycle events must not count as tool calls. */
+    private HarnessEvent v2ProgressEvent(JsonNode data, long now) {
+        com.fasterxml.jackson.databind.node.ObjectNode root = objectMapper.createObjectNode();
+        root.set("data", data);
+        return new HarnessEvent("session.progress", root, now);
+    }
+
+    /**
+     * V2 splits a call into `input.started` (name) and `called` (args). Once
+     * both are seen, emit the legacy tool-part shape the budget tracker and the
+     * doom-loop detector already understand.
+     */
+    private HarnessEvent v2ToolEvent(
+        String sessionId,
+        String name,
+        String id,
+        JsonNode input,
+        String status,
+        long now
+    ) {
+        com.fasterxml.jackson.databind.node.ObjectNode root = objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ObjectNode properties = root.putObject("properties");
+        if (sessionId != null && !sessionId.isBlank()) {
+            properties.put("sessionID", sessionId);
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode part = properties.putObject("part");
+        part.put("type", "tool");
+        part.put("tool", name);
+        part.put("callID", id);
+        com.fasterxml.jackson.databind.node.ObjectNode state = part.putObject("state");
+        state.put("status", status);
+        if (input != null && input.isObject()) {
+            state.set("input", input);
+        }
+        return new HarnessEvent("tool", root, now);
     }
 
     static String sessionIdOf(JsonNode payload) {
@@ -618,6 +739,7 @@ public final class OpenCodeClient implements HarnessClient {
         }
         String[] candidates = {
             "sessionID", "sessionId",
+            "data.sessionID", "data.sessionId",
             "properties.sessionID", "properties.sessionId",
             "properties.info.sessionID", "info.sessionID"
         };
@@ -640,6 +762,9 @@ public final class OpenCodeClient implements HarnessClient {
         int deletions = 0;
 
         JsonNode array = root.isArray() ? root : root.path("files");
+        if (!array.isArray()) {
+            array = root.path("data");
+        }
         if (array.isArray()) {
             for (JsonNode file : array) {
                 String path = firstText(file, "path", "file", "filename");

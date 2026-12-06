@@ -47,6 +47,26 @@ public final class OpenCodeUsage {
         if (payload == null) {
             return null;
         }
+        // V2 reports a cumulative session usage snapshot under `data`.
+        if ("session.usage.updated".equals(payload.path("type").asText(""))) {
+            JsonNode data = payload.path("data");
+            JsonNode tokenNode = data.path("tokens");
+            if (!tokenNode.isObject()) {
+                return null;
+            }
+            long input = longValue(tokenNode, "input", "input_tokens", "prompt_tokens");
+            long output = longValue(tokenNode, "output", "output_tokens", "completion_tokens");
+            JsonNode cache = tokenNode.path("cache");
+            long cached = longValue(cache, "read", "read_tokens")
+                + longValue(cache, "write", "write_tokens");
+            if (input == 0 && output == 0 && cached == 0) {
+                return null;
+            }
+            String sessionId = text(data, "sessionID");
+            String sourceKey = sessionId != null ? "session:" + sessionId : "anon";
+            double cost = data.path("cost").isNumber() ? data.path("cost").asDouble() : -1;
+            return new TokenDelta(sourceKey, input, output, cached, cost);
+        }
         JsonNode info = payload.path("properties").path("info");
         if (info.isMissingNode() || info.isNull()) {
             info = payload.path("info");
@@ -108,22 +128,32 @@ public final class OpenCodeUsage {
             return null;
         }
 
+        JsonNode data = payload.path("data");
         String tool = text(part, "tool", "name");
         if (tool == null) {
             tool = text(part.path("state"), "tool", "name");
         }
         if (tool == null) {
+            tool = text(data, "name", "tool");
+        }
+        if (tool == null) {
             return null;
         }
         String callId = text(part, "callID", "callId", "id");
+        if (callId == null) {
+            callId = text(data, "id", "callID", "callId");
+        }
         JsonNode state = part.path("state");
         String status = text(state, "status");
         boolean failed = "error".equalsIgnoreCase(status)
             || "failed".equalsIgnoreCase(status)
             || state.has("error")
-            || part.path("isError").asBoolean(false);
+            || part.path("isError").asBoolean(false)
+            || (eventType != null && eventType.endsWith("failed"));
 
-        JsonNode input = state.path("input");
+        JsonNode input = data.path("input").isObject()
+            ? data.path("input")
+            : state.path("input");
         String filePath = text(input, "filePath", "file_path", "path");
         String command = text(input, "command", "cmd");
         return new ToolCall(tool, callId, failed, filePath, command);
