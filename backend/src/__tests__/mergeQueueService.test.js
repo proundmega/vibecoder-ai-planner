@@ -71,7 +71,7 @@ function fakeService({
   git = {},
   verification = {},
   events = { emit: jest.fn() },
-  metrics = { recordMerge: jest.fn() },
+  metrics = { recordMerge: jest.fn(), recordQueueOutcome: jest.fn() },
   db = { pool, transaction },
 } = {}) {
   return new MergeQueueService({
@@ -787,7 +787,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result).toMatchObject({ processed: 1, merged: 1 });
       expect(service.merge.merge).not.toHaveBeenCalled();
       expect(service.verification.start).toHaveBeenCalled();
-      expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+      expect(service.metrics.recordQueueOutcome).toHaveBeenCalledWith({
         outcome: 'merged',
         provider: 'github',
       });
@@ -1263,8 +1263,14 @@ describe('MergeQueueService (fg-36c)', () => {
         }),
       });
       service.mergeability.check.mockResolvedValue(review());
-      service.merge.merge.mockRejectedValue(
-        new MergeError('rate limited', { retryable: true }));
+      service.merge.merge.mockImplementation(async () => {
+        service.metrics.recordMerge({
+          outcome: 'failed',
+          provider: 'github',
+          durationSeconds: 0.1,
+        });
+        throw new MergeError('rate limited', { retryable: true });
+      });
 
       const result = await service.processNext(1);
 
@@ -1272,12 +1278,14 @@ describe('MergeQueueService (fg-36c)', () => {
         retryScheduled: true,
         error: { code: 'MERGE_FAILED' },
       });
-      expect(result.entry.status).toBe('queued');
-      expect(result.retryDelaySeconds).toBe(60);
-      expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+      expect(service.metrics.recordMerge).toHaveBeenCalledTimes(1);
+      expect(service.metrics.recordQueueOutcome).toHaveBeenCalledWith({
         outcome: 'retry',
         provider: 'github',
       });
+      expect(result.entry.status).toBe('queued');
+      expect(result.retryDelaySeconds).toBe(60);
+
       const retryCall = pool.query.mock.calls.find(
         ([sql]) => String(sql).includes('make_interval(secs => $5)'));
       expect(retryCall[1]).toEqual([
@@ -1310,15 +1318,22 @@ describe('MergeQueueService (fg-36c)', () => {
         }),
       });
       service.mergeability.check.mockResolvedValue(review());
-      service.merge.merge.mockRejectedValue(
-        new MergeError('rate limited', { retryable: true }));
+      service.merge.merge.mockImplementation(async () => {
+        service.metrics.recordMerge({
+          outcome: 'failed',
+          provider: 'github',
+          durationSeconds: 0.1,
+        });
+        throw new MergeError('rate limited', { retryable: true });
+      });
 
       try {
         const result = await service.processNext(1);
 
         expect(result.retryScheduled).toBeUndefined();
         expect(result.entry.status).toBe('failed');
-        expect(service.metrics.recordMerge).toHaveBeenCalledWith({
+        expect(service.metrics.recordMerge).toHaveBeenCalledTimes(1);
+        expect(service.metrics.recordQueueOutcome).toHaveBeenCalledWith({
           outcome: 'failed',
           provider: 'github',
         });
@@ -1468,7 +1483,7 @@ describe('MergeQueueService (fg-36c)', () => {
       const row = await service.markFailed('queue-1', 'MERGE_BLOCKED', 'x');
 
       expect(row.status).toBe('merged');
-      expect(service.metrics.recordMerge).not.toHaveBeenCalled();
+      expect(service.metrics.recordQueueOutcome).not.toHaveBeenCalled();
     });
 
     it('rehydrates retryable and check evidence for a failed entry', () => {

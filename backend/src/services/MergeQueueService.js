@@ -178,7 +178,7 @@ class MergeQueueService {
 
   recordQueueMetric(outcome, provider) {
     try {
-      this.metrics.recordMerge({ outcome, provider: provider || 'unknown' });
+      this.metrics.recordQueueOutcome({ outcome, provider: provider || 'unknown' });
     } catch (error) {
       logger.warn(
         'Merge queue metric failed for {}: {}',
@@ -771,7 +771,6 @@ class MergeQueueService {
       checks: merge && merge.checks ? merge.checks : null,
       baseSha: review.baseSha || entry.baseSha,
     });
-    if (!merge) this.recordQueueMetric('merged', entry.provider);
     let verification = null;
     try {
       verification = await this.verification.start({
@@ -1164,7 +1163,10 @@ class MergeQueueService {
         RETURNING *`,
       [id, mergeCommitSha || null, baseSha, checks ? JSON.stringify(checks) : null]
     );
-    if (rows[0]) return rows[0];
+    if (rows[0]) {
+      this.recordQueueMetric('merged', rows[0].provider);
+      return rows[0];
+    }
     // The row was reclaimed or already recorded by another attempt. Never
     // overwrite a terminal row; return it as it stands for the caller.
     const current = await this.db.pool.query(

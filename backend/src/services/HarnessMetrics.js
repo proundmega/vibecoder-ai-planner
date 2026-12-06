@@ -115,6 +115,11 @@ const mergeDuration = createHistogram(
   ['outcome', 'provider'],
   [0.5, 1, 2, 5, 10, 30, 60, 120, 300]
 );
+const queueOutcomes = createCounter(
+  'harness_merge_queue_outcomes_total',
+  'Merge queue attempt outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
 const rollbackOutcomes = createCounter(
   'harness_rollback_outcomes_total',
   'Post-merge rollback outcomes by outcome and provider',
@@ -128,6 +133,9 @@ const verificationOutcomes = createCounter(
 
 const MERGE_OUTCOMES = Object.freeze(new Set([
   'merged', 'already_merged', 'failed', 'retry',
+]));
+const QUEUE_OUTCOMES = Object.freeze(new Set([
+  'merged', 'failed', 'retry',
 ]));
 const ROLLBACK_OUTCOMES = Object.freeze(new Set([
   'requested', 'already_requested', 'in_progress', 'already_completed',
@@ -159,6 +167,10 @@ function recordMerge({ outcome, provider, durationSeconds = null } = {}) {
   if (Number.isFinite(seconds) && seconds >= 0) {
     mergeDuration.observe(labels, seconds);
   }
+}
+
+function recordQueueOutcome({ outcome, provider } = {}) {
+  queueOutcomes.inc(labelsFor(outcome, provider, QUEUE_OUTCOMES));
 }
 
 function recordRollback({ outcome, provider } = {}) {
@@ -246,6 +258,7 @@ module.exports = {
   recordBudgetBreach,
   recordUsage,
   recordMerge,
+  recordQueueOutcome,
   recordRollback,
   recordVerification,
   setStuckRuns,
@@ -269,6 +282,7 @@ module.exports = {
     usageCostTotal,
     usageTokens,
     mergeOutcomes,
+    queueOutcomes,
     rollbackOutcomes,
     verificationOutcomes,
   },
