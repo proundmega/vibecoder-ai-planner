@@ -173,7 +173,7 @@ commits, pushes and opens the PR. Commit/push/merge are denied by policy (config
   (`.env*`/`**/.env*`, `Jenkinsfile`, `.github/**`, `**/secrets/**`) or
   oversized diffs.
 
-Harness env: `HARNESS_BIN`, `HARNESS_STARTUP_TIMEOUT_MS`,
+Harness env: `HARNESS_BIN`, `HARNESS_OPENCODE_API` (legacy default; `v2` for the 2.4.5 image), `HARNESS_STARTUP_TIMEOUT_MS`,
 `HARNESS_MAX_DURATION_MINUTES`,
 `HARNESS_VERIFY_COMMANDS` (semicolon-separated; empty = autodetect, then fail
 closed), `HARNESS_PROTECTED_PATHS`, `HARNESS_MODEL`, `HARNESS_MAX_FILES`,

@@ -1,7 +1,7 @@
 ---
 id: "fg-113"
 title: "Use the OpenCode Responses API for OpenCode Go"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -62,15 +62,15 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #448 (plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `16eb3c0f` (feature commit; head `fef50d84` + this docs commit) | ☑ |
-| Verification results | `03` → Results (config 13/13; full agent 1322 tests; live local-repo E2E run `9797420e`, head `33bc8a0`) | ☑ |
+| Plan merged | #448 (plan and implementation together), merged `be0d4030` | ☑ |
+| Implementation completed | `2b983089` (final head; feature `16eb3c0f`, review/index docs on top) | ☑ |
+| Verification results | `03` → Results (config 13/13; agent 1322 at PR, 1343 at merge tip; live E2E `9797420e`, head `33bc8a0`) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Migrate the harness client to the OpenCode V2 `/api/*` API and bump the agent image pin | fg-113 review | Agent | follow-up | open |
+| D1 | Migrate the harness client to the OpenCode V2 `/api/*` API and bump the agent image pin | fg-113 review | Agent | fg-112 (#452) | done (#452) |
 | D2 | The supervisor periodic re-declare restarts children mid-run; the live E2E used a direct worker child | fg-113 E2E | Agent | follow-up | open |
 | D3 | The reviewer role rejects `opencode-go` in the legacy review path; route reviews through the harness or a supported provider | fg-113 E2E | Agent | follow-up | open |
 
@@ -80,10 +80,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

@@ -30,6 +30,7 @@ Lane size: **2 code files / small**; planning docs are exempt.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the provider mapping, the custom base URL, the key reference and the live tool loop. | — | — |
+| 1 | independent reviewer | None; the mapping, key reference and live tool loop verified; mutations fail without the fix. | — | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -38,3 +39,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `16eb3c0f` | Agent config 13/13; full agent 1322 tests (0 failures); live local-repo E2E run `9797420e` succeeded | OpenCode Go now posts `/responses`; the free route (`subq-savant-1.4-free`) added `hello.txt` + `test/hello.test.js`, `npm test` passed, and commit `33bc8a0` was pushed to `vibecode/ticket-1-add-hello-txt-and-its-node-test`; the ticket moved to `review`. |
+| 2026-12-06 | `be0d4030` | Merged master agent 1343; config 13/13; live E2E `9797420e` | Merged as #448. The OpenCode Go Responses mapping is live; the V2 migration merged as #452. |
