@@ -30,7 +30,7 @@
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | queue retry/failed/reconciled-merged assertions |
 | `backend/src/__tests__/postMergeRollbackService.test.js` | MODIFY | requested/failed assertions and the metrics-failure case |
 | `backend/src/__tests__/postMergeVerificationService.test.js` | MODIFY | passed/failed assertions and the metrics-failure case |
-| `planning/fg-102-merge-rollback-metrics/*` | CREATE | This suite |
+| `planning/fg-102-merge-rollback-metrics/*` | CREATE | This suite (moved to `DONE/` on closeout) |
 | `planning/DONE/fg-36-merge-lifecycle/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-102 |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite |
 | `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the accepted overage |
@@ -74,3 +74,4 @@ cd backend && npm run lint
 | 2026-12-05 | `19a250bb` | Jenkins PR-428 #6 SUCCESS (content head); backend 2865; targeted 137; lint 0 errors | Merged current master into the queue-split branch; the full backend and targeted suites pass on the content head. |
 | 2026-12-05 | `13895a98` | Jenkins PR-428 #10 SUCCESS (final head); backend 2865; targeted 137 | Final merge of current master; the full PR-428 pipeline passes. |
 | 2026-12-06 | `b2ae1369` | Backend 2867; targeted 137; lint 0 errors | Merged the current master again; the full backend and targeted suites pass at the content merge head. |
+| 2026-12-06 | merged `059f8699` | Jenkins PR-428 #12 SUCCESS (final head `2bd7e536`); backend 2867; targeted 137; lint 0 errors | Merged as #428; closes `fg-36` D3. fg-102 D1 (dashboards/alerts) remains deferred. |
