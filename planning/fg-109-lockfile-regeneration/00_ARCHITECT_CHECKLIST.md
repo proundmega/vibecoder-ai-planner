@@ -34,7 +34,7 @@ verification.
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
 | FR1 | When the base merge reports a conflicted `package-lock.json`, the supervisor deletes that file after the model session and runs `npm install --package-lock-only --ignore-scripts --no-audit --no-fund` in its package directory before verification. | `FixWorkerTest.regeneratesAConflictedPackageLockBeforeVerification` asserts the regeneration command runs before the post-fix install and verification; `LockfileRegeneratorTest` asserts the file is deleted before the command. |
-| FR2 | Only an exact `package-lock.json` basename is managed; other lockfiles, manifests and files stay model-owned and are never deleted. Paths must remain inside the workspace, and a symlink or directory target is refused. | `LockfileRegeneratorTest` covers unsupported basenames, absolute paths, `..` escapes, deduplication, nested package directories, symlinks and `isManaged`. `FixWorkerTest.leavesAnUnsupportedLockfileToTheModel` asserts no regeneration command for `yarn.lock`. |
+| FR2 | Only an exact `package-lock.json` basename is managed; other lockfiles, manifests and files stay model-owned and are never deleted. Paths must remain inside the workspace, and a symlink or directory target is refused. | `LockfileRegeneratorTest` covers unsupported basenames, absolute paths, `..` escapes, deduplication, nested package directories, symlinks and `isManaged`, including `refusesASymlinkedParentAndLeavesTheOutsideFileAlone`, `refusesASymlinkedParentThatStaysInsideTheWorkspace` and `refusesADirectoryTarget`. `FixWorkerTest.leavesAnUnsupportedLockfileToTheModel` asserts no regeneration command for `yarn.lock`. |
 | FR3 | A failed regeneration command fails the fix run before verification or publishing with a `lockfile_regeneration_failed` reason. | `FixWorkerTest.failsTheRunWhenLockfileRegenerationFails` asserts `fix/fail`, no `commitStaged` and the reason. |
 | NFR1 | The existing no-conflict path, fix queue/lease lifecycle, prompt, verification and publishing behavior are unchanged. | The existing agent suites pass; the new code only runs when `conflictPaths()` contains a managed lockfile. |
 
@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | This PR (#444, plan and implementation together; pending merge) | ☐ |
 | Implementation completed | `c043214c` (regenerator, `FixWorker` wiring and tests); review fix `79e14277` (symlink-parent refusal); merge heads `98527015`, `ee3f3579` | ☑ |
-| Verification results | `03` → Results (agent full 1335, 10 skipped; targeted LockfileRegenerator 11, FixWorker 49, WorkspaceManager 137 = 197; 0 failures); Jenkins PR-444 #1 (`98527015`) and #2 (`b246079c`) SUCCESS; final review-fix head in PR-444 checks | ☑ |
+| Verification results | `03` → Results (agent full 1335, 10 skipped; targeted LockfileRegenerator 11, FixWorker 49, WorkspaceManager 137 = 197; 0 failures); Jenkins PR-444 #1 (`98527015`), #2/#3 (`b246079c`) and #4 (`d0baa2ee`) SUCCESS | ☑ |
 
 ## Deferred register (canonical)
 
@@ -80,6 +80,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Deterministic regeneration for other package managers (yarn/pnpm/bun, Cargo/Go/Python/PHP/Ruby and `npm-shrinkwrap.json`) | fg-36 D8 | Agent | follow-up; unknown lockfiles stay with the model | open |
 | D2 | Skip the model turn entirely for a lockfile-only conflict and just regenerate/verify | fg-36 D8 | Agent | follow-up; the current slice keeps the fix lifecycle unchanged | open |
+| D3 | Close the plan/delete TOCTOU by deleting through a secure directory handle (`SecureDirectoryStream`) or `WorkspaceSecureFile` instead of re-resolving the path | fg-109 review | Agent | follow-up; the direct symlink-parent escape is closed, but a sandbox process could swap the parent between plan and delete | open |
 
 ## Decisions needed from the user
 

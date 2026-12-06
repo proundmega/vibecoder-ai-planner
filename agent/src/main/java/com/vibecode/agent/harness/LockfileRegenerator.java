@@ -58,8 +58,9 @@ final class LockfileRegenerator {
     /**
      * Build the deletion/regeneration plan for the conflicted paths the base
      * merge reported. Absolute paths, lexical escapes and unsupported lockfiles
-     * are ignored; a managed path whose parent is missing or symlinked is
-     * refused, so a sandbox-created symlink can never redirect the delete.
+     * are ignored; a managed path whose parent is symlinked is refused, and
+     * a missing parent is skipped, so a sandbox-created symlink can never
+     * redirect the delete.
      */
     static List<Plan> plan(Path repoDir, List<String> conflictedPaths) throws IOException {
         if (repoDir == null || conflictedPaths == null || conflictedPaths.isEmpty()) {
