@@ -23,7 +23,7 @@
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Snapshot and health status/field tests. |
 | `backend/src/__tests__/apiRetentionHealth.test.js` | CREATE | 401/403/200 route tests. |
 | `planning/DONE/fg-76-retention-health-alerts/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-109. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#445)`. |
 | `planning/fg-109-retention-health/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -50,4 +50,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `78849028` | Backend 202 suites / 2881 tests; targeted 47/47; lint 0 errors | Adds the metrics snapshot, service health view and super-admin route; covers healthy/alerting/unknown/disabled/degraded plus 401/403/200. |

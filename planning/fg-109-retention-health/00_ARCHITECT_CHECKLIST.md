@@ -1,7 +1,7 @@
 ---
 id: "fg-109"
 title: "Expose Webhook Retention Health to Platform Admins"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 445
 branch: "feat/fg-109-retention-health"
 depends_on: ["fg-76"]
 ---
@@ -72,8 +72,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `78849028` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 202/2881; targeted 47; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
