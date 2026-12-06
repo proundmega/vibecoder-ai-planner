@@ -83,7 +83,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-96 | `DONE/fg-96-required-wrapper` | Merged (#412, `d6699377`) | Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2 | fg-92 |
 | fg-97 | `DONE/fg-97-webhook-reconcile` | Merged (#413, `9e8dcfea`) | Start a project-scoped merge-queue reconcile after an applied merged webhook; closes `fg-68` D4 | fg-68 |
 | fg-98 | `DONE/fg-98-generated-api-check` | Merged (#414, `515bd75d`) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
-| fg-104 | `fg-104-secret-usable` | In progress | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
+| fg-104 | `fg-104-secret-usable` | In review (#431) | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

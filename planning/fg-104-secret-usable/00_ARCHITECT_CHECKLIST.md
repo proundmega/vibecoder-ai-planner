@@ -1,7 +1,7 @@
 ---
 id: "fg-104"
 title: "Surface an Unusable Stored Webhook Secret"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "medium"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 431
 branch: "feat/fg-104-secret-usable"
 depends_on: ["fg-93", "fg-95"]
 ---
@@ -42,8 +42,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `b0fcae97` (#431, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 201/2856; frontend 72/695; typecheck/build clean; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

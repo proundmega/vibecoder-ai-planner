@@ -25,7 +25,7 @@
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | FR2 card tests. |
 | `planning/fg-104-secret-usable/*` | CREATE | This suite. |
 
-Lane size: **12 code files (4 generated artifacts)**; planning docs are exempt.
+Lane size: **12 code files / 106 changed lines** (4 generated artifacts); planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -39,7 +39,7 @@ Lane size: **12 code files (4 generated artifacts)**; planning docs are exempt.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of corrupt/missing/valid reads, rotate, normalization, the card and the generated diff. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -47,4 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `b0fcae97` | Backend 201 suites / 2856 tests (webhook 37, contract 6); frontend 72 files / 695 tests; typecheck/build clean; lint 0 errors | Read/rotate expose `currentSecretUsable`; the card warns only when the configured secret cannot be decrypted; older payloads stay silent. |
