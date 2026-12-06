@@ -21,7 +21,7 @@
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Configured-interval and metric cases. |
 | `.env.example`, `README.md` | MODIFY | Interval documented and listed as enforced. |
 | `planning/DONE/fg-78-webhook-secret-cleanup/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-105. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#433)`. |
 | `planning/fg-105-secret-cleanup-interval/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -47,4 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `b9f56f8c` | Backend 201 suites / 2859 tests; env validation 36/36; lint 0 errors | The loop schedules from the bounded env interval when no override is passed and increments the cleared-rows counter only for positive passes; the immediate pass, daily default, failure logging and stop behavior are unchanged. |

@@ -1,7 +1,7 @@
 ---
 id: "fg-105"
 title: "Tune the Previous-Secret Cleanup Interval and Count Cleared Rows"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 433
 branch: "feat/fg-105-secret-cleanup-interval"
 depends_on: ["fg-78"]
 ---
@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `b9f56f8c` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 201/2859; env validation 36; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
