@@ -89,7 +89,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-98 | `DONE/fg-98-generated-api-check` | Merged (#414, `515bd75d`) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
 | fg-104 | `DONE/fg-104-secret-usable` | Merged (#431, `f357f7c4`) | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
 | fg-107 | `DONE/fg-107-warning-actions` | Merged (#437, `957b3ab9`) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
-| fg-108 | `fg-108-webhook-self-heal-hardening` | In review (#439) | Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned | fg-107 |
+| fg-108 | `DONE/fg-108-webhook-self-heal-hardening` | Merged (#439, `62a6334c`) | Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned | fg-107 |
 | fg-109 | `fg-109-lockfile-regeneration` | In progress | Deterministic supervisor-side `package-lock.json` regeneration after the model; fail closed before verification | fg-36 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)

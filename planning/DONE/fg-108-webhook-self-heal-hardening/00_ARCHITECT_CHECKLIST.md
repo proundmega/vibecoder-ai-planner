@@ -1,7 +1,7 @@
 ---
 id: "fg-108"
 title: "Harden the Webhook Self-Heal Write"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -61,15 +61,16 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (#439, plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `141f7fb1` (#439, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 201/2863; real-PG 7/7; lint 0 errors) | ☑ |
+| Plan merged | #439 (plan and implementation together), merged `62a6334c` | ☑ |
+| Implementation completed | `34ca19d3` (final PR head; feature `141f7fb1`, review/index docs on top) | ☑ |
+| Verification results | `03` → Results (merged master backend 201/2869; PR head 201/2863; real-PG 7/7; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Wrap rotation and the self-heal in one transaction if all-or-nothing becomes a requirement | fg-107 review | Data integrity | follow-up | open |
+| D2 | On a `rowCount: 0` self-heal race, re-read and report the concurrent previous instead of the read snapshot | post-merge review | Data integrity | follow-up | open |
 
 ## Decisions needed from the user
 
@@ -77,10 +78,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
