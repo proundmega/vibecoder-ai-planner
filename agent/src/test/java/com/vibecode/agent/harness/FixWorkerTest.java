@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -344,6 +345,60 @@ class FixWorkerTest {
         assertEquals(List.of("npm ci"), environment.reinstallCommands,
             "dependencies are installed again after the model may have changed them");
         assertEquals(List.of("npm test"), environment.verificationCommands);
+    }
+
+    @Test
+    void regeneratesAConflictedPackageLockBeforeVerification() throws Exception {
+        when(api.getBaseBranch("7")).thenReturn("main");
+        when(workspace.mergeBaseForConflicts(eq("main"), any()))
+            .thenReturn(List.of("package-lock.json"));
+        when(workspace.conflictPaths()).thenReturn(List.of("package-lock.json"));
+        Files.writeString(tempDir.resolve("package-lock.json"), "<<<<<<< HEAD\n");
+        due(entry());
+
+        assertEquals(1, worker().pollOnce());
+
+        assertEquals(List.of(
+            List.of(LockfileRegenerator.NPM_COMMAND),
+            List.of("npm ci"),
+            List.of("npm test")), environment.runs);
+        verify(api).completeFix(42L, "req-1", "commit1");
+    }
+
+    @Test
+    void leavesAnUnsupportedLockfileToTheModel() throws Exception {
+        when(api.getBaseBranch("7")).thenReturn("main");
+        when(workspace.mergeBaseForConflicts(eq("main"), any()))
+            .thenReturn(List.of("yarn.lock"));
+        when(workspace.conflictPaths()).thenReturn(List.of("yarn.lock"));
+        due(entry());
+
+        assertEquals(1, worker().pollOnce());
+
+        assertEquals(List.of(List.of("npm ci"), List.of("npm test")), environment.runs);
+        assertFalse(environment.runs.stream()
+            .flatMap(List::stream)
+            .anyMatch(command -> command.contains("package-lock-only")));
+    }
+
+    @Test
+    void failsTheRunWhenLockfileRegenerationFails() throws Exception {
+        when(api.getBaseBranch("7")).thenReturn("main");
+        when(workspace.mergeBaseForConflicts(eq("main"), any()))
+            .thenReturn(List.of("package-lock.json"));
+        when(workspace.conflictPaths()).thenReturn(List.of("package-lock.json"));
+        Files.writeString(tempDir.resolve("package-lock.json"), "<<<<<<< HEAD\n");
+        environment.failInstallWith(new VerificationResult(
+            LockfileRegenerator.NPM_COMMAND, 1, "boom", false));
+        due(entry());
+
+        assertEquals(1, worker().pollOnce());
+
+        verify(api).failFix(eq(42L), eq("req-1"),
+            org.mockito.ArgumentMatchers.contains("lockfile_regeneration_failed"), eq(1));
+        verify(workspace, never()).commitStaged(anyString());
+        assertEquals(List.of(List.of(LockfileRegenerator.NPM_COMMAND)), environment.runs,
+            "verification and the post-fix install must not run after a regeneration failure");
     }
 
     @Test
