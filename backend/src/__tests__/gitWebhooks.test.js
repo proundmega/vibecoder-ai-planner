@@ -906,7 +906,7 @@ describe('fg-78 expired webhook secret cleanup', () => {
     expect(pool.query.mock.calls[0][1]).toEqual([now, 1000]);
   });
 
-  it('FG-117 FR2: carries the committed count when a later batch fails', async () => {
+  it('FG-117 FR1: carries the committed count when a later batch fails', async () => {
     pool.query
       .mockResolvedValueOnce({ rowCount: 2 })
       .mockRejectedValueOnce(new Error('batch boom'));
@@ -1011,7 +1011,7 @@ describe('fg-78 expired webhook secret cleanup', () => {
     stop();
   });
 
-  it('FG-117 FR2: records the committed count when a later batch fails', async () => {
+  it('FG-117 NFR1: records the committed count when a later batch fails', async () => {
     jest.useFakeTimers();
     const failure = Object.assign(new Error('boom'), { cleared: 3 });
     const cleanup = jest.fn().mockRejectedValue(failure);

@@ -16,7 +16,7 @@
 |---|---|---|
 | `backend/src/services/GitProjectService.js` | MODIFY | Bounded cleanup SQL, env resolvers and loop. |
 | `backend/src/utils/envValidation.js` | MODIFY | `GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE` 1–1000; `..._MAX_BATCHES` 1–20. |
-| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Partial batch, cap, env/clamp and SQL-shape tests. |
+| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Partial batch, cap, env/clamp, partial-failure count and SQL-shape tests. |
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Defaults/boundaries for both new keys. |
 | `backend/src/__tests__/gitWebhookComposeWiring.test.js` | MODIFY | Forwards/interpolates/defaults the cleanup interval, batch size and cap. |
 | `docker-compose.yml` | MODIFY | Forward the three secret-cleanup variables to the API service. |
@@ -29,10 +29,10 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `gitWebhooks.test.js` | partial batch, cap, env/clamp and total | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
+| FR1 | Backend unit | `gitWebhooks.test.js` | partial batch, cap, env/clamp, total and committed count on failure | `cd backend && npx jest src/__tests__/gitWebhooks.test.js --runInBand` |
 | FR2 | Backend unit | `gitWebhooks.test.js`, `envValidation.test.js` | SQL columns/order/limit and both env ranges | `cd backend && npx jest src/__tests__/gitWebhooks.test.js src/__tests__/envValidation.test.js --runInBand` |
 | FR2 | Compose | `gitWebhookComposeWiring.test.js` | cleanup interval, batch size and cap reach the API service with defaults | `cd backend && npx jest src/__tests__/gitWebhookComposeWiring.test.js --runInBand` |
-| NFR1 | Backend unit | existing fg-78/fg-105 tests | immediate pass, interval, metric, failure and timer | `cd backend && npm test` |
+| NFR1 | Backend unit | `gitWebhooks.test.js` | immediate pass, interval, failure, timer and partial-count recording | `cd backend && npm test` |
 
 Name tests with the requirement ID (`FG-117 FR1`) so evidence can be mapped.
 Run `node planning/check-planning.js` and `node planning/check-templates.js`.
