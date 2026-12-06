@@ -93,6 +93,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-107 | `DONE/fg-107-warning-actions` | Merged (#437, `957b3ab9`) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
 | fg-108 | `DONE/fg-108-webhook-self-heal-hardening` | Merged (#439, `62a6334c`) | Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned | fg-107 |
 | fg-109 | `fg-109-lockfile-regeneration` | In progress | Deterministic supervisor-side `package-lock.json` regeneration after the model; fail closed before verification | fg-36 |
+| fg-113 | `fg-113-opencode-go-responses` | In review (#448) | Use the OpenCode Responses API for OpenCode Go so tool-result calls are accepted; live local-repo harness E2E | — |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
