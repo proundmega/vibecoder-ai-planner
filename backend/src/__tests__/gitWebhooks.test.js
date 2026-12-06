@@ -816,10 +816,13 @@ describe('fg-63 webhook receiver transport', () => {
 describe('fg-78 expired webhook secret cleanup', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    pool.query.mockReset();
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    delete process.env.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE;
+    delete process.env.GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES;
   });
 
   it('FR1: clears only expired previous secrets and returns the count', async () => {
@@ -829,11 +832,68 @@ describe('fg-78 expired webhook secret cleanup', () => {
     const cleared = await GitProjectService.cleanupExpiredWebhookSecrets({ now });
 
     expect(cleared).toBe(2);
+    expect(pool.query).toHaveBeenCalledTimes(1);
     const [sql, params] = pool.query.mock.calls[0];
     expect(sql).toContain('webhook_previous_secret_expires_at <= $1');
+    expect(sql).toContain('ORDER BY webhook_previous_secret_expires_at, id');
+    expect(sql).toContain('LIMIT $2');
     expect(sql).toContain('SET webhook_previous_secret_encrypted = NULL');
     expect(sql).not.toContain('SET webhook_secret_encrypted');
-    expect(params).toEqual([now]);
+    expect(params).toEqual([now, 1000]);
+  });
+
+  it('FG-117 FR1: clears in bounded batches until a partial batch', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    const cleared = await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 2,
+      maxBatches: 5,
+    });
+
+    expect(cleared).toBe(3);
+    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query.mock.calls[0][1]).toEqual([now, 2]);
+    expect(pool.query.mock.calls[1][1]).toEqual([now, 2]);
+  });
+
+  it('FG-117 FR1: stops at the max batch cap', async () => {
+    pool.query.mockResolvedValue({ rowCount: 2 });
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    const cleared = await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 2,
+      maxBatches: 3,
+    });
+
+    expect(cleared).toBe(6);
+    expect(pool.query).toHaveBeenCalledTimes(3);
+  });
+
+  it('FG-117 FR1: reads the env batch settings and clamps them', async () => {
+    const now = new Date('2026-12-03T00:00:00Z');
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE = '250';
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES = '2';
+    pool.query.mockResolvedValue({ rowCount: 250 });
+
+    await GitProjectService.cleanupExpiredWebhookSecrets({ now });
+
+    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query.mock.calls[0][1]).toEqual([now, 250]);
+
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE = '0';
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES = '999';
+    pool.query.mockReset();
+    pool.query.mockResolvedValue({ rowCount: 1 });
+
+    await GitProjectService.cleanupExpiredWebhookSecrets({ now });
+
+    expect(pool.query).toHaveBeenCalledTimes(20);
+    expect(pool.query.mock.calls[0][1]).toEqual([now, 1]);
   });
 
   it('FR1: returns 0 when no previous secret is expired', async () => {

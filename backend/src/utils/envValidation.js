@@ -34,6 +34,8 @@ const optionalEnvVars = {
   GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: { type: 'int', default: 3, min: 1, max: 100 },
   GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400, min: 0, max: 2592000 },
   GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS: { type: 'int', default: 86400, min: 60, max: 604800 },
+  GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE: { type: 'int', default: 1000, min: 1, max: 1000 },
+  GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES: { type: 'int', default: 20, min: 1, max: 20 },
   MERGE_QUEUE_MAX_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },
   MERGE_QUEUE_RETRY_BASE_SECONDS: { type: 'int', default: 60, min: 5, max: 3600 },
   MERGE_UPDATE_POLL_ATTEMPTS: { type: 'int', default: 3, min: 1, max: 10 },

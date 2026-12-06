@@ -18,6 +18,42 @@ const DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60;
 const MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 60;
 const MAX_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
 const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS * 1000;
+// fg-117 (fg-78 D2): bound each cleanup pass so a future generation model
+// cannot hold one unbounded UPDATE over the whole table.
+const DEFAULT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE = 1000;
+const MAX_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE = 1000;
+const DEFAULT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES = 20;
+const MAX_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES = 20;
+
+const CLEANUP_EXPIRED_WEBHOOK_SECRETS_SQL = `
+  UPDATE project_repos
+     SET webhook_previous_secret_encrypted = NULL,
+         webhook_previous_secret_expires_at = NULL,
+         updated_at = NOW()
+   WHERE id IN (
+     SELECT id
+       FROM project_repos
+      WHERE webhook_previous_secret_expires_at IS NOT NULL
+        AND webhook_previous_secret_expires_at <= $1
+      ORDER BY webhook_previous_secret_expires_at, id
+      LIMIT $2
+   )
+  RETURNING id
+`;
+
+function clampInt(value, fallback, min, max) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(parsed)));
+}
+
+function boundedEnvInt(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const parsed = Number(String(raw).trim());
+  if (!Number.isFinite(parsed)) return fallback;
+  return clampInt(parsed, fallback, min, max);
+}
 
 /** fg-105 (fg-78 D1): operator-tunable cleanup cadence, daily by default. */
 function webhookSecretCleanupIntervalMs() {
@@ -32,6 +68,26 @@ function webhookSecretCleanupIntervalMs() {
     Math.max(MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS, Math.floor(parsed))
   );
   return seconds * 1000;
+}
+
+/** fg-117 (fg-78 D2): rows per bounded cleanup batch. */
+function webhookSecretCleanupBatchSize() {
+  return boundedEnvInt(
+    'GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE',
+    DEFAULT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE,
+    1,
+    MAX_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE
+  );
+}
+
+/** fg-117 (fg-78 D2): bounded batches per cleanup pass. */
+function webhookSecretCleanupMaxBatches() {
+  return boundedEnvInt(
+    'GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES',
+    DEFAULT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES,
+    1,
+    MAX_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES
+  );
 }
 
 function decryptable(value) {
@@ -420,22 +476,40 @@ class GitProjectService {
    * Expired values are already ignored at verification; this only removes the
    * stored ciphertext and leaves the current secret untouched.
    */
-  async cleanupExpiredWebhookSecrets({ now = new Date() } = {}) {
+  async cleanupExpiredWebhookSecrets({
+    now = new Date(),
+    batchSize = webhookSecretCleanupBatchSize(),
+    maxBatches = webhookSecretCleanupMaxBatches(),
+  } = {}) {
     const at = now instanceof Date ? now : new Date(now);
     if (Number.isNaN(at.getTime())) {
       throw new TypeError('now must be a valid date');
     }
-    const result = await pool.query(
-      `UPDATE project_repos
-          SET webhook_previous_secret_encrypted = NULL,
-              webhook_previous_secret_expires_at = NULL,
-              updated_at = NOW()
-        WHERE webhook_previous_secret_expires_at IS NOT NULL
-          AND webhook_previous_secret_expires_at <= $1
-        RETURNING id`,
-      [at]
+    const batch = clampInt(
+      batchSize,
+      DEFAULT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE,
+      1,
+      MAX_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE
     );
-    return result.rowCount || 0;
+    const cap = clampInt(
+      maxBatches,
+      DEFAULT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES,
+      1,
+      MAX_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES
+    );
+
+    let cleared = 0;
+    for (let pass = 0; pass < cap; pass += 1) {
+      const result = await pool.query(
+        CLEANUP_EXPIRED_WEBHOOK_SECRETS_SQL,
+        [at, batch]
+      );
+      const count = result.rowCount || 0;
+      cleared += count;
+      // A partial batch means the table is drained for this cutoff.
+      if (count < batch) break;
+    }
+    return cleared;
   }
 
   _webhookProvider(provider) {

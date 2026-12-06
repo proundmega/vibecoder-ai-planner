@@ -73,7 +73,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Configurable cleanup interval and a cleared-rows metric | self | Observability | fg-105 | done (fg-105 #433) |
-| D2 | Bounded batching if a future generation model stores more rows | self | Operations | follow-up | open |
+| D2 | Bounded batching if a future generation model stores more rows | self | Operations | fg-117 | in progress (fg-117) |
 
 ## Decisions needed from the user
 
