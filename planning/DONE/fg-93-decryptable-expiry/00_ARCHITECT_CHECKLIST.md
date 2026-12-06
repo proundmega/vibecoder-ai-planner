@@ -62,7 +62,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #408, merged `380dcc09` | ☑ |
-| Implementation merged | `380dcc09` (head `2a41ac2c`) | ☑ |
+| Implementation merged | `380dcc09` (head `7f4daf35`) | ☑ |
 | Verification results | `03` → Results (backend 199/2830 on the branch, 200/2835 at the merge commit; real-PG rotation 6/6; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -70,7 +70,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Warn the operator when a stored previous ciphertext cannot be decrypted instead of silently hiding the expiry | self | UX | follow-up | open |
-| D2 | Also gate on the current ciphertext so a corrupt/absent current secret never advertises a previous grace | fg-93 review | Reliability | follow-up | open |
+| D2 | Also gate on the current ciphertext so a corrupt/absent current secret never advertises a previous grace | fg-93 review | Reliability | fg-95 | done (fg-95 #411, `132ef425`) |
 
 ## Decisions needed from the user
 
