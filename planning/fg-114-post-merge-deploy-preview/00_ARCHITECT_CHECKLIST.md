@@ -1,5 +1,5 @@
 ---
-id: "fg-111"
+id: "fg-114"
 title: "Post-Merge Deploy-Preview Verification"
 status: planned
 priority: "P2"
@@ -14,7 +14,7 @@ branch: null
 depends_on: ["fg-36"]
 ---
 
-# 00 — Post-Merge Deploy-Preview Verification (fg-111)
+# 00 — Post-Merge Deploy-Preview Verification (fg-114)
 
 > Light suite: backend-only deploy signal layered on fg-36d1 verification.
 
@@ -77,7 +77,7 @@ verified.
 |---|---|---|---|---|---|
 | D1 | GitLab/Forgejo deployment support | fg-36 D13 | Provider | follow-up; GitHub first | open |
 | D2 | Deployment URL/environment selection and dashboard surfacing | fg-36 D13 | Observability | follow-up | open |
-| D3 | Smoke command (fg-112) | fg-36 D13 | Agent | separate suite | open |
+| D3 | Smoke command (fg-115) | fg-36 D13 | Agent | separate suite | open |
 
 ## Decisions needed from the user
 
