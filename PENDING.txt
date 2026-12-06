@@ -296,7 +296,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-98** | `DONE/fg-98-generated-api-check` | P3 | fg-92 | **Merged (#414, `515bd75d`)** — Regenerate the OpenAPI spec and client in CI/local verification and fail on drift, including new untracked models; closes `fg-92` D1. |
 | **fg-104** | `DONE/fg-104-secret-usable` | P3 | fg-95 | **Merged (#431, `f357f7c4`)** — Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1. |
 | **fg-107** | `DONE/fg-107-warning-actions` | P3 | fg-104 | **Merged (#437, `957b3ab9`)** — Make `currentSecretUsable` nullable for absence and add a rotate action to the usability warnings; closes `fg-104` D1/D2. |
-| **fg-108** | `fg-108-webhook-self-heal-hardening` | P3 | fg-107 | **In review (#439)** — Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned. |
+| **fg-108** | `DONE/fg-108-webhook-self-heal-hardening` | P3 | fg-107 | **Merged (#439, `62a6334c`)** — Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned. |
 
 ## Other (pa-*)
 
