@@ -40,6 +40,7 @@ Lane size: **13 code files / 240 changed lines** (4 generated artifacts; the two
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of corrupt/missing/valid reads, rotate, normalization, the card and the generated diff. | — | — |
+| 1 | independent reviewer | B1: fg-93 D1 was claimed closed while only the current secret was surfaced. Non-blocking: real-PG coverage of the field was overstated; absent-field and unconfigured-silent boundaries were unasserted; generated/manual nullability differed. | Surfaced `previousSecretUsable` with its own warning (truthfully closing fg-93 D1); the expiry helper now takes the booleans (at most two decrypts); added real-PG assertions, omitted-field normalization, the unconfigured-silent case and documented the nullability choice. | passed |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -47,4 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | `b0fcae97` + review fix | Backend 201/2856; real-PG rotation 7/7; frontend 72/697; typecheck/build clean; lint 0 errors | Read/rotate expose current and previous usability; the card warns per unusable secret and stays silent for older payloads; the expiry helper takes the booleans so at most two decrypts run. |
+| 2026-12-05 | `ecbbfe30` | Backend 201/2856; real-PG rotation 7/7; frontend 72/697; typecheck/build clean; lint 0 errors | Read/rotate expose current and previous usability; the card warns per unusable secret and stays silent for older payloads; at most two decrypts run; real-PG and boundary cases asserted. |
