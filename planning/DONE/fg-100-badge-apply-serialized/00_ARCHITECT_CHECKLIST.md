@@ -1,7 +1,7 @@
 ---
 id: "fg-100"
 title: "Serialize the Delivery Badge Apply with a Live Poll"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -60,8 +60,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `2ac1ab10` (this PR) | ☑ |
+| Plan merged | #417 (plan and implementation together), merged `4c0ab672` | ☑ |
+| Implementation completed | `2ac1ab10` (feature commit; final head `87d9422d`) | ☑ |
 | Verification results | `03` → Results (frontend 72/693; typecheck clean; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
