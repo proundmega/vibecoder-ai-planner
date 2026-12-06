@@ -408,6 +408,33 @@ export class GitService {
         });
     }
     /**
+     * Force a queued merge entry to run now
+     * fg-118 (fg-82 D3): clears one queued entry's retry backoff and processes that entry through the normal merge gate. Human owner/super-admin only. An unknown entry is 404; a non-queued entry is 409 `MERGE_BLOCKED` with its current state. Other queued entries keep their backoff, and the head pin, checks and approval gates still run.
+     *
+     * @param projectId
+     * @param queueId
+     * @returns any Processing result (entry or reason)
+     * @throws ApiError
+     */
+    public static postGitMergeQueueForce(
+        projectId: NumericId,
+        queueId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{projectId}/merge-queue/{queueId}/force',
+            path: {
+                'projectId': projectId,
+                'queueId': queueId,
+            },
+            errors: {
+                403: `Not the project owner or a super admin`,
+                404: `Merge queue entry not found`,
+                409: `The entry is not queued`,
+            },
+        });
+    }
+    /**
      * Process pending post-merge verifications
      * fg-36d1: evaluates up to `limit` due verifications for the project (provider checks on the recorded merge commit). A real failure or an unknown state opens one incident and notifies the project audience; a pending/absent check stays pending until the project deadline. Human owner/super-admin only, matching the merge route. `limit` is bounded to 1..100 (default 20).
      *

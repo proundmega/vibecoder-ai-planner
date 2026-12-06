@@ -33,7 +33,7 @@ and processes that specific entry through the normal merge gate.
 |---|---|---|
 | FR1 | `POST /api/v1/git/:projectId/merge-queue/:queueId/force` is human owner/super-admin only and requires `TICKET_STATUS_CHANGE`. It clears only the target row's `next_attempt_at` when the row is `queued`; an unknown id is 404 and a non-queued row is `MERGE_BLOCKED` with its state. | Route tests cover 200 and non-owner 403; service tests cover unknown and non-queued rows. |
 | FR2 | After clearing the backoff it processes that specific entry, not merely the oldest due row, and returns the normal process result. Other queued entries and their backoff are untouched. | Service test asserts the target id is passed into `processNext`; a `claimNext` test asserts `AND id = $2::uuid` and the target parameters. |
-| NFR1 | No schema, migration, env or frontend change. The normal claim/due/worker/reconcile paths and every merge gate (head pin, checks, approval, audit) still run; forcing only opens the window. | The existing merge-queue suite passes; the force path calls the normal `processNext`. |
+| NFR1 | No schema, migration, env or hand-written frontend change; the route is documented in the OpenAPI spec and the generated client is refreshed. The normal claim/due/worker/reconcile paths and every merge gate (head pin, checks, approval, audit) still run; forcing only opens the window. | The existing merge-queue suite passes; the force path calls the normal `processNext`; the generated-artifact check passes. |
 
 ## Assumptions
 
@@ -46,8 +46,9 @@ and processes that specific entry through the normal merge gate.
 ## Change impact
 
 `MergeQueueService.forceNow`, the optional `queueId` on `claimNext`/`processNext`,
-one controller method, one route, and tests. No database schema, env, frontend
-or agent-boundary change.
+one controller method, one route with its OpenAPI annotation, the regenerated
+spec/client artifacts, and tests. No database schema, env or hand-written
+frontend behaviour change; the generated client simply exposes the new route.
 
 Failure modes and security:
 
@@ -74,7 +75,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
 | Implementation completed | `0c92fd61` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 203/2920; targeted 142; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (backend 203/2920; targeted 142; generated API current; frontend typecheck; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

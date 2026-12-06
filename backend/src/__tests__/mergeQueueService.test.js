@@ -509,7 +509,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.row.status).toBe('merging');
     });
 
-    it('FG-118 FR1: claims a specific queued entry when a queue id is given', async () => {
+    it('FG-118 FR2: claims a specific queued entry when a queue id is given', async () => {
       const service = fakeService();
       const row = entryRow();
       const client = mockClaim({
@@ -581,7 +581,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result).toMatchObject({ processed: true });
     });
 
-    it('FG-118 FR2: rejects an unknown entry', async () => {
+    it('FG-118 FR1: rejects an unknown entry', async () => {
       const service = fakeService();
       pool.query.mockReset();
       pool.query
@@ -592,7 +592,7 @@ describe('MergeQueueService (fg-36c)', () => {
         .rejects.toBeInstanceOf(NotFoundError);
     });
 
-    it('FG-118 FR2: rejects an entry that is not queued', async () => {
+    it('FG-118 FR1: rejects an entry that is not queued', async () => {
       const service = fakeService();
       pool.query.mockReset();
       pool.query
