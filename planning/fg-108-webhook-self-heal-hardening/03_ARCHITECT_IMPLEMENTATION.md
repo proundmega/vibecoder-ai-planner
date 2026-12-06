@@ -16,7 +16,7 @@
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | FR1/FR2 regression tests. |
 | `planning/fg-108-webhook-self-heal-hardening/*` | CREATE | This suite. |
 
-Lane size: **2 code files / small**; planning docs are exempt.
+Lane size: **2 code files / 100 changed lines**; planning docs are exempt.
 
 ## Verification matrix (canonical)
 
@@ -38,4 +38,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | Pending | Pending | Pending |
+| 2026-12-06 | `141f7fb1` | Backend 201 suites / 2863 tests; real-PG rotation 7/7; lint 0 errors | The self-heal matches the ciphertext it read and does not clobber a concurrent previous; a failed clear still returns the one-time secret with the truthful warning. |

@@ -1,7 +1,7 @@
 ---
 id: "fg-108"
 title: "Harden the Webhook Self-Heal Write"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 439
 branch: "feat/fg-108-self-heal"
 depends_on: ["fg-107"]
 ---
@@ -61,9 +61,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Feature commit (pending review head) | ☐ |
-| Verification results | `03` → Results (backend 201 suites / 2863 tests; real-PG 7/7) | ☐ |
+| Plan merged | This PR (#439, plan and implementation together; pending merge) | ☑ |
+| Implementation completed | `141f7fb1` (#439, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 201/2863; real-PG 7/7; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
