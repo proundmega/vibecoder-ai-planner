@@ -68,7 +68,7 @@ dashboards can consume them without scanning the event store.
 |---|---|---|
 | Plan merged | #428, merged `059f8699` | ☑ |
 | Implementation completed | `e9d0112e`; review fix `ab30dad8`; queue split `ca725582`; merge head `2bd7e536` | ☑ |
-| Verification results | `03` Results (backend 2867 at content head `b2ae1369`; targeted 137; lint 0 errors); Jenkins PR-428 #12 SUCCESS (final head `2bd7e536`) | ☑ |
+| Verification results | `03` Results (backend 2867 at content head `b2ae1369`; targeted 137; lint 0 errors); Jenkins PR-428 #12/#13 SUCCESS (final head `2bd7e536`) | ☑ |
 | Suite closed | #428, merged `059f8699`; `fg-36` D3 closed; D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
