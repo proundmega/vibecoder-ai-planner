@@ -40,6 +40,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the default, boundaries, configured interval and failure path. | — | — |
+| 1 | independent reviewer | Non-blocking: the `start` comment still said "then daily"; the failure path did not assert that no metric is recorded; the closeout was still needed. | Fixed the comment, added the failure assertion to the existing test, and this closeout flips fg-78 D1 and records the merge. | approved; merged as #433 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -48,3 +49,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `b9f56f8c` | Backend 201 suites / 2859 tests; env validation 36/36; lint 0 errors | The loop schedules from the bounded env interval when no override is passed and increments the cleared-rows counter only for positive passes; the immediate pass, daily default, failure logging and stop behavior are unchanged. |
+| 2026-12-06 | `f668095b` | Merged master 201 suites / 2859 tests (PR head `a854d0ce`: 201/2859); env 36/36; lint 0 errors | Merged as #433; closes fg-78 D1. |
