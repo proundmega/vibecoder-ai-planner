@@ -132,7 +132,7 @@ const verificationOutcomes = createCounter(
 );
 
 const MERGE_OUTCOMES = Object.freeze(new Set([
-  'merged', 'already_merged', 'failed', 'retry',
+  'merged', 'already_merged', 'failed',
 ]));
 const QUEUE_OUTCOMES = Object.freeze(new Set([
   'merged', 'failed', 'retry',
