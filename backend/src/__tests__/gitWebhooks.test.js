@@ -833,4 +833,36 @@ describe('fg-78 expired webhook secret cleanup', () => {
     expect(cleanup).toHaveBeenCalledTimes(2);
     stop();
   });
+
+  // fg-105 FR1/FR2
+  it('FG-105: uses the configured interval and records only cleared rows', async () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = '120';
+    const cleanup = jest.fn().mockResolvedValueOnce(4).mockResolvedValue(0);
+    const log = { info: jest.fn(), error: jest.fn() };
+    const recordCleared = jest.fn();
+
+    const stop = GitProjectService.startWebhookSecretCleanup({
+      service: { cleanupExpiredWebhookSecrets: cleanup },
+      log,
+      metrics: { recordCleared },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(recordCleared).toHaveBeenCalledWith(4);
+
+    jest.advanceTimersByTime(119000);
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(recordCleared).toHaveBeenCalledTimes(1);
+
+    stop();
+    delete process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS;
+  });
 });

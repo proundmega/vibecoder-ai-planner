@@ -35,6 +35,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the non-default, clamped and sub-second objects. | — | — |
+| 1 | independent reviewer | Non-blocking: the closeout was still needed (suite, status, both D1s, index, review round); Results needed both counts; fg-99 D1 says "instead of a message" while the message was kept. | Applied in the closeout; recorded the PR-head 200/2850 and merged-master 201/2857 counts; documented that the structured fields satisfy the intent and the message stays for compatibility. | approved; merged as #429 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,3 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `3363d8a3` | Backend 200 suites / 2850 tests; retention 35/35; lint 0 errors | The startup cadence call passes the effective `intervalSeconds`/`batch`/`maxBatches`/`retentionDays`/`threshold` object as logger metadata while the message stays unchanged; non-default, clamped and sub-second values are covered. |
+| 2026-12-06 | `7b9a8141` | Merged master 201 suites / 2857 tests (PR head `7dad45d5`: 200/2850); retention 35/35; lint 0 errors | Merged as #429; closes fg-75 D1 and fg-99 D1. |
