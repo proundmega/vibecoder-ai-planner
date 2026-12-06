@@ -1,7 +1,7 @@
 ---
 id: "fg-116"
 title: "Hide the Warning Rotate Action While a Rotation Is Pending"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 455
 branch: "feat/fg-116-hide-pending-rotate"
 depends_on: ["fg-107"]
 ---
@@ -64,8 +64,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `baeecbca` (this PR) | ☑ |
+| Verification results | `03` → Results (frontend 72/700; targeted 51; typecheck 0; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
