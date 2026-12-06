@@ -37,7 +37,9 @@ class ProjectService {
       || data.postMergeVerify !== undefined
       || data.postMergeVerifyTimeoutSeconds !== undefined
       || data.postMergeVerifyRequiredChecks !== undefined
-      || data.postMergeDeployEnvironment !== undefined;
+      || data.postMergeDeployEnvironment !== undefined
+      || data.postMergeSmokeCommand !== undefined
+      || data.postMergeSmokeTimeoutSeconds !== undefined;
     if (!mergeRequested) {
       return await Project.update(id, data.name, data.description, baseBranch);
     }
@@ -47,6 +49,13 @@ class ProjectService {
     const postMergeDeployEnvironment =
       typeof requestedDeploy === 'string' && requestedDeploy.trim() !== ''
         ? requestedDeploy.trim()
+        : null;
+    const requestedSmoke = data.postMergeSmokeCommand === undefined
+      ? project.postMergeSmokeCommand
+      : data.postMergeSmokeCommand;
+    const postMergeSmokeCommand =
+      typeof requestedSmoke === 'string' && requestedSmoke.trim() !== ''
+        ? requestedSmoke.trim()
         : null;
     const mergeSettings = {
       mergeMethod: data.mergeMethod ?? project.mergeMethod,
@@ -58,6 +67,9 @@ class ProjectService {
       postMergeVerifyRequiredChecks: data.postMergeVerifyRequiredChecks
         ?? project.postMergeVerifyRequiredChecks,
       postMergeDeployEnvironment,
+      postMergeSmokeCommand,
+      postMergeSmokeTimeoutSeconds: data.postMergeSmokeTimeoutSeconds
+        ?? project.postMergeSmokeTimeoutSeconds ?? 600,
     };
     return await Project.update(
       id, data.name, data.description, baseBranch, mergeSettings);

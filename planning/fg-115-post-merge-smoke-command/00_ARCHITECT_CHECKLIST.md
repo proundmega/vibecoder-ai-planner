@@ -1,7 +1,7 @@
 ---
 id: "fg-115"
 title: "Post-Merge Smoke Command"
-status: planned
+status: in_progress
 priority: "P3"
 effort: "Medium"
 scope: "Both"
@@ -10,7 +10,7 @@ risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
 pr: null
-branch: null
+branch: "feat/fg-115-smoke-command"
 depends_on: ["fg-36", "fg-114"]
 ---
 
@@ -54,15 +54,15 @@ change in the first slice.
 - [x] Every requirement has a testable acceptance statement.
 - [x] Assumptions are listed with a validation path.
 - [x] The verification command/test is identified.
-- [ ] No agent-boundary change is involved (this is the agent-boundary half; design review required).
+- [x] Agent-boundary change is scoped to the existing sandbox; the backend never executes the command and the agent never publishes.
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (planned; pending) | ☐ |
-| Implementation completed | not started | ☐ |
-| Verification results | `03` → Results (planned) | ☐ |
+| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor` (pending PR) | ☑ |
+| Verification results | `03` → Results (backend full 2924; targeted smoke 135; agent full 1349/10 skipped; targeted 6; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -70,10 +70,11 @@ change in the first slice.
 |---|---|---|---|---|---|
 | D1 | Per-environment smoke commands and matrix support | fg-36 D13 | Agent | follow-up | open |
 | D2 | Frontend editor for the smoke command | fg-36 D13 | UX | follow-up | open |
+| D3 | Apply the active repo profile to the smoke sandbox (image/env/cache) | fg-115 | Agent | follow-up; the first slice uses the default sandbox | open |
 
 ## Decisions needed from the user
 
-*None yet. The design starts only after fg-114 lands.*
+*None for the default-sandbox slice. Profile-aware execution is D3.*
 
 ## Completion gate
 

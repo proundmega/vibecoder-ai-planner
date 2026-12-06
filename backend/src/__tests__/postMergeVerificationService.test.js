@@ -15,6 +15,8 @@ function settings(overrides = {}) {
     post_merge_verify_timeout_seconds: 900,
     post_merge_verify_required_checks: [],
     post_merge_deploy_environment: null,
+    post_merge_smoke_command: null,
+    post_merge_smoke_timeout_seconds: 600,
     ...overrides,
   };
 }
@@ -244,6 +246,7 @@ function fakeService({
   audit = {},
   metrics = {},
   notifications = {},
+  smoke = {},
   now = () => Date.now(),
 } = {}) {
   return {
@@ -261,6 +264,11 @@ function fakeService({
       notifications: {
         createForMergeVerification: jest.fn().mockResolvedValue([]),
         ...notifications,
+      },
+      smoke: {
+        findByVerification: jest.fn().mockResolvedValue(null),
+        enqueue: jest.fn().mockResolvedValue({ id: 's1', status: 'queued' }),
+        ...smoke,
       },
       metrics: {
         recordVerification: jest.fn(),
@@ -749,6 +757,117 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.status).toBe('pending');
     expect(result.error).not.toContain('ghp_');
     expect(state.verification.error).not.toContain('ghp_');
+  });
+
+  it('enqueues a smoke job after green checks and waits for the agent', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({
+        post_merge_smoke_command: 'npm run smoke',
+        post_merge_smoke_timeout_seconds: 1200,
+      }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const pending = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(pending.status).toBe('pending');
+    expect(pending.checks.smoke).toMatchObject({ status: 'queued' });
+    expect(service.smoke.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      verificationId: 'v1',
+      command: 'npm run smoke',
+      timeoutSeconds: 1200,
+    }));
+
+    service.smoke.findByVerification.mockResolvedValue({
+      id: 's1', status: 'passed', exitCode: 0,
+    });
+    const passed = await service.runOne('v1', { force: true });
+    expect(passed.status).toBe('passed');
+    expect(passed.checks.smoke).toMatchObject({ status: 'passed' });
+  });
+
+  it('fails a failed smoke job with VERIFY_SMOKE_FAILED', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_smoke_command: 'npm run smoke' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.smoke.findByVerification.mockResolvedValue({
+      id: 's1', status: 'failed', exitCode: 1, error: 'smoke exited 1',
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.errorCode).toBe('VERIFY_SMOKE_FAILED');
+    expect(result.incident).toMatchObject({ id: 'i1', severity: 'high' });
+  });
+
+  it('times out a timed-out smoke job with VERIFY_SMOKE_TIMEOUT', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_smoke_command: 'npm run smoke' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.smoke.findByVerification.mockResolvedValue({
+      id: 's1', status: 'timed_out', error: 'smoke timed out',
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('timeout');
+    expect(result.errorCode).toBe('VERIFY_SMOKE_TIMEOUT');
+    expect(result.incident).toMatchObject({ severity: 'medium' });
+  });
+
+  it('leaves the verification pending while an agent owns the smoke job', async () => {
+    const { db, state } = fakeDb({
+      projectSettings: settings({ post_merge_smoke_command: 'npm run smoke' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.smoke.findByVerification.mockResolvedValue({
+      id: 's1', status: 'claimed',
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('pending');
+    expect(result.checks.smoke).toMatchObject({ status: 'claimed' });
+    expect(state.incident).toBeNull();
   });
 
   it('returns a terminal verification without a second incident on replay', async () => {

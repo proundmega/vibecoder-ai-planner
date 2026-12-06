@@ -245,6 +245,19 @@ describe('Project Model - JOIN Behavior', () => {
         .toBeNull();
     });
 
+    it('maps the post-merge smoke policy and defaults it off', () => {
+      const project = Project.fromRow({
+        id: 1, name: 'T',
+        post_merge_smoke_command: 'npm run smoke',
+        post_merge_smoke_timeout_seconds: 1200,
+      });
+      expect(project.postMergeSmokeCommand).toBe('npm run smoke');
+      expect(project.postMergeSmokeTimeoutSeconds).toBe(1200);
+      const defaults = Project.fromRow({ id: 2, name: 'T' });
+      expect(defaults.postMergeSmokeCommand).toBeNull();
+      expect(defaults.postMergeSmokeTimeoutSeconds).toBe(600);
+    });
+
     it('parses a JSONB check list that arrived as a string', () => {
       expect(Project.fromRow({
         id: 1, name: 'T', merge_checks_required: '["build"]',
@@ -310,7 +323,7 @@ describe('Project.update merge settings (fg-36c)', () => {
     expect(sql).toContain('merge_checks_required = $6::jsonb');
     expect(params).toEqual([
       'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']),
-      false, 900, '[]', null, 1,
+      false, 900, '[]', null, null, 600, 1,
     ]);
     expect(result).toMatchObject({
       mergeMethod: 'rebase',

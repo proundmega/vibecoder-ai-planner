@@ -303,7 +303,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-113** | `DONE/fg-113-opencode-go-responses` | P2 | — | **Merged (#448, `be0d4030`)** — Use the OpenCode Responses API for OpenCode Go so tool-result calls are accepted; live local-repo harness E2E. |
 | **fg-112** | `DONE/fg-112-opencode-v2` | P2 | fg-113 | **Merged (#452, `8284c30f`)** — Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E. |
 | **fg-114** | `DONE/fg-114-post-merge-deploy-preview` | P2 | fg-36 | **Merged (#456, `09e711e1`)** — opt-in `post_merge_deploy_environment`; after green merge checks, poll the provider deployment status for the merge commit with distinct failure/timeout/unsupported outcomes. GitLab/Forgejo and dashboard follow-ups remain fg-114 D1/D2. |
-| **fg-115** | `fg-115-post-merge-smoke-command` | P3 | fg-36, fg-114 | **Planned** — run a project smoke command at the merge commit in the sandbox after the deploy gate; never publish. |
+| **fg-115** | `fg-115-post-merge-smoke-command` | P3 | fg-36, fg-114 | **In progress** — run a project smoke command at the merge commit in the sandbox after the deploy gate; never publish. |
 | **fg-116** | `fg-116-hide-pending-rotate` | P3 | fg-107 | **In review (#455)** — Hide the duplicate warning rotate action while a rotation is pending; the main button keeps the disabled `Rotating…` state; `fg-107` D1. |
 | **fg-117** | `fg-117-secret-cleanup-batching` | P2 | fg-78 | **In review (#457)** — Bounded previous-secret cleanup: batch size 1–1000, max batches 1–20, partial-batch/cap stop and a total return; `fg-78` D2. |
 

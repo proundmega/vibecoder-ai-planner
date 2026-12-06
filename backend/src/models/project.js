@@ -29,6 +29,8 @@ class Project {
     this.postMergeVerifyRequiredChecks = normalizeChecksRequired(
       data.postMergeVerifyRequiredChecks);
     this.postMergeDeployEnvironment = data.postMergeDeployEnvironment ?? null;
+    this.postMergeSmokeCommand = data.postMergeSmokeCommand ?? null;
+    this.postMergeSmokeTimeoutSeconds = data.postMergeSmokeTimeoutSeconds ?? 600;
     this.createdAt = data.createdAt;
   }
 
@@ -75,6 +77,8 @@ class Project {
       postMergeVerifyRequiredChecks: normalizeChecksRequired(
         row.post_merge_verify_required_checks),
       postMergeDeployEnvironment: row.post_merge_deploy_environment ?? null,
+      postMergeSmokeCommand: row.post_merge_smoke_command ?? null,
+      postMergeSmokeTimeoutSeconds: row.post_merge_smoke_timeout_seconds ?? 600,
       createdAt: row.created_at,
     });
   }
@@ -100,8 +104,10 @@ class Project {
               post_merge_verify = $7,
               post_merge_verify_timeout_seconds = $8,
               post_merge_verify_required_checks = $9::jsonb,
-              post_merge_deploy_environment = $10
-        WHERE id = $11 RETURNING *`,
+              post_merge_deploy_environment = $10,
+              post_merge_smoke_command = $11,
+              post_merge_smoke_timeout_seconds = $12
+        WHERE id = $13 RETURNING *`,
       [
         name,
         description,
@@ -113,6 +119,8 @@ class Project {
         mergeSettings.postMergeVerifyTimeoutSeconds ?? 900,
         JSON.stringify(mergeSettings.postMergeVerifyRequiredChecks || []),
         mergeSettings.postMergeDeployEnvironment ?? null,
+        mergeSettings.postMergeSmokeCommand ?? null,
+        mergeSettings.postMergeSmokeTimeoutSeconds ?? 600,
         id,
       ]
     );

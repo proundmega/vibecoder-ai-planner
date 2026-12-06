@@ -4,45 +4,57 @@
 
 ## Plan
 
-1. **Setting + validation** — `post_merge_smoke_command` and timeout on the
-   project, API-first.
-2. **Agent smoke run** — a bounded one-shot command at the merge commit in the
-   sandbox, never publishing.
-3. **Verification state** — run after the deploy gate; map failure/timeout to an
-   incident/audit; fail closed when no sandbox is available.
-4. **Tests + docs** — route/validator, agent processor and service coverage.
+1. **Setting + migration** — migration 078 adds the project command/timeout and
+   the `merge_smoke_jobs` queue; model/service/controller/validator expose it.
+2. **Queue + verifier** — the verifier enqueues one job after green checks and
+   the deploy gate, then maps passed/failed/timed-out jobs to verification.
+3. **Agent worker** — `MergeSmokeProcessor` claims a job, clones the merge
+   commit, runs the command in the existing sandbox and reports; never publishes.
+4. **Tests + docs** — project, service, route and agent coverage; full suites.
 
-## Per-file changes (planned)
+## Per-file changes
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/migrations/0xx_post_merge_smoke_command.sql` | CREATE | project setting + rollback |
-| `backend/src/services/PostMergeVerificationService.js` | MODIFY | smoke state after deploy |
-| `agent/.../FixTicketProcessor` / a bounded smoke runner | MODIFY/CREATE | run the command without publishing |
-| tests | MODIFY/CREATE | validator, agent, service |
+| `backend/src/migrations/078_post_merge_smoke.sql` | CREATE | project setting + job queue + rollback |
+| `backend/src/migrations/078_post_merge_smoke_rollback.sql` | CREATE | rollback |
+| `backend/src/migrations/apply.js` | MODIFY | register 078 |
+| `backend/src/models/project.js`, `ProjectService.js`, `projectController.js`, `validators/projects.js` | MODIFY | command/timeout setting |
+| `backend/src/services/MergeSmokeService.js` | CREATE | enqueue/claim/finish queue |
+| `backend/src/api/mergeSmoke.js`, `backend/src/api/v1/index.js` | CREATE/MODIFY | agent claim/finish routes |
+| `backend/src/services/PostMergeVerificationService.js` | MODIFY | enqueue/read smoke jobs and map outcomes |
+| `agent/.../MergeSmokeJob.java`, `MergeSmokeProcessor.java`, `ApiService.java`, `AgentApp.java` | CREATE/MODIFY | claim, run, report and poll |
+| backend tests | MODIFY/CREATE | project, service, queue |
+| `agent/.../MergeSmokeProcessorTest.java` | CREATE | success/failure/timeout/no-base/claim |
+| `planning/fg-115-post-merge-smoke-command/*` | MODIFY | This suite |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md`, `planning/THREE_WORKER_PLANS.md` | MODIFY | Index/status/overage |
 
-## Verification matrix (planned)
+No auth, frontend or existing-data migration.
+
+## Verification matrix (canonical)
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | project route/validator tests | bounded command; blank disables | `cd backend && npx jest src/__tests__/gitRoutes.test.js --runInBand` |
-| FR2 | Agent unit | smoke-runner/processor tests | command, cwd, timeout, no publish | `cd agent && mvn -q test` |
-| FR3 | Backend/agent | service + processor tests | success, failure, timeout, sandbox unavailable; only the transition winner notifies | both suites |
-| NFR1 | Both | existing suites | blank setting unchanged; no credential env is passed to the sandbox command | both suites |
+| FR1 | Backend unit | `projectService.test.js`, `validation.test.js`, `projectModel.test.js` | command set/clear, timeout bounds, control-character rejection | `cd backend && npx jest src/__tests__/projectService.test.js src/__tests__/validation.test.js src/__tests__/projectModel.test.js --runInBand` |
+| FR2 | Agent unit | `MergeSmokeProcessorTest` | merge-commit clone, command, timeout, no publish, no-base failure | `cd agent && mvn -q -Dtest=MergeSmokeProcessorTest test` |
+| FR3 | Backend unit | `postMergeVerificationService.test.js`, `mergeSmokeService.test.js` | enqueue/wait, passed, `VERIFY_SMOKE_FAILED`, `VERIFY_SMOKE_TIMEOUT`, claimed pending | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js --runInBand` |
+| NFR1 | Both | existing suites | blank setting unchanged; output/error redacted; idempotent finish/ownership | `cd backend && npx jest src/__tests__/mergeSmokeService.test.js --runInBand && cd agent && mvn -q test` |
 
 ## Verification commands
 
 ```bash
-cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/gitRoutes.test.js --runInBand
-cd agent && mvn -q test
+cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/mergeSmokeService.test.js src/__tests__/projectModel.test.js src/__tests__/projectService.test.js src/__tests__/validation.test.js --runInBand
+cd agent && mvn -q -Dtest=MergeSmokeProcessorTest test
 cd backend && npm test
+cd agent && mvn -q test
+cd backend && npm run lint
 ```
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | planned | Not implemented; starts after fg-114. |
+| 2026-12-06 | working tree | Backend full 2924; targeted 135; agent full 1349 (10 skipped); targeted 6; lint 0 errors | FR1–FR3/NFR1 implemented: the setting is validated, the verifier queues one job after checks/deploy, the agent runs the command at the merge commit in the sandbox, and passed/failed/timed-out results map to verification outcomes. No auth/frontend/existing-data change. |
 
 ## Review record
 

@@ -36,6 +36,7 @@ const notificationsRouter = require('../notifications');
 const cspViolationsRouter = require('../csp-violations');
 const milestonesRouter = require('../milestones');
 const deploymentsRouter = require('../deployments');
+const mergeSmokeRouter = require('../mergeSmoke');
 const computeNodesRouter = require('../compute-nodes');
 const IpWhitelistService = require('../../services/IpWhitelistService');
 const GitWebhookDeliveryRetentionService = require('../../services/GitWebhookDeliveryRetentionService');
@@ -192,6 +193,9 @@ router.patch('/tickets/:ticketId/planning/status', verifyTokenOrAgent, requireRu
 
 // Milestone routes (under /projects/:projectId/milestones) — must be before router.use('/projects')
 router.use('/', milestonesRouter);
+
+// Post-merge smoke queue must be mounted before the generic /projects router.
+router.use('/', mergeSmokeRouter);
 
 // Deployment routes (under /projects/:projectId/environments, /tickets/:ticketId/deploy, etc.) — must be before router.use('/projects') and router.use('/tickets')
 router.use('/', deploymentsRouter);
