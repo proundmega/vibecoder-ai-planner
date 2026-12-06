@@ -1,0 +1,48 @@
+# 03 — Implementation (fg-106)
+
+> **Light suite:** use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Bound every key** — add `min`/`max` to the eleven remaining int entries and
+   add `MERGE_VERIFY_INTERVAL_SECONDS` — verify: table test.
+2. **Retire the ceiling** — remove the global safe-integer branch and assert the
+   invariant — verify: unit test.
+3. **Update the docs** — header/note and rows — verify: file review.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/utils/envValidation.js` | MODIFY | Eleven ranges, the merge-verify interval, no global ceiling. |
+| `backend/src/__tests__/envValidation.test.js` | MODIFY | Range table, invariant test, rewritten global-ceiling cases. |
+| `.env.example`, `README.md` | MODIFY | Per-key ranges and the retired global note. |
+| `planning/DONE/fg-101-env-int-bounds-rest/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-106. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `planning/fg-106-explicit-int-ranges/*` | CREATE | This suite. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `envValidation.test.js` | defaults, boundaries and both sides for the eleven keys | `cd backend && npx jest src/__tests__/envValidation.test.js --runInBand` |
+| FR2 | Backend unit | `envValidation.test.js` | every int entry has `min`/`max`; global ceiling cases rewritten | same |
+| FR3 | Docs | `.env.example`, `README.md` | ranges and retired ceiling documented | manual review |
+| NFR1 | Backend unit | `envValidation.test.js` | existing keys and the zero-or-range interval unchanged | same |
+
+Name tests with the requirement ID (`FG-106 FR1`) so evidence can be mapped.
+Run `node planning/check-planning.js` and `node planning/check-templates.js`.
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of every default/boundary, the invariant and the retired ceiling. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-06 | pending | — | — |
