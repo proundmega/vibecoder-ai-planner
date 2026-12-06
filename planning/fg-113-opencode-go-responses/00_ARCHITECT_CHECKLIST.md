@@ -10,7 +10,7 @@ risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
 pr: null
-branch: "fix/fg-113-opencode-go-responses"
+branch: "fix/fg-109-opencode-go-responses"
 depends_on: []
 ---
 
@@ -63,7 +63,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Feature commit (pending review head) | ☑ |
+| Implementation completed | `84daba34` (feature commit; PR head follows) | ☑ |
 | Verification results | `03` → Results (config 13/13; full agent 1322 tests; live local-repo E2E run `9797420e`, head `33bc8a0`) | ☑ |
 
 ## Deferred register (canonical)
@@ -71,6 +71,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Migrate the harness client to the OpenCode V2 `/api/*` API and bump the agent image pin | fg-113 review | Agent | follow-up | open |
+| D2 | The supervisor periodic re-declare restarts children mid-run; the live E2E used a direct worker child | fg-113 E2E | Agent | follow-up | open |
+| D3 | The reviewer role rejects `opencode-go` in the legacy review path; route reviews through the harness or a supported provider | fg-113 E2E | Agent | follow-up | open |
 
 ## Decisions needed from the user
 
