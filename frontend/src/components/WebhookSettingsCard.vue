@@ -43,6 +43,17 @@
       </div>
 
       <div
+        v-if="info.configured && info.currentSecretUsable === false"
+        class="webhook-row"
+        data-testid="webhook-secret-unusable"
+      >
+        <span class="webhook-label">Secret</span>
+        <span class="webhook-value webhook-warning">
+          Stored secret cannot be decrypted. Rotate it to restore deliveries.
+        </span>
+      </div>
+
+      <div
         v-if="info.previousSecretExpiresAt"
         class="webhook-row"
         data-testid="webhook-previous-expiry"
@@ -592,6 +603,8 @@ onBeforeUnmount(() => {
 .webhook-note { margin: 0.25rem 0 0; color: var(--color-text-muted, #666); font-size: 0.85rem; }
 
 .webhook-error { margin-top: 0.75rem; color: var(--color-danger, #b3261e); font-size: 0.85rem; }
+
+.webhook-warning { color: var(--color-danger, #b3261e); }
 
 .webhook-actions {
   display: flex;

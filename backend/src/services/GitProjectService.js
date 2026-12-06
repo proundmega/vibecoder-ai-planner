@@ -310,6 +310,7 @@ class GitProjectService {
       secret,
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at,
+      currentSecretUsable: decryptable(row.webhook_secret_encrypted),
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
         row.webhook_previous_secret_encrypted,
@@ -345,6 +346,7 @@ class GitProjectService {
       configured: Boolean(row.webhook_secret_encrypted),
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at || null,
+      currentSecretUsable: decryptable(row.webhook_secret_encrypted),
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
         row.webhook_previous_secret_encrypted,

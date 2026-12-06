@@ -365,6 +365,36 @@ describe('WebhookSettingsCard (fg-64)', () => {
     wrapper.unmount()
   })
 
+  it('FR1: warns when the stored secret cannot be decrypted', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+
+    const warning = wrapper.get('[data-testid="webhook-secret-unusable"]')
+    expect(warning.text()).toContain('cannot be decrypted')
+    wrapper.unmount()
+  })
+
+  it('FR1: shows no warning when the secret is usable or unknown', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: true,
+    })
+    const usable = mountCard()
+    await flushPromises()
+    expect(usable.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    usable.unmount()
+
+    api.getWebhookInfo.mockResolvedValue(configured())
+    const unknown = mountCard()
+    await flushPromises()
+    expect(unknown.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    unknown.unmount()
+  })
+
   it('shows an empty state when there are no deliveries', async () => {
     const wrapper = mountCard()
     await flushPromises()

@@ -222,7 +222,7 @@ export class GitService {
      * Read webhook configuration for one connected provider
      * @param projectId
      * @param provider
-     * @returns any Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)
+     * @returns any Configured flag, current-secret usability, receiver URL, creation time and active previous-secret expiry (never the secret)
      * @throws ApiError
      */
     public static getGitRepoWebhook(
@@ -245,7 +245,7 @@ export class GitService {
      * Rotate the webhook secret for one connected provider
      * @param projectId
      * @param provider
-     * @returns any New secret, receiver URL and active previous-secret expiry (the secret is returned once)
+     * @returns any New secret, receiver URL, current-secret usability and active previous-secret expiry (the secret is returned once)
      * @throws ApiError
      */
     public static postGitRepoWebhookSecret(

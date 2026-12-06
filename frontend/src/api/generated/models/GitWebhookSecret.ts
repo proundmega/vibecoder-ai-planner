@@ -7,6 +7,10 @@ export type GitWebhookSecret = {
     webhookUrl: string | null;
     createdAt: string | null;
     /**
+     * False when the stored current secret cannot be decrypted
+     */
+    currentSecretUsable: boolean;
+    /**
      * Active previous-secret grace expiry; null when none or revoked
      */
     previousSecretExpiresAt: string | null;

@@ -123,6 +123,7 @@ describe('fg-63 webhook secret service', () => {
       configured: true,
       webhookUrl: 'https://api.example.com/api/v1/git/webhooks/1/github',
       createdAt,
+      currentSecretUsable: true,
       previousSecretExpiresAt: null,
     });
     expect(result).not.toHaveProperty('secret');
@@ -152,7 +153,8 @@ describe('fg-63 webhook secret service', () => {
     });
     const expired = await GitProjectService.getWebhookInfo(1, 'github');
     expect(expired.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).not.toHaveBeenCalled();
+    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
 
     process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS = '0';
     decrypt.mockClear();
@@ -161,7 +163,8 @@ describe('fg-63 webhook secret service', () => {
     });
     const killed = await GitProjectService.getWebhookInfo(1, 'github');
     expect(killed.previousSecretExpiresAt).toBeNull();
-    expect(decrypt).not.toHaveBeenCalled();
+    expect(decrypt).toHaveBeenCalledTimes(1);
+    expect(decrypt).toHaveBeenCalledWith('enc:ciphertext');
     delete process.env.GIT_WEBHOOK_SECRET_GRACE_SECONDS;
 
     pool.query.mockResolvedValueOnce({
@@ -210,6 +213,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const missing = await GitProjectService.getWebhookInfo(1, 'github');
     expect(missing.previousSecretExpiresAt).toBeNull();
+    expect(missing.currentSecretUsable).toBe(false);
 
     decrypt.mockImplementation(value => {
       if (value === 'corrupt-current') throw new Error('bad key');
@@ -220,6 +224,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const corrupt = await GitProjectService.getWebhookInfo(1, 'github');
     expect(corrupt.previousSecretExpiresAt).toBeNull();
+    expect(corrupt.currentSecretUsable).toBe(false);
     expect(decrypt).toHaveBeenCalledWith('corrupt-current');
   });
 
@@ -238,6 +243,7 @@ describe('fg-63 webhook secret service', () => {
     const result = await GitProjectService.rotateWebhookSecret(1, 'forgejo');
 
     expect(result.previousSecretExpiresAt).toEqual(expiresAt);
+    expect(result.currentSecretUsable).toBe(true);
     expect(result).not.toHaveProperty('previousSecret');
     expect(result).not.toHaveProperty('webhook_previous_secret_encrypted');
     expect(result).not.toHaveProperty('previousSecretEncrypted');

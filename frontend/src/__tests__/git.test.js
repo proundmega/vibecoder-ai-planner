@@ -198,6 +198,7 @@ describe('git API', () => {
       configured: false,
       webhook_url: null,
       created_at: null,
+      current_secret_usable: false,
       previous_secret_expires_at: '2026-12-03T12:00:00.000Z',
     })
 
@@ -206,6 +207,7 @@ describe('git API', () => {
       configured: false,
       webhookUrl: null,
       createdAt: null,
+      currentSecretUsable: false,
       previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
     })
   })
@@ -217,6 +219,7 @@ describe('git API', () => {
       provider: 'github',
       configured: true,
       webhookUrl: null,
+      currentSecretUsable: true,
       previousSecretExpiresAt: '2026-12-03T12:00:00.000Z',
     })
 
