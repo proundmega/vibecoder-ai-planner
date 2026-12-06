@@ -1,7 +1,7 @@
 ---
 id: "fg-114"
 title: "Post-Merge Deploy-Preview Verification"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -69,7 +69,7 @@ verified.
 |---|---|---|
 | Plan merged | #451, merged `74eb4545` | ☑ |
 | Implementation completed | `da06723c`; review fix `57d3e25f`; PR #456 | ☑ |
-| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`); final review-fix head in PR-456 checks | ☑ |
+| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`) and #2 (`a433797f`) SUCCESS | ☑ |
 
 ## Deferred register (canonical)
 
