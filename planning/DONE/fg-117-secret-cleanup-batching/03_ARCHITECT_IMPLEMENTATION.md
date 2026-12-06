@@ -42,6 +42,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the partial-batch stop, the cap and the env clamps. | — | — |
+| 1 | independent reviewer | Non-blocking: a later failed batch lost the committed count, so the metric undercounted partial work; explicit `batchSize`/`maxBatches` clamping had no direct test. | Attached the committed count to the batch error, recorded it in the caller, and added an explicit-argument clamp test. | approved; merged as #457 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -50,3 +51,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `a88d058c` | Backend 203 suites / 2894 tests; targeted 82/82; compose 7/7; lint 0 errors | Bounded cleanup clears in ordered batches, stops on a partial batch or the cap, and returns the total; env ranges, clamping and Compose forwarding are covered. |
+| 2026-12-06 | `0bbb0deb` | Merged #457 203 suites / 2894 tests (closeout head: 203/2914 after #456 and the three regression tests; targeted 85/85; compose 7/7); lint 0 errors | Merged as #457; closes fg-78 D2. The follow-up records committed rows when a later batch fails and covers explicit argument clamping. |
