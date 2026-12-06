@@ -68,7 +68,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Surface current-secret health in the settings response/card instead of only hiding the expiry | self | UX | fg-104 | in review (fg-104 #431) |
+| D1 | Surface current-secret health in the settings response/card instead of only hiding the expiry | self | UX | fg-104 | done (fg-104 #431, `f357f7c4`) |
 
 ## Decisions needed from the user
 
