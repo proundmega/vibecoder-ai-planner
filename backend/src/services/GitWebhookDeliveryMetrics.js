@@ -99,7 +99,6 @@ async function labeledValue(gauge, labelName, labelValue) {
 /** fg-110 (fg-76 D2): current gauge values for the admin health endpoint. */
 async function snapshot() {
   const lastSuccessSeconds = await unlabeledValue(lastSuccess);
-  const oldestSeconds = await unlabeledValue(oldest);
   const failures = await unlabeledValue(consecutiveFailures);
   const activeAlerts = [];
   for (const reason of ALERT_REASONS) {
@@ -107,20 +106,12 @@ async function snapshot() {
       activeAlerts.push(reason);
     }
   }
-  const rowsByOutcome = {};
-  for (const outcome of OUTCOMES) {
-    rowsByOutcome[outcome] = await labeledValue(rows, 'outcome', outcome);
-  }
   return {
     lastSuccessAt: lastSuccessSeconds > 0
       ? new Date(lastSuccessSeconds * 1000)
       : null,
     consecutiveFailures: failures,
     activeAlerts,
-    rows: rowsByOutcome,
-    oldestReceivedAt: oldestSeconds > 0
-      ? new Date(oldestSeconds * 1000)
-      : null,
   };
 }
 

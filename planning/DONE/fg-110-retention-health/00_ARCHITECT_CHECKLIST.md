@@ -1,7 +1,7 @@
 ---
 id: "fg-110"
 title: "Expose Webhook Retention Health to Platform Admins"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -74,9 +74,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `78849028` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 202/2881; targeted 47; lint 0 errors) | ☑ |
+| Plan merged | #445 (plan and implementation together), merged `4b2dc24f` | ☑ |
+| Implementation completed | `78849028` (feature commit; final head `bdb90918`) | ☑ |
+| Verification results | `03` → Results (merged master 202/2881; closeout head 202/2882; targeted 48/48; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -85,17 +85,20 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Prometheus alert rules and paging for the existing gauges | fg-76 D1 | Observability | bp-76 | open |
 | D2 | Frontend dashboard tile for this endpoint | fg-76 D2 | UX | follow-up | open |
 | D3 | Per-project breakdown (retention is currently global) | self | Observability | follow-up | open |
+| D4 | Cache the inventory aggregate per short TTL if admin polling grows | post-merge review | Operations | follow-up | open |
 
 ## Decisions needed from the user
 
-*None; a read-only super-admin JSON endpoint is the smallest useful surface.*
+*The admin route stays out of the OpenAPI spec, matching the existing
+`/admin/ip-whitelist` routes; the README endpoint table documents it. A short
+inventory cache is deferred (D4) until admin polling justifies it.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
