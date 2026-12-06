@@ -60,7 +60,7 @@ cd backend && npm run lint
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the bounded labels, the three call sites and the best-effort metrics failures. | — | — |
-| 1 | independent reviewer | Queued preflight/retry/reconcile outcomes were missing; label allowlists and unknown normalization were unimplemented; rollback/verification outcome assertions and duration/winner coverage were incomplete; the review record and evidence were stale. | Instrumented `MergeQueueService` (retry/failed/reconciled-merged), added closed outcome/provider allowlists with an unknown test, asserted every rollback outcome plus an already-completed case, added timeout/loser verification assertions and duration/connect-failure coverage, and aligned the record, matrix and overage row. | passed at `ab30dad8`; CI pending |
+| 1 | independent reviewer | Queued preflight/retry/reconcile outcomes were missing; label allowlists and unknown normalization were unimplemented; rollback/verification outcome assertions and duration/winner coverage were incomplete; the review record and evidence were stale. | Instrumented `MergeQueueService` (retry/failed/reconciled-merged), added closed outcome/provider allowlists with an unknown test, asserted every rollback outcome plus an already-completed case, added timeout/loser verification assertions and duration/connect-failure coverage, and aligned the record, matrix and overage row. | passed at `ab30dad8`; final head `32fad867`; Jenkins PR-428 #2 SUCCESS |
 
 ## Results
 
