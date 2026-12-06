@@ -1,7 +1,7 @@
 ---
 id: "fg-103"
 title: "Emit the Retention Cadence as Structured Log Fields"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -59,8 +59,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `3363d8a3` (this PR) | ☑ |
+| Plan merged | #429 (plan and implementation together), merged `7b9a8141` | ☑ |
+| Implementation completed | `3363d8a3` (feature commit; final head `7dad45d5`) | ☑ |
 | Verification results | `03` → Results (backend 200/2850; retention 35; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -71,14 +71,14 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Decisions needed from the user
 
-*None; keeping the message and adding metadata is backwards compatible.*
+*None; keeping the message and adding metadata is backwards compatible. The structured fields satisfy `fg-99` D1's intent even though its wording says "instead of a message"; the text is retained so existing log readers keep working.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
