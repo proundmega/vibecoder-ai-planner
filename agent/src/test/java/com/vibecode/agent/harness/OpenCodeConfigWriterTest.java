@@ -52,11 +52,49 @@ class OpenCodeConfigWriterTest {
         assertEquals("deny", root.path("permission").path("edit").asText());
         assertEquals("deny", root.path("permission").path("write").asText());
         assertEquals("allow", root.path("permission").path("sandbox_write").asText());
+        JsonNode go = root.path("provider").path("opencode-go");
         assertTrue(root.path("provider").has("opencode-go"));
+        assertEquals("@ai-sdk/openai", go.path("npm").asText());
+        assertEquals("https://opencode.ai/inference/go/openai/v1",
+            go.path("options").path("baseURL").asText());
+        assertEquals("{file:./provider.key}", go.path("options").path("apiKey").asText());
 
         String configText = Files.readString(configFile);
         assertFalse(configText.contains("oc_sk_secret"));
         assertEquals("oc_sk_secret", Files.readString(tempDir.resolve("provider.key")).trim());
+    }
+
+    @Test
+    void opencodeProvidersUseTheResponsesApiAndKeepACustomBaseUrl() throws Exception {
+        ProviderSettings custom = new ProviderSettings(
+            "opencode-go", "oc_sk_secret", "https://proxy.example/v1", "model-x", 4096);
+        Path customFile = OpenCodeConfigWriter.write(
+            tempDir.resolve("custom"), custom, config(null), tempDir);
+        JsonNode customProvider = mapper.readTree(customFile.toFile())
+            .path("provider").path("opencode-go");
+        assertEquals("@ai-sdk/openai", customProvider.path("npm").asText());
+        assertEquals("https://proxy.example/v1",
+            customProvider.path("options").path("baseURL").asText());
+
+        ProviderSettings console = new ProviderSettings(
+            "opencode", "oc_sk_secret", null, "model-y", 4096);
+        Path consoleFile = OpenCodeConfigWriter.write(
+            tempDir.resolve("console"), console, config(null), tempDir);
+        JsonNode consoleProvider = mapper.readTree(consoleFile.toFile())
+            .path("provider").path("opencode");
+        assertEquals("@ai-sdk/openai", consoleProvider.path("npm").asText());
+        assertEquals("https://opencode.ai/inference/openai/v1",
+            consoleProvider.path("options").path("baseURL").asText());
+
+        ProviderSettings vibecode = new ProviderSettings(
+            "vibecode", "oc_sk_secret", "https://llm.example/v1", "model-z", 4096);
+        Path vibecodeFile = OpenCodeConfigWriter.write(
+            tempDir.resolve("vibecode"), vibecode, config(null), tempDir);
+        JsonNode vibecodeProvider = mapper.readTree(vibecodeFile.toFile())
+            .path("provider").path("vibecode");
+        assertEquals("@ai-sdk/openai-compatible", vibecodeProvider.path("npm").asText());
+        assertEquals("https://llm.example/v1",
+            vibecodeProvider.path("options").path("baseURL").asText());
     }
 
     @Test

@@ -51,3 +51,8 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-05 | `d4112af7` | Backend 200 suites / 2844 tests; env validation 35/35; lint 0 errors | Bounds the four remaining unconditional ranges and allows `0` or `10–3600` for the merge-queue interval; boundaries, zero padding and the zero branch pass, and the prior keys are unchanged. |
 | 2026-12-06 | `5ff71647` | Merged master 200 suites / 2849 tests (PR head `a1c4da2b`: 200/2844); env validation 35/35; lint 0 errors | Merged as #422; closes fg-91 D1. |
+
+`fg-101` D2 was closed on 2026-12-06 as already enforced by the agent:
+`FIX_MAX_DURATION_MINUTES` clamps to 1–60 and `FIX_LEASE_SECONDS` rejects
+outside 60–derived at startup (`AgentConfigTest`, run with
+`mvn -Dtest=AgentConfigTest test`). No backend or agent code changed.
