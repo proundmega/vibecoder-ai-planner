@@ -17,7 +17,7 @@
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/services/GitWebhookDeliveryMetrics.js` | MODIFY | `snapshot()` for the timestamp, streak, alert and inventory gauges. |
+| `backend/src/services/GitWebhookDeliveryMetrics.js` | MODIFY | `snapshot()` for the last success, failure streak and active alert reasons; fresh inventory stays in the health query. |
 | `backend/src/services/GitWebhookDeliveryRetentionService.js` | MODIFY | `health()` reusing `INVENTORY_SQL` and the config resolvers. |
 | `backend/src/api/v1/index.js` | MODIFY | `GET /admin/retention/health` behind `USER_VIEW_ALL`. |
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Snapshot and health status/field tests. |
