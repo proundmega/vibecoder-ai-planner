@@ -417,6 +417,9 @@ describe('Project Schemas', () => {
       expect(updateProjectSchema.validate({
         name: 'Project', postMergeDeployEnvironment: 'x'.repeat(101),
       }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeDeployEnvironment: 'preview\u0007',
+      }).error).toBeDefined();
     });
 
     it('rejects an unknown merge method, duplicate checks and non-boolean flags', () => {

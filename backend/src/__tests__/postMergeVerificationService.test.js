@@ -534,7 +534,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       checks: [{ name: 'build', state: 'success' }],
     });
     service.git.getDeploymentStatus
-      .mockResolvedValueOnce({ state: 'pending' })
+      .mockResolvedValueOnce({ state: 'missing' })
       .mockResolvedValueOnce({ state: 'success', url: 'https://preview' });
 
     const pending = await service.start({
@@ -544,7 +544,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       mergeCommitSha: MERGE_SHA,
     });
     expect(pending.status).toBe('pending');
-    expect(pending.checks.deployment).toMatchObject({ state: 'pending' });
+    expect(pending.checks.deployment).toMatchObject({ state: 'missing' });
 
     const passed = await service.runOne('v1', { force: true });
     expect(passed.status).toBe('passed');
@@ -587,7 +587,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       state: 'success',
       checks: [{ name: 'build', state: 'success' }],
     });
-    service.git.getDeploymentStatus.mockResolvedValue({ state: 'pending' });
+    service.git.getDeploymentStatus.mockResolvedValue({ state: 'missing' });
 
     const result = await service.start({
       projectId: PROJECT_ID,
@@ -599,6 +599,8 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.status).toBe('timeout');
     expect(result.errorCode).toBe('VERIFY_DEPLOY_TIMEOUT');
     expect(result.incident).toMatchObject({ severity: 'medium' });
+    expect(result.incident.reason).toContain('deployment_missing');
+    expect(result.incident.reason).not.toContain('checks_green');
   });
 
   it('fails closed when the provider has no deployments API', async () => {
@@ -723,6 +725,30 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(retry.errorCode).toBe('MERGE_FAILED');
     expect(retry.retryable).toBe(true);
     expect(state.incident).toBeNull();
+  });
+
+  it('redacts credential-shaped provider errors', async () => {
+    const { db, state } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockRejectedValue(
+      new Error('deploy failed with ghp_abcdefghijklmnopqrstuvwxyz0123456789'));
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('pending');
+    expect(result.error).not.toContain('ghp_');
+    expect(state.verification.error).not.toContain('ghp_');
   });
 
   it('returns a terminal verification without a second incident on replay', async () => {

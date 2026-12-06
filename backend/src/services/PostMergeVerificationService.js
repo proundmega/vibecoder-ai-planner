@@ -5,6 +5,7 @@ const HarnessMetrics = require('./HarnessMetrics');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
+const { redactText } = require('../utils/harnessRedaction');
 const {
   NotFoundError,
   ValidationError,
@@ -39,7 +40,7 @@ const TRANSIENT = new Set(['pending']);
 
 function cleanText(value, max = MAX_ERROR_CHARS) {
   if (value === null || value === undefined) return null;
-  const text = String(value);
+  const text = redactText(String(value));
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
@@ -474,7 +475,10 @@ class PostMergeVerificationService {
           });
         }
         if (deploy.outcome === 'pending') {
-          return this.remainPending(row, gate, { deployPending: true });
+          return this.remainPending(row, gate, {
+            deployPending: true,
+            deployReason: deploy.reason,
+          });
         }
       }
       return this.finalize(row, { status: 'passed', gate, actorId });
@@ -518,9 +522,10 @@ class PostMergeVerificationService {
     }
   }
 
-  async remainPending(row, gate, { deployPending = false } = {}) {
+  async remainPending(row, gate, { deployPending = false, deployReason = null } = {}) {
     const deadline = Date.parse(row.deadline_at);
     if (Number.isFinite(deadline) && this.now() >= deadline) {
+      const reason = deployReason || gate.reason;
       return this.finalize(row, {
         status: 'timeout',
         gate,
@@ -529,7 +534,7 @@ class PostMergeVerificationService {
           : (gate.reason === 'no_checks_reported'
             ? 'VERIFY_NO_CHECKS'
             : 'VERIFY_TIMEOUT'),
-        error: `Post-merge verification timed out: ${gate.reason}`,
+        error: `Post-merge verification timed out: ${reason}`,
       });
     }
     const updated = await this.db.pool.query(

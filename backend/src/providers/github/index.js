@@ -9,6 +9,7 @@ const {
   ValidationError,
 } = require('../../errors/HttpError');
 const { isRetryableStatus } = require('../retryable');
+const { safeReviewUrl } = require('../git/GitProvider');
 
 const CONFLICT_MESSAGE = /merge conflict|cannot be merged/i;
 const MOVED_HEAD_MESSAGE = /head branch (?:was |has been )?modified|expected_head_sha/i;
@@ -421,7 +422,11 @@ class GitHubProvider {
         'deployments',
         { owner: parsed.owner, repo: parsed.repo, ref: sha, environment: env },
       );
-      const deployment = newestByTimestamp(deployments);
+      const matching = deployments.filter((deployment) => (
+        String(deployment && deployment.environment ? deployment.environment : '')
+          .toLowerCase() === env.toLowerCase()
+      ));
+      const deployment = newestByTimestamp(matching);
       if (!deployment) {
         return {
           commitSha: sha, environment: env, state: 'missing',
@@ -440,9 +445,9 @@ class GitHubProvider {
         state: normalizeDeploymentState(status && status.state),
         deploymentId: deployment.id || null,
         statusId: status && status.id ? status.id : null,
-        url: (status && status.environment_url)
+        url: safeReviewUrl((status && status.environment_url)
           || deployment.environment_url
-          || null,
+          || null),
         updatedAt: (status && (status.updated_at || status.created_at))
           || deployment.updated_at
           || deployment.created_at
