@@ -34,7 +34,7 @@
 | `backend/src/__tests__/githubMergeChecks.test.js` | MODIFY | deployment normalization/validation |
 | `backend/src/__tests__/gitProviders.test.js` | MODIFY | capability |
 | `backend/src/__tests__/projectModel.test.js`, `projectService.test.js`, `validation.test.js` | MODIFY | setting mapping/update/validation |
-| `planning/fg-114-post-merge-deploy-preview/*` | MODIFY | This suite |
+| `planning/fg-114-post-merge-deploy-preview/*` | MODIFY | This suite (moved to `DONE/` on closeout) |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index/status |
 | `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the accepted overage |
 
@@ -65,10 +65,11 @@ cd backend && npm run lint
 | 2026-12-06 | `cc1ffb33` | Jenkins PR-456 #1 SUCCESS (initial head); backend full 2904; targeted 246; lint 0 errors | Initial implementation head before the review fixes. |
 | 2026-12-06 | `57d3e25f` | Backend full 2907; targeted 249; lint 0 errors | Review fix: redact credential-shaped provider text, store only absolute http(s) deployment URLs, filter deployments client-side by environment, report the deployment reason on timeout, reject control characters in the setting, and add the missing pagination/normalization/redaction tests. |
 | 2026-12-06 | `a433797f` | Jenkins PR-456 #2 SUCCESS (final head); backend full 2907; targeted 249; lint 0 errors | Final review-fix head after the redaction, URL, timeout-reason, matrix and evidence updates. |
+| 2026-12-06 | merged `09e711e1` | Jenkins PR-456 #3 SUCCESS (final head `4cd230f6`); backend full 2907; targeted 249; lint 0 errors | Merged as #456; closes the fg-36 D13 deploy-preview half. fg-114 D1 (GitLab/Forgejo), D2 (dashboard) and fg-115 (smoke command) remain deferred. |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Scope split from fg-36 D13; GitHub first, smoke command deferred. | — | — |
-| 1 | independent reviewer | NFR1 redaction was claimed but unimplemented; deployment URLs were stored unsanitized; the deploy timeout reason said `checks_green`; planning evidence was stale and several matrix cases were missing. | Redact provider text with `redactText`, sanitize URLs with `safeReviewUrl`, filter deployments by environment, pass `deployment_missing`/`deployment_pending` into the timeout reason, reject control characters, add pagination/normalization/URL/redaction tests, and update the PR/status/Results evidence. | fixed at `57d3e25f`; final head `a433797f`; backend full 2907, targeted 249; Jenkins PR-456 #2 SUCCESS |
+| 1 | independent reviewer | NFR1 redaction was claimed but unimplemented; deployment URLs were stored unsanitized; the deploy timeout reason said `checks_green`; planning evidence was stale and several matrix cases were missing. | Redact provider text with `redactText`, sanitize URLs with `safeReviewUrl`, filter deployments by environment, pass `deployment_missing`/`deployment_pending` into the timeout reason, reject control characters, add pagination/normalization/URL/redaction tests, and update the PR/status/Results evidence. | fixed at `57d3e25f`; final code head `a433797f`, docs head `4cd230f6`; backend full 2907, targeted 249; Jenkins PR-456 #2 and #3 SUCCESS |
