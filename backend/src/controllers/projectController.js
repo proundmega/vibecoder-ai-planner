@@ -46,7 +46,7 @@ async function updateProject(req, res, next) {
       name, description, baseBranch,
       mergeMethod, mergeRequireChecks, mergeChecksRequired,
       postMergeVerify, postMergeVerifyTimeoutSeconds,
-      postMergeVerifyRequiredChecks,
+      postMergeVerifyRequiredChecks, postMergeDeployEnvironment,
     } = req.body;
     const project = await ProjectService.update(
       req.params.id,
@@ -60,6 +60,7 @@ async function updateProject(req, res, next) {
         postMergeVerify,
         postMergeVerifyTimeoutSeconds,
         postMergeVerifyRequiredChecks,
+        postMergeDeployEnvironment,
       },
       req.user.userId);
     res.json({ success: true, data: project });

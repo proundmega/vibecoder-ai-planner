@@ -165,6 +165,7 @@ describe('ProjectService', () => {
         mergeMethod: 'rebase',
         mergeRequireChecks: true,
         mergeChecksRequired: ['build', 'lint'],
+        postMergeDeployEnvironment: null,
       });
     });
 
@@ -195,7 +196,39 @@ describe('ProjectService', () => {
         postMergeVerify: true,
         postMergeVerifyTimeoutSeconds: 1800,
         postMergeVerifyRequiredChecks: ['smoke'],
+        postMergeDeployEnvironment: null,
       });
+    });
+
+    test('sets and clears the deploy-preview environment (fg-114)', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 900,
+        postMergeVerifyRequiredChecks: [],
+        postMergeDeployEnvironment: 'staging',
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        postMergeDeployEnvironment: '  preview  ',
+      }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(
+        1, 'Name', undefined, null,
+        expect.objectContaining({ postMergeDeployEnvironment: 'preview' }));
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        postMergeDeployEnvironment: '',
+      }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(
+        1, 'Name', undefined, null,
+        expect.objectContaining({ postMergeDeployEnvironment: null }));
     });
 
     test('allows disabling the check gate', async () => {
@@ -217,6 +250,7 @@ describe('ProjectService', () => {
         mergeMethod: 'merge',
         mergeRequireChecks: false,
         mergeChecksRequired: [],
+        postMergeDeployEnvironment: null,
       });
     });
   });

@@ -202,20 +202,37 @@ function classifyRevertError(error) {
   );
 }
 
-function classifyChecksError(error) {
+function classifyChecksError(error, label = 'review checks') {
   // fg-111: an AppError is already classified; preserve its
   // details.retryable instead of re-wrapping it.
   if (error && error.statusCode) return error;
   const status = error && (error.status || error.statusCode);
   const text = updateErrorText(error);
   return new ReviewUpdateError(
-    `GitHub could not read review checks`
+    `GitHub could not read ${label}`
       + `${status ? ` (HTTP ${status})` : ''}: ${text.trim() || 'unknown error'}`,
     {
       retryable: status == null || isRetryableStatus(status, text),
       providerStatus: status || null,
     }
   );
+}
+
+function newestByTimestamp(items) {
+  return (Array.isArray(items) ? items : [])
+    .slice()
+    .sort((left, right) => {
+      const at = Date.parse(left && (left.updated_at || left.created_at)) || 0;
+      const bt = Date.parse(right && (right.updated_at || right.created_at)) || 0;
+      return bt - at;
+    })[0] || null;
+}
+
+function normalizeDeploymentState(state) {
+  const text = String(state || '').trim().toLowerCase();
+  if (text === 'success') return 'success';
+  if (['failure', 'error', 'inactive'].includes(text)) return 'failure';
+  return text === '' ? 'missing' : 'pending';
 }
 
 class GitHubProvider {
@@ -381,6 +398,58 @@ class GitHubProvider {
       return { commitSha: sha, ...await this._checksFor(parsed, sha) };
     } catch (error) {
       throw classifyChecksError(error);
+    }
+  }
+
+  /**
+   * fg-114: read the deployment status for a commit and environment.
+   * GitHub returns deployments newest-first; the newest deployment in the
+   * requested environment wins, and its newest status is normalized. Missing
+   * deployments/statuses stay pending until the verifier deadline.
+   */
+  async getDeploymentStatus(projectRepo, commitSha, environment) {
+    try {
+      const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+      const sha = String(commitSha || '').trim();
+      if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+        throw new ValidationError('A valid commit SHA is required');
+      }
+      const env = String(environment || '').trim();
+      if (!env) throw new ValidationError('A deployment environment is required');
+      const deployments = await this._listAll(
+        params => this.api.octokit.repos.listDeployments(params),
+        'deployments',
+        { owner: parsed.owner, repo: parsed.repo, ref: sha, environment: env },
+      );
+      const deployment = newestByTimestamp(deployments);
+      if (!deployment) {
+        return {
+          commitSha: sha, environment: env, state: 'missing',
+          deploymentId: null, statusId: null, url: null, updatedAt: null,
+        };
+      }
+      const statuses = await this._listAll(
+        params => this.api.octokit.repos.listDeploymentStatuses(params),
+        'statuses',
+        { owner: parsed.owner, repo: parsed.repo, deployment_id: deployment.id },
+      );
+      const status = newestByTimestamp(statuses);
+      return {
+        commitSha: sha,
+        environment: deployment.environment || env,
+        state: normalizeDeploymentState(status && status.state),
+        deploymentId: deployment.id || null,
+        statusId: status && status.id ? status.id : null,
+        url: (status && status.environment_url)
+          || deployment.environment_url
+          || null,
+        updatedAt: (status && (status.updated_at || status.created_at))
+          || deployment.updated_at
+          || deployment.created_at
+          || null,
+      };
+    } catch (error) {
+      throw classifyChecksError(error, 'deployment status');
     }
   }
 

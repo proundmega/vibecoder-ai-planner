@@ -14,6 +14,7 @@ function settings(overrides = {}) {
     post_merge_verify: true,
     post_merge_verify_timeout_seconds: 900,
     post_merge_verify_required_checks: [],
+    post_merge_deploy_environment: null,
     ...overrides,
   };
 }
@@ -250,6 +251,7 @@ function fakeService({
       db,
       git: {
         getCommitChecks: jest.fn(),
+        getDeploymentStatus: jest.fn(),
         ...git,
       },
       audit: {
@@ -487,6 +489,166 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
 
     expect(passed.status).toBe('passed');
     expect(service.audit.recordMerge).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes checks and the configured deploy preview', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockResolvedValue({
+      state: 'success',
+      url: 'https://preview.example.test',
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('passed');
+    expect(service.git.getDeploymentStatus).toHaveBeenCalledWith(
+      PROJECT_ID, MERGE_SHA, 'preview', { provider: 'github' });
+    expect(result.checks).toMatchObject({
+      deployment: {
+        environment: 'preview',
+        state: 'success',
+        url: 'https://preview.example.test',
+      },
+    });
+  });
+
+  it('waits for a pending deployment and passes on the next poll', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus
+      .mockResolvedValueOnce({ state: 'pending' })
+      .mockResolvedValueOnce({ state: 'success', url: 'https://preview' });
+
+    const pending = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+    expect(pending.status).toBe('pending');
+    expect(pending.checks.deployment).toMatchObject({ state: 'pending' });
+
+    const passed = await service.runOne('v1', { force: true });
+    expect(passed.status).toBe('passed');
+    expect(service.git.getDeploymentStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails a failed deployment with VERIFY_DEPLOY_FAILED', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockResolvedValue({ state: 'failure' });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.errorCode).toBe('VERIFY_DEPLOY_FAILED');
+    expect(result.incident).toMatchObject({ id: 'i1', severity: 'high' });
+    expect(result.checks.deployment).toMatchObject({ state: 'failure' });
+  });
+
+  it('times out a pending deployment with VERIFY_DEPLOY_TIMEOUT', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({
+      db,
+      now: () => Date.now() + (2 * 60 * 60 * 1000),
+    });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockResolvedValue({ state: 'pending' });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('timeout');
+    expect(result.errorCode).toBe('VERIFY_DEPLOY_TIMEOUT');
+    expect(result.incident).toMatchObject({ severity: 'medium' });
+  });
+
+  it('fails closed when the provider has no deployments API', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      provider: 'gitlab',
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.errorCode).toBe('VERIFY_DEPLOY_UNSUPPORTED');
+    expect(service.git.getDeploymentStatus).not.toHaveBeenCalled();
+  });
+
+  it('retries a deployment provider error as VERIFY_DEPLOY_ERROR', async () => {
+    const { db, state } = fakeDb({
+      projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockRejectedValue(Object.assign(
+      new Error('socket hang up'),
+      { code: 'PROVIDER_ERROR', details: { retryable: true } }
+    ));
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('pending');
+    expect(result.errorCode).toBe('VERIFY_DEPLOY_ERROR');
+    expect(result.retryable).toBe(true);
+    expect(state.incident).toBeNull();
   });
 
   it('times out a pending check after the project deadline', async () => {

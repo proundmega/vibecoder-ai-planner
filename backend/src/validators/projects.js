@@ -41,6 +41,8 @@ const updateProjectSchema = Joi.object({
     .max(50)
     .unique()
     .optional(),
+  // fg-114: opt-in deploy-preview environment. '' or null clears it.
+  postMergeDeployEnvironment: Joi.string().trim().max(100).allow('', null).optional(),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };

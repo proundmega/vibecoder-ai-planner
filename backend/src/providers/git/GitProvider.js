@@ -26,6 +26,7 @@ function capabilities(id, label, options = {}) {
     checks = false,
     merge = false,
     commitChecks = false,
+    deployments = false,
     revert = false,
     mergeMethods = ['merge'],
   } = options;
@@ -50,6 +51,9 @@ function capabilities(id, label, options = {}) {
     // fg-36d1: the provider can report checks for an arbitrary commit, which
     // post-merge verification uses.
     supportsCommitChecks: commitChecks,
+    // fg-114: the provider can report a deployment status for a commit and
+    // environment, which post-merge verification polls after checks pass.
+    supportsDeployments: deployments,
     // fg-36d2: the provider can open a revert PR/MR for a merged review.
     supportsRevert: revert,
     mergeMethods: Object.freeze([...mergeMethods]),
@@ -64,6 +68,7 @@ const PROVIDERS = Object.freeze({
     checks: true,
     merge: true,
     commitChecks: true,
+    deployments: true,
     revert: true,
     mergeMethods: ['merge', 'squash', 'rebase'],
   }),

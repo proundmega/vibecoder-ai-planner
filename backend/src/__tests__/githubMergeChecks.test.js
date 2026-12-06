@@ -547,3 +547,122 @@ describe('GitHub review merge (fg-36c1)', () => {
     });
   });
 });
+
+describe('GitHub deployment status (fg-114)', () => {
+  function deploymentOctokit({ deployments = [], statuses = [] } = {}) {
+    return {
+      repos: {
+        listDeployments: jest.fn().mockResolvedValue({
+          data: { deployments },
+        }),
+        listDeploymentStatuses: jest.fn().mockResolvedValue({
+          data: { statuses },
+        }),
+      },
+    };
+  }
+
+  it('reads the newest deployment status for the commit and environment', async () => {
+    const octokit = deploymentOctokit({
+      deployments: [
+        {
+          id: 1,
+          environment: 'preview',
+          created_at: '2026-12-01T10:00:00Z',
+        },
+        {
+          id: 2,
+          environment: 'preview',
+          created_at: '2026-12-01T12:00:00Z',
+        },
+      ],
+      statuses: [
+        {
+          id: 20,
+          state: 'success',
+          created_at: '2026-12-01T12:01:00Z',
+          environment_url: 'https://preview.example.test',
+        },
+        {
+          id: 19,
+          state: 'pending',
+          created_at: '2026-12-01T12:00:30Z',
+        },
+      ],
+    });
+    const provider = providerWith(octokit);
+
+    const result = await provider.getDeploymentStatus(REPO, MERGED, 'preview');
+
+    expect(result).toMatchObject({
+      commitSha: MERGED,
+      environment: 'preview',
+      state: 'success',
+      deploymentId: 2,
+      statusId: 20,
+      url: 'https://preview.example.test',
+    });
+    expect(octokit.repos.listDeployments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: 'acme', repo: 'gtd', ref: MERGED, environment: 'preview',
+        per_page: 100, page: 1,
+      }));
+    expect(octokit.repos.listDeploymentStatuses).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: 'acme', repo: 'gtd', deployment_id: 2,
+        per_page: 100, page: 1,
+      }));
+  });
+
+  it('normalizes failed and pending states', async () => {
+    const failed = providerWith(deploymentOctokit({
+      deployments: [{ id: 1, environment: 'preview' }],
+      statuses: [{ id: 2, state: 'failure' }],
+    }));
+    const pending = providerWith(deploymentOctokit({
+      deployments: [{ id: 1, environment: 'preview' }],
+      statuses: [{ id: 2, state: 'in_progress' }],
+    }));
+
+    await expect(failed.getDeploymentStatus(REPO, MERGED, 'preview'))
+      .resolves.toMatchObject({ state: 'failure' });
+    await expect(pending.getDeploymentStatus(REPO, MERGED, 'preview'))
+      .resolves.toMatchObject({ state: 'pending' });
+  });
+
+  it('returns missing when the environment has no deployment', async () => {
+    const octokit = deploymentOctokit();
+    const provider = providerWith(octokit);
+
+    const result = await provider.getDeploymentStatus(REPO, MERGED, 'preview');
+
+    expect(result).toMatchObject({ state: 'missing', deploymentId: null });
+    expect(octokit.repos.listDeploymentStatuses).not.toHaveBeenCalled();
+  });
+
+  it('validates the SHA and environment before calling GitHub', async () => {
+    const octokit = deploymentOctokit();
+    const provider = providerWith(octokit);
+
+    await expect(provider.getDeploymentStatus(REPO, 'not-a-sha', 'preview'))
+      .rejects.toMatchObject({ statusCode: 400 });
+    await expect(provider.getDeploymentStatus(REPO, MERGED, '   '))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(octokit.repos.listDeployments).not.toHaveBeenCalled();
+  });
+
+  it('keeps a deployment read failure retryable', async () => {
+    const octokit = deploymentOctokit();
+    octokit.repos.listDeployments.mockRejectedValue(
+      Object.assign(new Error('server error'), { status: 503 }));
+    const provider = providerWith(octokit);
+
+    const error = await provider.getDeploymentStatus(REPO, MERGED, 'preview')
+      .catch(failure => failure);
+    expect(error).toMatchObject({
+      statusCode: 502,
+      details: { retryable: true },
+    });
+    expect(error.message).toContain('deployment status');
+  });
+});

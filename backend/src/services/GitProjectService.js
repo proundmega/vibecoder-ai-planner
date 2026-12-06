@@ -760,6 +760,35 @@ class GitProjectService {
   }
 
   /**
+   * fg-114: read the deployment status for a merge commit in an environment.
+   * A provider without a deployments API returns null and the verifier fails
+   * closed.
+   */
+  async getDeploymentStatus(projectId, commitSha, environment, {
+    repo = null,
+    provider = null,
+  } = {}) {
+    const connected = await this._requireRepo(projectId, repo, { provider });
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.getDeploymentStatus === 'function'
+          ? providerInstance.getDeploymentStatus(connected, commitSha, environment)
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support deployments');
+    }
+    return {
+      ...result,
+      projectId: Number(projectId),
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
    * fg-36c (FR7): merge the ticket's review request. The provider call is
    * pinned to `expectedHeadSha`; an unsupported provider returns null and the
    * merge gate refuses before any state changes.
