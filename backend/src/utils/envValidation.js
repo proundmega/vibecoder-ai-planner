@@ -15,13 +15,13 @@ const optionalEnvVars = {
   PORT: { type: 'int', default: 3001, min: 1, max: 65535 },
   LOG_LEVEL: { validValues: ['error', 'warn', 'info', 'debug'], default: 'info' },
   AUTH_LOCKOUT_ATTEMPTS: { type: 'int', default: 10, min: 1, max: 1000 },
-  AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000, min: 0, max: 86400000 },
+  AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000, min: 1, max: 86400000 },
   REQUEST_TIMEOUT_MS: { type: 'int', default: 30000, min: 1000, max: 600000 },
-  SLOW_REQUEST_THRESHOLD_MS: { type: 'int', default: 5000, min: 0, max: 600000 },
+  SLOW_REQUEST_THRESHOLD_MS: { type: 'int', default: 5000, min: 1, max: 600000 },
   ALLOWED_ORIGINS: { type: 'string', default: 'http://localhost:3000,http://localhost:3002' },
   DATABASE_POOL_MAX: { type: 'int', default: 20, min: 1, max: 1000 },
-  DATABASE_IDLE_TIMEOUT_MS: { type: 'int', default: 30000, min: 0, max: 3600000 },
-  DATABASE_CONNECTION_TIMEOUT_MS: { type: 'int', default: 5000, min: 0, max: 600000 },
+  DATABASE_IDLE_TIMEOUT_MS: { type: 'int', default: 30000, min: 1, max: 3600000 },
+  DATABASE_CONNECTION_TIMEOUT_MS: { type: 'int', default: 5000, min: 1, max: 600000 },
   DATABASE_MAX_USES: { type: 'int', default: 10000, min: 1, max: 1000000 },
   LOG_AGGREGATION_URL: { type: 'string', default: '' },
   LOG_AGGREGATION_API_KEY: { type: 'string', default: '' },
@@ -64,12 +64,9 @@ function integerBoundsError(config) {
   if (config.minNonZero !== undefined) {
     return `0 or an integer between ${config.minNonZero} and ${config.max}`;
   }
-  if (config.min !== undefined && config.max !== undefined) {
-    return `an integer between ${config.min} and ${config.max}`;
-  }
-  if (config.min !== undefined) return `an integer no less than ${config.min}`;
-  if (config.max !== undefined) return `an integer no greater than ${config.max}`;
-  return null;
+  // fg-106: the invariant test keeps every int key bounded, so the partial
+  // min-only/max-only branches are unreachable.
+  return `an integer between ${config.min} and ${config.max}`;
 }
 
 function validateEnv() {

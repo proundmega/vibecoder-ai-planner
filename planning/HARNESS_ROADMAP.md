@@ -64,9 +64,9 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-81 | `DONE/fg-81-strict-int-env` | Merged (#383) | Strict digit parsing for every integer env var: trailing text, decimals and signs fail startup, digits normalize, whitespace-only uses the default; closes `fg-79` D2 | fg-79 |
 | fg-83 | `DONE/fg-83-large-int-env` | Merged (#389) | Textual leading-zero normalization preserves long integer env values exactly; closes the `fg-81` max-safe-integer follow-up | fg-81 |
 | fg-86 | `DONE/fg-86-int-env-cap` | Merged (#395, `fb2f50e5`) | Rejects integer env values above `Number.MAX_SAFE_INTEGER` at startup; the boundary is accepted; closes the `fg-83` max-policy follow-up | fg-83 |
-| fg-91 | `DONE/fg-91-env-int-bounds` | Merged (#405, `26355709`) | Inclusive per-key integer bounds: documented out-of-range values fail startup instead of clamping; the global safe-integer ceiling stays as the fallback | fg-86 |
+| fg-91 | `DONE/fg-91-env-int-bounds` | Merged (#405, `26355709`) | Inclusive per-key integer bounds: documented out-of-range values fail startup instead of clamping; the global safe-integer ceiling stayed as the fallback until fg-106 (#436) retired it | fg-86 |
 | fg-101 | `DONE/fg-101-env-int-bounds-rest` | Merged (#422, `5ff71647`) | Bounds the remaining backend ranges (token TTL, merge-verify, merge-queue lease/interval), including the `0`-or-range interval | fg-91 |
-| fg-106 | `fg-106-explicit-int-ranges` | In review (#436) | Every int key has an explicit range; the global safe-integer ceiling is retired with an invariant test | fg-101 |
+| fg-106 | `DONE/fg-106-explicit-int-ranges` | Merged (#436, `39166fc5`) | Every int key has an explicit range; the global safe-integer ceiling is retired with an invariant test | fg-101 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 | fg-68 | `DONE/fg-68-merge-queue-reconciliation` | Merged (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
@@ -88,7 +88,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-97 | `DONE/fg-97-webhook-reconcile` | Merged (#413, `9e8dcfea`) | Start a project-scoped merge-queue reconcile after an applied merged webhook; closes `fg-68` D4 | fg-68 |
 | fg-98 | `DONE/fg-98-generated-api-check` | Merged (#414, `515bd75d`) | Regenerate the OpenAPI spec and client in CI/local verification and fail on drift; closes `fg-92` D1 | fg-92 |
 | fg-104 | `DONE/fg-104-secret-usable` | Merged (#431, `f357f7c4`) | Expose `currentSecretUsable` and warn in the card when the stored webhook secret cannot be decrypted; closes `fg-93` D1 / `fg-95` D1 | fg-95 |
-| fg-107 | `fg-107-warning-actions` | In review (#437) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
+| fg-107 | `DONE/fg-107-warning-actions` | Merged (#437, `957b3ab9`) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

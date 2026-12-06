@@ -150,7 +150,7 @@ describe('BP-10: Environment Variable Validation', () => {
       expect(over.valid).toBe(false);
       expect(over.invalid).toContainEqual(expect.objectContaining({
         key: 'AUTH_LOCKOUT_WINDOW_MS',
-        expected: 'an integer between 0 and 86400000',
+        expected: 'an integer between 1 and 86400000',
       }));
 
       process.env.AUTH_LOCKOUT_WINDOW_MS = '123456789012345678901234567890';
@@ -180,12 +180,12 @@ describe('BP-10: Environment Variable Validation', () => {
 
       const cases = [
         ['AUTH_LOCKOUT_ATTEMPTS', '10', '1', '1000'],
-        ['AUTH_LOCKOUT_WINDOW_MS', '900000', '0', '86400000'],
+        ['AUTH_LOCKOUT_WINDOW_MS', '900000', '1', '86400000'],
         ['REQUEST_TIMEOUT_MS', '30000', '1000', '600000'],
-        ['SLOW_REQUEST_THRESHOLD_MS', '5000', '0', '600000'],
+        ['SLOW_REQUEST_THRESHOLD_MS', '5000', '1', '600000'],
         ['DATABASE_POOL_MAX', '20', '1', '1000'],
-        ['DATABASE_IDLE_TIMEOUT_MS', '30000', '0', '3600000'],
-        ['DATABASE_CONNECTION_TIMEOUT_MS', '5000', '0', '600000'],
+        ['DATABASE_IDLE_TIMEOUT_MS', '30000', '1', '3600000'],
+        ['DATABASE_CONNECTION_TIMEOUT_MS', '5000', '1', '600000'],
         ['DATABASE_MAX_USES', '10000', '1', '1000000'],
         ['GIT_WEBHOOK_RECEIVED_STALE_SECONDS', '300', '0', '604800'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_DAYS', '90', '0', '36500'],
@@ -456,13 +456,14 @@ describe('BP-10: Environment Variable Validation', () => {
       process.env.DATABASE_URL = 'postgresql://localhost/test';
       process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-      process.env.AUTH_LOCKOUT_WINDOW_MS = '0000';
+      // GIT_WEBHOOK_RECEIVED_STALE_SECONDS uses min 0, so 0 is representable.
+      process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS = '0000';
       expect(validateEnv().valid).toBe(true);
-      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('0');
+      expect(process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('0');
 
-      process.env.AUTH_LOCKOUT_WINDOW_MS = ' 0008080 ';
+      process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS = ' 0008080 ';
       expect(validateEnv().valid).toBe(true);
-      expect(process.env.AUTH_LOCKOUT_WINDOW_MS).toBe('8080');
+      expect(process.env.GIT_WEBHOOK_RECEIVED_STALE_SECONDS).toBe('8080');
     });
 
     it('should normalize a valid GIT_WEBHOOKS_ENABLED flag and reject a typo', () => {
