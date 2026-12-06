@@ -1,7 +1,7 @@
 ---
 id: "fg-112"
 title: "Migrate the Harness Client to OpenCode V2"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 452
 branch: "feat/fg-112-opencode-v2"
 depends_on: ["fg-113"]
 ---
@@ -44,8 +44,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Feature commit (pending review head) | ☑ |
+| Plan merged | #452 (plan and implementation together; pending merge) | ☐ |
+| Implementation completed | `620f67e7` (feature commit; head follows) | ☑ |
 | Verification results | `03` → Results (V2 client 24/24; full agent 1325; live V2 run `10c23f58`, head `993fc9a`) | ☑ |
 
 ## Deferred register (canonical)
