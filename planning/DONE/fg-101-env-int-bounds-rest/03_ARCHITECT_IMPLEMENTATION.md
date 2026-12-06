@@ -41,6 +41,7 @@ matrix commands.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the boundaries, the zero branch and the agent-only exclusion. | — | — |
+| 1 | independent reviewer | Non-blocking: the `.env.example` global note still listed only the older ranges; the branch carried the already-merged fg-99 closeout commit; the closeout was still needed and should name the count SHA. | Fixed the global note and the README tail, noted that the stacked commit did not affect the net diff, and the closeout records both the PR head and merged-master counts. | approved; merged as #422 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -49,3 +50,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `d4112af7` | Backend 200 suites / 2844 tests; env validation 35/35; lint 0 errors | Bounds the four remaining unconditional ranges and allows `0` or `10–3600` for the merge-queue interval; boundaries, zero padding and the zero branch pass, and the prior keys are unchanged. |
+| 2026-12-06 | `5ff71647` | Merged master 200 suites / 2849 tests (PR head `a1c4da2b`: 200/2844); env validation 35/35; lint 0 errors | Merged as #422; closes fg-91 D1. |

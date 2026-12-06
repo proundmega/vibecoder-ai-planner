@@ -152,7 +152,7 @@ Required for `docker compose --env-file .env.local up`:
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
 | `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
-Validated integer settings reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace, merge-queue attempts/retry-base/lease/interval, merge-update poll, merge-verify poll/batches, GitHub token TTL and PORT ranges are also enforced; other documented ranges still clamp at runtime.
+Validated integer settings reject non-numeric, negative, or greater-than-`9007199254740991` values at startup. The webhook-retention, secret-grace, merge-queue attempts/retry-base/lease/interval, merge-update poll, merge-verify poll/batches, GitHub token TTL and PORT ranges are also enforced; agent-side `FIX_*` settings are validated by the agent.
 
 ### Frontend `.env.local`
 

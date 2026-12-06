@@ -37,6 +37,7 @@ Run `node planning/check-planning.js`, `node planning/check-templates.js`,
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of both request orders and the held-poll case. | — | — |
+| 1 | independent reviewer | Non-blocking: the closeout was still needed (move the suite, set `done`, flip fg-80 D2, update the index, record this round). | Applied in the closeout; Results records the feature and merge SHAs. | approved; merged as #417 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -45,3 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-05 | `2ac1ab10` | Frontend 72 files / 693 tests; typecheck clean; lint 0 errors | The apply waits for a held poll (no reload until it settles) and new polls are skipped during the apply; the poll row survives and the badge clears. Existing badge/failure/filter/retry behavior is unchanged. |
+| 2026-12-06 | `4c0ab672` | Merged; feature `2ac1ab10`, final head `87d9422d` (frontend 72 files / 693 tests; typecheck clean; lint 0) | Merged as #417; closes fg-80 D2. |
