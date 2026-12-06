@@ -52,9 +52,12 @@ cd agent && mvn -q test
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `c043214c` | Agent full 1332 (10 skipped); targeted LockfileRegenerator 8, FixWorker 49, WorkspaceManager 137; 0 failures; Jenkins PR-444 #1 SUCCESS (content head `98527015`) | FR1–FR3/NFR1 pass: a conflicted `package-lock.json` is deleted and regenerated before verification, unsupported lockfiles stay model-owned, path escapes/symlinks are refused, and a failed regeneration aborts before publish. No backend/API/DB/frontend/auth change. |
+| 2026-12-06 | `b246079c` | Jenkins PR-444 #2 SUCCESS (reviewed head); agent full 1332 (10 skipped); targeted 194; 0 failures | Reviewed head before the parent-symlink fix. |
+| 2026-12-06 | `79e14277` | Agent full 1335 (10 skipped); targeted 197; 0 failures | Review fix: resolve the workspace and lockfile parent with `toRealPath()`, reuse `WorkspacePathPolicy.resolveWritable`, refuse a symlinked parent or directory target, keep the original conflict set through staging, treat a backslash as a literal filename character, and assert no post-fix install/verification after a regeneration failure. |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Self-check of the fixed command, path confinement and fail-closed ordering. | — | — |
+| 1 | independent reviewer | A symlinked parent escaped the workspace because only the final component was checked; the “stable after staging” claim, the directory-target branch, final-head evidence and overage acceptance were incomplete. | Resolve the workspace and parent with `toRealPath()` and reuse the write-path policy before deleting; refuse a symlinked parent or directory target; add the outside-parent, inside-alias, directory, staging and backslash regressions; assert no post-fix commands after a regeneration failure; add the reviewed-head row and this round. | fixed at `79e14277`; full agent 1335/10, targeted 197; final head in PR-444 checks |
