@@ -67,7 +67,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Emit the cadence and threshold as structured log fields instead of a message | fg-75 D1 | Observability | follow-up | open |
+| D1 | Emit the cadence and threshold as structured log fields instead of a message | fg-75 D1 | Observability | fg-103 | in review (fg-103 #429) |
 
 ## Decisions needed from the user
 
