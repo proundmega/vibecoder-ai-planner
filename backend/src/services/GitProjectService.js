@@ -12,8 +12,27 @@ const logger = require('../utils/logger');
 const gitProviders = require('../providers/git');
 const BaseBranchResolver = require('./BaseBranchResolver');
 const { webhookSecretGraceSeconds } = require('../utils/webhookSecretGrace');
+const webhookSecretMetrics = require('./GitWebhookSecretMetrics');
 
-const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 24 * 60 * 60;
+const MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 60;
+const MAX_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS = 7 * 24 * 60 * 60;
+const WEBHOOK_SECRET_CLEANUP_INTERVAL_MS = DEFAULT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS * 1000;
+
+/** fg-105 (fg-78 D1): operator-tunable cleanup cadence, daily by default. */
+function webhookSecretCleanupIntervalMs() {
+  const raw = process.env.GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return WEBHOOK_SECRET_CLEANUP_INTERVAL_MS;
+  }
+  const parsed = Number(String(raw).trim());
+  if (!Number.isFinite(parsed)) return WEBHOOK_SECRET_CLEANUP_INTERVAL_MS;
+  const seconds = Math.min(
+    MAX_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS,
+    Math.max(MIN_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS, Math.floor(parsed))
+  );
+  return seconds * 1000;
+}
 
 function decryptable(value) {
   if (!value) return false;
@@ -925,14 +944,16 @@ const instance = new GitProjectService();
  * Returns a stop function for graceful shutdown.
  */
 function startWebhookSecretCleanup({
-  intervalMs = WEBHOOK_SECRET_CLEANUP_INTERVAL_MS,
+  intervalMs = webhookSecretCleanupIntervalMs(),
   service = instance,
   log = logger,
+  metrics = webhookSecretMetrics,
 } = {}) {
   const tick = () => {
     service.cleanupExpiredWebhookSecrets()
       .then((cleared) => {
         if (cleared > 0) {
+          metrics.recordCleared(cleared);
           log.info(`Cleared ${cleared} expired webhook previous secret(s).`);
         }
       })
