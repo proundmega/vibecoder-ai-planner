@@ -15,7 +15,7 @@
 | Diff | `GET /session/:id/diff` | `GET /api/session/:id/diff` |
 | Permission | `/session/:id/permissions/:id` | `/api/session/:id/permission/:requestID/reply` `{decision}` |
 | Question | `/question/:id/reply` | `form` endpoints (D1) |
-| Tools | `~/.config/opencode/tools/*.ts` | `~/.config/opencode/plugin/*` or `plugins` config |
+| Tools | `~/.config/opencode/tools/*.ts` | `~/.config/opencode/plugins/*.ts` (auto-discovered) |
 
 The V2 live session proved `@ai-sdk/openai`, the free model and a tool loop
 work; `session.text.ended` carries the full assistant text.
@@ -31,8 +31,9 @@ work; `session.text.ended` carries the full assistant text.
   `session.idle` for success/idle, `session.error` for failed/interrupted,
   `tool` for `session.tool.*`, and `permission.asked` for permissions. The
   existing `HarnessPromptRunner`/`Transcript`/`QuestionBridge` are unchanged.
-- Install the guarded tools in a V2 plugin directory as well as `tools/`
-  (FR3), or declare the local plugin path in the config if V2 requires it.
+- Install the guarded tools in `~/.config/opencode/plugins/harness-tools.ts`
+  (V2 auto-discovery) as well as the legacy `tools/`; no `plugins` config
+  entry is required (verified live).
 - Set `OPENCODE_VERSION=2.4.5` and `HARNESS_OPENCODE_API=v2` in the agent
   image; keep the legacy default elsewhere.
 

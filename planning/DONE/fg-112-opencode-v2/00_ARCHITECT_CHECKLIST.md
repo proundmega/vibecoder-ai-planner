@@ -1,7 +1,7 @@
 ---
 id: "fg-112"
 title: "Migrate the Harness Client to OpenCode V2"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Agent"
@@ -44,8 +44,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | #452 (plan and implementation together; pending merge) | ☐ |
-| Implementation completed | `64605ed3` (feature) + `de887d2b` (review fixes; head follows) | ☑ |
+| Plan merged | #452 (plan and implementation together), merged `8284c30f` | ☑ |
+| Implementation completed | `462d11ab` (final PR head incl. the master merge; feature `64605ed3`, review fixes `de887d2b`) | ☑ |
 | Verification results | `03` → Results (V2 client 28/28; focused 46/46; full agent 1343; real V2 run `d28f91f6`, head `5cf0d2d`, usage 5291/753/7 tool calls) | ☑ |
 
 ## Deferred register (canonical)
@@ -57,6 +57,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D3 | Live Docker-mode V2 `sandbox_bash` run (the V2 E2E used host mode) | self | Agent | follow-up | open |
 | D4 | Port the V1 `sandbox_bash` 502/503/504 retry and progress metadata to the V2 plugin | fg-112 review | Agent | follow-up | open |
 | D5 | Pin or checksum the V2 installer archive instead of trusting the fetched install script | fg-112 review | Supply chain | follow-up | open |
+| D6 | If V2 emits legacy `message.updated` token events alongside `session.usage.updated`, dedupe the token source keys | fg-112 review | Agent | follow-up | open |
 
 ## Decisions needed from the user
 
@@ -64,11 +65,11 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
