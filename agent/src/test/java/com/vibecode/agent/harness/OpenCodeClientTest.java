@@ -574,6 +574,81 @@ class OpenCodeClientTest {
         client.close();
     }
 
+    @Test
+    void v2CreatesSessionPromptsAndNormalizesEvents() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of(
+                "{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"ses_test\","
+                    + "\"assistantMessageID\":\"msg_1\",\"text\":\"Done.\"}}",
+                "{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"ses_test\"}}"
+            ));
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+            String session = client.createSession("ticket-1");
+            assertEquals("ses_test", session);
+
+            List<HarnessEvent> received = new CopyOnWriteArrayList<>();
+            CountDownLatch latch = new CountDownLatch(2);
+            client.subscribe(session, event -> {
+                received.add(event);
+                latch.countDown();
+            });
+            client.sendPrompt(session, "implement");
+
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+            assertTrue(server.lastPrompt().contains("\"text\":\"implement\""));
+            assertTrue(received.stream()
+                .anyMatch(event -> "message.part.updated".equals(event.type())));
+            assertTrue(received.stream().anyMatch(HarnessEvent::isIdle));
+            client.close();
+        }
+    }
+
+    @Test
+    void v2PromptRunnerReturnsTheNormalizedText() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of(
+                "{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"ses_test\","
+                    + "\"assistantMessageID\":\"msg_1\",\"text\":\"Done.\"}}",
+                "{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"ses_test\"}}"
+            ));
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+            HarnessPromptRunner runner = new HarnessPromptRunner(
+                "v2", "no text", Duration.ofSeconds(10));
+
+            String text = runner.run(client, tempDir, "ticket-1", "implement");
+
+            assertEquals("Done.", text);
+            client.close();
+        }
+    }
+
+    @Test
+    void v2WritesTheHarnessPluginAndLegacyDoesNot() throws Exception {
+        Path v2Home = tempDir.resolve("v2-home");
+        OpenCodeClient.writeWorkspaceTools(v2Home, true);
+        Path plugin = v2Home.resolve(".config/opencode/plugins/harness-tools.ts");
+        assertTrue(Files.exists(plugin));
+        String source = Files.readString(plugin);
+        assertTrue(source.contains("@opencode/plugin"));
+        assertTrue(source.contains("Plugin.define"));
+        for (String name : List.of(
+            "sandbox_read", "sandbox_grep", "sandbox_write",
+            "sandbox_edit", "sandbox_bash")) {
+            assertTrue(source.contains(name), name);
+        }
+
+        Path legacyHome = tempDir.resolve("legacy-home");
+        OpenCodeClient.writeWorkspaceTools(legacyHome);
+        assertFalse(Files.exists(
+            legacyHome.resolve(".config/opencode/plugins/harness-tools.ts")));
+    }
+
     private static boolean nodeAvailable() {
         try {
             Process process = new ProcessBuilder("node", "--version")

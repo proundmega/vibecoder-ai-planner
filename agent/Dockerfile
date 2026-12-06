@@ -14,16 +14,19 @@ RUN mvn package -DskipTests -B
 # not provide. The supervisor and the harness share one container.
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
-ARG OPENCODE_VERSION=1.19.5
+ARG OPENCODE_VERSION=2.4.5
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       openjdk-17-jre-headless git openssh-client ripgrep bash curl jq python3 make \
-      libstdc++6 util-linux ca-certificates procps \
+      libstdc++6 util-linux ca-certificates procps tar \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c /usr/local/bin/docker /usr/local/bin/docker
-RUN npm install -g opencode-ai@${OPENCODE_VERSION} \
-    && chmod -R a+rX /usr/local/lib/node_modules
+# V2 ships as a binary, not the opencode-ai npm package. Pin the version; the
+# installer publishes the archive under @opencode-ai/cli-<target>.
+RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}" \
+    && install -m 0755 /root/.opencode/bin/opencode /usr/local/bin/opencode \
+    && opencode --version
 
 WORKDIR /app
 
@@ -42,6 +45,7 @@ USER agent
 ENV HOME=/home/agent
 ENV REPO_CLONE_DIR=/repos
 ENV HARNESS_BIN=opencode
+ENV HARNESS_OPENCODE_API=v2
 
 # Health check — agent is a CLI app, no HTTP server
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \

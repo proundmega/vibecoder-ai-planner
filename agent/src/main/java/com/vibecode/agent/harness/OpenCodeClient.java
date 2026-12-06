@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
@@ -56,6 +57,7 @@ public final class OpenCodeClient implements HarnessClient {
     private final String externalPassword;
     private final SandboxBashBridge bridge;
     private final boolean reviewMode;
+    private final ApiMode apiMode;
     private volatile WorkspaceFileBridge workspaceBridge;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ConcurrentLinkedDeque<String> logTail = new ConcurrentLinkedDeque<>();
@@ -95,18 +97,28 @@ public final class OpenCodeClient implements HarnessClient {
         SandboxBashBridge bridge,
         boolean reviewMode
     ) {
-        this(config, provider, tempDir, false, null, null, bridge, reviewMode);
+        this(config, provider, tempDir, false, null, null, bridge, reviewMode, ApiMode.fromEnv());
     }
 
     /**
      * Test seam: talks to an already-running server without spawning a process.
      */
     OpenCodeClient(String baseUrl, String password, Path tempDir) {
-        this(null, null, tempDir, true, baseUrl, password, null, false);
+        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.fromEnv());
     }
 
     OpenCodeClient(String baseUrl, String password, Path tempDir, HarnessConfig config) {
-        this(config, null, tempDir, true, baseUrl, password, null, false);
+        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.fromEnv());
+    }
+
+    OpenCodeClient(
+        String baseUrl,
+        String password,
+        Path tempDir,
+        HarnessConfig config,
+        ApiMode apiMode
+    ) {
+        this(config, null, tempDir, true, baseUrl, password, null, false, apiMode);
     }
 
     private OpenCodeClient(
@@ -117,7 +129,8 @@ public final class OpenCodeClient implements HarnessClient {
         String externalBaseUrl,
         String externalPassword,
         SandboxBashBridge bridge,
-        boolean reviewMode
+        boolean reviewMode,
+        ApiMode apiMode
     ) {
         this.config = config;
         this.provider = provider;
@@ -127,6 +140,25 @@ public final class OpenCodeClient implements HarnessClient {
         this.externalPassword = externalPassword == null ? "" : externalPassword;
         this.bridge = bridge;
         this.reviewMode = reviewMode;
+        this.apiMode = apiMode == null ? ApiMode.LEGACY : apiMode;
+    }
+
+    /** OpenCode's server API generation. */
+    enum ApiMode {
+        LEGACY,
+        V2;
+
+        static ApiMode fromEnv() {
+            return fromEnvironment(System.getenv("HARNESS_OPENCODE_API"));
+        }
+
+        static ApiMode fromEnvironment(String value) {
+            return value != null && value.trim().equalsIgnoreCase("v2") ? V2 : LEGACY;
+        }
+    }
+
+    private String apiPath(String path) {
+        return apiMode == ApiMode.V2 ? "/api" + path : path;
     }
 
     @Override
@@ -164,7 +196,7 @@ public final class OpenCodeClient implements HarnessClient {
         createdBridge.start();
         this.workspaceBridge = createdBridge;
         try {
-            writeWorkspaceTools(home);
+            writeWorkspaceTools(home, apiMode == ApiMode.V2);
             if (bridge != null) {
                 writeSandboxTool(home);
             }
@@ -227,10 +259,14 @@ public final class OpenCodeClient implements HarnessClient {
 
     @Override
     public String createSession(String title) throws IOException {
-        JsonNode root = postJson("/session", Map.of("title", title == null ? "ticket" : title));
+        JsonNode root = postJson(
+            apiPath("/session"), Map.of("title", title == null ? "ticket" : title));
         String id = root.path("id").asText("");
         if (id.isBlank()) {
             id = root.path("session").path("id").asText("");
+        }
+        if (id.isBlank() && apiMode == ApiMode.V2) {
+            id = root.path("data").path("id").asText("");
         }
         if (id.isBlank()) {
             throw new IOException("OpenCode did not return a session id");
@@ -241,12 +277,19 @@ public final class OpenCodeClient implements HarnessClient {
 
     @Override
     public void sendPrompt(String sessionId, String prompt) throws IOException {
+        if (apiMode == ApiMode.V2) {
+            // V2 takes the text directly and runs the session loop from the
+            // prompt endpoint; the call still blocks for the whole run.
+            postJson(apiPath("/session/" + sessionId + "/prompt"),
+                Map.of("text", prompt), true);
+            return;
+        }
         Map<String, Object> body = Map.of(
             "parts", List.of(Map.of("type", "text", "text", prompt))
         );
         // This single POST blocks for the whole agent run. Use the long-lived
         // client only here; all control-plane calls have a short timeout.
-        postJson("/session/" + sessionId + "/message", body, true);
+        postJson(apiPath("/session/" + sessionId + "/message"), body, true);
     }
 
     /**
@@ -264,6 +307,16 @@ public final class OpenCodeClient implements HarnessClient {
         if (requestId == null || requestId.isBlank()) {
             throw new IOException("OpenCode question id is missing; cannot resume");
         }
+        if (apiMode == ApiMode.V2) {
+            if (!"permission".equals(kind)) {
+                throw new IOException(
+                    "OpenCode V2 form replies are not supported yet; cannot resume");
+            }
+            postJson(apiPath("/session/" + sessionId + "/permission/"
+                    + requestId + "/reply"),
+                Map.of("decision", permissionResponse(answer)));
+            return;
+        }
         if ("permission".equals(kind)) {
             postJson("/session/" + sessionId + "/permissions/" + requestId,
                 Map.of("response", permissionResponse(answer)));
@@ -275,13 +328,17 @@ public final class OpenCodeClient implements HarnessClient {
 
     @Override
     public String findQuestionRequestId(String sessionId) throws IOException {
-        JsonNode root = getJson("/question");
-        if (!root.isArray()) {
+        JsonNode root = getJson(apiPath(apiMode == ApiMode.V2 ? "/permission/request" : "/question"));
+        JsonNode array = root.isArray() ? root : root.path("data");
+        if (!array.isArray()) {
             return null;
         }
-        for (JsonNode request : root) {
+        for (JsonNode request : array) {
             if (sessionId != null && sessionId.equals(request.path("sessionID").asText())) {
                 String id = request.path("id").asText("");
+                if (id.isBlank()) {
+                    id = request.path("requestID").asText("");
+                }
                 if (!id.isBlank()) {
                     return id;
                 }
@@ -294,6 +351,16 @@ public final class OpenCodeClient implements HarnessClient {
     public void rejectQuestion(String sessionId, String requestId, String kind)
         throws IOException {
         if (requestId == null || requestId.isBlank()) {
+            return;
+        }
+        if (apiMode == ApiMode.V2) {
+            if (!"permission".equals(kind)) {
+                throw new IOException(
+                    "OpenCode V2 form replies are not supported yet; cannot reject");
+            }
+            postJson(apiPath("/session/" + sessionId + "/permission/"
+                    + requestId + "/reply"),
+                Map.of("decision", "reject"));
             return;
         }
         if ("permission".equals(kind)) {
@@ -334,7 +401,7 @@ public final class OpenCodeClient implements HarnessClient {
         }
         subscriptions.add(new Subscription(sessionId, listener));
         if (eventSource == null) {
-            Request request = requestBuilder("/event").get().build();
+            Request request = requestBuilder(apiPath("/event")).get().build();
             eventSource = EventSources.createFactory(http())
                 .newEventSource(request, new EventSourceListener() {
                     @Override
@@ -353,7 +420,7 @@ public final class OpenCodeClient implements HarnessClient {
     @Override
     public DiffSummary getDiff(String sessionId) throws IOException {
         try {
-            JsonNode root = getJson("/session/" + sessionId + "/diff");
+            JsonNode root = getJson(apiPath("/session/" + sessionId + "/diff"));
             return parseDiff(root);
         } catch (IOException e) {
             log.debug("OpenCode diff endpoint unavailable, supervisor will use git: {}", redact(e.getMessage()));
@@ -393,7 +460,7 @@ public final class OpenCodeClient implements HarnessClient {
             return;
         }
         try (Response ignored = controlCall(
-            requestBuilder("/session/" + sessionId).delete().build()
+            requestBuilder(apiPath("/session/" + sessionId)).delete().build()
         ).execute()) {
             // Best effort.
         } catch (IOException e) {
@@ -500,7 +567,49 @@ public final class OpenCodeClient implements HarnessClient {
                 eventType = payloadType;
             }
         }
+        if (apiMode == ApiMode.V2 && payload != null) {
+            return normalizeV2Event(eventType, payload);
+        }
         return new HarnessEvent(eventType, payload, System.currentTimeMillis());
+    }
+
+    /**
+     * V2 names the events `session.text.*`/`session.tool.*`/`session.execution.*`.
+     * Normalize the subset the runner needs onto the legacy event shapes so the
+     * transcript, terminal handling and question bridge stay unchanged.
+     */
+    private HarnessEvent normalizeV2Event(String type, JsonNode payload) {
+        long now = System.currentTimeMillis();
+        switch (type == null ? "" : type) {
+            case "session.text.ended": {
+                JsonNode data = payload.path("data");
+                com.fasterxml.jackson.databind.node.ObjectNode properties =
+                    objectMapper.createObjectNode();
+                com.fasterxml.jackson.databind.node.ObjectNode part =
+                    properties.putObject("part");
+                part.put("type", "text");
+                part.put("text", data.path("text").asText(""));
+                String messageId = data.path("assistantMessageID").asText("");
+                if (!messageId.isBlank()) {
+                    part.put("messageID", messageId);
+                }
+                com.fasterxml.jackson.databind.node.ObjectNode root =
+                    objectMapper.createObjectNode();
+                root.set("properties", properties);
+                return new HarnessEvent("message.part.updated", root, now);
+            }
+            case "session.execution.succeeded":
+            case "session.idle":
+                return new HarnessEvent("session.idle", payload, now);
+            case "session.execution.failed":
+            case "session.execution.interrupted":
+                return new HarnessEvent("session.error", payload, now);
+            default:
+                if (type != null && type.startsWith("session.tool.")) {
+                    return new HarnessEvent("tool", payload, now);
+                }
+                return new HarnessEvent(type, payload, now);
+        }
     }
 
     static String sessionIdOf(JsonNode payload) {
@@ -844,6 +953,14 @@ public final class OpenCodeClient implements HarnessClient {
      * resolves paths with {@code toRealPath()} and rejects escapes.
      */
     static Path writeWorkspaceTools(Path home) throws IOException {
+        return writeWorkspaceTools(home, false);
+    }
+
+    /**
+     * V2 loads plugins from {@code ~/.config/opencode/plugins}/, not the V1
+     * {@code tools/} directory. The plugin registers the same guarded tools.
+     */
+    static Path writeWorkspaceTools(Path home, boolean v2) throws IOException {
         Path tools = Files.createDirectories(home.resolve(".config/opencode/tools"));
         Files.writeString(tools.resolve("sandbox_read.ts"),
             workspaceReadToolSource(), StandardCharsets.UTF_8);
@@ -853,7 +970,25 @@ public final class OpenCodeClient implements HarnessClient {
             workspaceWriteToolSource(), StandardCharsets.UTF_8);
         Files.writeString(tools.resolve("sandbox_edit.ts"),
             workspaceEditToolSource(), StandardCharsets.UTF_8);
+        if (v2) {
+            Path plugins = Files.createDirectories(
+                home.resolve(".config/opencode/plugins"));
+            Files.writeString(plugins.resolve("harness-tools.ts"),
+                v2HarnessPluginSource(), StandardCharsets.UTF_8);
+        }
         return tools;
+    }
+
+    static String v2HarnessPluginSource() {
+        try (InputStream input = OpenCodeClient.class.getResourceAsStream(
+                "/harness/v2-harness-tools.ts")) {
+            if (input == null) {
+                throw new IllegalStateException("V2 harness plugin resource is missing");
+            }
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read the V2 harness plugin", e);
+        }
     }
 
     /**

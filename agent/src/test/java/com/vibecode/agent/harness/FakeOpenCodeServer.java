@@ -34,6 +34,7 @@ final class FakeOpenCodeServer implements AutoCloseable {
     private final AtomicReference<String> lastAuthorization = new AtomicReference<>();
     private final AtomicReference<List<String>> events = new AtomicReference<>(List.of());
     private volatile boolean closed;
+    private volatile boolean v2;
 
     FakeOpenCodeServer() throws IOException {
         this("test-password");
@@ -69,6 +70,11 @@ final class FakeOpenCodeServer implements AutoCloseable {
 
     void setEvents(List<String> value) {
         events.set(value == null ? List.of() : List.copyOf(value));
+    }
+
+    /** Serve the OpenCode V2 `/api/*` routes and `data:`-only event stream. */
+    void setV2(boolean value) {
+        v2 = value;
     }
 
     void setQuestionReplyResponse(String value) {
@@ -118,6 +124,58 @@ final class FakeOpenCodeServer implements AutoCloseable {
                 } else {
                     respond(exchange, 503, "{\"healthy\":false}");
                 }
+                return;
+            }
+
+            if (v2 && "/api/session".equals(path) && "POST".equals(method)) {
+                createSessionCalls.incrementAndGet();
+                respond(exchange, 200, "{\"data\":{\"id\":\"ses_test\"}}");
+                return;
+            }
+
+            if (v2 && path.startsWith("/api/session/") && path.endsWith("/prompt")
+                && "POST".equals(method)) {
+                lastPrompt.set(readBody(exchange));
+                respond(exchange, 200, "{\"data\":{\"id\":\"msg_1\"}}");
+                return;
+            }
+
+            if (v2 && path.startsWith("/api/session/") && path.contains("/permission/")
+                && path.endsWith("/reply") && "POST".equals(method)) {
+                lastPermissionBody.set(readBody(exchange));
+                respondNoContent(exchange);
+                return;
+            }
+
+            if (v2 && path.startsWith("/api/session/") && path.contains("/form/")
+                && path.endsWith("/reply") && "POST".equals(method)) {
+                lastQuestionReplyBody.set(readBody(exchange));
+                respondNoContent(exchange);
+                return;
+            }
+
+            if (v2 && "/api/permission/request".equals(path) && "GET".equals(method)) {
+                respond(exchange, 200,
+                    "[{\"id\":\"per_1\",\"sessionID\":\"ses_test\"}]");
+                return;
+            }
+
+            if (v2 && path.startsWith("/api/session/") && path.endsWith("/diff")
+                && "GET".equals(method)) {
+                respond(exchange, 200,
+                    "{\"files\":[{\"path\":\"src/App.java\",\"additions\":2,"
+                        + "\"deletions\":1,\"status\":\"modified\"}]}");
+                return;
+            }
+
+            if (v2 && path.startsWith("/api/session/") && "DELETE".equals(method)) {
+                deletedSessions.incrementAndGet();
+                respondNoContent(exchange);
+                return;
+            }
+
+            if (v2 && "/api/event".equals(path) && "GET".equals(method)) {
+                streamEvents(exchange);
                 return;
             }
 
@@ -227,6 +285,11 @@ final class FakeOpenCodeServer implements AutoCloseable {
         try (OutputStream output = exchange.getResponseBody()) {
             output.write(bytes);
         }
+    }
+
+    private static void respondNoContent(HttpExchange exchange) throws IOException {
+        exchange.sendResponseHeaders(204, -1);
+        exchange.close();
     }
 
     @Override
