@@ -55,7 +55,7 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `73ab16e7` | Backend full 2924; targeted 135; agent full 1349 (10 skipped); targeted 6; lint 0 errors | FR1–FR3/NFR1 implemented: the setting is validated, the verifier queues one job after checks/deploy, the agent runs the command at the merge commit in the sandbox, and passed/failed/timed-out results map to verification outcomes. No auth/frontend/existing-data change. |
-| 2026-12-06 | `c0b705b3` | Backend full 2943; targeted 161; agent full 1355 (10 skipped); targeted 12; lint 0 errors | Review round 1: the backend/agent payload is camelCase with a contract test; host mode is refused before claim; clone+command share one deadline; claims require a pending verification and queued jobs expire on verifier timeout; finish is scoped to the route project and keeps a null exit code; merged current master. Route/controller/contract/deadline/host tests added. |
+| 2026-12-06 | `c0b705b3`, `60333290` | Backend full 2943; targeted 161; agent full 1355 (10 skipped); targeted 12; lint 0 errors | Review round 1: the backend/agent payload is camelCase with a contract test; host mode is refused before claim; clone+command share one deadline; claims require a pending verification and queued jobs expire on verifier timeout; finish is scoped to the route project and keeps a null exit code; merged current master. Route/controller/contract/deadline/host tests added; a missing sandbox runner is refused. |
 
 ## Review record
 
