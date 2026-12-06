@@ -93,8 +93,8 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-107 | `DONE/fg-107-warning-actions` | Merged (#437, `957b3ab9`) | Make `currentSecretUsable` nullable and add a rotate action to the usability warnings; closes `fg-104` D1/D2 | fg-104 |
 | fg-108 | `DONE/fg-108-webhook-self-heal-hardening` | Merged (#439, `62a6334c`) | Scope the self-heal clear to the ciphertext read and tolerate a failed write so the one-time secret is still returned | fg-107 |
 | fg-109 | `DONE/fg-109-lockfile-regeneration` | Merged (#444, `351aa510`) | Deterministic supervisor-side `package-lock.json` regeneration after the model; fail closed before verification; closes `fg-36` D8 for npm | fg-36 |
-| fg-113 | `fg-113-opencode-go-responses` | In review (#448) | Use the OpenCode Responses API for OpenCode Go so tool-result calls are accepted; live local-repo harness E2E | — |
-| fg-112 | `fg-112-opencode-v2` | In review (#452) | Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E | fg-113 |
+| fg-113 | `DONE/fg-113-opencode-go-responses` | Merged (#448, `be0d4030`) | Use the OpenCode Responses API for OpenCode Go so tool-result calls are accepted; live local-repo harness E2E | — |
+| fg-112 | `DONE/fg-112-opencode-v2` | Merged (#452, `8284c30f`) | Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E | fg-113 |
 | fg-114 | `fg-114-post-merge-deploy-preview` | Planned | Opt-in deploy-preview polling after green merge checks; distinct failure/timeout/unsupported outcomes | fg-36 |
 | fg-115 | `fg-115-post-merge-smoke-command` | Planned | Project smoke command at the merge commit in the sandbox after the deploy gate; never publish | fg-36, fg-114 |
 
