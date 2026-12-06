@@ -669,18 +669,18 @@ class GitWebhookService {
     try {
       const MergeQueueService = require('./MergeQueueService');
       MergeQueueService.reconcileStale({ projectId, limit: 5 }).catch(error => {
-        this._warnReconcileFailure(error);
+        this._warnReconcileFailure(projectId, error);
       });
     } catch (error) {
       // A synchronous failure (bad export, load error) must not reach the
       // receiver's catch and mark an already-committed delivery failed.
-      this._warnReconcileFailure(error);
+      this._warnReconcileFailure(projectId, error);
     }
   }
 
-  _warnReconcileFailure(error) {
+  _warnReconcileFailure(projectId, error) {
     logger.warn(
-      `Merge queue reconcile after a merged webhook failed: ${error && error.message}`
+      `Merge queue reconcile after a merged webhook failed for project ${projectId}: ${error && error.message}`
     );
   }
 

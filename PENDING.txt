@@ -288,7 +288,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-93** | `DONE/fg-93-decryptable-expiry` | P3 | fg-90 | **Merged (#408, `380dcc09`)** — Hide the previous-secret expiry when the stored ciphertext cannot be decrypted, matching the receiver; closes `fg-90` D1. |
 | **fg-95** | `fg-95-current-secret-guard` | P3 | fg-93 | **In review (#411)** — Hide the previous-secret expiry unless the current ciphertext is present and decryptable, matching the receiver; closes `fg-93` D2. |
 | **fg-96** | `DONE/fg-96-required-wrapper` | P3 | fg-92 | **Merged (#412, `d6699377`)** — Mark the webhook `success`/`data` wrapper required so generated clients return non-optional data; closes `fg-92` D2. |
-| **fg-97** | `fg-97-webhook-reconcile` | P3 | fg-68 | **In review (#413)** — Start a project-scoped merge-queue reconcile after an applied merged webhook, keeping the sweep as the fallback; closes `fg-68` D4. |
+| **fg-97** | `DONE/fg-97-webhook-reconcile` | P3 | fg-68 | **Merged (#413, `9e8dcfea`)** — Start a project-scoped merge-queue reconcile after an applied merged webhook, keeping the sweep as the fallback; closes `fg-68` D4. |
 
 ## Other (pa-*)
 

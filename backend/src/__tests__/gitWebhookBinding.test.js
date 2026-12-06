@@ -884,7 +884,7 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
     expect(state.deliveries[0].outcome).toBe('applied');
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('Merge queue reconcile after a merged webhook failed: reconcile unavailable')
+      expect.stringContaining('failed for project 1: reconcile unavailable')
     );
   });
 
@@ -904,7 +904,7 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
     expect(result).toMatchObject({ outcome: 'applied', state: 'merged' });
     expect(state.deliveries[0].outcome).toBe('applied');
     expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('reconcile bootstrap failed')
+      expect.stringContaining('failed for project 1: reconcile bootstrap failed')
     );
   });
 
