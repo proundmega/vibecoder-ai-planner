@@ -574,6 +574,180 @@ class OpenCodeClientTest {
         client.close();
     }
 
+    @Test
+    void v2CreatesSessionPromptsAndNormalizesEvents() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of(
+                "{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"ses_test\","
+                    + "\"assistantMessageID\":\"msg_1\",\"text\":\"Done.\"}}",
+                "{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"ses_test\"}}"
+            ));
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+            String session = client.createSession("ticket-1");
+            assertEquals("ses_test", session);
+
+            List<HarnessEvent> received = new CopyOnWriteArrayList<>();
+            CountDownLatch latch = new CountDownLatch(2);
+            client.subscribe(session, event -> {
+                received.add(event);
+                latch.countDown();
+            });
+            client.sendPrompt(session, "implement");
+
+            assertTrue(latch.await(10, TimeUnit.SECONDS));
+            assertTrue(server.lastPrompt().contains("\"text\":\"implement\""));
+            assertEquals("/api/session/ses_test/prompt", server.lastPromptPath());
+            assertTrue(received.stream()
+                .anyMatch(event -> "message.part.updated".equals(event.type())));
+            assertTrue(received.stream().anyMatch(HarnessEvent::isIdle));
+            HarnessEvent text = received.stream()
+                .filter(event -> "message.part.updated".equals(event.type()))
+                .findFirst().orElseThrow();
+            assertEquals("ses_test", OpenCodeClient.sessionIdOf(text.payload()));
+            client.close();
+        }
+    }
+
+    @Test
+    void v2PromptRunnerReturnsTheNormalizedText() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of(
+                "{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"ses_test\","
+                    + "\"assistantMessageID\":\"msg_1\",\"text\":\"Done.\"}}",
+                "{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"ses_test\"}}"
+            ));
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+            HarnessPromptRunner runner = new HarnessPromptRunner(
+                "v2", "no text", Duration.ofSeconds(10));
+
+            String text = runner.run(client, tempDir, "ticket-1", "implement");
+
+            assertEquals("Done.", text);
+            client.close();
+        }
+    }
+
+    @Test
+    void v2WritesTheHarnessPluginAndLegacyDoesNot() throws Exception {
+        Path v2Home = tempDir.resolve("v2-home");
+        OpenCodeClient.writeWorkspaceTools(v2Home, true);
+        Path plugin = v2Home.resolve(".config/opencode/plugins/harness-tools.ts");
+        assertTrue(Files.exists(plugin));
+        String source = Files.readString(plugin);
+        assertTrue(source.contains("@opencode/plugin"));
+        assertTrue(source.contains("Plugin.define"));
+        for (String name : List.of(
+            "sandbox_read", "sandbox_grep", "sandbox_write",
+            "sandbox_edit", "sandbox_bash")) {
+            assertTrue(source.contains(name), name);
+        }
+
+        Path legacyHome = tempDir.resolve("legacy-home");
+        OpenCodeClient.writeWorkspaceTools(legacyHome);
+        assertFalse(Files.exists(
+            legacyHome.resolve(".config/opencode/plugins/harness-tools.ts")));
+    }
+
+    @Test
+    void v2DeletesDiffsAndRepliesToPermissions() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+
+            client.deleteSession("ses_test");
+            assertEquals(1, server.deletedSessions());
+            assertEquals("/api/session/ses_test", server.lastPath());
+
+            DiffSummary diff = client.getDiff("ses_test");
+            assertEquals(1, diff.files().size());
+            assertEquals("src/App.java", diff.files().get(0).path());
+
+            client.replyToQuestion("ses_test", "per_1", "permission", "allow");
+            assertTrue(server.lastPermissionBody().contains("\"decision\":\"once\""));
+            assertEquals("/api/session/ses_test/permission/per_1/reply",
+                server.lastPath());
+            client.close();
+        }
+    }
+
+    @Test
+    void v2PromptFailureFailsClosed() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of(
+                "{\"type\":\"session.execution.failed\","
+                    + "\"data\":{\"sessionID\":\"ses_test\"}}"
+            ));
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, null, OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+
+            assertThrows(IOException.class,
+                () -> client.sendPrompt("ses_test", "implement"));
+            client.close();
+        }
+    }
+
+    @Test
+    void v2StartWritesTheHarnessPlugin() throws Exception {
+        String javaBinary = Path.of(
+            System.getProperty("java.home"), "bin",
+            System.getProperty("os.name", "").toLowerCase().contains("win")
+                ? "java.exe" : "java"
+        ).toString();
+        HarnessConfig processConfig = new HarnessConfig(
+            javaBinary, Duration.ofSeconds(10), Duration.ofMinutes(5),
+            List.of(), List.of(".env*"), null, "restart");
+        ProviderSettings provider = new ProviderSettings(
+            "opencode-go", "key", null, "beam-free", 4096);
+        Path home = tempDir.resolve("v2-start");
+        OpenCodeClient client = new OpenCodeClient(
+            processConfig, provider, home, OpenCodeClient.ApiMode.V2);
+
+        assertThrows(IOException.class, () -> client.start(tempDir));
+        assertTrue(Files.exists(
+            home.resolve("home/.config/opencode/plugins/harness-tools.ts")));
+        client.close();
+    }
+
+    @Test
+    void v2UsageAndToolEventsReachTheBudget() throws Exception {
+        OpenCodeClient client = new OpenCodeClient(
+            "http://127.0.0.1:1", "x", tempDir, null, OpenCodeClient.ApiMode.V2);
+
+        HarnessEvent usage = client.parseEvent(null,
+            "{\"type\":\"session.usage.updated\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"cost\":0.01,\"tokens\":{\"input\":10,\"output\":2,"
+                + "\"cache\":{\"read\":3,\"write\":0}}}}");
+        OpenCodeUsage.TokenDelta delta = OpenCodeUsage.tokens(usage.payload());
+        assertTrue(delta != null);
+        assertEquals(10, delta.inputTokens());
+        assertEquals(3, delta.cachedTokens());
+        assertEquals("session:ses_test", delta.sourceKey());
+        assertEquals(0.01, delta.costUsd(), 0.0001);
+
+        client.parseEvent(null,
+            "{\"type\":\"session.tool.input.started\",\"data\":{\"sessionID\":"
+                + "\"ses_test\",\"id\":\"call_1\",\"name\":\"sandbox_write\"}}");
+        HarnessEvent called = client.parseEvent(null,
+            "{\"type\":\"session.tool.called\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_1\",\"input\":{\"filePath\":\"hello.txt\"}}}");
+        assertEquals("tool", called.type());
+        OpenCodeUsage.ToolCall tool = OpenCodeUsage.toolCall(called.payload());
+        assertTrue(tool != null);
+        assertEquals("sandbox_write", tool.tool());
+        assertEquals("call_1", tool.callId());
+        assertEquals("hello.txt", tool.filePath());
+    }
+
     private static boolean nodeAvailable() {
         try {
             Process process = new ProcessBuilder("node", "--version")
