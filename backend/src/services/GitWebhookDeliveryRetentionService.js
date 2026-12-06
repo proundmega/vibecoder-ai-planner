@@ -185,8 +185,12 @@ class GitWebhookDeliveryRetentionService {
     if (typeof this.metrics.snapshot === 'function') {
       try {
         runtime = await this.metrics.snapshot();
-      } catch {
+      } catch (error) {
         // The inventory view is still useful if the gauge snapshot fails.
+        logger.warn(
+          'Git webhook delivery retention health snapshot failed:',
+          error?.message || String(error)
+        );
       }
     }
 
@@ -206,8 +210,12 @@ class GitWebhookDeliveryRetentionService {
         total: rows.received + rows.applied + rows.ignored + rows.failed,
         oldestReceivedAt: row.oldest || null,
       };
-    } catch {
+    } catch (error) {
       inventoryAvailable = false;
+      logger.warn(
+        'Git webhook delivery retention health inventory failed:',
+        error?.message || String(error)
+      );
     }
 
     const activeAlerts = Array.isArray(runtime.activeAlerts) ? runtime.activeAlerts : [];

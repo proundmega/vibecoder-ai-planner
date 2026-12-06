@@ -3,6 +3,7 @@ jest.mock('../db', () => ({ pool: { query: jest.fn() } }));
 const { pool } = require('../db');
 const ServiceModule = require('../services/GitWebhookDeliveryRetentionService');
 const Metrics = require('../services/GitWebhookDeliveryMetrics');
+const logger = require('../utils/logger');
 
 const service = new ServiceModule.GitWebhookDeliveryRetentionService();
 const NOW = new Date('2026-12-02T12:00:00.000Z');
@@ -796,7 +797,7 @@ describe('fg-76 retention health alerts', () => {
 });
 
 describe('fg-110 retention health', () => {
-  it('FR2: returns the config, fresh inventory and runtime state', async () => {
+  it('FG-110 FR2: returns the config, fresh inventory and runtime state', async () => {
     Metrics.recordSuccess(NOW);
     Metrics.recordHealth({ consecutiveFailures: 0, reasons: [] });
     pool.query.mockResolvedValueOnce(inventory({
@@ -836,7 +837,7 @@ describe('fg-110 retention health', () => {
     );
   });
 
-  it('FR2: reports the effective config read from env', async () => {
+  it('FG-110 FR2: reports the effective config read from env', async () => {
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '120';
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '25';
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '4';
@@ -856,7 +857,7 @@ describe('fg-110 retention health', () => {
     });
   });
 
-  it('FR3: alerting when the metrics report active reasons', async () => {
+  it('FG-110 FR3: alerting when the metrics report active reasons', async () => {
     Metrics.recordSuccess(NOW);
     Metrics.recordHealth({ consecutiveFailures: 3, reasons: ['failures', 'stale'] });
     pool.query.mockResolvedValueOnce(inventory());
@@ -868,7 +869,7 @@ describe('fg-110 retention health', () => {
     expect(health.runtime.activeAlerts).toEqual(['failures', 'stale']);
   });
 
-  it('FR3: unknown before the first successful pass', async () => {
+  it('FG-110 FR3: unknown before the first successful pass', async () => {
     pool.query.mockResolvedValueOnce(inventory());
 
     const health = await service.health({ now: NOW });
@@ -878,7 +879,7 @@ describe('fg-110 retention health', () => {
     expect(health.runtime.consecutiveFailures).toBe(0);
   });
 
-  it('FR3: disabled when retention days is zero', async () => {
+  it('FG-110 FR3: disabled when retention days is zero', async () => {
     process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '0';
     Metrics.recordSuccess(NOW);
     pool.query.mockResolvedValueOnce(inventory({ received: 2 }));
@@ -890,7 +891,7 @@ describe('fg-110 retention health', () => {
     expect(health.inventory.total).toBe(2);
   });
 
-  it('FR3: degraded without leaking the inventory error', async () => {
+  it('FG-110 FR3: degraded without leaking the inventory error', async () => {
     Metrics.recordSuccess(NOW);
     pool.query.mockRejectedValueOnce(new Error('db down'));
 
@@ -900,27 +901,51 @@ describe('fg-110 retention health', () => {
     expect(health.inventory).toBeNull();
     expect(health.inventoryAvailable).toBe(false);
     expect(health.runtime.lastSuccessAt).toEqual(NOW);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Git webhook delivery retention health inventory failed:',
+      'db down'
+    );
     expect(JSON.stringify(health)).not.toContain('db down');
   });
 
-  it('FR2/FR3: rejects an invalid clock before querying', async () => {
+  it('FG-110 FR2: logs a failed gauge snapshot and keeps the inventory view', async () => {
+    const failing = new ServiceModule.GitWebhookDeliveryRetentionService({
+      db: { query: jest.fn().mockResolvedValue(inventory()) },
+      deliveryMetrics: { snapshot: jest.fn().mockRejectedValue(new Error('gauge boom')) },
+    });
+
+    const health = await failing.health({ now: NOW });
+
+    expect(health.status).toBe('unknown');
+    expect(health.inventory.total).toBe(0);
+    expect(health.runtime).toEqual({
+      lastSuccessAt: null,
+      consecutiveFailures: 0,
+      activeAlerts: [],
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Git webhook delivery retention health snapshot failed:',
+      'gauge boom'
+    );
+    expect(JSON.stringify(health)).not.toContain('gauge boom');
+  });
+
+  it('FG-110 FR2/FR3: rejects an invalid clock before querying', async () => {
     await expect(service.health({ now: new Date('nope') }))
       .rejects.toBeInstanceOf(TypeError);
     expect(pool.query).not.toHaveBeenCalled();
   });
 
-  it('FR2: Metrics.snapshot reflects the gauges', async () => {
-    Metrics.recordRows({ received: 1, applied: 2, ignored: 3, failed: 4 });
-    Metrics.recordOldest(new Date('2026-11-01T00:00:00.000Z'));
+  it('FG-110 FR2: Metrics.snapshot reflects the runtime gauges', async () => {
     Metrics.recordSuccess(NOW);
     Metrics.recordHealth({ consecutiveFailures: 2, reasons: ['stale'] });
 
     const snapshot = await Metrics.snapshot();
 
-    expect(snapshot.rows).toEqual({ received: 1, applied: 2, ignored: 3, failed: 4 });
-    expect(snapshot.oldestReceivedAt).toEqual(new Date('2026-11-01T00:00:00.000Z'));
-    expect(snapshot.lastSuccessAt).toEqual(NOW);
-    expect(snapshot.consecutiveFailures).toBe(2);
-    expect(snapshot.activeAlerts).toEqual(['stale']);
+    expect(snapshot).toEqual({
+      lastSuccessAt: NOW,
+      consecutiveFailures: 2,
+      activeAlerts: ['stale'],
+    });
   });
 });

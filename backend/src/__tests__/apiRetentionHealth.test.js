@@ -24,7 +24,7 @@ jest.mock('../services/GitWebhookDeliveryRetentionService', () => ({
   health: jest.fn(),
 }));
 
-describe('FG-109 retention health endpoint', () => {
+describe('FG-110 retention health endpoint', () => {
   const payload = {
     status: 'healthy',
     retention: {
@@ -54,14 +54,14 @@ describe('FG-109 retention health endpoint', () => {
     RetentionService.health.mockResolvedValue(payload);
   });
 
-  it('FR1: rejects a request without a token', async () => {
+  it('FG-110 FR1: rejects a request without a token', async () => {
     const res = await request(app).get('/api/v1/admin/retention/health');
 
     expect(res.status).toBe(401);
     expect(RetentionService.health).not.toHaveBeenCalled();
   });
 
-  it('FR1: rejects a non-super-admin role', async () => {
+  it('FG-110 FR1: rejects a non-super-admin role', async () => {
     jwt.verify.mockReturnValue({ userId: 2, role: 'project_admin' });
 
     const res = await request(app)
@@ -72,7 +72,7 @@ describe('FG-109 retention health endpoint', () => {
     expect(RetentionService.health).not.toHaveBeenCalled();
   });
 
-  it('FR1/FR2: returns the health payload for super_admin', async () => {
+  it('FG-110 FR1/FR2: returns the health payload for super_admin', async () => {
     jwt.verify.mockReturnValue({ userId: 1, role: 'super_admin' });
 
     const res = await request(app)
@@ -84,7 +84,7 @@ describe('FG-109 retention health endpoint', () => {
     expect(RetentionService.health).toHaveBeenCalledTimes(1);
   });
 
-  it('FR3: returns 500 when the service throws', async () => {
+  it('FG-110 FR3: returns 500 when the service throws', async () => {
     jwt.verify.mockReturnValue({ userId: 1, role: 'super_admin' });
     RetentionService.health.mockRejectedValueOnce(new Error('boom'));
 
