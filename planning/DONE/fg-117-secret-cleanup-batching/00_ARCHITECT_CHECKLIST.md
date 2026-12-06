@@ -1,7 +1,7 @@
 ---
 id: "fg-117"
 title: "Bound the Previous-Secret Cleanup Batching"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -32,9 +32,9 @@ long lock over the whole table.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Each pass clears expired previous secrets in batches of `GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE` (default 1000, 1–1000), stops on a partial batch, and stops after `GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES` (default 20, 1–20). The method returns the total cleared; explicit `batchSize`/`maxBatches` options override env and are clamped. | Tests cover a partial batch, the cap, env values and out-of-range clamping, plus the total return. |
+| FR1 | Each pass clears expired previous secrets in batches of `GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE` (default 1000, 1–1000), stops on a partial batch, and stops after `GIT_WEBHOOK_SECRET_CLEANUP_MAX_BATCHES` (default 20, 1–20). The method returns the total cleared; explicit `batchSize`/`maxBatches` options override env and are clamped; if a later batch fails, the error carries the already-committed count. | Tests cover a partial batch, the cap, env values and out-of-range clamping, the total return, and the committed count on a later batch failure. |
 | FR2 | The bounded SQL updates only `webhook_previous_secret_encrypted`/expiry, orders by expiry and id, and leaves the current secret and live grace windows untouched. Both env keys are startup-validated with explicit ranges. | The SQL-shape test asserts the column and `LIMIT`/`ORDER BY`; env tests cover defaults, boundaries and both sides. |
-| NFR1 | The immediate first pass, configured interval, explicit interval override, cleared-rows metric, failure logging and timer cleanup are unchanged. | The existing fg-78/fg-105 loop and metric tests pass unchanged. |
+| NFR1 | The immediate first pass, configured interval, explicit interval override, failure logging and timer cleanup are unchanged; the cleared-rows metric records committed rows even when a later batch fails. | The existing fg-78/fg-105 loop and metric tests pass; the new partial-failure test covers the committed count. |
 
 ## Assumptions
 
@@ -42,7 +42,7 @@ long lock over the whole table.
 |---|---|---|---|
 | A1 | Each batch is atomic, and the cleanup loop is single-instance today. | Two instances could run overlapping batches. | No change to the existing loop; a multi-instance lock is deferred as D2. |
 | A2 | 1000 rows × 20 batches matches the delivery-retention batching defaults. | A smaller/larger workload would need tuning. | Both values are env-tunable and match `fg-74`'s defaults. |
-| A3 | Returning the total keeps the existing log/metric contract; no `capped` flag is needed. | Operators cannot tell a capped pass from a drained table. | Deferred as D1. |
+| A3 | Returning the total keeps the successful-pass log/metric contract; a failed pass carries the committed count for the caller, and no `capped` flag is needed. | Operators cannot tell a capped pass from a drained table. | Deferred as D1. |
 
 ## Change impact
 
@@ -52,7 +52,7 @@ database schema, route, frontend or agent-boundary change.
 
 Failure modes and security:
 
-- A failed batch rejects the pass; the next tick retries from the same cutoff.
+- A failed batch rejects the pass with the committed count; the next tick retries from the same cutoff.
 - The cap leaves older rows for the next pass rather than holding a long lock.
 - The SQL still matches only expired previous-secret rows; no current secret is
   touched and no user input reaches the statement.
@@ -71,9 +71,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `a88d058c` (this PR) | ☑ |
-| Verification results | `03` → Results (backend 203/2894; targeted 82; compose 7/7; lint 0 errors) | ☑ |
+| Plan merged | #457 (plan and implementation together), merged `0bbb0deb` | ☑ |
+| Implementation completed | `a88d058c` (feature commit; final head `81ea7cb1`) | ☑ |
+| Verification results | `03` → Results (merged #457 203/2894; closeout head 203/2914; targeted 85/85; compose 7/7; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -89,10 +89,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
