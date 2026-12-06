@@ -67,8 +67,8 @@ dashboards can consume them without scanning the event store.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | this PR | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Implementation completed | `e9d0112e` | ☑ |
+| Verification results | `03` Results (backend 2853; targeted 79; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

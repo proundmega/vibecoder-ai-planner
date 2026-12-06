@@ -54,10 +54,10 @@ cd backend && npm run lint
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary | pending | pending | pending |
+| 0 | primary | None. Self-check of the bounded labels, the three call sites and the best-effort metrics failures. | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| pending | pending | pending | pending |
+| 2026-12-05 | `e9d0112e` | Backend 2853; targeted 79; lint 0 errors | FR1–FR3/NFR1 pass: merge outcomes (`merged`/`already_merged`/`failed`) and duration are recorded through the single merge gate; rollback outcomes cover requested/in-progress/completed/reopened/failed; verification records passed/failed/timeout for the transition winner; a metrics failure is logged and never fails the operation; unknown labels normalize to `unknown`. No DB/API/frontend/auth change. |
