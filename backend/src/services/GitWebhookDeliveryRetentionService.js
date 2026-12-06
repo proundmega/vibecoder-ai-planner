@@ -169,7 +169,7 @@ class GitWebhookDeliveryRetentionService {
   }
 
   /**
-   * fg-109 (fg-76 D2): read-only health view for platform admins. Reuses the
+   * fg-110 (fg-76 D2): read-only health view for platform admins. Reuses the
    * same inventory query as a purge pass and the in-process gauges for the
    * runtime state, so an operator sees what the alerting rules see.
    */

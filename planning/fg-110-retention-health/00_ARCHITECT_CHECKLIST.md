@@ -1,5 +1,5 @@
 ---
-id: "fg-109"
+id: "fg-110"
 title: "Expose Webhook Retention Health to Platform Admins"
 status: in_review
 priority: "P2"
@@ -14,7 +14,7 @@ branch: "feat/fg-109-retention-health"
 depends_on: ["fg-76"]
 ---
 
-# 00 — Expose Webhook Retention Health to Platform Admins (fg-109)
+# 00 — Expose Webhook Retention Health to Platform Admins (fg-110)
 
 > **Light suite (default for a small single-layer ticket).** Owns status,
 > requirements, assumptions, change impact, gates, deferred scope and decisions.
@@ -26,6 +26,9 @@ inventory as Prometheus gauges, but an operator without metrics access cannot se
 whether retention is running, stuck or disabled. `fg-76` D2 asks for an admin
 endpoint (or dashboard) that surfaces the same health. This ticket adds a
 read-only super-admin endpoint backed by the existing service and metrics.
+
+Renumbered from `fg-109` to avoid the collision with `fg-109-lockfile-regeneration`;
+the implementation branch keeps its original `feat/fg-109-retention-health` name.
 
 ## Requirements
 

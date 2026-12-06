@@ -96,7 +96,7 @@ async function labeledValue(gauge, labelName, labelValue) {
   return match ? match.value : 0;
 }
 
-/** fg-109 (fg-76 D2): current gauge values for the admin health endpoint. */
+/** fg-110 (fg-76 D2): current gauge values for the admin health endpoint. */
 async function snapshot() {
   const lastSuccessSeconds = await unlabeledValue(lastSuccess);
   const oldestSeconds = await unlabeledValue(oldest);

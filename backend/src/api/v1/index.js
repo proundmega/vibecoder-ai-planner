@@ -227,7 +227,7 @@ router.use('/harness', questionsRouter);
 router.use('/notifications', notificationsRouter);
 router.use('/csp-violations', cspViolationsRouter);
 
-// fg-109 (fg-76 D2): read-only webhook-retention health for platform admins.
+// fg-110 (fg-76 D2): read-only webhook-retention health for platform admins.
 router.get('/admin/retention/health', verifyToken, requireAnyPermission('USER_VIEW_ALL'), async (req, res, next) => {
   try {
     const health = await GitWebhookDeliveryRetentionService.health();

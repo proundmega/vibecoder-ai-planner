@@ -795,7 +795,7 @@ describe('fg-76 retention health alerts', () => {
   });
 });
 
-describe('fg-109 retention health', () => {
+describe('fg-110 retention health', () => {
   it('FR2: returns the config, fresh inventory and runtime state', async () => {
     Metrics.recordSuccess(NOW);
     Metrics.recordHealth({ consecutiveFailures: 0, reasons: [] });

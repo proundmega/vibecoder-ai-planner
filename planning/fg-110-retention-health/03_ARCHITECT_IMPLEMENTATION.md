@@ -1,4 +1,4 @@
-# 03 — Implementation (fg-109)
+# 03 — Implementation (fg-110)
 
 > **Light suite:** use with the lightweight `00`; requirements live there.
 
@@ -22,9 +22,9 @@
 | `backend/src/api/v1/index.js` | MODIFY | `GET /admin/retention/health` behind `USER_VIEW_ALL`. |
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Snapshot and health status/field tests. |
 | `backend/src/__tests__/apiRetentionHealth.test.js` | CREATE | 401/403/200 route tests. |
-| `planning/DONE/fg-76-retention-health-alerts/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-109. |
+| `planning/DONE/fg-76-retention-health-alerts/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-110. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#445)`. |
-| `planning/fg-109-retention-health/*` | CREATE | This suite. |
+| `planning/fg-110-retention-health/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
 
