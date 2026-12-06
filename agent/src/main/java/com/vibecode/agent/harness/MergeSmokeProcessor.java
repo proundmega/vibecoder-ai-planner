@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * fg-115: run a project post-merge smoke command in the agent sandbox.
@@ -30,6 +31,8 @@ public final class MergeSmokeProcessor {
     private final SandboxRunner sandboxRunner;
     private final java.util.function.Function<String, WorkspaceManager> workspaceFactory;
     private final VerificationRunner verificationRunner;
+    private final LongSupplier nowNanos;
+    private volatile boolean warnedHostMode = false;
 
     public MergeSmokeProcessor(
         AgentConfig config,
@@ -56,7 +59,8 @@ public final class MergeSmokeProcessor {
                     config.getGitSshKnownHosts());
                 return manager;
             },
-            new VerificationRunner()
+            new VerificationRunner(),
+            System::nanoTime
         );
     }
 
@@ -68,6 +72,26 @@ public final class MergeSmokeProcessor {
         java.util.function.Function<String, WorkspaceManager> workspaceFactory,
         VerificationRunner verificationRunner
     ) {
+        this(
+            config,
+            apiService,
+            sandboxConfig,
+            sandboxRunner,
+            workspaceFactory,
+            verificationRunner,
+            System::nanoTime
+        );
+    }
+
+    MergeSmokeProcessor(
+        AgentConfig config,
+        ApiService apiService,
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        java.util.function.Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        LongSupplier nowNanos
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.sandboxConfig = sandboxConfig == null ? SandboxConfig.defaults() : sandboxConfig;
@@ -76,6 +100,7 @@ public final class MergeSmokeProcessor {
         this.verificationRunner = verificationRunner == null
             ? new VerificationRunner()
             : verificationRunner;
+        this.nowNanos = nowNanos == null ? System::nanoTime : nowNanos;
     }
 
     /** Claim and run at most one smoke job per agent poll cycle. */
@@ -88,6 +113,16 @@ public final class MergeSmokeProcessor {
         try {
             project = Long.parseLong(projectId);
         } catch (NumberFormatException error) {
+            return;
+        }
+        if (!sandboxConfig.isDocker()) {
+            // Project code must never run on the supervisor host. Refuse before
+            // claiming so a host agent cannot strand a job for a docker agent.
+            if (!warnedHostMode) {
+                warnedHostMode = true;
+                log.warn("Post-merge smoke commands require SANDBOX_MODE=docker; "
+                    + "host mode is not a security boundary");
+            }
             return;
         }
         MergeSmokeJob job;
@@ -120,19 +155,31 @@ public final class MergeSmokeProcessor {
                     "no repository URL is configured for this agent");
                 return;
             }
-            Duration timeout = Duration.ofSeconds(job.timeoutSeconds());
+            // One total deadline covers clone + command. The backend lease is
+            // timeout + 60s, so charging each step the full timeout could let
+            // the lease expire and a second agent rerun the command.
+            Duration totalTimeout = Duration.ofSeconds(job.timeoutSeconds());
+            long deadlineNanos = nowNanos.getAsLong() + totalTimeout.toNanos();
             workspace = workspaceFactory.apply(repoName(repoUrl));
             workspace.cloneExistingBranch(
-                repoUrl, job.baseBranch(), job.mergeCommitSha(), timeout);
-            if (sandboxConfig.isDocker()) {
-                sandbox = sandboxRunner.create(
-                    sandboxConfig.specFor(workspace.getRepoDir()));
+                repoUrl, job.baseBranch(), job.mergeCommitSha(),
+                remaining(deadlineNanos));
+            sandbox = sandboxRunner.create(
+                sandboxConfig.specFor(workspace.getRepoDir()));
+            if (sandbox == null) {
+                finish(projectId, job, "failed", null, null,
+                    "sandbox is unavailable for the smoke command");
+                return;
             }
-            List<VerificationResult> results = sandbox != null
-                ? verificationRunner.run(
-                    sandboxRunner, sandbox, List.of(job.command()), timeout)
-                : verificationRunner.run(
-                    workspace.getRepoDir(), List.of(job.command()), timeout);
+            Duration commandBudget = remaining(deadlineNanos);
+            if (commandBudget.isZero() || commandBudget.isNegative()) {
+                timedOut = true;
+                finish(projectId, job, "timed_out", null, null,
+                    "smoke command timed out");
+                return;
+            }
+            List<VerificationResult> results = verificationRunner.run(
+                sandboxRunner, sandbox, List.of(job.command()), commandBudget);
             result = results.isEmpty() ? null : results.get(0);
             timedOut = result != null && result.timedOut();
             boolean passed = result != null && result.passed();
@@ -186,6 +233,11 @@ public final class MergeSmokeProcessor {
     ) throws IOException {
         apiService.finishMergeSmoke(
             projectId, job.id(), status, exitCode, output, error);
+    }
+
+    private Duration remaining(long deadlineNanos) {
+        long left = deadlineNanos - nowNanos.getAsLong();
+        return Duration.ofNanos(Math.max(0L, left));
     }
 
     private static String repoName(String repoUrl) {

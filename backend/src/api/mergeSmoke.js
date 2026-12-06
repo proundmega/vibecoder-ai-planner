@@ -60,6 +60,7 @@ router.post(
         req.params.jobId,
         requireAgentRuntime(req),
         {
+          projectId: req.params.projectId,
           status,
           exitCode: req.body?.exitCode ?? req.body?.exit_code ?? null,
           output: req.body?.output ?? null,

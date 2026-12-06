@@ -109,14 +109,16 @@ class MergeSmokeService {
   async claimNext(projectId, runtimeId, leaseSeconds = DEFAULT_LEASE_SECONDS) {
     const { rows } = await this.db.pool.query(
       `WITH candidate AS (
-         SELECT id
-           FROM merge_smoke_jobs
-          WHERE project_id = $1
-            AND (status = 'queued'
-                 OR (status = 'claimed' AND lease_until < NOW()))
-          ORDER BY created_at ASC
+         SELECT j.id
+           FROM merge_smoke_jobs j
+           JOIN merge_verifications v ON v.id = j.verification_id
+          WHERE j.project_id = $1
+            AND v.status = 'pending'
+            AND (j.status = 'queued'
+                 OR (j.status = 'claimed' AND j.lease_until < NOW()))
+          ORDER BY j.created_at ASC
           LIMIT 1
-          FOR UPDATE SKIP LOCKED
+          FOR UPDATE OF j SKIP LOCKED
        )
        UPDATE merge_smoke_jobs j
           SET status = 'claimed',
@@ -133,7 +135,27 @@ class MergeSmokeService {
     return mapRow(rows[0]);
   }
 
+  /**
+   * fg-115: retire a queued job once the verifier has given up on it. Without
+   * this, a job whose verification timed out could still be claimed later.
+   * A claimed job is left alone; it already has an agent and will finish.
+   */
+  async expire(verificationId) {
+    const { rows } = await this.db.pool.query(
+      `UPDATE merge_smoke_jobs
+          SET status = 'timed_out',
+              error = COALESCE(error,
+                'verification deadline reached before an agent ran the smoke command'),
+              finished_at = NOW(), updated_at = NOW()
+        WHERE verification_id = $1 AND status = 'queued'
+        RETURNING *`,
+      [verificationId]
+    );
+    return rows.map(mapRow);
+  }
+
   async finish(jobId, runtimeId, {
+    projectId,
     status,
     exitCode = null,
     output = null,
@@ -142,22 +164,30 @@ class MergeSmokeService {
     if (!TERMINAL.has(status)) {
       throw new Error('smoke job status must be passed, failed or timed_out');
     }
+    if (projectId === null || projectId === undefined) {
+      throw new Error('smoke job project is required');
+    }
+    const normalizedExit = exitCode === null || exitCode === undefined || exitCode === ''
+      ? null
+      : (Number.isFinite(Number(exitCode)) ? Number(exitCode) : null);
     const { rows } = await this.db.pool.query(
       `UPDATE merge_smoke_jobs
           SET status = $3, exit_code = $4, output = $5, error = $6,
               finished_at = NOW(), updated_at = NOW(), lease_until = NULL
-        WHERE id = $1 AND runtime_id = $2 AND status = 'claimed'
+        WHERE id = $1 AND runtime_id = $2 AND project_id = $7
+          AND status = 'claimed'
         RETURNING *`,
-      [jobId, runtimeId, status,
-        Number.isFinite(Number(exitCode)) ? Number(exitCode) : null,
-        cleanOutput(output), cleanError(error)]
+      [jobId, runtimeId, status, normalizedExit, cleanOutput(output),
+        cleanError(error), projectId]
     );
     if (rows[0]) return mapRow(rows[0]);
     const { rows: current } = await this.db.pool.query(
-      'SELECT * FROM merge_smoke_jobs WHERE id = $1', [jobId]
+      'SELECT * FROM merge_smoke_jobs WHERE id = $1 AND project_id = $2',
+      [jobId, projectId]
     );
     const row = current[0];
-    if (row && row.runtime_id === runtimeId && TERMINAL.has(row.status)) {
+    if (row && String(row.runtime_id) === String(runtimeId)
+      && TERMINAL.has(row.status)) {
       return mapRow(row);
     }
     if (!row) return null;

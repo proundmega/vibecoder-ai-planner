@@ -18,6 +18,7 @@ const routers = {
   repoProfiles: require('../api/repoProfiles'),
   review: require('../api/review'),
   fix: require('../api/fix'),
+  mergeSmoke: require('../api/mergeSmoke'),
   harnessRuns: require('../api/harnessRuns'),
   harnessObservability: require('../api/harnessObservability'),
   v1: require('../api/v1/index'),

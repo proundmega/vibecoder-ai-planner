@@ -268,6 +268,7 @@ function fakeService({
       smoke: {
         findByVerification: jest.fn().mockResolvedValue(null),
         enqueue: jest.fn().mockResolvedValue({ id: 's1', status: 'queued' }),
+        expire: jest.fn().mockResolvedValue([]),
         ...smoke,
       },
       metrics: {
@@ -843,6 +844,34 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.status).toBe('timeout');
     expect(result.errorCode).toBe('VERIFY_SMOKE_TIMEOUT');
     expect(result.incident).toMatchObject({ severity: 'medium' });
+  });
+
+  it('expires a queued smoke job when no agent claims before the deadline', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_smoke_command: 'npm run smoke' }),
+    });
+    const { service } = fakeService({
+      db,
+      now: () => Date.now() + 10_000_000,
+    });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+    service.smoke.findByVerification.mockResolvedValue({
+      id: 's1', status: 'queued',
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+    });
+
+    expect(result.status).toBe('timeout');
+    expect(result.errorCode).toBe('VERIFY_SMOKE_TIMEOUT');
+    expect(service.smoke.expire).toHaveBeenCalledWith('v1');
   });
 
   it('leaves the verification pending while an agent owns the smoke job', async () => {

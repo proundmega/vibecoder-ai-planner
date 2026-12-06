@@ -2,9 +2,15 @@ package com.vibecode.agent.harness;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** A claimed post-merge smoke job (fg-115). */
+/**
+ * A claimed post-merge smoke job (fg-115).
+ *
+ * <p>The backend serializes {@code MergeSmokeService.mapRow} as camelCase
+ * ({@code mergeCommitSha}, {@code baseBranch}, {@code timeoutSeconds}), so the
+ * field names here must stay camelCase. A snake_case payload silently parses
+ * to nulls and the processor then fails every job before running it.</p>
+ */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY,
     getterVisibility = JsonAutoDetect.Visibility.NONE,
     isGetterVisibility = JsonAutoDetect.Visibility.NONE,
@@ -13,12 +19,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public class MergeSmokeJob {
 
     private String id;
-    @JsonProperty("merge_commit_sha")
     private String mergeCommitSha;
-    @JsonProperty("base_branch")
     private String baseBranch;
     private String command;
-    @JsonProperty("timeout_seconds")
     private int timeoutSeconds;
     private String status;
 

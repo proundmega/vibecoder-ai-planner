@@ -616,6 +616,15 @@ class PostMergeVerificationService {
   } = {}) {
     const deadline = Date.parse(row.deadline_at);
     if (Number.isFinite(deadline) && this.now() >= deadline) {
+      if (smokePending && typeof this.smoke.expire === 'function') {
+        try {
+          await this.smoke.expire(row.id);
+        } catch (error) {
+          logger.warn(
+            `Could not expire the merge smoke job for verification ${row.id}: ${error.message}`
+          );
+        }
+      }
       const reason = smokeReason || deployReason || gate.reason;
       return this.finalize(row, {
         status: 'timeout',

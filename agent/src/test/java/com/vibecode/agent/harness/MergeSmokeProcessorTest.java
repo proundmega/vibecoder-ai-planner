@@ -7,18 +7,21 @@ import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -38,9 +41,12 @@ class MergeSmokeProcessorTest {
     private WorkspaceManager workspace;
     private VerificationRunner runner;
     private SandboxRunner sandboxRunner;
+    private SandboxConfig sandboxConfig;
+    private SandboxSpec sandboxSpec;
+    private SandboxHandle handle;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         config = mock(AgentConfig.class);
         when(config.getProjectId()).thenReturn("1");
         when(config.getRepoUrl()).thenReturn("https://github.com/acme/app.git");
@@ -51,22 +57,39 @@ class MergeSmokeProcessorTest {
         when(workspace.getRepoDir()).thenReturn(tempDir);
         runner = mock(VerificationRunner.class);
         sandboxRunner = mock(SandboxRunner.class);
+        sandboxConfig = mock(SandboxConfig.class);
+        sandboxSpec = mock(SandboxSpec.class);
+        handle = mock(SandboxHandle.class);
+        when(sandboxConfig.isDocker()).thenReturn(true);
+        when(sandboxConfig.specFor(any(Path.class))).thenReturn(sandboxSpec);
+        when(sandboxRunner.create(sandboxSpec)).thenReturn(handle);
     }
 
     private MergeSmokeProcessor processor() {
         return new MergeSmokeProcessor(
-            config, api, SandboxConfig.defaults(), sandboxRunner,
+            config, api, sandboxConfig, sandboxRunner,
             name -> workspace, runner);
     }
 
+    private MergeSmokeProcessor processor(AtomicLong clock) {
+        return new MergeSmokeProcessor(
+            config, api, sandboxConfig, sandboxRunner,
+            name -> workspace, runner, clock::get);
+    }
+
     private MergeSmokeJob job(String extra) throws Exception {
+        // Mirrors MergeSmokeService.mapRow (camelCase) exactly.
         return MAPPER.readValue("""
             {
               "id": "%s",
-              "merge_commit_sha": "%s",
-              "base_branch": "main",
+              "verificationId": "11111111-1111-4111-8111-111111111111",
+              "projectId": 1,
+              "ticketId": 42,
+              "provider": "github",
+              "mergeCommitSha": "%s",
+              "baseBranch": "main",
               "command": "npm run smoke",
-              "timeout_seconds": 120,
+              "timeoutSeconds": 120,
               "status": "claimed"%s
             }
             """.formatted(JOB_ID, "c".repeat(40), extra), MergeSmokeJob.class);
@@ -75,14 +98,18 @@ class MergeSmokeProcessorTest {
     @Test
     void runsTheCommandAtTheMergeCommitAndReportsPassed() throws Exception {
         when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
-        when(runner.run(any(Path.class), anyList(), any(Duration.class)))
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
             .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
 
-        processor().pollOnce();
+        processor(new AtomicLong(0)).pollOnce();
 
+        verify(sandboxRunner).create(sandboxSpec);
         verify(workspace).cloneExistingBranch(
             "https://github.com/acme/app.git", "main", "c".repeat(40),
             Duration.ofSeconds(120));
+        verify(runner).run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class));
+        verify(sandboxRunner).destroy(handle);
         verify(api).finishMergeSmoke(
             1L, JOB_ID, "passed", 0, "ok", null);
         verify(workspace).cleanup();
@@ -91,7 +118,7 @@ class MergeSmokeProcessorTest {
     @Test
     void reportsAFailedCommandWithoutPublishing() throws Exception {
         when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
-        when(runner.run(any(Path.class), anyList(), any(Duration.class)))
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
             .thenReturn(List.of(new VerificationResult("npm run smoke", 1, "boom", false)));
 
         processor().pollOnce();
@@ -104,7 +131,7 @@ class MergeSmokeProcessorTest {
     @Test
     void reportsATimedOutCommand() throws Exception {
         when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
-        when(runner.run(any(Path.class), anyList(), any(Duration.class)))
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
             .thenReturn(List.of(new VerificationResult("npm run smoke", -1, "timeout", true)));
 
         processor().pollOnce();
@@ -115,8 +142,80 @@ class MergeSmokeProcessorTest {
     }
 
     @Test
+    void refusesHostModeBeforeClaiming() throws Exception {
+        when(sandboxConfig.isDocker()).thenReturn(false);
+
+        processor().pollOnce();
+
+        verify(api, never()).claimMergeSmoke(anyLong(), any());
+        verify(api, never()).finishMergeSmoke(
+            anyLong(), anyString(), anyString(), any(), any(), any());
+        verify(workspace, never()).cloneExistingBranch(
+            anyString(), anyString(), anyString(), any());
+        verify(runner, never()).run(
+            any(SandboxRunner.class), any(SandboxHandle.class), anyList(), any());
+    }
+
+    @Test
+    void chargesCloneAndCommandAgainstOneTotalDeadline() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1_000));
+        doAnswer(invocation -> {
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(60));
+            return null;
+        }).when(workspace).cloneExistingBranch(
+            anyString(), anyString(), anyString(), any(Duration.class));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(clock).pollOnce();
+
+        ArgumentCaptor<Duration> cloneBudget = ArgumentCaptor.forClass(Duration.class);
+        verify(workspace).cloneExistingBranch(
+            anyString(), anyString(), anyString(), cloneBudget.capture());
+        assertEquals(Duration.ofSeconds(120), cloneBudget.getValue());
+        ArgumentCaptor<Duration> commandBudget = ArgumentCaptor.forClass(Duration.class);
+        verify(runner).run(
+            eq(sandboxRunner), eq(handle), anyList(), commandBudget.capture());
+        assertEquals(Duration.ofSeconds(60), commandBudget.getValue());
+    }
+
+    @Test
+    void reportsATimeoutWhenTheDeadlineIsAlreadySpent() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        AtomicLong clock = new AtomicLong(TimeUnit.SECONDS.toNanos(1_000));
+        doAnswer(invocation -> {
+            clock.addAndGet(TimeUnit.SECONDS.toNanos(120));
+            return null;
+        }).when(workspace).cloneExistingBranch(
+            anyString(), anyString(), anyString(), any(Duration.class));
+
+        processor(clock).pollOnce();
+
+        verify(runner, never()).run(
+            any(SandboxRunner.class), any(SandboxHandle.class), anyList(), any());
+        verify(api).finishMergeSmoke(
+            eq(1L), eq(JOB_ID), eq("timed_out"), eq(null), eq(null),
+            eq("smoke command timed out"));
+    }
+
+    @Test
+    void failsClosedWhenTheSandboxIsUnavailable() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(sandboxRunner.create(sandboxSpec)).thenReturn(null);
+
+        processor().pollOnce();
+
+        verify(runner, never()).run(
+            any(SandboxRunner.class), any(SandboxHandle.class), anyList(), any());
+        verify(api).finishMergeSmoke(
+            eq(1L), eq(JOB_ID), eq("failed"), eq(null), eq(null),
+            eq("sandbox is unavailable for the smoke command"));
+    }
+
+    @Test
     void failsClosedWhenTheJobHasNoBaseBranch() throws Exception {
-        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(", \"base_branch\": null"));
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(", \"baseBranch\": null"));
 
         processor().pollOnce();
 
