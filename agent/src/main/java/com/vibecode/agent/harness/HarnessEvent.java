@@ -109,6 +109,10 @@ public record HarnessEvent(String type, JsonNode payload, long timestampMs) {
         if (value != null) {
             return value;
         }
+        value = firstText(payload.path("data"), "prompt", "question", "text", "message", "title");
+        if (value != null) {
+            return value;
+        }
         JsonNode properties = payload.path("properties");
         value = firstText(properties, "prompt", "question", "text", "message", "title");
         if (value != null) {
