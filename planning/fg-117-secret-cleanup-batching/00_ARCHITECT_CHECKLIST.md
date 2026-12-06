@@ -1,7 +1,7 @@
 ---
 id: "fg-117"
 title: "Bound the Previous-Secret Cleanup Batching"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 457
 branch: "feat/fg-117-secret-cleanup-batching"
 depends_on: ["fg-78"]
 ---
@@ -72,8 +72,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `a88d058c` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 203/2894; targeted 82; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

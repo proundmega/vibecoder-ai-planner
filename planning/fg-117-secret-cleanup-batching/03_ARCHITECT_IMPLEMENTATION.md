@@ -20,7 +20,7 @@
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Defaults/boundaries for both new keys. |
 | `.env.example`, `README.md` | MODIFY | Document the two keys. |
 | `planning/DONE/fg-78-webhook-secret-cleanup/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-117. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#457)`. |
 | `planning/fg-117-secret-cleanup-batching/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -46,4 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `a88d058c` | Backend 203 suites / 2894 tests; targeted 82/82; lint 0 errors | Bounded cleanup clears in ordered batches, stops on a partial batch or the cap, and returns the total; env ranges and clamping are covered. |
