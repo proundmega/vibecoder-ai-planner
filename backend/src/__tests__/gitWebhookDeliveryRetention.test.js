@@ -460,7 +460,8 @@ describe('fg-75 retention cadence visibility', () => {
     expect(log.info).toHaveBeenCalledTimes(1);
     expect(log.info).toHaveBeenCalledWith(
       'Git webhook delivery retention scheduled: '
-      + 'interval=600s batch=250 maxBatches=5 retentionDays=30 threshold=3'
+      + 'interval=600s batch=250 maxBatches=5 retentionDays=30 threshold=3',
+      { intervalSeconds: 600, batch: 250, maxBatches: 5, retentionDays: 30, threshold: 3 }
     );
     stop();
     jest.useRealTimers();
@@ -481,7 +482,8 @@ describe('fg-75 retention cadence visibility', () => {
 
     expect(log.info).toHaveBeenCalledWith(
       'Git webhook delivery retention scheduled: '
-      + 'interval=60s batch=1000 maxBatches=1 retentionDays=90 threshold=3'
+      + 'interval=60s batch=1000 maxBatches=1 retentionDays=90 threshold=3',
+      { intervalSeconds: 60, batch: 1000, maxBatches: 1, retentionDays: 90, threshold: 3 }
     );
     stop();
     jest.useRealTimers();
@@ -499,7 +501,8 @@ describe('fg-75 retention cadence visibility', () => {
 
     expect(log.info).toHaveBeenCalledWith(
       'Git webhook delivery retention scheduled: '
-      + 'interval=0.5s batch=1000 maxBatches=20 retentionDays=90 threshold=3'
+      + 'interval=0.5s batch=1000 maxBatches=20 retentionDays=90 threshold=3',
+      { intervalSeconds: 0.5, batch: 1000, maxBatches: 20, retentionDays: 90, threshold: 3 }
     );
     stop();
     jest.useRealTimers();
@@ -517,14 +520,16 @@ describe('fg-99 effective alert threshold in the startup log', () => {
 
     let stop = ServiceModule.start({ service: serviceStub, log });
     expect(log.info).toHaveBeenCalledWith(
-      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=3'
+      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=3',
+      { intervalSeconds: 21600, batch: 1000, maxBatches: 20, retentionDays: 90, threshold: 3 }
     );
     stop();
 
     log.info.mockClear();
     stop = ServiceModule.start({ failureAlertThreshold: 7, service: serviceStub, log });
     expect(log.info).toHaveBeenCalledWith(
-      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=7'
+      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=7',
+      { intervalSeconds: 21600, batch: 1000, maxBatches: 20, retentionDays: 90, threshold: 7 }
     );
     stop();
 
@@ -532,7 +537,8 @@ describe('fg-99 effective alert threshold in the startup log', () => {
     process.env[THRESHOLD] = '500';
     stop = ServiceModule.start({ service: serviceStub, log });
     expect(log.info).toHaveBeenCalledWith(
-      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=100'
+      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=100',
+      { intervalSeconds: 21600, batch: 1000, maxBatches: 20, retentionDays: 90, threshold: 100 }
     );
     stop();
 
@@ -540,11 +546,37 @@ describe('fg-99 effective alert threshold in the startup log', () => {
     process.env[THRESHOLD] = '0';
     stop = ServiceModule.start({ service: serviceStub, log });
     expect(log.info).toHaveBeenCalledWith(
-      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=1'
+      PREFIX + 'interval=21600s batch=1000 maxBatches=20 retentionDays=90 threshold=1',
+      { intervalSeconds: 21600, batch: 1000, maxBatches: 20, retentionDays: 90, threshold: 1 }
     );
     stop();
 
     delete process.env[THRESHOLD];
+    jest.useRealTimers();
+  });
+});
+
+describe('fg-103 structured cadence log fields', () => {
+  it('FR1: passes the effective cadence as logger metadata', () => {
+    jest.useFakeTimers();
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS = '600';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE = '250';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES = '5';
+    process.env.GIT_WEBHOOK_DELIVERY_RETENTION_DAYS = '30';
+    const log = { info: jest.fn(), error: jest.fn() };
+
+    const stop = ServiceModule.start({
+      failureAlertThreshold: 7,
+      service: { purgeExpired: jest.fn().mockResolvedValue({}) },
+      log,
+    });
+
+    expect(log.info).toHaveBeenCalledWith(
+      'Git webhook delivery retention scheduled: '
+      + 'interval=600s batch=250 maxBatches=5 retentionDays=30 threshold=7',
+      { intervalSeconds: 600, batch: 250, maxBatches: 5, retentionDays: 30, threshold: 7 }
+    );
+    stop();
     jest.useRealTimers();
   });
 });
