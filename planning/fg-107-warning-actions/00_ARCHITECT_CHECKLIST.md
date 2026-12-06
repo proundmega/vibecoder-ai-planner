@@ -1,7 +1,7 @@
 ---
 id: "fg-107"
 title: "Actionable Secret-Usability Warnings"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "low"
 created: "2026-12-05"
 updated: "2026-12-05"
-pr: null
+pr: 437
 branch: "feat/fg-107-warning-actions"
 depends_on: ["fg-104"]
 ---
@@ -41,8 +41,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `6f03e87d` (#437, pending merge) | ☑ |
+| Verification results | `03` → Results (backend 201/2859; frontend 72/698; typecheck/build clean; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

@@ -37,7 +37,7 @@ Lane size: **10 code files / 78 changed lines** (4 generated artifacts); plannin
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author | Pending self-check. | — | — |
+| 0 | author | None; self-check of absence → null, action visibility and the rotate-clears-warning flow. | — | — |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -45,4 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-05 | Pending | Pending | Pending |
+| 2026-12-05 | `6f03e87d` | Backend 201 suites / 2859 tests (webhook 38, contract 6); frontend 72 files / 698 tests; typecheck/build clean; lint 0 errors | `currentSecretUsable` is null when absent; one rotate action appears with either warning and clears it on success. |
