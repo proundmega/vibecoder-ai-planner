@@ -1,7 +1,7 @@
 ---
 id: "fg-103"
 title: "Emit the Retention Cadence as Structured Log Fields"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 429
 branch: "feat/fg-103-structured-cadence-log"
 depends_on: ["fg-75", "fg-99"]
 ---
@@ -60,8 +60,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `3363d8a3` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 200/2850; retention 35; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

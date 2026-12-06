@@ -17,7 +17,7 @@
 | `backend/src/__tests__/gitWebhookDeliveryRetention.test.js` | MODIFY | Metadata expectations and the structured-field case. |
 | `planning/DONE/fg-75-retention-cadence-visibility/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-103. |
 | `planning/DONE/fg-99-retention-threshold-log/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-103. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#429)`. |
 | `planning/fg-103-structured-cadence-log/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `3363d8a3` | Backend 200 suites / 2850 tests; retention 35/35; lint 0 errors | The startup cadence call passes the effective `intervalSeconds`/`batch`/`maxBatches`/`retentionDays`/`threshold` object as logger metadata while the message stays unchanged; non-default, clamped and sub-second values are covered. |
