@@ -282,6 +282,81 @@ describe('BP-10: Environment Variable Validation', () => {
       }
     });
 
+    it('FG-101 FR1: bounds the remaining backend ranges', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+      const cases = [
+        ['GITHUB_TOKEN_TTL_SECONDS', '3600', '60', '3600'],
+        ['MERGE_VERIFY_POLL_SECONDS', '15', '5', '300'],
+        ['MERGE_VERIFY_MAX_BATCHES', '5', '1', '20'],
+        ['MERGE_QUEUE_LEASE_SECONDS', '900', '30', '86400'],
+      ];
+
+      for (const [key, fallback, min, max] of cases) {
+        delete process.env[key];
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(fallback);
+
+        process.env[key] = min;
+        expect(validateEnv().valid).toBe(true);
+        process.env[key] = max;
+        expect(validateEnv().valid).toBe(true);
+
+        process.env[key] = String(Number(min) - 1);
+        const tooLow = validateEnv();
+        expect(tooLow.valid).toBe(false);
+        expect(tooLow.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: `an integer between ${min} and ${max}`,
+        }));
+
+        process.env[key] = String(Number(max) + 1);
+        const tooHigh = validateEnv();
+        expect(tooHigh.valid).toBe(false);
+        expect(tooHigh.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: `an integer between ${min} and ${max}`,
+        }));
+
+        process.env[key] = fallback;
+      }
+    });
+
+    it('FG-101 FR2: allows 0 or a 10-3600 merge-queue interval', () => {
+      process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+      process.env.DATABASE_URL = 'postgresql://localhost/test';
+      process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      const key = 'MERGE_QUEUE_INTERVAL_SECONDS';
+
+      delete process.env[key];
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env[key]).toBe('0');
+
+      for (const value of ['0', '10', '3600']) {
+        process.env[key] = value;
+        expect(validateEnv().valid).toBe(true);
+        expect(process.env[key]).toBe(value);
+      }
+
+      process.env[key] = '00010';
+      expect(validateEnv().valid).toBe(true);
+      expect(process.env[key]).toBe('10');
+
+      for (const value of ['9', '3601']) {
+        process.env[key] = value;
+        const result = validateEnv();
+        expect(result.valid).toBe(false);
+        expect(result.invalid).toContainEqual(expect.objectContaining({
+          key,
+          expected: '0 or an integer between 10 and 3600',
+        }));
+      }
+
+      process.env[key] = '0';
+    });
+
     it('FG-83 FR1: strips leading zeros textually and keeps zero', () => {
       process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
       process.env.DATABASE_URL = 'postgresql://localhost/test';
