@@ -1,7 +1,7 @@
 ---
 id: "fg-98"
 title: "Generated API Artifact Drift Check"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Infra"
@@ -60,9 +60,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `f21ba48a`, review tests `5396838c` (#414, pending merge) | ☑ |
-| Verification results | `03` → Results (backend 201/2856; frontend 72/692; script passes on master and fails on drift, including hidden untracked files) | ☑ |
+| Plan merged | #414, merged `515bd75d` | ☑ |
+| Implementation merged | `515bd75d` (head `e2bc5535`) | ☑ |
+| Verification results | `03` → Results (backend 201/2856 at the merge; frontend 72/693; script passes on master and fails on drift, including hidden untracked files) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -76,10 +76,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
