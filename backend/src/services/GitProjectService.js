@@ -500,10 +500,20 @@ class GitProjectService {
 
     let cleared = 0;
     for (let pass = 0; pass < cap; pass += 1) {
-      const result = await pool.query(
-        CLEANUP_EXPIRED_WEBHOOK_SECRETS_SQL,
-        [at, batch]
-      );
+      let result;
+      try {
+        result = await pool.query(
+          CLEANUP_EXPIRED_WEBHOOK_SECRETS_SQL,
+          [at, batch]
+        );
+      } catch (error) {
+        // The committed batches stay cleared; let the caller account for them
+        // even though this pass rejects.
+        if (error && typeof error === 'object') {
+          error.cleared = cleared;
+        }
+        throw error;
+      }
       const count = result.rowCount || 0;
       cleared += count;
       // A partial batch means the table is drained for this cutoff.
@@ -1105,6 +1115,8 @@ function startWebhookSecretCleanup({
         }
       })
       .catch((error) => {
+        const partial = Number(error && error.cleared) || 0;
+        if (partial > 0) metrics.recordCleared(partial);
         log.error('Webhook secret cleanup failed:', error.message);
       });
   };

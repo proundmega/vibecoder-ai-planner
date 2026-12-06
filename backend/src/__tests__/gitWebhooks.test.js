@@ -874,6 +874,52 @@ describe('fg-78 expired webhook secret cleanup', () => {
     expect(pool.query).toHaveBeenCalledTimes(3);
   });
 
+  it('FG-117 FR1: clamps explicit batch arguments', async () => {
+    const now = new Date('2026-12-03T00:00:00Z');
+    pool.query.mockResolvedValue({ rowCount: 0 });
+
+    await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 0,
+      maxBatches: 999,
+    });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][1]).toEqual([now, 1]);
+
+    pool.query.mockReset();
+    pool.query.mockResolvedValue({ rowCount: 1 });
+    await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 1,
+      maxBatches: 999,
+    });
+    expect(pool.query).toHaveBeenCalledTimes(20);
+
+    pool.query.mockReset();
+    pool.query.mockResolvedValue({ rowCount: 0 });
+    await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 9999,
+      maxBatches: 0,
+    });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][1]).toEqual([now, 1000]);
+  });
+
+  it('FG-117 FR1: carries the committed count when a later batch fails', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockRejectedValueOnce(new Error('batch boom'));
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    await expect(GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 2,
+      maxBatches: 5,
+    })).rejects.toMatchObject({ message: 'batch boom', cleared: 2 });
+    expect(pool.query).toHaveBeenCalledTimes(2);
+  });
+
   it('FG-117 FR1: reads the env batch settings and clamps them', async () => {
     const now = new Date('2026-12-03T00:00:00Z');
     process.env.GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE = '250';
@@ -962,6 +1008,27 @@ describe('fg-78 expired webhook secret cleanup', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(cleanup).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('FG-117 NFR1: records the committed count when a later batch fails', async () => {
+    jest.useFakeTimers();
+    const failure = Object.assign(new Error('boom'), { cleared: 3 });
+    const cleanup = jest.fn().mockRejectedValue(failure);
+    const log = { info: jest.fn(), error: jest.fn() };
+    const recordCleared = jest.fn();
+
+    const stop = GitProjectService.startWebhookSecretCleanup({
+      intervalMs: 1000,
+      service: { cleanupExpiredWebhookSecrets: cleanup },
+      log,
+      metrics: { recordCleared },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(recordCleared).toHaveBeenCalledWith(3);
+    expect(log.error).toHaveBeenCalledWith('Webhook secret cleanup failed:', 'boom');
     stop();
   });
 
