@@ -21,7 +21,7 @@
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Target claim, clear+process, unknown/non-queued cases. |
 | `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Owner 200 and non-owner 403. |
 | `planning/DONE/fg-82-merge-queue-retry/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-118. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#461)`. |
 | `planning/fg-118-merge-force-now/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -47,4 +47,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `0c92fd61` | Backend 203 suites / 2920 tests; targeted 142/142; lint 0 errors | Adds the human-only force route, clears only the target backoff and processes that entry through the normal merge gate; unknown/non-queued and non-owner paths are covered. |

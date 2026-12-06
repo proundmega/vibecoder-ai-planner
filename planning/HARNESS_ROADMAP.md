@@ -99,6 +99,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-115 | `fg-115-post-merge-smoke-command` | Planned | Project smoke command at the merge commit in the sandbox after the deploy gate; never publish | fg-36, fg-114 |
 | fg-116 | `fg-116-hide-pending-rotate` | In review (#455) | Hide the warning rotate action while a rotation is pending; the main button keeps the disabled pending state; closes the `fg-107` D1 follow-up | fg-107 |
 | fg-117 | `DONE/fg-117-secret-cleanup-batching` | Merged (#457, `0bbb0deb`) | Bounded previous-secret cleanup with batch size/cap env keys and partial-batch/cap stops; closes the `fg-78` D2 follow-up | fg-78 |
+| fg-118 | `fg-118-merge-force-now` | In review (#461) | Human-only force-now endpoint for one queued merge backoff; still runs every merge gate; closes the `fg-82` D3 follow-up | fg-82 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
