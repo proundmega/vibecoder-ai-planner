@@ -1421,6 +1421,22 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('FG-111 FR3: keeps a GitLab 408 merge timeout retryable', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      response(408, { message: 'Request Timeout' })
+    );
+    try {
+      await expect(provider().mergeReview({ repoUrl: 'group/sub/repo' }, 8, {
+        method: 'squash',
+      })).rejects.toMatchObject({
+        details: { retryable: true, providerStatus: 408 },
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('refuses a GitLab rebase merge without calling the API', async () => {
     const original = global.fetch;
     global.fetch = jest.fn();
