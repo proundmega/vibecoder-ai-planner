@@ -42,6 +42,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the 403 discriminator and the preserved `status == null` paths. | — | — |
+| 1 | independent reviewer | Non-blocking: the GitLab checks classifier omitted the response text so a text-only 403 rate limit stayed terminal; `classifyChecksError` returned already-classified errors without a test confirming they keep `details.retryable`; D3 was marked open even though the conflict classifiers already handle the 409. | Passed the GitLab response text into both checks paths, documented and tested the already-classified early return, and marked D3 done. | approved; merged as #449 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -50,3 +51,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `91475bfc` | Backend 203 suites / 2888 tests; targeted 120/120; lint 0 errors | Adds the shared retryable-status helper and applies it to GitHub/GitLab; 408/425/429/5xx and GitHub rate-limit 403 retry, while permission 403/4xx/conflict stay terminal. |
+| 2026-12-06 | `6a8e38cc` | Merged master 203 suites / 2888 tests (closeout head: 203/2890; targeted 122/122); lint 0 errors | Merged as #449; closes fg-82 D1. The closeout passes the GitLab checks text, confirms an already-classified checks error keeps its retryable details, and marks D3 done. |

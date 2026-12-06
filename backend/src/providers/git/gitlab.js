@@ -755,7 +755,7 @@ class GitLabGitProvider {
     if (!response.ok) {
       throw new MergeError(
         `Failed to read review checks: HTTP ${response.status}`,
-        { retryable: isRetryableStatus(response.status), providerStatus: response.status }
+        { retryable: isRetryableStatus(response.status, text), providerStatus: response.status }
       );
     }
     const data = JSON.parse(text);
@@ -814,7 +814,7 @@ class GitLabGitProvider {
         throw new MergeError(
           `Failed to read commit checks: HTTP ${response.status}`,
           {
-            retryable: isRetryableStatus(response.status),
+            retryable: isRetryableStatus(response.status, text),
             providerStatus: response.status,
           }
         );

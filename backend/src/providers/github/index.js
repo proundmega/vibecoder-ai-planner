@@ -203,6 +203,8 @@ function classifyRevertError(error) {
 }
 
 function classifyChecksError(error) {
+  // fg-111: an AppError is already classified; preserve its
+  // details.retryable instead of re-wrapping it.
   if (error && error.statusCode) return error;
   const status = error && (error.status || error.statusCode);
   const text = updateErrorText(error);

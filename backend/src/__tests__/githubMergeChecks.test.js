@@ -1,4 +1,5 @@
 const { GitHubProvider } = require('../providers/github');
+const { ReviewUpdateError } = require('../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
 const MERGED = 'c'.repeat(40);
@@ -271,6 +272,22 @@ describe('GitHub review checks (fg-36c1)', () => {
       new Error('Server Error'),
       { status: 503 }
     ));
+    const provider = providerWith(octokit);
+
+    await expect(provider.getReviewChecks(REPO, 7)).rejects.toMatchObject({
+      statusCode: 502,
+      details: { retryable: true, providerStatus: 503 },
+    });
+  });
+
+  it('FG-111 FR2: preserves retryable details on an already-classified checks error', async () => {
+    const octokit = octokitFor();
+    octokit.checks.listForRef.mockRejectedValueOnce(
+      new ReviewUpdateError('Checks already classified', {
+        retryable: true,
+        providerStatus: 503,
+      })
+    );
     const provider = providerWith(octokit);
 
     await expect(provider.getReviewChecks(REPO, 7)).rejects.toMatchObject({

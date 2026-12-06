@@ -1395,6 +1395,21 @@ describe('GitLab provider', () => {
     }
   });
 
+  it('FG-111 FR3: keeps a GitLab checks 403 rate limit retryable', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      response(403, { message: 'API rate limit exceeded' })
+    );
+    try {
+      await expect(provider().getReviewChecks(
+        { repoUrl: 'group/sub/repo' }, 8)).rejects.toMatchObject({
+        details: { retryable: true, providerStatus: 403 },
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('merges a GitLab MR with the pinned head and squash method', async () => {
     const original = global.fetch;
     global.fetch = jest.fn().mockResolvedValue(response(200, {
