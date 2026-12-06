@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Add a CI check that regenerating the spec/client produces no diff | self | Developer experience | follow-up | open |
+| D1 | Add a CI check that regenerating the spec/client produces no diff | self | Developer experience | fg-98 | done (fg-98 #414, `515bd75d`) |
 | D2 | Mark the `success`/`data` wrapper required so generated clients do not return optional data | self | Developer experience | fg-96 | done (fg-96 #412, `d6699377`) |
 
 ## Decisions needed from the user
