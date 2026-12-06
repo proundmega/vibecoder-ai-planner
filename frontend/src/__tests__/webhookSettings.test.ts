@@ -1326,4 +1326,72 @@ describe('WebhookSettingsCard (fg-64)', () => {
     expect(wrapper.find('[data-testid="webhook-deliveries-error"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  // fg-100 FR1 (fg-80 D2)
+  it('serializes a badge apply with an in-flight live poll', async () => {
+    vi.useFakeTimers()
+    api.getWebhookInfo.mockResolvedValue(configured())
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery()],
+      hasMore: false,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+    mockDeliveriesRect(wrapper, false)
+    api.listWebhookDeliveries.mockClear()
+
+    api.listWebhookDeliveries.mockResolvedValueOnce({
+      provider: 'forgejo',
+      deliveries: [delivery({ id: '13', deliveryId: 'delivery-3' }), delivery()],
+      hasMore: false,
+    })
+    await wrapper.get('[data-testid="webhook-live-toggle"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.get('[data-testid="webhook-new-deliveries"]').text())
+      .toBe('1 new delivery')
+
+    let resolvePoll: (value: unknown) => void = () => {}
+    let resolveApply: (value: unknown) => void = () => {}
+    api.listWebhookDeliveries
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePoll = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveApply = resolve }))
+
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(2)
+
+    await wrapper.get('[data-testid="webhook-new-deliveries"]').trigger('click')
+    await flushPromises()
+    // The apply waits for the poll instead of racing its older snapshot.
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(2)
+
+    resolvePoll({
+      provider: 'forgejo',
+      deliveries: [
+        delivery({ id: '14', deliveryId: 'delivery-4', ticketId: '99' }),
+        delivery({ id: '13', deliveryId: 'delivery-3' }),
+        delivery(),
+      ],
+      hasMore: false,
+    })
+    await flushPromises()
+    expect(api.listWebhookDeliveries).toHaveBeenCalledTimes(3)
+
+    resolveApply({
+      provider: 'forgejo',
+      deliveries: [
+        delivery({ id: '14', deliveryId: 'delivery-4', ticketId: '99' }),
+        delivery({ id: '13', deliveryId: 'delivery-3' }),
+        delivery(),
+      ],
+      hasMore: false,
+    })
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="webhook-delivery"]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('ticket 99')
+    expect(wrapper.find('[data-testid="webhook-new-deliveries"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

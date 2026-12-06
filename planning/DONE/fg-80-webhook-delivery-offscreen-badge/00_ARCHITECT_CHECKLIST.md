@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Use an IntersectionObserver instead of reading the rect on each poll | self | Performance | follow-up | open |
-| D2 | Serialize a badge apply with a live poll so the apply response cannot overwrite a newer row for one tick | fg-80 review | Reliability | follow-up | open |
+| D2 | Serialize a badge apply with a live poll so the apply response cannot overwrite a newer row for one tick | fg-80 review | Reliability | fg-100 | in review (fg-100 #417) |
 
 ## Decisions needed from the user
 
