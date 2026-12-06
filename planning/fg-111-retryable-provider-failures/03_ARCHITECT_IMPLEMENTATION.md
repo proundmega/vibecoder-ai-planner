@@ -22,7 +22,7 @@
 | `backend/src/__tests__/githubMergeChecks.test.js` | MODIFY | 408, 403 rate-limit and 403 permission cases. |
 | `backend/src/__tests__/gitProviders.test.js` | MODIFY | GitLab 408 merge case. |
 | `planning/DONE/fg-82-merge-queue-retry/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-111. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#449)`. |
 | `planning/fg-111-retryable-provider-failures/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -49,4 +49,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `91475bfc` | Backend 203 suites / 2888 tests; targeted 120/120; lint 0 errors | Adds the shared retryable-status helper and applies it to GitHub/GitLab; 408/425/429/5xx and GitHub rate-limit 403 retry, while permission 403/4xx/conflict stay terminal. |

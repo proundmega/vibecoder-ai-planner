@@ -1,7 +1,7 @@
 ---
 id: "fg-111"
 title: "Classify More Provider Failures as Retryable"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 449
 branch: "feat/fg-111-retryable-provider-failures"
 depends_on: ["fg-82"]
 ---
@@ -74,8 +74,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `91475bfc` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 203/2888; targeted 120; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
