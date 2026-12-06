@@ -389,6 +389,31 @@ describe('WebhookSettingsCard (fg-64)', () => {
 
     const warning = wrapper.get('[data-testid="webhook-previous-unusable"]')
     expect(warning.text()).toContain('previous secret cannot be decrypted')
+    expect(wrapper.find('[data-testid="webhook-rotate-unusable"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('D1: rotates from the warning and clears it', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: false,
+      previousSecretUsable: true,
+    })
+    api.rotateWebhookSecret.mockResolvedValue({
+      ...configured(),
+      currentSecretUsable: true,
+      previousSecretUsable: true,
+      secret: SECRET,
+    })
+    const wrapper = mountCard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-rotate-unusable"]').trigger('click')
+    await flushPromises()
+
+    expect(api.rotateWebhookSecret).toHaveBeenCalledWith('42', 'forgejo')
+    expect(wrapper.find('[data-testid="webhook-secret-unusable"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-secret-value"]').text()).toBe(SECRET)
     wrapper.unmount()
   })
 

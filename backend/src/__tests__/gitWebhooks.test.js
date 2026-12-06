@@ -219,7 +219,7 @@ describe('fg-63 webhook secret service', () => {
     });
     const missing = await GitProjectService.getWebhookInfo(1, 'github');
     expect(missing.previousSecretExpiresAt).toBeNull();
-    expect(missing.currentSecretUsable).toBe(false);
+    expect(missing.currentSecretUsable).toBeNull();
 
     decrypt.mockImplementation(value => {
       if (value === 'corrupt-current') throw new Error('bad key');

@@ -322,7 +322,9 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
-    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const currentSecretUsable = row.webhook_secret_encrypted
+      ? decryptable(row.webhook_secret_encrypted)
+      : null;
     const previousSecretUsable = row.webhook_previous_secret_encrypted
       ? decryptable(row.webhook_previous_secret_encrypted)
       : null;
@@ -363,7 +365,9 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
-    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const currentSecretUsable = row.webhook_secret_encrypted
+      ? decryptable(row.webhook_secret_encrypted)
+      : null;
     const previousSecretUsable = row.webhook_previous_secret_encrypted
       ? decryptable(row.webhook_previous_secret_encrypted)
       : null;
