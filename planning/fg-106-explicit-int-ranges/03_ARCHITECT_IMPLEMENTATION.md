@@ -18,7 +18,7 @@
 | `backend/src/__tests__/envValidation.test.js` | MODIFY | Range table, invariant test, rewritten global-ceiling cases. |
 | `.env.example`, `README.md` | MODIFY | Per-key ranges and the retired global note. |
 | `planning/DONE/fg-101-env-int-bounds-rest/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-106. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#436)`. |
 | `planning/fg-106-explicit-int-ranges/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -45,4 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | pending | — | — |
+| 2026-12-06 | `44ca02f2` | Backend 201 suites / 2861 tests; env validation 38/38; lint 0 errors | Bounds the eleven remaining int keys, retires the global ceiling and enforces the every-int-entry-has-min/max invariant; boundaries and zero padding pass and the existing keys are unchanged. |

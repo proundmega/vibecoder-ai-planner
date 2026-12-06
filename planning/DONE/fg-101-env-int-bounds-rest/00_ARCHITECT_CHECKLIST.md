@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Replace the global `Number.MAX_SAFE_INTEGER` ceiling with an explicit max on every int key | fg-86 D1 | Reliability | fg-106 | in progress (fg-106) |
+| D1 | Replace the global `Number.MAX_SAFE_INTEGER` ceiling with an explicit max on every int key | fg-86 D1 | Reliability | fg-106 | in review (fg-106 #436) |
 | D2 | Add startup bounds for agent-only `FIX_*` settings (already validated by `AgentConfig`) | self | Reliability | follow-up | open |
 
 ## Decisions needed from the user

@@ -66,6 +66,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-86 | `DONE/fg-86-int-env-cap` | Merged (#395, `fb2f50e5`) | Rejects integer env values above `Number.MAX_SAFE_INTEGER` at startup; the boundary is accepted; closes the `fg-83` max-policy follow-up | fg-83 |
 | fg-91 | `DONE/fg-91-env-int-bounds` | Merged (#405, `26355709`) | Inclusive per-key integer bounds: documented out-of-range values fail startup instead of clamping; the global safe-integer ceiling stays as the fallback | fg-86 |
 | fg-101 | `DONE/fg-101-env-int-bounds-rest` | Merged (#422, `5ff71647`) | Bounds the remaining backend ranges (token TTL, merge-verify, merge-queue lease/interval), including the `0`-or-range interval | fg-91 |
+| fg-106 | `fg-106-explicit-int-ranges` | In review (#436) | Every int key has an explicit range; the global safe-integer ceiling is retired with an invariant test | fg-101 |
 | fg-67 | `DONE/fg-67-merge-revert-confirmation` | Merged (#338) | Reconcile rollback incidents with the revert PR/MR: merged closes the incident, closed-without-merge reopens it; renumbered from fg-64 in the closeout | fg-36, fg-63 |
 | fg-68 | `DONE/fg-68-merge-queue-reconciliation` | Merged (#343) | Confirm an expired merge-queue attempt with the provider: record a merged row, fail an unmerged one, retry a read error | fg-36, fg-67 |
 | fg-69 | `DONE/fg-69-verify-sweep-throughput` | Merged (#349) | Drain up to `MERGE_VERIFY_MAX_BATCHES` full verification batches per sweep (default 5, clamped 1–20) | fg-36 |
