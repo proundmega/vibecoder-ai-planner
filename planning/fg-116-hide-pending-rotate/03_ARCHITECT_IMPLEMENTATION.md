@@ -43,4 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-06 | `baeecbca` | Frontend 72 files / 700 tests; targeted 51/51; typecheck 0; lint 0 errors | Hides the warning action while either entry point rotates; the main button stays visible/disabled with `Rotating…`; idle warning visibility and rotate-once behavior are unchanged. |
+| 2026-12-06 | `62159e19` | Frontend 72 files / 700 tests; targeted 51/51; typecheck 0; lint 0 errors | Hides the warning action while either entry point rotates; the main button stays visible/disabled with `Rotating…`; idle warning visibility and rotate-once behavior are unchanged. |
