@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
+const HarnessMetrics = require('./HarnessMetrics');
 const PhaseService = require('./PhaseService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
@@ -86,6 +87,7 @@ class MergeService {
     git = GitProjectService,
     events = HarnessAuditService,
     phase = PhaseService,
+    metrics = HarnessMetrics,
     config = process.env,
     log = logger,
   } = {}) {
@@ -93,6 +95,7 @@ class MergeService {
     this.git = git;
     this.events = events;
     this.phase = phase;
+    this.metrics = metrics;
     this.config = config;
     this.log = log;
   }
@@ -366,6 +369,18 @@ class MergeService {
     return { recorded: false, error: lastError.message };
   }
 
+  recordMergeMetric(outcome, provider, startedAt) {
+    try {
+      this.metrics.recordMerge({
+        outcome,
+        provider: provider || 'unknown',
+        durationSeconds: (Date.now() - startedAt) / 1000,
+      });
+    } catch (error) {
+      this.log.warn(`Merge metric failed: ${error.message}`);
+    }
+  }
+
   async merge(projectId, ticketId, {
     method = null,
     expectedHeadSha = null,
@@ -377,8 +392,15 @@ class MergeService {
   } = {}) {
     const mergeMethod = this.resolveMethod(method);
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
+    const startedAt = Date.now();
 
-    const client = await this.pool.connect();
+    let client;
+    try {
+      client = await this.pool.connect();
+    } catch (error) {
+      this.recordMergeMetric('failed', provider, startedAt);
+      throw error;
+    }
     let committed = false;
     let review;
     let checks;
@@ -533,6 +555,11 @@ class MergeService {
           this.log.warn(`Merge rollback failed: ${rollbackError.message}`);
         }
       }
+      this.recordMergeMetric(
+        'failed',
+        (review && review.provider) || provider,
+        startedAt
+      );
       throw error;
     } finally {
       client.release();
@@ -573,6 +600,11 @@ class MergeService {
         `Merge succeeded but ticket ${ticketId} could not move to done: ${error.message}`);
     }
 
+    this.recordMergeMetric(
+      alreadyMerged ? 'already_merged' : 'merged',
+      review.provider || provider,
+      startedAt
+    );
     return {
       merged: true,
       alreadyMerged,

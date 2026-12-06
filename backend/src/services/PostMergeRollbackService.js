@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
+const HarnessMetrics = require('./HarnessMetrics');
 const NotificationService = require('./NotificationService');
 const PhaseService = require('./PhaseService');
 const { getCapabilities } = require('../providers/git/GitProvider');
@@ -79,6 +80,15 @@ class PostMergeRollbackService {
     this.phase = options.phase || PhaseService;
     this.db = options.db || { pool };
     this.log = options.log || logger;
+    this.metrics = options.metrics || HarnessMetrics;
+  }
+
+  recordRollbackMetric(outcome, provider) {
+    try {
+      this.metrics.recordRollback({ outcome, provider: provider || 'unknown' });
+    } catch (error) {
+      this.log.warn(`Rollback metric failed: ${error.message}`);
+    }
   }
 
   async loadIncident(projectId, ticketId, incidentId = null) {
@@ -102,7 +112,8 @@ class PostMergeRollbackService {
     return rows[0] || null;
   }
 
-  async failRollback(incidentId, error) {
+  async failRollback(incidentId, error, provider = null) {
+    this.recordRollbackMetric('failed', provider);
     await this.db.pool.query(
       `UPDATE merge_incidents
           SET status = 'open', rollback_error = $2, updated_at = NOW()
@@ -185,6 +196,7 @@ class PostMergeRollbackService {
         }
       } catch (error) {
         summary.errors += 1;
+        this.recordRollbackMetric('failed', incident.provider);
         this.log.warn(
           `Rollback reconciliation failed for incident ${incident.id}: ${error.message}`);
       }
@@ -206,6 +218,7 @@ class PostMergeRollbackService {
     );
     const row = rows[0];
     if (!row) return null;
+    this.recordRollbackMetric('completed', row.provider || incident.provider);
     try {
       await this.audit.recordRollback({
         projectId: Number(incident.project_id),
@@ -249,6 +262,7 @@ class PostMergeRollbackService {
     );
     const row = rows[0];
     if (!row) return null;
+    this.recordRollbackMetric('reopened', row.provider || incident.provider);
     try {
       await this.audit.recordRollback({
         projectId: Number(incident.project_id),
@@ -291,6 +305,7 @@ class PostMergeRollbackService {
       throw new ConflictError('The merge incident is closed');
     }
     if (incident.status === 'rolled_back') {
+      this.recordRollbackMetric('already_completed', incident.provider);
       return {
         rollbackRequested: true,
         alreadyCompleted: true,
@@ -298,6 +313,7 @@ class PostMergeRollbackService {
       };
     }
     if (incident.status === 'rollback_requested' && incident.rollback_url) {
+      this.recordRollbackMetric('already_requested', incident.provider);
       return {
         rollbackRequested: true,
         alreadyRequested: true,
@@ -339,12 +355,14 @@ class PostMergeRollbackService {
     if (!claimed.rows[0]) {
       incident = await this.loadIncident(projectId, ticketId, incident.id);
       if (incident && incident.status === 'rolled_back') {
+        this.recordRollbackMetric('already_completed', incident.provider);
         return {
           rollbackRequested: true,
           alreadyCompleted: true,
           incident: mapIncident(incident),
         };
       }
+      this.recordRollbackMetric('in_progress', incident && incident.provider);
       return {
         rollbackRequested: true,
         inProgress: true,
@@ -363,7 +381,8 @@ class PostMergeRollbackService {
     if (!capabilities || capabilities.supportsRevert !== true) {
       await this.failRollback(
         incident.id,
-        `The ${incident.provider || 'selected'} provider does not support reverts`);
+        `The ${incident.provider || 'selected'} provider does not support reverts`,
+        incident.provider);
       const error = new ConflictError(
         'The Git provider does not support review reverts');
       error.details = {
@@ -380,7 +399,7 @@ class PostMergeRollbackService {
         expectedMergeCommitSha: incident.merge_commit_sha,
       });
     } catch (error) {
-      await this.failRollback(incident.id, error.message);
+      await this.failRollback(incident.id, error.message, incident.provider);
       throw error;
     }
 
@@ -466,6 +485,7 @@ class PostMergeRollbackService {
         `Rollback notification failed for incident ${finalIncident.id}: ${error.message}`);
     }
 
+    this.recordRollbackMetric('requested', finalIncident.provider || incident.provider);
     return {
       rollbackRequested: true,
       incident: mapIncident(finalIncident),

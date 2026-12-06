@@ -1,6 +1,7 @@
 const { pool } = require('../db');
 const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
+const HarnessMetrics = require('./HarnessMetrics');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
@@ -224,6 +225,18 @@ class PostMergeVerificationService {
     this.db = options.db || { pool };
     this.log = options.log || logger;
     this.now = options.now || (() => Date.now());
+    this.metrics = options.metrics || HarnessMetrics;
+  }
+
+  recordVerificationMetric(outcome, provider) {
+    try {
+      this.metrics.recordVerification({
+        outcome,
+        provider: provider || 'unknown',
+      });
+    } catch (error) {
+      this.log.warn(`Verification metric failed: ${error.message}`);
+    }
   }
 
   async settings(projectId) {
@@ -535,6 +548,9 @@ class PostMergeVerificationService {
     );
 
     const finalRow = result.rows[0];
+    if (finalRow) {
+      this.recordVerificationMetric(status, finalRow.provider);
+    }
     if (!finalRow) {
       // Lost the transition: another run already finalized the row. Its
       // winner owns the audit/notification side effects.

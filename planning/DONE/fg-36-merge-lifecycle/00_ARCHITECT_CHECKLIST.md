@@ -40,7 +40,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 |---|---|---|---|---|---|
 | D1 | Reviewer should check mergeability before review | fg-31 | Review | fg-31 follow-up | open |
 | D2 | Fixer round for conflicts | fg-32 | Agent | `fg-36b2`: a source conflict creates a fix request through the completed review attempt (round cap, no-progress, lease and idempotency apply); a lockfile-only conflict returns regenerate; verified by `conflictHandoffService.test.js` (15), `conflictClassifier.test.js` (6), `fixRequestService.test.js` (36; attempt validation, round cap and `no_progress`), `fixQueueService.test.js` (35; live/expired lease) and `gitRoutes.test.js` (80) | done (#416) |
-| D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
+| D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | `fg-102`: Prometheus merge/rollback/verification outcome counters and a merge-duration histogram, ready for the fg-37 evaluation harness | scheduled |
 | D4 | Merge queue audit events | fg-41 | Observability | `fg-94`: queued merges carry the `merge_queue` id in `audit.merge`; the rollback producer is verified | done (#409, `99df1f21`) |
 | D5 | GitLab review branch update without rewriting history | fg-36b | Git | fg-36b2b: the fixer creates a real merge commit (first parent reviewed SHA, second parent base head) and pushes it fast-forward; no provider update API needed | done |
 | D6 | Poll GitHub's asynchronous branch-update result | fg-36b | Git | `fg-85`: re-read mergeability a bounded number of times before returning retryable | done (#391) |
