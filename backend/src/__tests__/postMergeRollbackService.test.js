@@ -110,6 +110,7 @@ function fakeService({
   db = fakeDb().db,
   git = {},
   audit = {},
+  metrics = {},
   notifications = {},
   phase = {},
 } = {}) {
@@ -130,6 +131,10 @@ function fakeService({
     audit: {
       recordRollback: jest.fn().mockResolvedValue({}),
       ...audit,
+    },
+    metrics: {
+      recordRollback: jest.fn(),
+      ...metrics,
     },
     notifications: {
       createForMergeRollback: jest.fn().mockResolvedValue([]),
@@ -184,6 +189,10 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
         dedupeKey: `rollback:${INCIDENT_ID}`,
         beforeSha: MERGE_SHA,
       }));
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'requested',
+      provider: 'github',
+    });
     expect(service.notifications.createForMergeRollback)
       .toHaveBeenCalledTimes(1);
     expect(state.ticketState).toBe('reverted');
@@ -208,6 +217,24 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
     expect(result.warning).toContain('rollback audit failed');
     expect(service.log.warn).toHaveBeenCalledWith(
       expect.stringContaining('Rollback audit failed'));
+  });
+
+  it('NFR1 keeps the rollback when the metrics append fails', async () => {
+    const { db } = fakeDb();
+    const service = fakeService({
+      db,
+      metrics: {
+        recordRollback: jest.fn(() => {
+          throw new Error('metrics down');
+        }),
+      },
+    });
+
+    const result = await service.rollback(PROJECT_ID, TICKET_ID);
+
+    expect(result.rollbackRequested).toBe(true);
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Rollback metric failed'));
   });
 
   it('is idempotent once the rollback URL is recorded', async () => {
@@ -261,6 +288,10 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
     expect(state.incident.rollback_error).toContain('conflict');
     expect(service.phase.transition).not.toHaveBeenCalled();
     expect(service.audit.recordRollback).not.toHaveBeenCalled();
+    expect(service.metrics.recordRollback).toHaveBeenCalledWith({
+      outcome: 'failed',
+      provider: 'github',
+    });
   });
 
   it('refuses a provider without revert support and restores the incident', async () => {

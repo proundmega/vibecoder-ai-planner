@@ -75,6 +75,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-87 | `DONE/fg-87-merge-queue-supersede-event` | Merged (#396, `256894d5`) | One project-scoped `merge_queue.superseded` event per successful supersede with both queue ids/heads, provider/PR and actor; best-effort emission; closes `fg-77` D1 | fg-77 |
 | fg-88 | `DONE/fg-88-update-branch-permission` | Merged (#397, `642e075a`) | Verify owner/super-admin-only human branch updates; non-owner 403 and granted-node path unchanged | fg-36 |
 | fg-94 | `DONE/fg-94-merge-queue-audit` | Merged (#409, `99df1f21`) | Correlate a queued merge with its `merge_queue` row in `audit.merge`; verify the rollback audit producer | fg-36, fg-41 |
+| fg-102 | `fg-102-merge-rollback-metrics` | In progress | Bounded merge/rollback/verification outcome counters and a merge-duration histogram | fg-36, fg-41 |
 | fg-89 | `DONE/fg-89-webhook-previous-secret-expiry` | Merged (#399, `21a031fe`) | Webhook read/rotate responses expose the active previous-secret expiry and the settings card labels it; expired values are hidden; closes `fg-72` D3 | fg-72 |
 | fg-90 | `DONE/fg-90-expiry-requires-ciphertext` | Merged (#401, `bf1eeaf5`) | Expose the previous-secret expiry only when the stored previous ciphertext is present, matching the receiver for inconsistent rows | fg-89 |
 | fg-92 | `DONE/fg-92-typed-webhook-schema` | Merged (#407, `06043886`) | Typed `GitWebhookInfo`/`GitWebhookSecret` OpenAPI schemas so generated clients expose `previousSecretExpiresAt`; closes `fg-89` D2 | fg-89 |

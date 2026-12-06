@@ -1,4 +1,4 @@
-const { createCounter, createGauge } = require('../metrics');
+const { createCounter, createGauge, createHistogram } = require('../metrics');
 
 const reaped = createCounter(
   'harness_runs_reaped_total',
@@ -103,6 +103,60 @@ const killSwitch = createGauge(
   ['scope']
 );
 
+// fg-102: merge, rollback and post-merge verification outcomes.
+const mergeOutcomes = createCounter(
+  'harness_merge_outcomes_total',
+  'Review merge outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+const mergeDuration = createHistogram(
+  'harness_merge_duration_seconds',
+  'Time spent merging a review by outcome and provider',
+  ['outcome', 'provider'],
+  [0.5, 1, 2, 5, 10, 30, 60, 120, 300]
+);
+const rollbackOutcomes = createCounter(
+  'harness_rollback_outcomes_total',
+  'Post-merge rollback outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+const verificationOutcomes = createCounter(
+  'harness_merge_verification_outcomes_total',
+  'Post-merge verification outcomes by outcome and provider',
+  ['outcome', 'provider']
+);
+
+function labelValue(value, fallback = 'unknown') {
+  const text = value == null ? '' : String(value).trim().toLowerCase();
+  return /^[a-z0-9_]+$/.test(text) ? text : fallback;
+}
+
+function recordMerge({ outcome, provider, durationSeconds = null } = {}) {
+  const labels = {
+    outcome: labelValue(outcome),
+    provider: labelValue(provider),
+  };
+  mergeOutcomes.inc(labels);
+  const seconds = Number(durationSeconds);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    mergeDuration.observe(labels, seconds);
+  }
+}
+
+function recordRollback({ outcome, provider } = {}) {
+  rollbackOutcomes.inc({
+    outcome: labelValue(outcome),
+    provider: labelValue(provider),
+  });
+}
+
+function recordVerification({ outcome, provider } = {}) {
+  verificationOutcomes.inc({
+    outcome: labelValue(outcome),
+    provider: labelValue(provider),
+  });
+}
+
 const OBSERVED_EVENT_TYPES = new Set([
   'run.started', 'step.changed', 'prompt.sent', 'tool.called', 'file.edited',
   'verification.result', 'diff.collected', 'publish.started', 'pr.opened',
@@ -179,6 +233,9 @@ module.exports = {
   recordBudgetWarning,
   recordBudgetBreach,
   recordUsage,
+  recordMerge,
+  recordRollback,
+  recordVerification,
   setStuckRuns,
   setKillSwitch,
   counters: {
@@ -199,7 +256,11 @@ module.exports = {
     budgetBreaches,
     usageCostTotal,
     usageTokens,
+    mergeOutcomes,
+    rollbackOutcomes,
+    verificationOutcomes,
   },
+  histograms: { mergeDuration },
   gauges: { stuckRuns, killSwitch },
   lastSuccess,
 };
