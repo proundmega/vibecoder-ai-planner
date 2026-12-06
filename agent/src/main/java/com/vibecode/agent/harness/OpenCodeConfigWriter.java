@@ -171,15 +171,43 @@ public final class OpenCodeConfigWriter {
         boolean hasApiKey
     ) {
         String providerId = providerIdFor(type);
-        boolean custom = "vibecode".equals(providerId);
-        return new ProviderMapping(providerId, model, baseUrl, custom, hasApiKey);
+        String npm = null;
+        String name = null;
+        if ("vibecode".equals(providerId)) {
+            npm = "@ai-sdk/openai-compatible";
+            name = "Vibecode provider";
+        } else if ("opencode-go".equals(providerId)) {
+            // OpenCode Go rejects the chat-completions tool-result shape
+            // (input/N/output). Its native Responses API accepts the same
+            // tool calls, so use the Responses package instead of the
+            // built-in chat adapter.
+            npm = "@ai-sdk/openai";
+            name = "OpenCode Go";
+        } else if ("opencode".equals(providerId)) {
+            npm = "@ai-sdk/openai";
+            name = "OpenCode";
+        }
+        String effectiveBaseUrl = baseUrl != null && !baseUrl.isBlank()
+            ? baseUrl
+            : defaultBaseUrl(providerId);
+        return new ProviderMapping(providerId, model, effectiveBaseUrl, npm, name, hasApiKey);
+    }
+
+    private static String defaultBaseUrl(String providerId) {
+        return switch (providerId) {
+            case "opencode-go" -> "https://opencode.ai/inference/go/openai/v1";
+            case "opencode" -> "https://opencode.ai/inference/openai/v1";
+            default -> null;
+        };
     }
 
     private static Map<String, Object> providerEntry(ProviderMapping mapping) {
         Map<String, Object> entry = new LinkedHashMap<>();
-        if (mapping.custom) {
-            entry.put("npm", "@ai-sdk/openai-compatible");
-            entry.put("name", "Vibecode provider");
+        if (mapping.npm != null) {
+            entry.put("npm", mapping.npm);
+            if (mapping.name != null) {
+                entry.put("name", mapping.name);
+            }
         }
 
         Map<String, Object> options = new LinkedHashMap<>();
@@ -296,20 +324,23 @@ public final class OpenCodeConfigWriter {
         private final String providerId;
         private final String model;
         private final String baseUrl;
-        private final boolean custom;
+        private final String npm;
+        private final String name;
         private final boolean hasApiKey;
 
         private ProviderMapping(
             String providerId,
             String model,
             String baseUrl,
-            boolean custom,
+            String npm,
+            String name,
             boolean hasApiKey
         ) {
             this.providerId = providerId;
             this.model = model;
             this.baseUrl = baseUrl;
-            this.custom = custom;
+            this.npm = npm;
+            this.name = name;
             this.hasApiKey = hasApiKey;
         }
     }
