@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
+pr: 456
 branch: "feat/fg-114-deploy-preview"
 depends_on: ["fg-36"]
 ---
@@ -67,9 +67,9 @@ verified.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (planned; pending) | ☐ |
-| Implementation completed | migration 077, project setting, GitHub deployment read and verifier gate (pending PR) | ☑ |
-| Verification results | `03` → Results (backend full 2904; targeted 246; lint 0 errors) | ☑ |
+| Plan merged | #451, merged `74eb4545` | ☑ |
+| Implementation completed | `da06723c`; review fix `57d3e25f`; PR #456 | ☑ |
+| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`); final review-fix head in PR-456 checks | ☑ |
 
 ## Deferred register (canonical)
 

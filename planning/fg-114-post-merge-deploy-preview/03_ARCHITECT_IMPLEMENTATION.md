@@ -36,7 +36,7 @@
 | `backend/src/__tests__/projectModel.test.js`, `projectService.test.js`, `validation.test.js` | MODIFY | setting mapping/update/validation |
 | `planning/fg-114-post-merge-deploy-preview/*` | MODIFY | This suite |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index/status |
-| `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the requested overage |
+| `planning/THREE_WORKER_PLANS.md` | MODIFY | Record the accepted overage |
 
 No auth, frontend or existing-data migration.
 
@@ -45,9 +45,9 @@ No auth, frontend or existing-data migration.
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | `postMergeVerificationService.test.js`, `projectService.test.js`, `validation.test.js` | `passes checks and the configured deploy preview`; `waits for a pending deployment...`; setting update/clear and bounds | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/projectService.test.js src/__tests__/validation.test.js --runInBand` |
-| FR2 | Backend unit | `postMergeVerificationService.test.js` | `fails a failed deployment...`; `times out a pending deployment...`; `fails closed when the provider has no deployments API`; `retries a deployment provider error...` | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js --runInBand` |
-| FR3 | Backend unit | `githubMergeChecks.test.js`, `gitProviders.test.js` | newest deployment/status, failure/pending normalization, missing, invalid SHA/env, retryable read error, capability | `cd backend && npx jest src/__tests__/githubMergeChecks.test.js src/__tests__/gitProviders.test.js --runInBand` |
-| NFR1 | Backend unit | existing verification/project suites | blank setting keeps the checks-only path; provider error retryable; provider error text is redacted in the incident/audit | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/projectService.test.js --runInBand` |
+| FR2 | Backend unit | `postMergeVerificationService.test.js` | `fails a failed deployment...`; `times out a pending deployment...` (missing deployment reason); `fails closed when the provider has no deployments API`; `retries a deployment provider error...`; `redacts credential-shaped provider errors` | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js --runInBand` |
+| FR3 | Backend unit | `githubMergeChecks.test.js`, `gitProviders.test.js` | newest deployment/status, failure/error/inactive and queued/pending normalization, environment filtering, missing, invalid SHA/env, http(s)-only URL, pagination beyond 100, retryable read error, capability | `cd backend && npx jest src/__tests__/githubMergeChecks.test.js src/__tests__/gitProviders.test.js --runInBand` |
+| NFR1 | Backend unit | existing verification/project suites | blank setting keeps the checks-only path; provider error retryable; `redacts credential-shaped provider errors`; control characters rejected | `cd backend && npx jest src/__tests__/postMergeVerificationService.test.js src/__tests__/projectService.test.js --runInBand` |
 
 ## Verification commands
 
@@ -62,9 +62,12 @@ cd backend && npm run lint
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `da06723c` | Backend full 2904; targeted 246; lint 0 errors | FR1–FR3/NFR1 implemented: the opt-in `post_merge_deploy_environment` is validated, GitHub Deployments are normalized, green checks plus a successful deploy pass, and failure/timeout/unsupported/provider-error outcomes are distinct. No auth/frontend/existing-data change. |
+| 2026-12-06 | `cc1ffb33` | Jenkins PR-456 #1 SUCCESS (initial head); backend full 2904; targeted 246; lint 0 errors | Initial implementation head before the review fixes. |
+| 2026-12-06 | `57d3e25f` | Backend full 2907; targeted 249; lint 0 errors | Review fix: redact credential-shaped provider text, store only absolute http(s) deployment URLs, filter deployments client-side by environment, report the deployment reason on timeout, reject control characters in the setting, and add the missing pagination/normalization/redaction tests. |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | None. Scope split from fg-36 D13; GitHub first, smoke command deferred. | — | — |
+| 1 | independent reviewer | NFR1 redaction was claimed but unimplemented; deployment URLs were stored unsanitized; the deploy timeout reason said `checks_green`; planning evidence was stale and several matrix cases were missing. | Redact provider text with `redactText`, sanitize URLs with `safeReviewUrl`, filter deployments by environment, pass `deployment_missing`/`deployment_pending` into the timeout reason, reject control characters, add pagination/normalization/URL/redaction tests, and update the PR/status/Results evidence. | fixed at `57d3e25f`; backend full 2907, targeted 249; final head in PR-456 checks |
