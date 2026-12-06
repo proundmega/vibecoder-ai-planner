@@ -400,6 +400,28 @@ describe('Project Schemas', () => {
       }).error).toBeDefined();
     });
 
+    it('accepts and bounds the deploy-preview environment (fg-114)', () => {
+      const { error, value } = updateProjectSchema.validate({
+        name: 'Project',
+        postMergeVerify: true,
+        postMergeDeployEnvironment: '  preview  ',
+      });
+      expect(error).toBeUndefined();
+      expect(value.postMergeDeployEnvironment).toBe('preview');
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeDeployEnvironment: '',
+      }).error).toBeUndefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeDeployEnvironment: null,
+      }).error).toBeUndefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeDeployEnvironment: 'x'.repeat(101),
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeDeployEnvironment: 'preview\u0007',
+      }).error).toBeDefined();
+    });
+
     it('rejects an unknown merge method, duplicate checks and non-boolean flags', () => {
       expect(updateProjectSchema.validate({
         name: 'Project', mergeMethod: 'fast-forward',

@@ -36,10 +36,18 @@ class ProjectService {
       || data.mergeChecksRequired !== undefined
       || data.postMergeVerify !== undefined
       || data.postMergeVerifyTimeoutSeconds !== undefined
-      || data.postMergeVerifyRequiredChecks !== undefined;
+      || data.postMergeVerifyRequiredChecks !== undefined
+      || data.postMergeDeployEnvironment !== undefined;
     if (!mergeRequested) {
       return await Project.update(id, data.name, data.description, baseBranch);
     }
+    const requestedDeploy = data.postMergeDeployEnvironment === undefined
+      ? project.postMergeDeployEnvironment
+      : data.postMergeDeployEnvironment;
+    const postMergeDeployEnvironment =
+      typeof requestedDeploy === 'string' && requestedDeploy.trim() !== ''
+        ? requestedDeploy.trim()
+        : null;
     const mergeSettings = {
       mergeMethod: data.mergeMethod ?? project.mergeMethod,
       mergeRequireChecks: data.mergeRequireChecks ?? project.mergeRequireChecks,
@@ -49,6 +57,7 @@ class ProjectService {
         ?? project.postMergeVerifyTimeoutSeconds,
       postMergeVerifyRequiredChecks: data.postMergeVerifyRequiredChecks
         ?? project.postMergeVerifyRequiredChecks,
+      postMergeDeployEnvironment,
     };
     return await Project.update(
       id, data.name, data.description, baseBranch, mergeSettings);

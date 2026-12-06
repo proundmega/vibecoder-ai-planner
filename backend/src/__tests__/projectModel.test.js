@@ -237,6 +237,14 @@ describe('Project Model - JOIN Behavior', () => {
       expect(defaults.postMergeVerifyRequiredChecks).toEqual([]);
     });
 
+    it('maps the post-merge deploy environment and defaults it off', () => {
+      expect(Project.fromRow({
+        id: 1, name: 'T', post_merge_deploy_environment: 'preview',
+      }).postMergeDeployEnvironment).toBe('preview');
+      expect(Project.fromRow({ id: 1, name: 'T' }).postMergeDeployEnvironment)
+        .toBeNull();
+    });
+
     it('parses a JSONB check list that arrived as a string', () => {
       expect(Project.fromRow({
         id: 1, name: 'T', merge_checks_required: '["build"]',
@@ -302,7 +310,7 @@ describe('Project.update merge settings (fg-36c)', () => {
     expect(sql).toContain('merge_checks_required = $6::jsonb');
     expect(params).toEqual([
       'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']),
-      false, 900, '[]', 1,
+      false, 900, '[]', null, 1,
     ]);
     expect(result).toMatchObject({
       mergeMethod: 'rebase',

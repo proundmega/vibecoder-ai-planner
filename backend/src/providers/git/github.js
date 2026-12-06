@@ -166,6 +166,11 @@ class GitHubGitProvider {
     return this.provider.getCommitChecks(projectRepo, commitSha);
   }
 
+  async getDeploymentStatus(projectRepo, commitSha, environment) {
+    if (typeof this.provider.getDeploymentStatus !== 'function') return null;
+    return this.provider.getDeploymentStatus(projectRepo, commitSha, environment);
+  }
+
   async mergeReview(projectRepo, reviewNumber, options) {
     if (typeof this.provider.mergeReview !== 'function') return null;
     return this.provider.mergeReview(projectRepo, reviewNumber, options);

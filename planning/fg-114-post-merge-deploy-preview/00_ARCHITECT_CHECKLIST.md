@@ -1,7 +1,7 @@
 ---
 id: "fg-114"
 title: "Post-Merge Deploy-Preview Verification"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,8 +9,8 @@ template: light
 risk: "medium"
 created: "2026-12-06"
 updated: "2026-12-06"
-pr: null
-branch: null
+pr: 456
+branch: "feat/fg-114-deploy-preview"
 depends_on: ["fg-36"]
 ---
 
@@ -42,7 +42,7 @@ verified.
 |---|---|---|---|
 | A1 | GitHub Deployments (and its statuses) is the deploy-preview source for the pilot. | The gate cannot observe the preview. | GitHub implementation + provider tests; GitLab/Forgejo stay deferred. |
 | A2 | The merge commit SHA is the deployment ref. | The poll would watch the wrong ref. | The verifier uses the recorded merge commit SHA. |
-| A3 | The deploy gate is an additional opt-in under `post_merge_verify`. | A project could enable deploy polling without a verification row. | Route validates `post_merge_verify`; service checks the flag before polling. |
+| A3 | The deploy gate is an additional opt-in under `post_merge_verify`. | A project could set an environment but get no deploy polling. | `start()` returns `disabled` unless `post_merge_verify` is on, so no verification row exists to poll. |
 
 ## Change impact
 
@@ -61,15 +61,15 @@ verified.
 - [x] Every requirement has a testable acceptance statement.
 - [x] Assumptions are listed with a validation path.
 - [x] The verification command/test is identified.
-- [ ] No database, API or provider change is involved (this slice deliberately changes all three; the gates below apply).
+- [x] Database/API/provider changes are additive and reviewed; no auth or existing-data migration.
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (planned; pending) | ☐ |
-| Implementation completed | not started | ☐ |
-| Verification results | `03` → Results (planned) | ☐ |
+| Plan merged | #451, merged `74eb4545` | ☑ |
+| Implementation completed | `da06723c`; review fix `57d3e25f`; PR #456 | ☑ |
+| Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`) and #2 (`a433797f`) SUCCESS | ☑ |
 
 ## Deferred register (canonical)
 

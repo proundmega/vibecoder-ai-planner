@@ -5,6 +5,7 @@ const HarnessMetrics = require('./HarnessMetrics');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
+const { redactText } = require('../utils/harnessRedaction');
 const {
   NotFoundError,
   ValidationError,
@@ -39,7 +40,7 @@ const TRANSIENT = new Set(['pending']);
 
 function cleanText(value, max = MAX_ERROR_CHARS) {
   if (value === null || value === undefined) return null;
-  const text = String(value);
+  const text = redactText(String(value));
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
@@ -62,6 +63,47 @@ function providerSupportsCommitChecks(providerId) {
   } catch {
     return false;
   }
+}
+
+function providerSupportsDeployments(providerId) {
+  try {
+    return getCapabilities(providerId).supportsDeployments === true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeDeployEnvironment(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text === '' ? null : text.slice(0, 100);
+}
+
+function summarizeDeployment(result, environment) {
+  const state = result && result.state ? String(result.state) : 'missing';
+  const details = {
+    environment,
+    state,
+    url: (result && result.url) || null,
+    deploymentId: (result && result.deploymentId) || null,
+    statusId: (result && result.statusId) || null,
+  };
+  if (state === 'success') {
+    return { outcome: 'passed', details, reason: 'deployment_green' };
+  }
+  if (state === 'failure') {
+    return {
+      outcome: 'failed',
+      details,
+      reason: 'deployment_failed',
+      errorCode: 'VERIFY_DEPLOY_FAILED',
+    };
+  }
+  return {
+    outcome: 'pending',
+    details,
+    reason: state === 'missing' ? 'deployment_missing' : 'deployment_pending',
+  };
 }
 
 function pollSeconds() {
@@ -242,7 +284,8 @@ class PostMergeVerificationService {
   async settings(projectId) {
     const { rows } = await this.db.pool.query(
       `SELECT post_merge_verify, post_merge_verify_timeout_seconds,
-              post_merge_verify_required_checks
+              post_merge_verify_required_checks,
+              post_merge_deploy_environment
          FROM projects
         WHERE id = $1 AND deleted_at IS NULL`,
       [projectId]
@@ -257,6 +300,8 @@ class PostMergeVerificationService {
         : DEFAULT_TIMEOUT_SECONDS,
       requiredChecks: normalizeChecksRequired(
         row.post_merge_verify_required_checks),
+      deployEnvironment: normalizeDeployEnvironment(
+        row.post_merge_deploy_environment),
     };
   }
 
@@ -411,6 +456,31 @@ class PostMergeVerificationService {
     const required = normalizeChecksRequired(row.required_checks);
     const gate = summarize(result && result.checks, required);
     if (gate.outcome === 'passed') {
+      const settings = await this.settings(row.project_id);
+      if (settings.deployEnvironment) {
+        const deploy = await this.deploymentGate(row, settings.deployEnvironment);
+        gate.deployment = deploy.details;
+        if (deploy.outcome === 'failed') {
+          return this.finalize(row, {
+            status: 'failed',
+            gate,
+            errorCode: deploy.errorCode,
+            error: `Post-merge deployment ${deploy.reason}`,
+            actorId,
+          });
+        }
+        if (deploy.outcome === 'error') {
+          return this.onProviderError(row, deploy.error, {
+            errorCode: 'VERIFY_DEPLOY_ERROR',
+          });
+        }
+        if (deploy.outcome === 'pending') {
+          return this.remainPending(row, gate, {
+            deployPending: true,
+            deployReason: deploy.reason,
+          });
+        }
+      }
       return this.finalize(row, { status: 'passed', gate, actorId });
     }
     if (gate.outcome === 'failed') {
@@ -425,16 +495,46 @@ class PostMergeVerificationService {
     return this.remainPending(row, gate);
   }
 
-  async remainPending(row, gate) {
+  /**
+   * fg-114: evaluate the optional deploy-preview gate. A provider without a
+   * deployments API fails closed; a provider read error keeps the row pending
+   * and retryable until the deadline.
+   */
+  async deploymentGate(row, environment) {
+    if (!providerSupportsDeployments(row.provider)) {
+      return {
+        outcome: 'failed',
+        details: { environment, state: 'unsupported' },
+        reason: 'provider does not support deployments',
+        errorCode: 'VERIFY_DEPLOY_UNSUPPORTED',
+      };
+    }
+    try {
+      const result = await this.git.getDeploymentStatus(
+        row.project_id,
+        row.merge_commit_sha,
+        environment,
+        { provider: row.provider }
+      );
+      return summarizeDeployment(result, environment);
+    } catch (error) {
+      return { outcome: 'error', error };
+    }
+  }
+
+  async remainPending(row, gate, { deployPending = false, deployReason = null } = {}) {
     const deadline = Date.parse(row.deadline_at);
     if (Number.isFinite(deadline) && this.now() >= deadline) {
+      const reason = deployReason || gate.reason;
       return this.finalize(row, {
         status: 'timeout',
         gate,
-        errorCode: gate.reason === 'no_checks_reported'
-          ? 'VERIFY_NO_CHECKS'
-          : 'VERIFY_TIMEOUT',
-        error: `Post-merge verification timed out: ${gate.reason}`,
+        errorCode: deployPending
+          ? 'VERIFY_DEPLOY_TIMEOUT'
+          : (gate.reason === 'no_checks_reported'
+            ? 'VERIFY_NO_CHECKS'
+            : 'VERIFY_TIMEOUT'),
+        error: `Post-merge verification timed out: ${reason}`,
       });
     }
     const updated = await this.db.pool.query(
@@ -451,11 +551,11 @@ class PostMergeVerificationService {
     return mapRow(current.rows[0], await this.incidentFor(row.id));
   }
 
-  async onProviderError(row, error) {
+  async onProviderError(row, error, { errorCode = null } = {}) {
     const retryable = error && error.details
       ? error.details.retryable === true
       : false;
-    const code = error && error.code ? String(error.code) : 'VERIFY_ERROR';
+    const code = errorCode || (error && error.code ? String(error.code) : 'VERIFY_ERROR');
     const message = cleanText(error && error.message
       ? error.message
       : 'The provider checks could not be read');
@@ -464,7 +564,7 @@ class PostMergeVerificationService {
       return this.finalize(row, {
         status: 'timeout',
         gate: null,
-        errorCode: 'VERIFY_ERROR',
+        errorCode: code,
         error: message,
       });
     }

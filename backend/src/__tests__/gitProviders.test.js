@@ -29,11 +29,13 @@ describe('Git provider contract', () => {
       supportsReviewRequests: true,
       supportsInstallations: true,
       supportsCommitChecks: true,
+      supportsDeployments: true,
       reviewRequestName: 'pull request',
     });
     expect(getCapabilities('gitlab')).toMatchObject({
       supportsReviewRequests: true,
       supportsInstallations: false,
+      supportsDeployments: false,
       reviewRequestName: 'merge request',
       requiresBaseUrl: true,
     });
