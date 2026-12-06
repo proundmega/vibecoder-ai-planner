@@ -68,7 +68,7 @@ dashboards can consume them without scanning the event store.
 |---|---|---|
 | Plan merged | this PR (#428) | ☐ |
 | Implementation completed | `e9d0112e`; review fix `ab30dad8`; queue split `ca725582` | ☑ |
-| Verification results | `03` Results (backend 2865 at content head `19a250bb`; targeted 137; lint 0 errors); Jenkins PR-428 #6 (content head `19a250bb`) and #10 (final head `13895a98`) SUCCESS | ☑ |
+| Verification results | `03` Results (backend 2867 at content head `b2ae1369`; targeted 137; lint 0 errors); the final branch head is verified by the PR-428 Jenkins check. | ☑ |
 
 ## Deferred register (canonical)
 
