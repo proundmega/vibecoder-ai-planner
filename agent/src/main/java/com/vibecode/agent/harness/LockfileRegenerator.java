@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -56,31 +57,63 @@ final class LockfileRegenerator {
 
     /**
      * Build the deletion/regeneration plan for the conflicted paths the base
-     * merge reported. Absolute paths, escapes outside {@code repoDir} and
-     * unsupported lockfiles are ignored; a missed path stays with the model.
+     * merge reported. Absolute paths, lexical escapes and unsupported lockfiles
+     * are ignored; a managed path whose parent is missing or symlinked is
+     * refused, so a sandbox-created symlink can never redirect the delete.
      */
-    static List<Plan> plan(Path repoDir, List<String> conflictedPaths) {
+    static List<Plan> plan(Path repoDir, List<String> conflictedPaths) throws IOException {
         if (repoDir == null || conflictedPaths == null || conflictedPaths.isEmpty()) {
             return List.of();
         }
-        Path root = repoDir.toAbsolutePath().normalize();
+        Path root;
+        try {
+            root = repoDir.toRealPath();
+        } catch (IOException e) {
+            throw new IOException("lockfile_regeneration_refused: workspace is not readable", e);
+        }
         Set<Path> seen = new LinkedHashSet<>();
         List<Plan> plans = new ArrayList<>();
         for (String raw : conflictedPaths) {
             if (raw == null) {
                 continue;
             }
-            String normalized = raw.replace('\\', '/');
-            if (normalized.isBlank() || normalized.startsWith("/")) {
+            if (raw.isBlank() || raw.startsWith("/")) {
                 continue;
             }
-            Path relative = Path.of(normalized);
+            Path relative;
+            try {
+                relative = Path.of(raw);
+            } catch (InvalidPathException e) {
+                continue;
+            }
             Path name = relative.getFileName();
             if (relative.isAbsolute() || name == null || !MANAGED.contains(name.toString())) {
                 continue;
             }
-            Path file = root.resolve(relative).normalize();
-            if (file.equals(root) || !file.startsWith(root) || !seen.add(file)) {
+            Path lexical = root.resolve(relative).normalize();
+            if (lexical.equals(root) || !lexical.startsWith(root)) {
+                continue;
+            }
+            Path parent = lexical.getParent();
+            Path parentReal;
+            try {
+                parentReal = parent.toRealPath();
+            } catch (IOException e) {
+                // The parent is not present; there is nothing safe to delete.
+                continue;
+            }
+            if (!parentReal.equals(parent)) {
+                throw new IOException("lockfile_regeneration_refused: " + raw
+                    + " has a symlinked parent");
+            }
+            Path file;
+            try {
+                file = WorkspacePathPolicy.resolveWritable(root, raw);
+            } catch (IOException e) {
+                throw new IOException("lockfile_regeneration_refused: " + raw
+                    + ": " + e.getMessage(), e);
+            }
+            if (!seen.add(file)) {
                 continue;
             }
             plans.add(new Plan(file, command(root, file.getParent())));
@@ -127,7 +160,7 @@ final class LockfileRegenerator {
         if (directory == null || directory.equals(root)) {
             return install;
         }
-        String relative = root.relativize(directory).toString().replace('\\', '/');
+        String relative = root.relativize(directory).toString();
         return "cd " + shellQuote(relative) + " && " + install;
     }
 
@@ -142,8 +175,7 @@ final class LockfileRegenerator {
         if (path == null) {
             return "";
         }
-        String normalized = path.replace('\\', '/');
-        int slash = normalized.lastIndexOf('/');
-        return slash >= 0 ? normalized.substring(slash + 1) : normalized;
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 }

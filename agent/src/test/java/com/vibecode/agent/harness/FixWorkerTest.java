@@ -397,6 +397,8 @@ class FixWorkerTest {
         verify(api).failFix(eq(42L), eq("req-1"),
             org.mockito.ArgumentMatchers.contains("lockfile_regeneration_failed"), eq(1));
         verify(workspace, never()).commitStaged(anyString());
+        assertEquals(List.of(List.of(LockfileRegenerator.NPM_COMMAND)), environment.runs,
+            "verification and the post-fix install must not run after a regeneration failure");
     }
 
     @Test

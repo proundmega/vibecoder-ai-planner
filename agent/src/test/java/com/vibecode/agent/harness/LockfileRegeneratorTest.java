@@ -21,7 +21,8 @@ class LockfileRegeneratorTest {
     Path root;
 
     @Test
-    void plansTheRootAndNestedPackageLocks() {
+    void plansTheRootAndNestedPackageLocks() throws Exception {
+        Files.createDirectory(root.resolve("frontend"));
         List<LockfileRegenerator.Plan> plans = LockfileRegenerator.plan(root, List.of(
             "package-lock.json", "frontend/package-lock.json"));
 
@@ -35,7 +36,8 @@ class LockfileRegeneratorTest {
     }
 
     @Test
-    void quotesAPackageDirectoryWithSpaces() {
+    void quotesAPackageDirectoryWithSpaces() throws Exception {
+        Files.createDirectory(root.resolve("app dir"));
         List<LockfileRegenerator.Plan> plans = LockfileRegenerator.plan(
             root, List.of("app dir/package-lock.json"));
 
@@ -44,7 +46,7 @@ class LockfileRegeneratorTest {
     }
 
     @Test
-    void ignoresUnsupportedLockfilesManifestsAndEscapes() {
+    void ignoresUnsupportedLockfilesManifestsAndEscapes() throws Exception {
         List<LockfileRegenerator.Plan> plans = LockfileRegenerator.plan(root, List.of(
             "yarn.lock",
             "package-lock.json.bak",
@@ -59,7 +61,7 @@ class LockfileRegeneratorTest {
     }
 
     @Test
-    void deduplicatesTheSamePath() {
+    void deduplicatesTheSamePath() throws Exception {
         List<LockfileRegenerator.Plan> plans = LockfileRegenerator.plan(
             root, List.of("package-lock.json", "./package-lock.json"));
 
@@ -103,6 +105,56 @@ class LockfileRegeneratorTest {
     }
 
     @Test
+    void refusesASymlinkedParentAndLeavesTheOutsideFileAlone() throws Exception {
+        Path outside = Files.createTempDirectory("fg109-outside");
+        Path outsideLockfile = outside.resolve("package-lock.json");
+        Files.writeString(outsideLockfile, "{}");
+        Files.createSymbolicLink(root.resolve("frontend"), outside);
+        List<String> runs = new ArrayList<>();
+
+        IOException error = assertThrows(IOException.class, () ->
+            LockfileRegenerator.regenerate(
+                root, List.of("frontend/package-lock.json"), Duration.ofSeconds(5),
+                (commands, timeout) -> {
+                    runs.addAll(commands);
+                    return List.of();
+                }));
+
+        assertTrue(error.getMessage().contains("lockfile_regeneration_refused"),
+            error.getMessage());
+        assertTrue(Files.exists(outsideLockfile), "the outside file must survive");
+        assertTrue(runs.isEmpty(), "no command may run for a refused path");
+        Files.deleteIfExists(outsideLockfile);
+        Files.deleteIfExists(outside);
+    }
+
+    @Test
+    void refusesASymlinkedParentThatStaysInsideTheWorkspace() throws Exception {
+        Path real = Files.createDirectory(root.resolve("real"));
+        Files.writeString(real.resolve("package-lock.json"), "{}");
+        Files.createSymbolicLink(root.resolve("alias"), real);
+
+        IOException error = assertThrows(IOException.class, () ->
+            LockfileRegenerator.regenerate(
+                root, List.of("alias/package-lock.json"), Duration.ofSeconds(5),
+                (commands, timeout) -> List.of()));
+
+        assertTrue(error.getMessage().contains("symlinked parent"), error.getMessage());
+    }
+
+    @Test
+    void refusesADirectoryTarget() throws Exception {
+        Files.createDirectory(root.resolve("package-lock.json"));
+
+        IOException error = assertThrows(IOException.class, () ->
+            LockfileRegenerator.regenerate(
+                root, List.of("package-lock.json"), Duration.ofSeconds(5),
+                (commands, timeout) -> List.of()));
+
+        assertTrue(error.getMessage().contains("directory"), error.getMessage());
+    }
+
+    @Test
     void refusesASymlinkedLockfile() throws Exception {
         Path target = root.resolve("real-lock.json");
         Files.writeString(target, "{}");
@@ -124,6 +176,8 @@ class LockfileRegeneratorTest {
         assertTrue(LockfileRegenerator.isManaged("frontend/package-lock.json"));
         assertFalse(LockfileRegenerator.isManaged("yarn.lock"));
         assertFalse(LockfileRegenerator.isManaged("package-lock.json.bak"));
+        assertFalse(LockfileRegenerator.isManaged("a\\package-lock.json"),
+            "a literal backslash is not a path separator on Linux");
         assertFalse(LockfileRegenerator.isManaged(null));
     }
 }
