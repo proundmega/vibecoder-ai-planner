@@ -344,6 +344,8 @@
           "configured",
           "webhookUrl",
           "createdAt",
+          "currentSecretUsable",
+          "previousSecretUsable",
           "previousSecretExpiresAt"
         ],
         "properties": {
@@ -362,6 +364,15 @@
             "format": "date-time",
             "nullable": true
           },
+          "currentSecretUsable": {
+            "type": "boolean",
+            "description": "False when the stored current secret cannot be decrypted"
+          },
+          "previousSecretUsable": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Null when no previous secret is stored; false when it cannot be decrypted"
+          },
           "previousSecretExpiresAt": {
             "type": "string",
             "format": "date-time",
@@ -376,6 +387,8 @@
           "provider",
           "webhookUrl",
           "createdAt",
+          "currentSecretUsable",
+          "previousSecretUsable",
           "previousSecretExpiresAt",
           "secret"
         ],
@@ -391,6 +404,15 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "currentSecretUsable": {
+            "type": "boolean",
+            "description": "False when the stored current secret cannot be decrypted"
+          },
+          "previousSecretUsable": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Null when no previous secret is stored; false when it cannot be decrypted"
           },
           "previousSecretExpiresAt": {
             "type": "string",
@@ -5618,7 +5640,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Configured flag, receiver URL, creation time and active previous-secret expiry (never the secret)",
+            "description": "Configured flag, current/previous-secret usability, receiver URL, creation time and active previous-secret expiry (never the secret)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5668,7 +5690,7 @@
         ],
         "responses": {
           "200": {
-            "description": "New secret, receiver URL and active previous-secret expiry (the secret is returned once)",
+            "description": "New secret, receiver URL, current/previous-secret usability and active previous-secret expiry (the secret is returned once)",
             "content": {
               "application/json": {
                 "schema": {

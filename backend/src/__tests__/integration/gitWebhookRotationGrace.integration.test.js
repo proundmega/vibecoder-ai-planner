@@ -287,6 +287,7 @@ describe('git webhook rotation grace (real DB)', () => {
     const info = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
     expect(info.configured).toBe(true);
     expect(info.previousSecretExpiresAt).toBeNull();
+    expect(info.previousSecretUsable).toBe(false);
 
     await pool.query(
       `UPDATE project_repos
@@ -313,6 +314,8 @@ describe('git webhook rotation grace (real DB)', () => {
     );
     const corrupt = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
     expect(corrupt.configured).toBe(true);
+    expect(corrupt.currentSecretUsable).toBe(false);
+    expect(corrupt.previousSecretUsable).toBe(true);
     expect(corrupt.previousSecretExpiresAt).toBeNull();
 
     await pool.query(
@@ -321,6 +324,8 @@ describe('git webhook rotation grace (real DB)', () => {
     );
     const missing = await GitProjectService.getWebhookInfo(ctx.projectId, 'forgejo');
     expect(missing.configured).toBe(false);
+    expect(missing.currentSecretUsable).toBe(false);
+    expect(missing.previousSecretUsable).toBe(true);
     expect(missing.previousSecretExpiresAt).toBeNull();
   });
 });

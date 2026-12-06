@@ -169,12 +169,21 @@ const options = {
         },
         GitWebhookInfo: {
           type: 'object',
-          required: ['provider', 'configured', 'webhookUrl', 'createdAt', 'previousSecretExpiresAt'],
+          required: ['provider', 'configured', 'webhookUrl', 'createdAt', 'currentSecretUsable', 'previousSecretUsable', 'previousSecretExpiresAt'],
           properties: {
             provider: { type: 'string' },
             configured: { type: 'boolean' },
             webhookUrl: { type: 'string', nullable: true },
             createdAt: { type: 'string', format: 'date-time', nullable: true },
+            currentSecretUsable: {
+              type: 'boolean',
+              description: 'False when the stored current secret cannot be decrypted',
+            },
+            previousSecretUsable: {
+              type: 'boolean',
+              nullable: true,
+              description: 'Null when no previous secret is stored; false when it cannot be decrypted',
+            },
             previousSecretExpiresAt: {
               type: 'string',
               format: 'date-time',
@@ -187,12 +196,22 @@ const options = {
           type: 'object',
           required: [
             'provider', 'webhookUrl', 'createdAt',
-            'previousSecretExpiresAt', 'secret',
+            'currentSecretUsable', 'previousSecretUsable', 'previousSecretExpiresAt',
+            'secret',
           ],
           properties: {
             provider: { type: 'string' },
             webhookUrl: { type: 'string', nullable: true },
             createdAt: { type: 'string', format: 'date-time', nullable: true },
+            currentSecretUsable: {
+              type: 'boolean',
+              description: 'False when the stored current secret cannot be decrypted',
+            },
+            previousSecretUsable: {
+              type: 'boolean',
+              nullable: true,
+              description: 'Null when no previous secret is stored; false when it cannot be decrypted',
+            },
             previousSecretExpiresAt: {
               type: 'string',
               format: 'date-time',

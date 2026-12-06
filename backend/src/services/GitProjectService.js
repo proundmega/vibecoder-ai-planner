@@ -46,18 +46,16 @@ function decryptable(value) {
 
 function activePreviousSecretExpiry(
   value,
-  previousEncrypted,
-  currentEncrypted,
+  previousUsable,
+  currentUsable,
   now = Date.now()
 ) {
   // Match the receiver: grace 0 is a kill switch, and both the current and the
-  // previous ciphertext must be present and decryptable before an old secret
-  // can be accepted.
-  if (!value || !previousEncrypted || !currentEncrypted) return null;
+  // previous ciphertext must be usable before an old secret can be accepted.
+  if (!value || previousUsable !== true || currentUsable !== true) return null;
   if (webhookSecretGraceSeconds() <= 0) return null;
   const at = value instanceof Date ? value.getTime() : new Date(value).getTime();
-  if (!Number.isFinite(at) || at <= now) return null;
-  return decryptable(previousEncrypted) && decryptable(currentEncrypted) ? value : null;
+  return Number.isFinite(at) && at > now ? value : null;
 }
 
 /**
@@ -324,15 +322,21 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
+    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const previousSecretUsable = row.webhook_previous_secret_encrypted
+      ? decryptable(row.webhook_previous_secret_encrypted)
+      : null;
     return {
       provider: providerId,
       secret,
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at,
+      currentSecretUsable,
+      previousSecretUsable,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted,
-        row.webhook_secret_encrypted
+        previousSecretUsable,
+        currentSecretUsable
       ),
     };
   }
@@ -359,15 +363,21 @@ class GitProjectService {
       throw new NotFoundError(`No active ${providerId} repository connected to this project`);
     }
 
+    const currentSecretUsable = decryptable(row.webhook_secret_encrypted);
+    const previousSecretUsable = row.webhook_previous_secret_encrypted
+      ? decryptable(row.webhook_previous_secret_encrypted)
+      : null;
     return {
       provider: providerId,
       configured: Boolean(row.webhook_secret_encrypted),
       webhookUrl: this._webhookUrl(providerId, projectId, baseUrl),
       createdAt: row.webhook_secret_created_at || null,
+      currentSecretUsable,
+      previousSecretUsable,
       previousSecretExpiresAt: activePreviousSecretExpiry(
         row.webhook_previous_secret_expires_at,
-        row.webhook_previous_secret_encrypted,
-        row.webhook_secret_encrypted
+        previousSecretUsable,
+        currentSecretUsable
       ),
     };
   }
