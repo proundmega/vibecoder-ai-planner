@@ -1,7 +1,7 @@
 ---
 id: "fg-115"
 title: "Post-Merge Smoke Command"
-status: in_progress
+status: done
 priority: "P3"
 effort: "Medium"
 scope: "Both"
@@ -61,8 +61,9 @@ change in the first slice.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #451 merged as `74eb4545` | ☑ |
-| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3`, sandbox guard `60333290`, moved-base clone `4473de4f` | ☑ |
-| Verification results | `03` → Results (backend full 2950; targeted 162; agent full 1357/10 skipped; targeted 151; lint 0 errors) | ☑ |
+| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3`, sandbox guard `60333290`, moved-base clone `4473de4f`; merge head `93cfe2f8` | ☑ |
+| Verification results | `03` → Results (backend full 2950; targeted 162; agent full 1357/10 skipped; targeted 151; lint 0 errors); Jenkins PR-460 #6 (`53965308`) and #7 (`bdf140aa`) SUCCESS; merged as `93cfe2f8` | ☑ |
+| Suite closed | #460, merged `93cfe2f8`; `fg-36` D13 smoke-command half closed; fg-115 D1-D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -78,8 +79,8 @@ change in the first slice.
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
