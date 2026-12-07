@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
-pr: 466
+pr: 467
 branch: "feat/fg-120-force-now-audit"
 depends_on: ["fg-118"]
 ---

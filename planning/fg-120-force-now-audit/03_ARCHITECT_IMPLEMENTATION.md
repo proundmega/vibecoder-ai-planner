@@ -47,6 +47,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the best-effort emit, the actor propagation and the rejected-force paths. | — | — |
+| 1 | reviewer | Blocking: `nextAttemptAt` is always null because `UPDATE ... RETURNING` returns the cleared value (the unit mock hid it); `00` still said `pr: 466`; the final `4b7284d8`/Jenkins #3 head was only in the PR body; the 12-file diff had no overage note. | Removed `nextAttemptAt` from the event, the `RETURNING` list and the test (the requirement does not need it); set `pr: 467`; recorded the `4b7284d8`/Jenkins #3 row, merged master `a6c1f9a5` and re-ran the suites; clarified that only 6 backend code/test files count against the 8-file slice, while the other 6 are planning/index docs. | fixed at `64d871c7`; docs head re-reviewed after the fix |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -56,3 +57,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-07 | `3229153d` | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Emits one best-effort `merge_queue.forced` event with the human actor for a successful force; rejected forces emit nothing and a failed append does not change the result. |
 | 2026-12-07 | `3f18905f` (Jenkins #2) | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Reviewed docs head after renumbering to fg-120; Jenkins PR-467 #2 SUCCESS. |
+| 2026-12-07 | `4b7284d8` (Jenkins #3) | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Final head at review round 1; Jenkins PR-467 #3 SUCCESS. |
+| 2026-12-07 | `64d871c7` | Backend 206 suites / 2954 tests; targeted 162/162; generated API current; lint 0 errors | Review round 1: dropped the always-null `nextAttemptAt`, merged master `a6c1f9a5`, and re-ran the suites. |
