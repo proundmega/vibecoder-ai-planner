@@ -574,6 +574,7 @@ describe('MergeQueueService (fg-36c)', () => {
         expect.stringContaining('next_attempt_at = NULL'),
         [row.id, 1]
       );
+      expect(pool.query.mock.calls[0][0]).not.toContain('attempts');
       expect(service.processNext).toHaveBeenCalledWith(1, {
         provider: 'github',
         queueId: row.id,

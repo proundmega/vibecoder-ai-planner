@@ -1,7 +1,7 @@
 ---
 id: "fg-118"
 title: "Force Now for a Queued Merge Backoff"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -42,6 +42,7 @@ and processes that specific entry through the normal merge gate.
 | A1 | Forcing should bypass only the backoff, not the merge gates. | A force could merge an unapproved or moved head. | `forceNow` calls `processNext`, which re-checks the head, checks and approval. |
 | A2 | A race with another worker is acceptable. | The force may return busy/empty while another merge runs. | The subsequent claim is still serialized by the advisory lock and `FOR UPDATE SKIP LOCKED`. |
 | A3 | A terminal (`failed`/`merged`) row should not be force-processed. | An operator could expect a failed row to retry. | The update matches `status = 'queued'`; other states return `MERGE_BLOCKED`. |
+| A4 | A forced retry consumes one normal attempt because it still goes through `claimNext`; the force only clears the backoff and does not reset `attempts`. | An entry near `MERGE_QUEUE_MAX_ATTEMPTS` may fail terminally after a force. | Intentional accelerated retry; the clear SQL does not touch `attempts`, and the existing claim test asserts the increment. |
 
 ## Change impact
 
@@ -49,6 +50,10 @@ and processes that specific entry through the normal merge gate.
 one controller method, one route with its OpenAPI annotation, the regenerated
 spec/client artifacts, and tests. No database schema, env or hand-written
 frontend behaviour change; the generated client simply exposes the new route.
+
+A forced entry is an accelerated retry: it clears the backoff but does not
+reset `attempts`; `claimNext` increments it, so the normal attempt cap still
+applies.
 
 Failure modes and security:
 
@@ -73,8 +78,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `0c92fd61` (this PR) | ☑ |
+| Plan merged | #461 (plan and implementation together), merged `74f601a9` | ☑ |
+| Implementation completed | `0c92fd61` (feature commit; final head `bccfc2bc`) | ☑ |
 | Verification results | `03` → Results (backend 203/2920; targeted 142; generated API current; frontend typecheck; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -87,14 +92,15 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Decisions needed from the user
 
-*None; forcing opens the backoff window and still runs every merge gate.*
+*None; forcing opens the backoff window, consumes one normal attempt, and still
+runs every merge gate.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
