@@ -396,8 +396,10 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
   }
 };
 
-// Rate limiting middleware with Redis-backed sliding window
-exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000) => {
+// Rate limiting middleware with Redis-backed sliding window. The optional
+// keyGenerator selects a non-IP bucket (for example an authenticated user id);
+// the default keeps the existing per-IP behavior for the auth routes.
+exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000, options = {}) => {
   return async (req, res, next) => {
     // Skip rate limiting during integration tests
     if (process.env.INTEGRATION_TESTS === '1') return next();
@@ -414,7 +416,11 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000) => {
     }
     
     const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
-    const key = `ratelimit:${clientIp}`;
+    const identity = typeof options.keyGenerator === 'function'
+      ? options.keyGenerator(req)
+      : null;
+    const bucket = identity || clientIp;
+    const key = `ratelimit:${bucket}`;
     
     // Try Redis sliding window first
     if (isRedisAvailable()) {
@@ -447,7 +453,7 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000) => {
             });
           }
           
-          req.rateLimits = { [clientIp]: { count, resetAt: now + timeWindow } };
+          req.rateLimits = { [bucket]: { count, resetAt: now + timeWindow } };
           return next();
         }
       } catch (err) {
@@ -456,14 +462,14 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000) => {
     }
     
     // In-memory fallback
-    let requests = rateLimits.get(clientIp);
+    let requests = rateLimits.get(bucket);
     
     if (!requests) {
       requests = { count: 1, resetAt: Date.now() + timeWindow };
-      rateLimits.set(clientIp, requests);
+      rateLimits.set(bucket, requests);
     } else if (Date.now() > requests.resetAt) {
       requests = { count: 1, resetAt: Date.now() + timeWindow };
-      rateLimits.set(clientIp, requests);
+      rateLimits.set(bucket, requests);
     } else {
       requests.count++;
     }
@@ -485,7 +491,7 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000) => {
       });
     }
 
-    req.rateLimits = { [clientIp]: requests };
+    req.rateLimits = { [bucket]: requests };
     next();
   };
 };

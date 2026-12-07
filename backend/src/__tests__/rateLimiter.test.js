@@ -297,6 +297,40 @@ describe('Rate Limiter — high-volume regression', () => {
     );
   });
 
+  it('should isolate buckets for a custom key generator', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const limiter = auth.rateLimiter(2, 60000, {
+      keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : null),
+    });
+    const reqA = {
+      ip: '10.0.3.1',
+      connection: { remoteAddress: '10.0.3.1' },
+      user: { id: 'a' },
+    };
+    const reqB = {
+      ip: '10.0.3.1',
+      connection: { remoteAddress: '10.0.3.1' },
+      user: { id: 'b' },
+    };
+    const resA = createMockRes();
+    const resB = createMockRes();
+    const nextA = jest.fn();
+    const nextB = jest.fn();
+
+    await limiter(reqA, resA, nextA);
+    await limiter(reqA, resA, nextA);
+    await limiter(reqA, resA, nextA);
+    await limiter(reqB, resB, nextB);
+
+    expect(nextA).toHaveBeenCalledTimes(2);
+    expect(resA.status).toHaveBeenCalledWith(429);
+    expect(nextB).toHaveBeenCalledTimes(1);
+    expect(resB.status).not.toHaveBeenCalledWith(429);
+  });
+
   it('should set Retry-After header on 429 response', async () => {
     const redisModule = require('../utils/redis');
     if (redisModule._resetRateLimitState) {

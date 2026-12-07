@@ -409,7 +409,7 @@ export class GitService {
     }
     /**
      * Force a queued merge entry to run now
-     * fg-118 (fg-82 D3): clears one queued entry's retry backoff and processes that entry through the normal merge gate. Human owner/super-admin only. An unknown entry is 404; a non-queued entry is 409 `MERGE_BLOCKED` with its current state. Other queued entries keep their backoff, and the head pin, checks and approval gates still run.
+     * fg-118 (fg-82 D3): clears one queued entry's retry backoff and processes that entry through the normal merge gate. Human owner/super-admin only. An unknown entry is 404; a non-queued entry is 409 `MERGE_BLOCKED` with its current state. Other queued entries keep their backoff, and the head pin, checks and approval gates still run. At most 10 calls per authenticated user per rolling minute; the next call is 429 with `Retry-After` (fg-121).
      *
      * @param projectId
      * @param queueId
@@ -431,6 +431,7 @@ export class GitService {
                 403: `Not the project owner or a super admin`,
                 404: `Merge queue entry not found`,
                 409: `The entry is not queued`,
+                429: `Too many force calls for this user; retry after Retry-After seconds`,
             },
         });
     }
