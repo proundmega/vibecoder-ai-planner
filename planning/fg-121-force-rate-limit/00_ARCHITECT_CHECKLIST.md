@@ -1,7 +1,7 @@
 ---
 id: "fg-121"
 title: "Rate-Limit Manual Merge-Queue Forcing"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
-pr: null
+pr: 470
 branch: "feat/fg-121-force-rate-limit"
 depends_on: ["fg-118"]
 ---
