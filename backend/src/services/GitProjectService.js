@@ -499,7 +499,8 @@ class GitProjectService {
     );
 
     let cleared = 0;
-    for (let pass = 0; pass < cap; pass += 1) {
+    let pass = 0;
+    for (; pass < cap; pass += 1) {
       let result;
       try {
         result = await pool.query(
@@ -518,6 +519,15 @@ class GitProjectService {
       cleared += count;
       // A partial batch means the table is drained for this cutoff.
       if (count < batch) break;
+    }
+    // fg-119 (fg-117 D1): a full final batch means the cap stopped the pass
+    // early, so more expired secrets may still be waiting for the next tick.
+    if (pass === cap) {
+      logger.warn(
+        `Webhook secret cleanup reached the ${cap}-batch cap after clearing `
+          + `${cleared}; more expired secrets may remain.`,
+        { cleared, batchSize: batch, maxBatches: cap }
+      );
     }
     return cleared;
   }

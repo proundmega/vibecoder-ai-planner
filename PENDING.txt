@@ -304,9 +304,10 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-112** | `DONE/fg-112-opencode-v2` | P2 | fg-113 | **Merged (#452, `8284c30f`)** — Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E. |
 | **fg-114** | `DONE/fg-114-post-merge-deploy-preview` | P2 | fg-36 | **Merged (#456, `09e711e1`)** — opt-in `post_merge_deploy_environment`; after green merge checks, poll the provider deployment status for the merge commit with distinct failure/timeout/unsupported outcomes. GitLab/Forgejo and dashboard follow-ups remain fg-114 D1/D2. |
 | **fg-115** | `DONE/fg-115-post-merge-smoke-command` | P3 | fg-36, fg-114 | **Merged (#460, `93cfe2f8`)** — run a project smoke command at the merge commit in the sandbox after the deploy gate; never publish. D1 (per-environment), D2 (frontend editor) and D3 (profile-aware sandbox) remain deferred. |
-| **fg-116** | `fg-116-hide-pending-rotate` | P3 | fg-107 | **In review (#455)** — Hide the duplicate warning rotate action while a rotation is pending; the main button keeps the disabled `Rotating…` state; `fg-107` D1. |
+| **fg-116** | `DONE/fg-116-hide-pending-rotate` | P3 | fg-107 | **Merged (#455, `d9eadc68`)** — Hide the duplicate warning rotate action while a rotation is pending; the main button keeps the disabled `Rotating…` state; `fg-107` D1. |
 | **fg-117** | `DONE/fg-117-secret-cleanup-batching` | P2 | fg-78 | **Merged (#457, `0bbb0deb`)** — Bounded previous-secret cleanup: batch size 1–1000, max batches 1–20, partial-batch/cap stop and a total return; `fg-78` D2. |
 | **fg-118** | `DONE/fg-118-merge-force-now` | P2 | fg-82 | **Merged (#461, `74f601a9`)** — Human-only `POST /merge-queue/:queueId/force` clears one queued entry's backoff and processes that target through the normal merge gate; `fg-82` D3. |
+| **fg-119** | `fg-119-cleanup-cap-log` | P3 | fg-117 | **In review (#465)** — Warn once when the bounded webhook-secret cleanup fills every allowed batch; a partial drain stays quiet; `fg-117` D1. |
 | **fg-120** | `fg-120-force-now-audit` | P3 | fg-118 | **In review (#467)** — append one best-effort `merge_queue.forced` event with the human actor for a successful manual force; closes `fg-118` D1. |
 
 ## Other (pa-*)

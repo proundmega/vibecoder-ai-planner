@@ -97,9 +97,10 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-112 | `DONE/fg-112-opencode-v2` | Merged (#452, `8284c30f`) | Opt-in OpenCode V2 mode (`/api/*`, named events, plugin tools), image pin 2.4.5 and live local-repo E2E | fg-113 |
 | fg-114 | `DONE/fg-114-post-merge-deploy-preview` | Merged (#456, `09e711e1`) | Opt-in deploy-preview polling after green merge checks; distinct failure/timeout/unsupported outcomes | fg-36 |
 | fg-115 | `DONE/fg-115-post-merge-smoke-command` | Merged (#460, `93cfe2f8`) | Project smoke command at the merge commit in the sandbox after the deploy gate; never publish; D1-D3 remain deferred | fg-36, fg-114 |
-| fg-116 | `fg-116-hide-pending-rotate` | In review (#455) | Hide the warning rotate action while a rotation is pending; the main button keeps the disabled pending state; closes the `fg-107` D1 follow-up | fg-107 |
+| fg-116 | `DONE/fg-116-hide-pending-rotate` | Merged (#455, `d9eadc68`) | Hide the warning rotate action while a rotation is pending; the main button keeps the disabled pending state; closes the `fg-107` D1 follow-up | fg-107 |
 | fg-117 | `DONE/fg-117-secret-cleanup-batching` | Merged (#457, `0bbb0deb`) | Bounded previous-secret cleanup with batch size/cap env keys and partial-batch/cap stops; closes the `fg-78` D2 follow-up | fg-78 |
 | fg-118 | `DONE/fg-118-merge-force-now` | Merged (#461, `74f601a9`) | Human-only force-now endpoint for one queued merge backoff; still runs every merge gate; closes the `fg-82` D3 follow-up | fg-82 |
+| fg-119 | `fg-119-cleanup-cap-log` | In review (#465) | Warn once when the bounded webhook-secret cleanup reaches its batch cap; partial drains stay quiet; closes the `fg-117` D1 follow-up | fg-117 |
 | fg-120 | `fg-120-force-now-audit` | In review (#467) | Best-effort `merge_queue.forced` event with the human actor for a manual force; closes the `fg-118` D1 follow-up | fg-118 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
