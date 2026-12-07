@@ -874,6 +874,39 @@ describe('fg-78 expired webhook secret cleanup', () => {
     expect(pool.query).toHaveBeenCalledTimes(3);
   });
 
+  it('FG-119 FR1: warns when every batch runs full and the cap is reached', async () => {
+    pool.query.mockResolvedValue({ rowCount: 2 });
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    const cleared = await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 2,
+      maxBatches: 3,
+    });
+
+    expect(cleared).toBe(6);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('3-batch cap'),
+      { cleared: 6, batchSize: 2, maxBatches: 3 }
+    );
+  });
+
+  it('FG-119 FR1: stays quiet when a partial batch drains the table early', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    const now = new Date('2026-12-03T00:00:00Z');
+
+    await GitProjectService.cleanupExpiredWebhookSecrets({
+      now,
+      batchSize: 2,
+      maxBatches: 5,
+    });
+
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
   it('FG-117 FR1: clamps explicit batch arguments', async () => {
     const now = new Date('2026-12-03T00:00:00Z');
     pool.query.mockResolvedValue({ rowCount: 0 });
