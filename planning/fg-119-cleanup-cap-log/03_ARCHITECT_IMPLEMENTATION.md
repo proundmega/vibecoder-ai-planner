@@ -17,7 +17,7 @@
 | `backend/src/services/GitProjectService.js` | MODIFY | Warn once when every allowed batch ran full. |
 | `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Capped-pass warning and quiet partial-drain tests. |
 | `planning/DONE/fg-117-secret-cleanup-batching/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-119. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#N)`. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#465)`. |
 | `planning/fg-119-cleanup-cap-log/*` | CREATE | This suite. |
 
 ## Verification matrix (canonical)
@@ -42,4 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-07 | pending | — | — |
+| 2026-12-07 | `1409b912` | Backend 206 suites / 2952 tests; targeted 48/48; lint 0 errors | Warns once when every allowed batch runs full; a partial drain stays quiet; the cleared count and partial-error accounting are unchanged. |

@@ -1,7 +1,7 @@
 ---
 id: "fg-119"
 title: "Log When Webhook Secret Cleanup Reaches the Batch Cap"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
-pr: null
+pr: 465
 branch: "feat/fg-119-cleanup-cap-log"
 depends_on: ["fg-117"]
 ---
@@ -70,8 +70,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | Pending | ☐ |
-| Verification results | `03` → Results | ☐ |
+| Implementation completed | `1409b912` (this PR) | ☑ |
+| Verification results | `03` → Results (backend 206/2952; targeted 48; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

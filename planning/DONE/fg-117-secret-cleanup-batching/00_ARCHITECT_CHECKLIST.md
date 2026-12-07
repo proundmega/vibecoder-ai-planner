@@ -79,7 +79,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Log when a cleanup pass reaches the batch cap | self | Observability | fg-119 | in progress (fg-119) |
+| D1 | Log when a cleanup pass reaches the batch cap | self | Observability | fg-119 | in review (fg-119 #465) |
 | D2 | Add a multi-instance advisory lock if cleanup ever runs in more than one process | self | Operations | follow-up | open |
 | D3 | Per-project batching (the cleanup is global today) | self | Operations | follow-up | open |
 
