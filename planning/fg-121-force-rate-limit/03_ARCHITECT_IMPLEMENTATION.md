@@ -47,4 +47,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-07 | `45dfd2fe` | Backend 206 suites / 2956 tests; targeted 105/105; lint 0 errors | Uses the controller's `userId ?? id` fallback for the limiter bucket so older tokens remain per-user. |
 | 2026-12-07 | `c296a30a` | Backend 206 suites / 2956 tests; targeted 105/105; generated API current; lint 0 errors | Per-user 10/minute limiter on the force route via an optional key generator; the IP default is unchanged. |
