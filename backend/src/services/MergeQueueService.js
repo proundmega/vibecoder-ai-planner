@@ -998,7 +998,7 @@ class MergeQueueService {
               updated_at = NOW()
         WHERE id = $1 AND project_id = $2 AND status = 'queued'
         RETURNING id, project_id, ticket_id, pr_number, provider, head_sha,
-                  attempts, next_attempt_at`,
+                  attempts`,
       [queueId, projectId]
     );
     if (!cleared.rows[0]) {
@@ -1042,7 +1042,6 @@ class MergeQueueService {
           prNumber: entry.prNumber,
           headSha: entry.headSha,
           attempts: entry.attempts,
-          nextAttemptAt: entry.nextAttemptAt,
           actorId: actorId == null ? null : String(actorId),
         },
       });

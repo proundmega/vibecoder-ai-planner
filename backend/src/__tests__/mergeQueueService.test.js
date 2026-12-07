@@ -587,7 +587,7 @@ describe('MergeQueueService (fg-36c)', () => {
 
     it('FG-120 FR1: emits one forced event with the queue and actor', async () => {
       const service = fakeService();
-      const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z', attempts: 2 });
+      const row = entryRow({ attempts: 2 });
       pool.query.mockReset();
       pool.query.mockResolvedValueOnce({ rows: [row] });
       service.processNext = jest.fn().mockResolvedValue({ processed: true });
@@ -605,7 +605,6 @@ describe('MergeQueueService (fg-36c)', () => {
           prNumber: 7,
           headSha: HEAD,
           attempts: 2,
-          nextAttemptAt: '2026-12-01T11:00:00Z',
           actorId: 'user-7',
         },
       }));
