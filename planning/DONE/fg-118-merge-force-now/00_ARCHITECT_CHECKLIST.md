@@ -86,7 +86,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Emit an audit/event entry for a manual force | self | Observability | in review in `fg-120` | in review (fg-120) |
+| D1 | Emit an audit/event entry for a manual force | self | Observability | done in `fg-120` | done (#467, `604ad6d2`) |
 | D2 | Rate-limit repeated force calls | self | Operations | follow-up | open |
 | D3 | Expose a “Force now” control in the merge-queue UI | self | UX | follow-up | open |
 
