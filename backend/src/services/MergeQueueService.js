@@ -1011,7 +1011,7 @@ class MergeQueueService {
       );
     }
     // fg-118: an accelerated retry still consumes one normal attempt through
-    // claimNext; the clear below does not reset attempts, so the normal cap
+    // claimNext; the clear above does not reset attempts, so the normal cap
     // still terminates an entry that is already near MERGE_QUEUE_MAX_ATTEMPTS.
     return this.processNext(projectId, { provider, queueId });
   }
