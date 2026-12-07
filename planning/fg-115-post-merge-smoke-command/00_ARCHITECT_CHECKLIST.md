@@ -61,8 +61,8 @@ change in the first slice.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | #451 merged as `74eb4545` | ☑ |
-| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3`, sandbox guard `60333290` | ☑ |
-| Verification results | `03` → Results (backend full 2943; targeted 161; agent full 1355/10 skipped; targeted 12; lint 0 errors) | ☑ |
+| Implementation completed | migration 078, smoke queue/verifier state, agent `MergeSmokeProcessor`; PR #460 implementation `73ab16e7`, review fixes `c0b705b3`, sandbox guard `60333290`, moved-base clone `4473de4f` | ☑ |
+| Verification results | `03` → Results (backend full 2950; targeted 162; agent full 1357/10 skipped; targeted 151; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
