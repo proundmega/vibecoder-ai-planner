@@ -44,6 +44,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the target claim, the non-queued rejection and the project-owner gate. | — | — |
+| 1 | independent reviewer | Non-blocking: a forced retry consumes a normal attempt via `claimNext` (worth knowing near the cap); D1–D3 remain deferred. | Documented the attempt consumption in A4/Change impact, asserted the clear SQL does not touch `attempts`, and confirmed D1–D3 stay in the register. | approved; merged as #461 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -52,3 +53,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `0c92fd61` | Backend 203 suites / 2920 tests; targeted 142/142; lint 0 errors | Adds the human-only force route, clears only the target backoff and processes that entry through the normal merge gate; unknown/non-queued and non-owner paths are covered. |
+| 2026-12-06 | `74f601a9` | Merged master 203 suites / 2920 tests (closeout head: 203/2920; targeted 142/142; generated API current; frontend typecheck; lint 0 errors) | Merged as #461; closes fg-82 D3. Documents that a force consumes a normal attempt via `claimNext`; D1–D3 remain deferred. |
