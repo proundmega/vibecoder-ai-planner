@@ -2,6 +2,7 @@ const { pool } = require('../db');
 const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
 const HarnessMetrics = require('./HarnessMetrics');
+const MergeSmokeService = require('./MergeSmokeService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const NotificationService = require('./NotificationService');
 const logger = require('../utils/logger');
@@ -104,6 +105,18 @@ function summarizeDeployment(result, environment) {
     details,
     reason: state === 'missing' ? 'deployment_missing' : 'deployment_pending',
   };
+}
+
+function normalizeSmokeCommand(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text === '' ? null : text.slice(0, 500);
+}
+
+function normalizeSmokeTimeout(value) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < 30) return 600;
+  return Math.min(parsed, 86400);
 }
 
 function pollSeconds() {
@@ -268,6 +281,7 @@ class PostMergeVerificationService {
     this.log = options.log || logger;
     this.now = options.now || (() => Date.now());
     this.metrics = options.metrics || HarnessMetrics;
+    this.smoke = options.smoke || MergeSmokeService;
   }
 
   recordVerificationMetric(outcome, provider) {
@@ -285,7 +299,9 @@ class PostMergeVerificationService {
     const { rows } = await this.db.pool.query(
       `SELECT post_merge_verify, post_merge_verify_timeout_seconds,
               post_merge_verify_required_checks,
-              post_merge_deploy_environment
+              post_merge_deploy_environment,
+              post_merge_smoke_command,
+              post_merge_smoke_timeout_seconds
          FROM projects
         WHERE id = $1 AND deleted_at IS NULL`,
       [projectId]
@@ -302,6 +318,9 @@ class PostMergeVerificationService {
         row.post_merge_verify_required_checks),
       deployEnvironment: normalizeDeployEnvironment(
         row.post_merge_deploy_environment),
+      smokeCommand: normalizeSmokeCommand(row.post_merge_smoke_command),
+      smokeTimeoutSeconds: normalizeSmokeTimeout(
+        row.post_merge_smoke_timeout_seconds),
     };
   }
 
@@ -481,6 +500,34 @@ class PostMergeVerificationService {
           });
         }
       }
+      if (settings.smokeCommand) {
+        const smoke = await this.smokeGate(row, settings);
+        gate.smoke = smoke.details;
+        if (smoke.outcome === 'failed') {
+          return this.finalize(row, {
+            status: 'failed',
+            gate,
+            errorCode: 'VERIFY_SMOKE_FAILED',
+            error: `Post-merge smoke failed: ${smoke.reason}`,
+            actorId,
+          });
+        }
+        if (smoke.outcome === 'timed_out') {
+          return this.finalize(row, {
+            status: 'timeout',
+            gate,
+            errorCode: 'VERIFY_SMOKE_TIMEOUT',
+            error: `Post-merge smoke timed out: ${smoke.reason}`,
+            actorId,
+          });
+        }
+        if (smoke.outcome === 'pending') {
+          return this.remainPending(row, gate, {
+            smokePending: true,
+            smokeReason: smoke.reason,
+          });
+        }
+      }
       return this.finalize(row, { status: 'passed', gate, actorId });
     }
     if (gate.outcome === 'failed') {
@@ -522,18 +569,84 @@ class PostMergeVerificationService {
     }
   }
 
-  async remainPending(row, gate, { deployPending = false, deployReason = null } = {}) {
+  /**
+   * fg-115: enqueue (or read) the smoke job and map its state. The backend
+   * never runs the command; a queued/claimed job keeps verification pending.
+   */
+  async smokeGate(row, settings) {
+    if (!row.base_branch || String(row.base_branch).trim() === '') {
+      // A legacy/empty row has no branch to clone at the merge commit. Skip
+      // rather than enqueue a job that can never succeed and open an incident.
+      this.log.warn(
+        `Skipping post-merge smoke for verification ${row.id}: no base branch`);
+      return {
+        outcome: 'skipped',
+        details: { status: 'skipped', reason: 'no_base_branch' },
+        reason: 'no_base_branch',
+      };
+    }
+    let job = await this.smoke.findByVerification(row.id);
+    if (!job) {
+      job = await this.smoke.enqueue({
+        verificationId: row.id,
+        projectId: row.project_id,
+        ticketId: row.ticket_id,
+        provider: row.provider,
+        mergeCommitSha: row.merge_commit_sha,
+        baseBranch: row.base_branch,
+        command: settings.smokeCommand,
+        timeoutSeconds: settings.smokeTimeoutSeconds,
+      });
+    }
+    const details = job ? {
+      id: job.id,
+      status: job.status,
+      exitCode: job.exitCode == null ? null : job.exitCode,
+    } : { status: 'missing' };
+    if (!job || job.status === 'queued' || job.status === 'claimed') {
+      return { outcome: 'pending', details, reason: 'smoke_pending' };
+    }
+    if (job.status === 'passed') {
+      return { outcome: 'passed', details, reason: 'smoke_green' };
+    }
+    if (job.status === 'timed_out') {
+      return { outcome: 'timed_out', details, reason: 'smoke_timed_out' };
+    }
+    return {
+      outcome: 'failed',
+      details,
+      reason: job.error || `smoke exited ${job.exitCode == null ? 'unknown' : job.exitCode}`,
+    };
+  }
+
+  async remainPending(row, gate, {
+    deployPending = false,
+    deployReason = null,
+    smokePending = false,
+    smokeReason = null,
+  } = {}) {
     const deadline = Date.parse(row.deadline_at);
     if (Number.isFinite(deadline) && this.now() >= deadline) {
-      const reason = deployReason || gate.reason;
+      if (smokePending && typeof this.smoke.expire === 'function') {
+        try {
+          await this.smoke.expire(row.id);
+        } catch (error) {
+          logger.warn(
+            `Could not expire the merge smoke job for verification ${row.id}: ${error.message}`
+          );
+        }
+      }
+      const reason = smokeReason || deployReason || gate.reason;
       return this.finalize(row, {
         status: 'timeout',
         gate,
-        errorCode: deployPending
-          ? 'VERIFY_DEPLOY_TIMEOUT'
-          : (gate.reason === 'no_checks_reported'
-            ? 'VERIFY_NO_CHECKS'
-            : 'VERIFY_TIMEOUT'),
+        errorCode: smokePending
+          ? 'VERIFY_SMOKE_TIMEOUT'
+          : (deployPending
+            ? 'VERIFY_DEPLOY_TIMEOUT'
+            : (gate.reason === 'no_checks_reported'
+              ? 'VERIFY_NO_CHECKS'
+              : 'VERIFY_TIMEOUT')),
         error: `Post-merge verification timed out: ${reason}`,
       });
     }

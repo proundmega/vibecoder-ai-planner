@@ -422,6 +422,29 @@ describe('Project Schemas', () => {
       }).error).toBeDefined();
     });
 
+    it('accepts and bounds the smoke command (fg-115)', () => {
+      const { error, value } = updateProjectSchema.validate({
+        name: 'Project',
+        postMergeVerify: true,
+        postMergeSmokeCommand: '  npm run smoke  ',
+        postMergeSmokeTimeoutSeconds: 1200,
+      });
+      expect(error).toBeUndefined();
+      expect(value.postMergeSmokeCommand).toBe('npm run smoke');
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeSmokeCommand: '',
+      }).error).toBeUndefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeSmokeCommand: 'x'.repeat(501),
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeSmokeCommand: 'npm\u0007',
+      }).error).toBeDefined();
+      expect(updateProjectSchema.validate({
+        name: 'Project', postMergeSmokeTimeoutSeconds: 10,
+      }).error).toBeDefined();
+    });
+
     it('rejects an unknown merge method, duplicate checks and non-boolean flags', () => {
       expect(updateProjectSchema.validate({
         name: 'Project', mergeMethod: 'fast-forward',

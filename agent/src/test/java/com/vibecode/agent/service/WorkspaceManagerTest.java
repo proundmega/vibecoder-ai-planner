@@ -2562,6 +2562,66 @@ class WorkspaceManagerTest {
     }
 
     @Test
+    void cloneAtCommitAcceptsAMovedBaseBranch() throws Exception {
+        Path source = initRepo("smoke-moved-source");
+        Path bare = initBare("smoke-moved.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        runGit(source, "checkout", "-b", "feature");
+        Files.writeString(source.resolve("feature.txt"), "feature\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "feature");
+        runGit(source, "checkout", "main");
+        runGit(source, "merge", "--no-ff", "-m", "merge feature", "feature");
+        String mergeSha = gitOutput(source, "rev-parse", "HEAD");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+
+        // Another merge/human push advances the base branch past the smoke
+        // commit before the agent claims the job.
+        Files.writeString(source.resolve("after.txt"), "later\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "later merge");
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        assertNotEquals(mergeSha, gitOutput(source, "rev-parse", "HEAD"));
+
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "smoke-moved", false, null);
+
+        wm.cloneAtCommit(bare.toString(), "main", mergeSha);
+
+        Path repoDir = wm.getRepoDir();
+        assertEquals(mergeSha, gitOutput(repoDir, "rev-parse", "HEAD"));
+        assertEquals("HEAD", gitOutput(repoDir, "rev-parse", "--abbrev-ref", "HEAD"));
+        assertEquals(mergeSha, wm.getBaseCommit());
+    }
+
+    @Test
+    void cloneAtCommitRejectsACommitOutsideTheBaseBranch() throws Exception {
+        Path source = initRepo("smoke-unreachable-source");
+        Path bare = initBare("smoke-unreachable.git");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        runGit(source, "checkout", "-b", "unmerged");
+        Files.writeString(source.resolve("unmerged.txt"), "never merged\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "unmerged");
+        String unmergedSha = gitOutput(source, "rev-parse", "HEAD");
+        runGit(source, "push", "origin", "HEAD:refs/heads/unmerged");
+
+        WorkspaceManager wm = new WorkspaceManager(
+            tempDir.toString(), "smoke-unreachable", false, null);
+
+        IOException error = assertThrows(IOException.class, () -> wm.cloneAtCommit(
+            bare.toString(), "main", unmergedSha));
+        assertTrue(error.getMessage().contains("merge_commit_unreachable"),
+            error.getMessage());
+    }
+
+    @Test
     void cloneExistingBranchRejectsInvalidInputs() {
         WorkspaceManager wm = new WorkspaceManager(
             tempDir.toString(), "existing-invalid", false, null);

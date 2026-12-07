@@ -166,6 +166,8 @@ describe('ProjectService', () => {
         mergeRequireChecks: true,
         mergeChecksRequired: ['build', 'lint'],
         postMergeDeployEnvironment: null,
+        postMergeSmokeCommand: null,
+        postMergeSmokeTimeoutSeconds: 600,
       });
     });
 
@@ -197,6 +199,8 @@ describe('ProjectService', () => {
         postMergeVerifyTimeoutSeconds: 1800,
         postMergeVerifyRequiredChecks: ['smoke'],
         postMergeDeployEnvironment: null,
+        postMergeSmokeCommand: null,
+        postMergeSmokeTimeoutSeconds: 600,
       });
     });
 
@@ -231,6 +235,43 @@ describe('ProjectService', () => {
         expect.objectContaining({ postMergeDeployEnvironment: null }));
     });
 
+    test('sets and clears the smoke command (fg-115)', async () => {
+      Project.findById.mockResolvedValue({
+        id: 1,
+        ownerId: 100,
+        mergeMethod: 'squash',
+        mergeRequireChecks: true,
+        mergeChecksRequired: [],
+        postMergeVerify: true,
+        postMergeVerifyTimeoutSeconds: 900,
+        postMergeVerifyRequiredChecks: [],
+        postMergeDeployEnvironment: null,
+        postMergeSmokeCommand: null,
+        postMergeSmokeTimeoutSeconds: 600,
+      });
+      Project.update.mockResolvedValue({ id: 1 });
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        postMergeSmokeCommand: '  npm run smoke  ',
+        postMergeSmokeTimeoutSeconds: 1200,
+      }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(
+        1, 'Name', undefined, null,
+        expect.objectContaining({
+          postMergeSmokeCommand: 'npm run smoke',
+          postMergeSmokeTimeoutSeconds: 1200,
+        }));
+
+      await ProjectService.update(1, {
+        name: 'Name',
+        postMergeSmokeCommand: '',
+      }, 100);
+      expect(Project.update).toHaveBeenLastCalledWith(
+        1, 'Name', undefined, null,
+        expect.objectContaining({ postMergeSmokeCommand: null }));
+    });
+
     test('allows disabling the check gate', async () => {
       Project.findById.mockResolvedValue({
         id: 1,
@@ -251,6 +292,8 @@ describe('ProjectService', () => {
         mergeRequireChecks: false,
         mergeChecksRequired: [],
         postMergeDeployEnvironment: null,
+        postMergeSmokeCommand: null,
+        postMergeSmokeTimeoutSeconds: 600,
       });
     });
   });

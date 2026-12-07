@@ -6,6 +6,7 @@ import com.vibecode.agent.harness.FixWorker;
 import com.vibecode.agent.harness.HarnessConfig;
 import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
+import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
 import com.vibecode.agent.model.Ticket;
@@ -60,6 +61,7 @@ public class AgentApp {
     private final long providerRefreshIntervalMs;
     private final long providerRefreshJitterMs;
     private final ProfileValidationProcessor profileValidationProcessor;
+    private final MergeSmokeProcessor mergeSmokeProcessor;
     /** fg-32c2c3b3b: fix queue polling for a worker runtime; null when disabled. */
     private FixWorker fixWorker;
     private ScheduledExecutorService heartbeatScheduler;
@@ -120,8 +122,12 @@ public class AgentApp {
             this.profileValidationProcessor = new ProfileValidationProcessor(
                 config, apiService, harnessWorker.sandboxConfig(),
                 harnessWorker.sandboxRunner(), githubTokenProvider, githubAccessToken);
+            this.mergeSmokeProcessor = new MergeSmokeProcessor(
+                config, apiService, harnessWorker.sandboxConfig(),
+                harnessWorker.sandboxRunner(), githubTokenProvider, githubAccessToken);
         } else {
             this.profileValidationProcessor = null;
+            this.mergeSmokeProcessor = null;
         }
 
         HarnessConfig harnessConfig = config.getHarnessConfig();
@@ -791,6 +797,7 @@ public class AgentApp {
         // Dry runs run after ticket work so a long profile validation cannot
         // starve the build queue in the same poll cycle.
         pollProfileValidation();
+        pollMergeSmoke();
     }
 
     /**
@@ -830,6 +837,17 @@ public class AgentApp {
             last = last.substring(0, last.length() - 4);
         }
         return last.isBlank() ? "repo" : last;
+    }
+
+    private void pollMergeSmoke() {
+        if (mergeSmokeProcessor == null) {
+            return;
+        }
+        try {
+            mergeSmokeProcessor.pollOnce();
+        } catch (RuntimeException e) {
+            log.warn("Merge smoke cycle failed: {}", e.getMessage());
+        }
     }
 
     private void pollProfileValidation() {

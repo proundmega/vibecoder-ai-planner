@@ -12,6 +12,7 @@ import com.vibecode.agent.harness.HarnessPrivacyGuard;
 import com.vibecode.agent.harness.EgressMtlsMaterial;
 import com.vibecode.agent.harness.QuestionBridge;
 import com.vibecode.agent.harness.RepoProfileSnapshot;
+import com.vibecode.agent.harness.MergeSmokeJob;
 import com.vibecode.agent.harness.RepoProfileValidation;
 import com.fasterxml.jackson.databind.JsonNode;
 import okhttp3.*;
@@ -1382,6 +1383,48 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() == null
             ? null
             : objectMapper.convertValue(response.getData(), RepoProfileValidation.class);
+    }
+
+    /** fg-115: claim the oldest queued post-merge smoke job for a project. */
+    public MergeSmokeJob claimMergeSmoke(long projectId, Integer leaseSeconds)
+        throws IOException {
+        Map<String, Object> body = new HashMap<>();
+        if (leaseSeconds != null && leaseSeconds > 0) {
+            body.put("leaseSeconds", leaseSeconds);
+        }
+        String url = baseUrl + "/projects/" + projectId + "/merge-smoke/claim";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to claim merge smoke job: " + response.getError());
+        }
+        return response.getData() == null
+            ? null
+            : objectMapper.convertValue(response.getData(), MergeSmokeJob.class);
+    }
+
+    /** fg-115: report a terminal result for the claimed smoke job. */
+    public Map<String, Object> finishMergeSmoke(
+        long projectId,
+        String jobId,
+        String status,
+        Integer exitCode,
+        String output,
+        String error
+    ) throws IOException {
+        String url = baseUrl + "/projects/" + projectId
+            + "/merge-smoke/" + jobId + "/finish";
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", status);
+        if (exitCode != null) body.put("exitCode", exitCode);
+        if (output != null) body.put("output", output);
+        if (error != null) body.put("error", error);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to finish merge smoke job: " + response.getError());
+        }
+        return response.getData();
     }
 
     /**

@@ -45,6 +45,11 @@ const updateProjectSchema = Joi.object({
   postMergeDeployEnvironment: Joi.string().trim().max(100)
     .pattern(/^[^\u0000-\u001f\u007f-\u009f]*$/)
     .allow('', null).optional(),
+  // fg-115: opt-in smoke command. '' or null clears it.
+  postMergeSmokeCommand: Joi.string().trim().max(500)
+    .pattern(/^[^\u0000-\u001f\u007f-\u009f]*$/)
+    .allow('', null).optional(),
+  postMergeSmokeTimeoutSeconds: Joi.number().integer().min(30).max(86400).optional(),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };
