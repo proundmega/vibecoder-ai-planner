@@ -987,7 +987,7 @@ class MergeQueueService {
    * Only a queued row can be forced; a terminal or active row must use the
    * normal re-enqueue/reconcile path.
    *
-   * fg-119 (fg-118 D1): a successful force appends one best-effort
+   * fg-120 (fg-118 D1): a successful force appends one best-effort
    * `merge_queue.forced` event so the human bypass is attributable even when
    * the subsequent merge gate blocks or the merge fails.
    */
@@ -1023,7 +1023,7 @@ class MergeQueueService {
   }
 
   /**
-   * Best-effort observability for fg-119. The queue row is authoritative and
+   * Best-effort observability for fg-120. The queue row is authoritative and
    * the force already happened, so a failed append must not change the result
    * or block the merge gate.
    */

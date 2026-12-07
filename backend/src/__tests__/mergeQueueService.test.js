@@ -585,7 +585,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result).toMatchObject({ processed: true });
     });
 
-    it('FG-119 FR1: emits one forced event with the queue and actor', async () => {
+    it('FG-120 FR1: emits one forced event with the queue and actor', async () => {
       const service = fakeService();
       const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z', attempts: 2 });
       pool.query.mockReset();
@@ -613,7 +613,7 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(event.runId).toBeUndefined();
     });
 
-    it('FG-119 FR2: a failing forced event does not change the force result', async () => {
+    it('FG-120 FR2: a failing forced event does not change the force result', async () => {
       const service = fakeService({
         events: { emit: jest.fn().mockRejectedValue(new Error('event store down')) },
       });

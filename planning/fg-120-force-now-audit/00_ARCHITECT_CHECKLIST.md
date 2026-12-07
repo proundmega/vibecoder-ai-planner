@@ -1,5 +1,5 @@
 ---
-id: "fg-119"
+id: "fg-120"
 title: "Audit a Manual Merge-Queue Force"
 status: in_review
 priority: "P2"
@@ -10,11 +10,11 @@ risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
 pr: 466
-branch: "feat/fg-119-force-now-audit"
+branch: "feat/fg-120-force-now-audit"
 depends_on: ["fg-118"]
 ---
 
-# 00 — Audit a Manual Merge-Queue Force (fg-119)
+# 00 — Audit a Manual Merge-Queue Force (fg-120)
 
 > **Light suite (default for a small single-layer ticket).** Owns status,
 > requirements, assumptions, change impact, gates, deferred scope and decisions.

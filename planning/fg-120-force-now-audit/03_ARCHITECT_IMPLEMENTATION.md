@@ -1,4 +1,4 @@
-# 03 — Implementation (fg-119)
+# 03 — Implementation (fg-120)
 
 > **Light suite:** use with the lightweight `00`; requirements live there.
 
@@ -24,10 +24,10 @@
 | `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Emit payload, best-effort failure, no-emit on rejected force. |
 | `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Assert the actor id reaches the service. |
 | `backend/src/__tests__/harnessEventService.test.js` | MODIFY | Known-type assertion includes `merge_queue.forced`. |
-| `planning/DONE/fg-118-merge-force-now/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-119. |
+| `planning/DONE/fg-118-merge-force-now/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-120. |
 | `planning/DONE/fg-114-post-merge-deploy-preview/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 (smoke command) is closed by fg-115. |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
-| `planning/fg-119-force-now-audit/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+| `planning/fg-120-force-now-audit/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 
 ## Verification matrix (canonical)
 
@@ -39,7 +39,7 @@
 | NFR1 | Backend unit | `harnessEventService.test.js` | `merge_queue.forced` is a known type | `cd backend && npx jest src/__tests__/harnessEventService.test.js --runInBand` |
 | NFR1 | Existing suite | `backend && npm test` | retry/claim/merge/verification paths unchanged; no generated API diff | `cd backend && npm test` |
 
-Name tests with the requirement ID (`FG-119 FR1`) so evidence can be mapped.
+Name tests with the requirement ID (`FG-120 FR1`) so evidence can be mapped.
 Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 
 ## Review record
