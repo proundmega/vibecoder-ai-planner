@@ -39,7 +39,7 @@ asks for a limit on repeated force calls.
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
 | A1 | Ten force calls per minute is enough for manual triage while still bounding provider work. | An operator could hit a 429 during a large incident; `Retry-After` tells them when to retry. | The limit is a small constant; making it env-configurable is deferred D1. |
-| A2 | The route already authenticates before the limiter, so `req.user.userId` is available. | The key would fall back to IP and could collide behind NAT. | Middleware order is `verifyToken` then the limiter; the route test exercises the user key. |
+| A2 | The route already authenticates before the limiter, so `req.user.userId` or `req.user.id` is available. | The key would fall back to IP and could collide behind NAT. | Middleware order is `verifyToken` then the limiter; the route test exercises the user key. |
 | A3 | Reusing the shared sliding-window limiter keeps Redis and in-memory behavior consistent with the auth routes. | A second limiter implementation would drift. | The middleware change only adds an optional key generator; the default remains IP-based. |
 
 ## Change impact

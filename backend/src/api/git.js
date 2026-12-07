@@ -579,7 +579,10 @@ router.post(
   '/:projectId/merge-queue/:queueId/force',
   verifyToken,
   rateLimiter(10, 60 * 1000, {
-    keyGenerator: (req) => (req.user?.userId ? `user:${req.user.userId}` : null),
+    keyGenerator: (req) => {
+      const userId = req.user?.userId ?? req.user?.id;
+      return userId ? `user:${userId}` : null;
+    },
   }),
   validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
   requireAnyPermission('TICKET_STATUS_CHANGE'),
