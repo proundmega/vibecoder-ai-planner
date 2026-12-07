@@ -15,10 +15,10 @@
 | File | Action | Change |
 |---|---|---|
 | `backend/src/services/GitProjectService.js` | MODIFY | Warn once when every allowed batch ran full. |
-| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Capped-pass warning and quiet partial-drain tests. |
+| `backend/src/__tests__/gitWebhooks.test.js` | MODIFY | Capped-pass warning and quiet partial-drain tests, including the final allowed pass. |
 | `planning/DONE/fg-117-secret-cleanup-batching/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-119. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#465)`. |
-| `planning/fg-119-cleanup-cap-log/*` | CREATE | This suite. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#465)`, then `Merged (#465, d6772073)`. |
+| `planning/DONE/fg-119-cleanup-cap-log/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 
 ## Verification matrix (canonical)
 

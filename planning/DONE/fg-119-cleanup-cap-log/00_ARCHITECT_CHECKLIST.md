@@ -32,7 +32,7 @@ the cap is reached and stays quiet on a normal partial-batch drain.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | When a cleanup pass fills every allowed batch, emit exactly one `logger.warn` naming the batch cap and carrying structured `{ cleared, batchSize, maxBatches }` metadata. A pass that stops on a partial batch emits no warning. | Two service tests: three full batches of two warn once with the cap metadata; a full batch followed by a partial batch does not warn. |
+| FR1 | When a cleanup pass fills every allowed batch, emit exactly one `logger.warn` naming the batch cap and carrying structured `{ cleared, batchSize, maxBatches }` metadata. A pass that stops on a partial batch emits no warning. | Three service tests: three full batches of two warn once with the cap metadata; a full batch followed by a partial batch does not warn, including when the partial batch lands on the final allowed pass. |
 | NFR1 | No return-shape, SQL, env, API, migration or frontend change; the cleared count and the partial-error accounting are unchanged. | The existing fg-117 tests pass unchanged; the full backend suite and lint pass. |
 
 ## Assumptions
@@ -47,7 +47,7 @@ the cap is reached and stays quiet on a normal partial-batch drain.
 ## Change impact
 
 One loop counter and one guarded warning in
-`GitProjectService.cleanupExpiredWebhookSecrets`, plus two unit tests. No
+`GitProjectService.cleanupExpiredWebhookSecrets`, plus three unit tests. No
 database schema, env, API, frontend or agent-boundary change.
 
 Failure modes and security:
@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | #465 (plan and implementation together), merged `d6772073` | ☑ |
 | Implementation completed | `1409b912` (feature commit; final head `9eca3c89`) | ☑ |
-| Verification results | `03` → Results (backend 206/2952; targeted 48; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (merged #465 206/2952; closeout head 206/2953; targeted 49/49; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 
