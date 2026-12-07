@@ -35,6 +35,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the cap/partial boundary and the unchanged return value. | — | — |
+| 1 | independent reviewer | Non-blocking: add a boundary test where the partial batch lands on the final allowed pass; A1 already acknowledges the exact-drain false positive; the per-tick warning is intended but log volume depends on the interval. | Added the final-pass partial test, kept the documented A1 false positive, added A4 for per-tick repetition and deferred throttling as D3. | approved; merged as #465 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,3 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-07 | `1409b912` | Backend 206 suites / 2952 tests; targeted 48/48; lint 0 errors | Warns once when every allowed batch runs full; a partial drain stays quiet; the cleared count and partial-error accounting are unchanged. |
+| 2026-12-07 | `d6772073` | Merged #465 (head `9eca3c89`); closeout head: backend 206 suites / 2953 tests; targeted 49/49; lint 0 errors | Merged; closes fg-117 D1. Adds the final-pass partial-batch boundary test and documents the per-tick repetition (throttling deferred as D3). |

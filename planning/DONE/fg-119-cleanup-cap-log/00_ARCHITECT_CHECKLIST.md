@@ -1,7 +1,7 @@
 ---
 id: "fg-119"
 title: "Log When Webhook Secret Cleanup Reaches the Batch Cap"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -42,6 +42,7 @@ the cap is reached and stays quiet on a normal partial-batch drain.
 | A1 | Reaching the cap is the only reliable truncation signal without one extra probe query. | An exactly-full final batch that drained the table would also warn. | The message says more rows "may" remain; a false positive costs one log line, while a probe adds a query per pass. |
 | A2 | The service already owns a logger suitable for this signal. | The caller would need a second log path. | `GitProjectService` already imports `utils/logger`; tests mock it. |
 | A3 | The warning belongs on the pass, not per batch. | A busy table would log once per batch. | Only the completed loop (cap reached) logs; partial drains log nothing. |
+| A4 | A persistent backlog warns once per cleanup tick while it remains. | A short cleanup interval could produce repeated warnings. | Intended; volume is bounded by `GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS` (daily by default). Throttling is D3. |
 
 ## Change impact
 
@@ -69,8 +70,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | This PR (plan and implementation together) | ☐ |
-| Implementation completed | `1409b912` (this PR) | ☑ |
+| Plan merged | #465 (plan and implementation together), merged `d6772073` | ☑ |
+| Implementation completed | `1409b912` (feature commit; final head `9eca3c89`) | ☑ |
 | Verification results | `03` → Results (backend 206/2952; targeted 48; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
@@ -79,6 +80,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Expose a cleanup "backlog/truncated" metric instead of only a log line | self | Observability | follow-up | open |
 | D2 | Probe once more after the cap to distinguish "exactly drained" from "more remain" | self | Reliability | follow-up | open |
+| D3 | Throttle or summarise the per-tick cap warning if a short cleanup interval floods logs | review | Operations | follow-up | open |
 
 ## Decisions needed from the user
 
@@ -87,10 +89,10 @@ unchanged.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
