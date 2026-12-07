@@ -17,8 +17,8 @@
 | `frontend/src/components/WebhookSettingsCard.vue` | MODIFY | Hide `webhook-rotate-unusable` while `rotating`; remove its dead pending label. |
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | Warning- and main-initiated pending tests. |
 | `planning/DONE/fg-107-warning-actions/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-116. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#455)`. |
-| `planning/fg-116-hide-pending-rotate/*` | CREATE | This suite. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#455)`, then `Merged (#455, d9eadc68)`. |
+| `planning/DONE/fg-116-hide-pending-rotate/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 
 ## Verification matrix (canonical)
 
