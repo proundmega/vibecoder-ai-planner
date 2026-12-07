@@ -54,3 +54,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-07 | `3229153d` | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Emits one best-effort `merge_queue.forced` event with the human actor for a successful force; rejected forces emit nothing and a failed append does not change the result. |

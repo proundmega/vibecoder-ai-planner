@@ -1,7 +1,7 @@
 ---
 id: "fg-119"
 title: "Audit a Manual Merge-Queue Force"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
-pr: null
+pr: 466
 branch: "feat/fg-119-force-now-audit"
 depends_on: ["fg-118"]
 ---

@@ -307,7 +307,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-116** | `fg-116-hide-pending-rotate` | P3 | fg-107 | **In review (#455)** — Hide the duplicate warning rotate action while a rotation is pending; the main button keeps the disabled `Rotating…` state; `fg-107` D1. |
 | **fg-117** | `DONE/fg-117-secret-cleanup-batching` | P2 | fg-78 | **Merged (#457, `0bbb0deb`)** — Bounded previous-secret cleanup: batch size 1–1000, max batches 1–20, partial-batch/cap stop and a total return; `fg-78` D2. |
 | **fg-118** | `DONE/fg-118-merge-force-now` | P2 | fg-82 | **Merged (#461, `74f601a9`)** — Human-only `POST /merge-queue/:queueId/force` clears one queued entry's backoff and processes that target through the normal merge gate; `fg-82` D3. |
-| **fg-119** | `fg-119-force-now-audit` | P3 | fg-118 | **In progress** — append one best-effort `merge_queue.forced` event with the human actor for a successful manual force; closes `fg-118` D1. |
+| **fg-119** | `fg-119-force-now-audit` | P3 | fg-118 | **In review (#466)** — append one best-effort `merge_queue.forced` event with the human actor for a successful manual force; closes `fg-118` D1. |
 
 ## Other (pa-*)
 
