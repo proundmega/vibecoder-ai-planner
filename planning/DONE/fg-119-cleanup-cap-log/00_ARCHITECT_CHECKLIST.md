@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | #465 (plan and implementation together), merged `d6772073` | ☑ |
 | Implementation completed | `1409b912` (feature commit; final head `9eca3c89`) | ☑ |
-| Verification results | `03` → Results (merged #465 206/2952; closeout head 206/2953; targeted 49/49; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (merged #465 206/2952; closeout head 206/2955 after #467; targeted 49/49; lint 0 errors) | ☑ |
 
 ## Deferred register (canonical)
 

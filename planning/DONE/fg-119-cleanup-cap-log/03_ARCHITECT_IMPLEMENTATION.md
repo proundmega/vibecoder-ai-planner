@@ -44,4 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-07 | `1409b912` | Backend 206 suites / 2952 tests; targeted 48/48; lint 0 errors | Warns once when every allowed batch runs full; a partial drain stays quiet; the cleared count and partial-error accounting are unchanged. |
-| 2026-12-07 | `d6772073` | Merged #465 (head `9eca3c89`); closeout head: backend 206 suites / 2953 tests; targeted 49/49; lint 0 errors | Merged; closes fg-117 D1. Adds the final-pass partial-batch boundary test and documents the per-tick repetition (throttling deferred as D3). |
+| 2026-12-07 | `d6772073` | Merged #465 (head `9eca3c89`); closeout head after #467: backend 206 suites / 2955 tests; targeted 49/49; lint 0 errors | Merged; closes fg-117 D1. Adds the final-pass partial-batch boundary test and documents the per-tick repetition (throttling deferred as D3). |
