@@ -189,17 +189,19 @@ planned → in_progress → in_review → done
 5. Fill the deferred register in `00` as decisions are made.
 6. Keep `PENDING.txt` and `HARNESS_ROADMAP.md` as indexes only — they
    summarise, they do not become a second copy of the register.
-7. Run `node planning/check-planning.js` and
-   `node planning/check-templates.js`, then record the first review round in
+7. Run `node planning/check-planning.js`, `node planning/check-templates.js`
+   and `node planning/check-claims.js`, then record the first review round in
    `03`.
 
 ## Check
 
-Run the conformance and template checks before opening a PR:
+Run the conformance, template and claim checks before opening a PR:
 
 ```bash
 node planning/check-planning.js
 node planning/check-templates.js
+node planning/check-claims.js
+node --test planning/check-claims.test.js
 ```
 
 `check-planning.js` checks migrated suites (those with YAML frontmatter in `00`)
@@ -218,10 +220,29 @@ skipped, so the historical backlog does not fail.
 
 `check-templates.js` enforces the template line caps and required sections.
 
-`fg-48` plans a richer `check-claims` script for structured evidence tables
-and PR/commit references. It is deliberately separate: `check-planning.js`
-checks invariants; `check-claims` will check claims that can be expressed as
-evidence, not design prose.
+`check-claims.js` verifies the claims that can be expressed as structured
+evidence: the `00` Status evidence table, `03` Results/matrix, the deferred
+register and the two indexes. It is deliberately separate from
+`check-planning.js`: invariants stay there; `check-claims` adds evidence
+syntax, index-label and deferred-count checks. It reads files only, makes no
+network call by default, skips suites without frontmatter, and writes
+`file:line: C<n> fail|warn: message`.
+
+```bash
+node planning/check-claims.js               # hard failures and warnings
+node planning/check-claims.js --strict      # warnings also fail
+node planning/check-claims.js --json        # machine-readable report
+node planning/check-claims.js --resolve-remote  # optional PR/commit check via gh
+```
+
+Rules `C1`–`C8` are hard failures (done evidence, planned/in-review claims,
+matrix coverage, index labels, Status evidence completeness, done placeholders,
+missing evidence paths). `C9`–`C13` warn (ambiguous/pending evidence, unknown
+follow-up IDs, deferred-count prose, unresolvable remote refs, duplicate IDs,
+table-shape drift). Evidence accepts `pending`, `n/a`, `PR #N`, `commit <sha>`,
+a local path, a `00`–`05` document reference, and `pending:`/`create:` for
+future paths. It never interprets design prose; the reviewer and human still
+own design correctness.
 
 ## Migrating an older suite
 

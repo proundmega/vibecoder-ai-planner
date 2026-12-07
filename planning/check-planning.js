@@ -6,61 +6,18 @@
  */
 const fs = require('fs');
 const path = require('path');
+const {
+  read,
+  frontmatter,
+  collectRequirements,
+  section,
+  indexRow,
+} = require('./lib/planning');
 
 const ROOT = process.env.PLANNING_ROOT || __dirname;
 const SKIP = new Set(['DONE', 'archived', 'lightweight']);
 const failures = [];
 const checked = [];
-
-function read(file) {
-  return fs.readFileSync(file, 'utf8');
-}
-
-function frontmatter(text) {
-  const match = text.match(/^---\n([\s\S]*?)\n---/);
-  if (!match) return null;
-  const values = {};
-  for (const line of match[1].split('\n')) {
-    const entry = line.match(/^([a-z_]+):\s*(.*)$/);
-    if (!entry) continue;
-    values[entry[1]] = entry[2]
-      .replace(/\s+#.*$/, '')
-      .trim()
-      .replace(/^["']|["']$/g, '');
-  }
-  return values;
-}
-
-function collectRequirements(text) {
-  const clean = String(text || '').replace(/```[\s\S]*?```/g, '');
-  const ids = new Set();
-  for (const m of clean.matchAll(/^\|\s*((?:FR|NFR)\d+)\s*\|/gm)) ids.add(m[1]);
-  for (const m of clean.matchAll(/^\s*-\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
-  for (const m of clean.matchAll(/^#{2,4}\s*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
-  for (const m of clean.matchAll(/^\s*\*\*((?:FR|NFR)\d+)\b/gm)) ids.add(m[1]);
-  return [...ids];
-}
-
-function section(text, heading) {
-  const match = text.match(heading);
-  if (!match) return null;
-  const start = match.index + match[0].length;
-  const rest = text.slice(start);
-  const next = rest.search(/^## /m);
-  return next === -1 ? rest : rest.slice(0, next);
-}
-
-function indexRow(file, id) {
-  if (!fs.existsSync(file)) return '';
-  const text = read(file);
-  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`^\\|\\s*(?:\\*\\*|~~)?\\s*${escaped}\\s*(?:\\*\\*|~~)?\\s*\\|`, 'm');
-  const match = text.match(re);
-  if (!match) return '';
-  const start = text.lastIndexOf('\n', match.index) + 1;
-  const end = text.indexOf('\n', match.index);
-  return text.slice(start, end === -1 ? undefined : end);
-}
 
 const suiteIds = new Map();
 
@@ -234,18 +191,18 @@ for (const name of fs.readdirSync(ROOT)) {
       path.join(ROOT, 'HARNESS_ROADMAP.md'),
     ]) {
       const label = path.basename(file);
-      const row = indexRow(file, fm.id);
+      const row = indexRow(read(file), fm.id);
       if (!row) continue;
       if (['planned', 'deferred'].includes(status)) {
-        if (/\bMerged \(#\d+\)/.test(row) && !/\bPlan merged\b/i.test(row)) {
+        if (/\bMerged \(#\d+\)/.test(row.raw) && !/\bPlan merged\b/i.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Merged but 00 is ${status}`);
         }
       }
       if (status === 'done') {
-        if (/\bPlan merged\b/i.test(row)) {
+        if (/\bPlan merged\b/i.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Plan merged but 00 is done`);
         }
-        if (/\bPlanned\b/i.test(row) && !/\bMerged\b/i.test(row)) {
+        if (/\bPlanned\b/.test(row.raw) && !/\bMerged\b/.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Planned but 00 is done`);
         }
       }
