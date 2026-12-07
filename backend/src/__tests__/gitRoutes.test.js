@@ -1030,7 +1030,7 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(MergeQueueService.forceNow).toHaveBeenCalledWith(
-      '1', queueId, { provider: 'github' });
+      '1', queueId, { provider: 'github', actorId: 'user-1' });
   });
 
   it('FG-118 FR1: rejects a non-owner force attempt', async () => {

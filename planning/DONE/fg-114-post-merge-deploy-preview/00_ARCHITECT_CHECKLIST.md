@@ -70,7 +70,7 @@ verified.
 | Plan merged | #451, merged `74eb4545` | ☑ |
 | Implementation completed | `da06723c`; review fix `57d3e25f`; merge head `09e711e1` | ☑ |
 | Verification results | `03` → Results (backend full 2907; targeted 249; lint 0 errors); Jenkins PR-456 #1 (`cc1ffb33`), #2 (`a433797f`) and #3 (`4cd230f6`) SUCCESS; merged as `09e711e1` | ☑ |
-| Suite closed | #456, merged `09e711e1`; `fg-36` D13 deploy preview closed; fg-114 D1/D2 and the fg-115 smoke command remain deferred | ☑ |
+| Suite closed | #456, merged `09e711e1`; `fg-36` D13 deploy preview closed; fg-114 D1/D2 remain deferred and fg-114 D3 is closed by fg-115 (#460) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -78,7 +78,7 @@ verified.
 |---|---|---|---|---|---|
 | D1 | GitLab/Forgejo deployment support | fg-36 D13 | Provider | follow-up; GitHub first | open |
 | D2 | Deployment URL/environment selection and dashboard surfacing | fg-36 D13 | Observability | follow-up | open |
-| D3 | Smoke command (fg-115) | fg-36 D13 | Agent | separate suite | open |
+| D3 | Smoke command (fg-115) | fg-36 D13 | Agent | separate suite | done (fg-115 #460, `93cfe2f8`) |
 
 ## Decisions needed from the user
 

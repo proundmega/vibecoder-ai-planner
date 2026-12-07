@@ -986,14 +986,19 @@ class MergeQueueService {
    * fg-118 (fg-82 D3): clear a queued entry's backoff and process that entry.
    * Only a queued row can be forced; a terminal or active row must use the
    * normal re-enqueue/reconcile path.
+   *
+   * fg-119 (fg-118 D1): a successful force appends one best-effort
+   * `merge_queue.forced` event so the human bypass is attributable even when
+   * the subsequent merge gate blocks or the merge fails.
    */
-  async forceNow(projectId, queueId, { provider = null } = {}) {
+  async forceNow(projectId, queueId, { provider = null, actorId = null } = {}) {
     const cleared = await this.db.pool.query(
       `UPDATE merge_queue
           SET next_attempt_at = NULL,
               updated_at = NOW()
         WHERE id = $1 AND project_id = $2 AND status = 'queued'
-        RETURNING id`,
+        RETURNING id, project_id, ticket_id, pr_number, provider, head_sha,
+                  attempts, next_attempt_at`,
       [queueId, projectId]
     );
     if (!cleared.rows[0]) {
@@ -1010,10 +1015,44 @@ class MergeQueueService {
         { state: existing.rows[0].status }
       );
     }
+    await this._emitForced(mapRow(cleared.rows[0]), actorId);
     // fg-118: an accelerated retry still consumes one normal attempt through
     // claimNext; the clear above does not reset attempts, so the normal cap
     // still terminates an entry that is already near MERGE_QUEUE_MAX_ATTEMPTS.
     return this.processNext(projectId, { provider, queueId });
+  }
+
+  /**
+   * Best-effort observability for fg-119. The queue row is authoritative and
+   * the force already happened, so a failed append must not change the result
+   * or block the merge gate.
+   */
+  async _emitForced(entry, actorId) {
+    if (!this.events || typeof this.events.emit !== 'function') return;
+    try {
+      await this.events.emit({
+        eventId: crypto.randomUUID(),
+        traceId: crypto.randomUUID(),
+        projectId: entry.projectId,
+        ticketId: entry.ticketId,
+        type: 'merge_queue.forced',
+        payload: {
+          mergeQueueId: entry.id,
+          provider: entry.provider,
+          prNumber: entry.prNumber,
+          headSha: entry.headSha,
+          attempts: entry.attempts,
+          nextAttemptAt: entry.nextAttemptAt,
+          actorId: actorId == null ? null : String(actorId),
+        },
+      });
+    } catch (error) {
+      logger.warn(
+        'Merge queue {} was forced but the event could not be recorded: {}',
+        entry.id,
+        error.message
+      );
+    }
   }
 
   /**

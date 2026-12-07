@@ -1,0 +1,56 @@
+# 03 — Implementation (fg-119)
+
+> **Light suite:** use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Capture the row** — make the backoff clear return the queue metadata the
+   event needs — verify: service test.
+2. **Emit the event** — append one best-effort `merge_queue.forced` event with
+   the actor after the clear and before processing — verify: service tests.
+3. **Propagate the actor** — pass the authenticated user id from the force
+   controller — verify: route test.
+4. **Register the type** — add it to the harness event allowlist — verify:
+   known-type test.
+5. **Link the deferred item** — point fg-118 D1 here and index the suite.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/MergeQueueService.js` | MODIFY | `forceNow` returns row metadata, accepts `actorId`, calls `_emitForced`. |
+| `backend/src/controllers/gitController.js` | MODIFY | Pass the authenticated user id to `forceNow`. |
+| `backend/src/services/HarnessEventService.js` | MODIFY | Register `merge_queue.forced` in the known-type allowlist. |
+| `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Emit payload, best-effort failure, no-emit on rejected force. |
+| `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Assert the actor id reaches the service. |
+| `backend/src/__tests__/harnessEventService.test.js` | MODIFY | Known-type assertion includes `merge_queue.forced`. |
+| `planning/DONE/fg-118-merge-force-now/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-119. |
+| `planning/DONE/fg-114-post-merge-deploy-preview/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 (smoke command) is closed by fg-115. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
+| `planning/fg-119-force-now-audit/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `mergeQueueService.test.js` | one `merge_queue.forced` event with queue, provider, PR, head, attempts and actor | `cd backend && npx jest src/__tests__/mergeQueueService.test.js --runInBand` |
+| FR1 | Backend route | `gitRoutes.test.js` | owner force passes `actorId` from the token | same file |
+| FR2 | Backend unit | `mergeQueueService.test.js` | a rejecting event store leaves the result unchanged; unknown/non-queued force emits nothing | same file |
+| NFR1 | Backend unit | `harnessEventService.test.js` | `merge_queue.forced` is a known type | `cd backend && npx jest src/__tests__/harnessEventService.test.js --runInBand` |
+| NFR1 | Existing suite | `backend && npm test` | retry/claim/merge/verification paths unchanged; no generated API diff | `cd backend && npm test` |
+
+Name tests with the requirement ID (`FG-119 FR1`) so evidence can be mapped.
+Run `node planning/check-planning.js` and `node planning/check-templates.js`.
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of the best-effort emit, the actor propagation and the rejected-force paths. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|

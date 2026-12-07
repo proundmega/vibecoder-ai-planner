@@ -560,23 +560,76 @@ describe('MergeQueueService (fg-36c)', () => {
   describe('forceNow (fg-118)', () => {
     it('FG-118 FR1: clears the target backoff and processes that entry', async () => {
       const service = fakeService();
-      const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z' });
+      const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z', attempts: 2 });
       pool.query.mockReset();
-      pool.query.mockResolvedValueOnce({ rows: [{ id: row.id }] });
+      pool.query.mockResolvedValueOnce({ rows: [row] });
       service.processNext = jest.fn().mockResolvedValue({
         processed: true,
         entry: { id: row.id, status: 'merged' },
       });
 
-      const result = await service.forceNow(1, row.id, { provider: 'github' });
+      const result = await service.forceNow(1, row.id, {
+        provider: 'github',
+        actorId: 'user-7',
+      });
 
       expect(pool.query).toHaveBeenCalledWith(
         expect.stringContaining('next_attempt_at = NULL'),
         [row.id, 1]
       );
-      expect(pool.query.mock.calls[0][0]).not.toContain('attempts');
+      expect(pool.query.mock.calls[0][0]).not.toContain('attempts =');
       expect(service.processNext).toHaveBeenCalledWith(1, {
         provider: 'github',
+        queueId: row.id,
+      });
+      expect(result).toMatchObject({ processed: true });
+    });
+
+    it('FG-119 FR1: emits one forced event with the queue and actor', async () => {
+      const service = fakeService();
+      const row = entryRow({ next_attempt_at: '2026-12-01T11:00:00Z', attempts: 2 });
+      pool.query.mockReset();
+      pool.query.mockResolvedValueOnce({ rows: [row] });
+      service.processNext = jest.fn().mockResolvedValue({ processed: true });
+
+      await service.forceNow(1, row.id, { provider: 'github', actorId: 'user-7' });
+
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+      expect(service.events.emit).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'merge_queue.forced',
+        projectId: 1,
+        ticketId: 42,
+        payload: {
+          mergeQueueId: row.id,
+          provider: 'github',
+          prNumber: 7,
+          headSha: HEAD,
+          attempts: 2,
+          nextAttemptAt: '2026-12-01T11:00:00Z',
+          actorId: 'user-7',
+        },
+      }));
+      const [event] = service.events.emit.mock.calls[0];
+      expect(event.runId).toBeUndefined();
+    });
+
+    it('FG-119 FR2: a failing forced event does not change the force result', async () => {
+      const service = fakeService({
+        events: { emit: jest.fn().mockRejectedValue(new Error('event store down')) },
+      });
+      const row = entryRow();
+      pool.query.mockReset();
+      pool.query.mockResolvedValueOnce({ rows: [row] });
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: true,
+        entry: { id: row.id, status: 'merged' },
+      });
+
+      const result = await service.forceNow(1, row.id, { actorId: 'user-7' });
+
+      expect(service.events.emit).toHaveBeenCalledTimes(1);
+      expect(service.processNext).toHaveBeenCalledWith(1, {
+        provider: null,
         queueId: row.id,
       });
       expect(result).toMatchObject({ processed: true });
@@ -591,6 +644,7 @@ describe('MergeQueueService (fg-36c)', () => {
 
       await expect(service.forceNow(1, 'missing'))
         .rejects.toBeInstanceOf(NotFoundError);
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
 
     it('FG-118 FR1: rejects an entry that is not queued', async () => {
@@ -605,6 +659,7 @@ describe('MergeQueueService (fg-36c)', () => {
           code: 'MERGE_BLOCKED',
           details: { state: 'merging' },
         });
+      expect(service.events.emit).not.toHaveBeenCalled();
     });
   });
 
