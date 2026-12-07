@@ -59,3 +59,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-07 | `3f18905f` (Jenkins #2) | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Reviewed docs head after renumbering to fg-120; Jenkins PR-467 #2 SUCCESS. |
 | 2026-12-07 | `4b7284d8` (Jenkins #3) | Backend 206 suites / 2952 tests; targeted 162/162; generated API current; lint 0 errors | Final head at review round 1; Jenkins PR-467 #3 SUCCESS. |
 | 2026-12-07 | `64d871c7` | Backend 206 suites / 2954 tests; targeted 162/162; generated API current; lint 0 errors | Review round 1: dropped the always-null `nextAttemptAt`, merged master `a6c1f9a5`, and re-ran the suites. |
+| 2026-12-07 | `83587a95` (Jenkins #4) | Backend 206 suites / 2954 tests; targeted 162/162; generated API current; lint 0 errors | Final docs head for review round 1; Jenkins PR-467 #4 SUCCESS. |
