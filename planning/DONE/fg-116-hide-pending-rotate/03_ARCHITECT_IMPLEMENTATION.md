@@ -17,8 +17,8 @@
 | `frontend/src/components/WebhookSettingsCard.vue` | MODIFY | Hide `webhook-rotate-unusable` while `rotating`; remove its dead pending label. |
 | `frontend/src/__tests__/webhookSettings.test.ts` | MODIFY | Warning- and main-initiated pending tests. |
 | `planning/DONE/fg-107-warning-actions/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-116. |
-| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#455)`. |
-| `planning/fg-116-hide-pending-rotate/*` | CREATE | This suite. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review (#455)`, then `Merged (#455, d9eadc68)`. |
+| `planning/DONE/fg-116-hide-pending-rotate/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 
 ## Verification matrix (canonical)
 
@@ -44,3 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-06 | `62159e19` | Frontend 72 files / 700 tests; targeted 51/51; typecheck 0; lint 0 errors | Hides the warning action while either entry point rotates; the main button stays visible/disabled with `Rotating…`; idle warning visibility and rotate-once behavior are unchanged. |
+| 2026-12-06 | `d9eadc68` | Merged #455 (head `ac3f2f96`); frontend 72 files / 700 tests; targeted 51/51; typecheck 0; lint 0 errors | Merged; closes fg-107 D1. |
