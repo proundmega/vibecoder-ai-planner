@@ -345,6 +345,7 @@ describe('HarnessEventService', () => {
         'notification.created',
         'merge_queue.reconciled',
         'merge_queue.superseded',
+        'merge_queue.forced',
       ]) {
         expect(HarnessEventService.isKnownType(type)).toBe(true);
       }

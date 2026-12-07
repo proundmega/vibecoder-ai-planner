@@ -703,7 +703,10 @@ async function forceMergeQueueEntry(req, res, next) {
     const result = await MergeQueueService.forceNow(
       req.params.projectId,
       req.params.queueId,
-      { provider: requestedProvider(req) }
+      {
+        provider: requestedProvider(req),
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      }
     );
     send(res, result.error
       ? { ...result, error: serializedError(result.error) }
