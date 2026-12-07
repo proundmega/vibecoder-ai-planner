@@ -574,6 +574,17 @@ class PostMergeVerificationService {
    * never runs the command; a queued/claimed job keeps verification pending.
    */
   async smokeGate(row, settings) {
+    if (!row.base_branch || String(row.base_branch).trim() === '') {
+      // A legacy/empty row has no branch to clone at the merge commit. Skip
+      // rather than enqueue a job that can never succeed and open an incident.
+      this.log.warn(
+        `Skipping post-merge smoke for verification ${row.id}: no base branch`);
+      return {
+        outcome: 'skipped',
+        details: { status: 'skipped', reason: 'no_base_branch' },
+        reason: 'no_base_branch',
+      };
+    }
     let job = await this.smoke.findByVerification(row.id);
     if (!job) {
       job = await this.smoke.enqueue({

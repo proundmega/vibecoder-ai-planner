@@ -169,7 +169,10 @@ public final class MergeSmokeProcessor {
             Duration totalTimeout = Duration.ofSeconds(job.timeoutSeconds());
             long deadlineNanos = nowNanos.getAsLong() + totalTimeout.toNanos();
             workspace = workspaceFactory.apply(repoName(repoUrl));
-            workspace.cloneExistingBranch(
+            // The base branch may have moved past the merge commit by the time
+            // the job is claimed; clone the exact commit if it is still in the
+            // branch history instead of requiring it to be the current tip.
+            workspace.cloneAtCommit(
                 repoUrl, job.baseBranch(), job.mergeCommitSha(),
                 remaining(deadlineNanos));
             sandbox = sandboxRunner.create(

@@ -334,6 +334,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     })).resolves.toEqual({ status: 'skipped', reason: 'disabled' });
     expect(state.verification).toBeNull();
   });
@@ -359,6 +360,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       mergeQueueId: QUEUE_ID,
       provider: 'forgejo',
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     })).resolves.toEqual({
       status: 'skipped',
       reason: 'unsupported_provider',
@@ -380,11 +382,13 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result).toMatchObject({
       status: 'passed',
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
       attempts: 1,
     });
     expect(state.incident).toBeNull();
@@ -426,6 +430,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('passed');
@@ -446,6 +451,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
       actorId: '7',
     });
 
@@ -484,6 +490,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(pending.status).toBe('pending');
@@ -519,6 +526,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('passed');
@@ -551,6 +559,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
     expect(pending.status).toBe('pending');
     expect(pending.checks.deployment).toMatchObject({ state: 'missing' });
@@ -576,6 +585,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('failed');
@@ -603,6 +613,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('timeout');
@@ -628,6 +639,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       provider: 'gitlab',
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('failed');
@@ -654,6 +666,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('pending');
@@ -678,6 +691,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('timeout');
@@ -703,6 +717,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('timeout');
@@ -728,6 +743,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(retry.status).toBe('pending');
@@ -753,11 +769,39 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('pending');
     expect(result.error).not.toContain('ghp_');
     expect(state.verification.error).not.toContain('ghp_');
+  });
+
+  it('skips the smoke gate when the verification has no base branch', async () => {
+    const { db } = fakeDb({
+      projectSettings: settings({ post_merge_smoke_command: 'npm run smoke' }),
+    });
+    const { service } = fakeService({ db });
+    service.git.getCommitChecks.mockResolvedValue({
+      state: 'success',
+      checks: [{ name: 'build', state: 'success' }],
+    });
+
+    const result = await service.start({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      mergeQueueId: QUEUE_ID,
+      mergeCommitSha: MERGE_SHA,
+      baseBranch: null,
+    });
+
+    expect(result.status).toBe('passed');
+    expect(result.checks.smoke).toMatchObject({
+      status: 'skipped',
+      reason: 'no_base_branch',
+    });
+    expect(service.smoke.enqueue).not.toHaveBeenCalled();
+    expect(result.incident).toBeNull();
   });
 
   it('enqueues a smoke job after green checks and waits for the agent', async () => {
@@ -778,6 +822,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(pending.status).toBe('pending');
@@ -814,6 +859,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('failed');
@@ -839,6 +885,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('timeout');
@@ -867,6 +914,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('timeout');
@@ -892,6 +940,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result.status).toBe('pending');
@@ -930,6 +979,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     expect(result).toMatchObject({ status: 'failed', incident: { id: 'i1' } });
@@ -952,6 +1002,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       ticketId: TICKET_ID,
       mergeQueueId: QUEUE_ID,
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
 
     service.git.getCommitChecks.mockResolvedValue({
@@ -1178,6 +1229,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(sweep.verifications[0]).toMatchObject({
       status: 'passed',
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
   });
 
@@ -1203,6 +1255,7 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result).toMatchObject({
       status: 'passed',
       mergeCommitSha: MERGE_SHA,
+      baseBranch: 'main',
     });
   });
 

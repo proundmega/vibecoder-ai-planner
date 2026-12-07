@@ -552,6 +552,70 @@ public class WorkspaceManager {
         log.info("Checked out existing branch {} at {}", branch, expected);
     }
 
+    /**
+     * Clone and check out an exact commit that is reachable from the base
+     * branch (fg-115). Unlike {@link #cloneExistingBranch}, the branch tip may
+     * have moved past {@code commitSha}: a post-merge smoke job may be claimed
+     * after another merge or a human push advances the branch.
+     *
+     * <p>The commit must still be an ancestor of the current
+     * {@code origin/<baseBranch>}, so an unmerged or unrelated commit is
+     * rejected. HEAD is detached at the exact commit and the workspace is read
+     * only (the smoke job never publishes).</p>
+     */
+    public void cloneAtCommit(String repoUrl, String baseBranch, String commitSha)
+        throws IOException {
+        cloneAtCommit(repoUrl, baseBranch, commitSha, null);
+    }
+
+    public void cloneAtCommit(
+        String repoUrl,
+        String baseBranch,
+        String commitSha,
+        Duration cloneTimeout
+    ) throws IOException {
+        String branch = validateBranch(baseBranch);
+        String expected = validateCommitSha(commitSha, "merge");
+        prepareWorkspace();
+        repoUrl = resolveLocalCloneUrl(repoUrl);
+        log.info("Cloning repo from {} to {} at merge commit {} on {}",
+            repoUrl, repoDir, expected, branch);
+        if (dryRun) {
+            log.info("[DRY RUN] Would clone {} and check out {}", repoUrl, expected);
+            return;
+        }
+
+        cloneWithCredentials(repoUrl, cloneTimeout);
+
+        String remoteRef = "refs/remotes/origin/" + branch;
+        if (runGitStatus("rev-parse", "--verify", "--quiet", remoteRef) != 0) {
+            throw new IOException(
+                "merge_commit_unreachable: branch " + branch
+                    + " is not present in the clone");
+        }
+        // The branch tip is allowed to move, but the merge commit must remain
+        // in the branch history. Exit 1 is a verdict; >1 is an unexpected git
+        // failure and runGitStatus throws.
+        if (runGitStatus("merge-base", "--is-ancestor", expected, remoteRef) != 0) {
+            throw new IOException(
+                "merge_commit_unreachable: " + expected
+                    + " is not an ancestor of " + branch);
+        }
+        runGit("checkout", "--detach", expected);
+        String head = runGitCommand("rev-parse", "HEAD").trim();
+        if (!expected.equalsIgnoreCase(head)) {
+            throw new IOException(
+                "merge_commit_mismatch: HEAD is " + head + ", expected " + expected);
+        }
+
+        this.baseCommit = expected;
+
+        // Snapshot the supervisor-owned git config. The harness can modify
+        // .git/config with bash, so publishing restores this snapshot first.
+        captureTrustedGitConfig();
+        log.info("Checked out merge commit {} on {}", expected, branch);
+    }
+
     /** Create the workspace directory and clear a leftover from a failed run. */
     private void prepareWorkspace() throws IOException {
         this.repoDir = generateRepoDir();

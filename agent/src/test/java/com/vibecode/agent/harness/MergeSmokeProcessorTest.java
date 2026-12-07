@@ -104,7 +104,7 @@ class MergeSmokeProcessorTest {
         processor(new AtomicLong(0)).pollOnce();
 
         verify(sandboxRunner).create(sandboxSpec);
-        verify(workspace).cloneExistingBranch(
+        verify(workspace).cloneAtCommit(
             "https://github.com/acme/app.git", "main", "c".repeat(40),
             Duration.ofSeconds(120));
         verify(runner).run(
@@ -150,7 +150,7 @@ class MergeSmokeProcessorTest {
         verify(api, never()).claimMergeSmoke(anyLong(), any());
         verify(api, never()).finishMergeSmoke(
             anyLong(), anyString(), anyString(), any(), any(), any());
-        verify(workspace, never()).cloneExistingBranch(
+        verify(workspace, never()).cloneAtCommit(
             anyString(), anyString(), anyString(), any());
         verify(runner, never()).run(
             any(SandboxRunner.class), any(SandboxHandle.class), anyList(), any());
@@ -175,7 +175,7 @@ class MergeSmokeProcessorTest {
         doAnswer(invocation -> {
             clock.addAndGet(TimeUnit.SECONDS.toNanos(60));
             return null;
-        }).when(workspace).cloneExistingBranch(
+        }).when(workspace).cloneAtCommit(
             anyString(), anyString(), anyString(), any(Duration.class));
         when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
             .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
@@ -183,7 +183,7 @@ class MergeSmokeProcessorTest {
         processor(clock).pollOnce();
 
         ArgumentCaptor<Duration> cloneBudget = ArgumentCaptor.forClass(Duration.class);
-        verify(workspace).cloneExistingBranch(
+        verify(workspace).cloneAtCommit(
             anyString(), anyString(), anyString(), cloneBudget.capture());
         assertEquals(Duration.ofSeconds(120), cloneBudget.getValue());
         ArgumentCaptor<Duration> commandBudget = ArgumentCaptor.forClass(Duration.class);
@@ -199,7 +199,7 @@ class MergeSmokeProcessorTest {
         doAnswer(invocation -> {
             clock.addAndGet(TimeUnit.SECONDS.toNanos(120));
             return null;
-        }).when(workspace).cloneExistingBranch(
+        }).when(workspace).cloneAtCommit(
             anyString(), anyString(), anyString(), any(Duration.class));
 
         processor(clock).pollOnce();
@@ -231,7 +231,7 @@ class MergeSmokeProcessorTest {
 
         processor().pollOnce();
 
-        verify(workspace, never()).cloneExistingBranch(
+        verify(workspace, never()).cloneAtCommit(
             anyString(), anyString(), anyString(), any());
         verify(api).finishMergeSmoke(
             eq(1L), eq(JOB_ID), eq("failed"), eq(null), eq(null),
@@ -246,7 +246,7 @@ class MergeSmokeProcessorTest {
 
         verify(api, never()).finishMergeSmoke(
             anyLong(), anyString(), anyString(), any(), any(), any());
-        verify(workspace, never()).cloneExistingBranch(
+        verify(workspace, never()).cloneAtCommit(
             anyString(), anyString(), anyString(), any());
     }
 
@@ -254,7 +254,7 @@ class MergeSmokeProcessorTest {
     void reportsAnUnexpectedRunFailure() throws Exception {
         when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
         doThrow(new java.io.IOException("clone failed"))
-            .when(workspace).cloneExistingBranch(
+            .when(workspace).cloneAtCommit(
                 anyString(), anyString(), anyString(), any());
 
         processor().pollOnce();
