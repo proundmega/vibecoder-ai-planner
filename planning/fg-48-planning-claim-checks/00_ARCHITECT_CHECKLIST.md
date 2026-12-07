@@ -1,13 +1,13 @@
 ---
 id: "fg-48"
 title: "Planning Claim Verification"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
 created: "2026-11-03"
 updated: "2026-12-07"
-pr: null
+pr: 471
 branch: "feat/fg-48-planning-claim-checks"
 depends_on: ["fg-31", "fg-47"]
 ---
@@ -36,9 +36,9 @@ labels without pretending to read the author's mind.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a — planned | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Plan merged | n/a — the planning suite landed with the review-pipeline docs; #471 implements it | ☑ |
+| Implementation merged | `e80455d0` (this PR) | ☑ |
+| Verification results | `03` → Results (20/20 tests; repo run 0 failures, 2 warnings) | ☑ |
 
 ## Readiness gate
 

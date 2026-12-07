@@ -71,7 +71,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary / second | | | |
+| 0 | author | None; self-check of C1–C13 fixtures, the shared-parser refactor and the repo-wide clean run. | — | — |
 
 ## Review checklist
 
@@ -88,4 +88,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Not run |
+| 2026-12-07 | `e80455d0` | 20/20 claim-check tests; repo 0 failures / 2 warnings; planning 12 suites; templates 8 | Implements C1–C13, the shared parser, `--strict`/`--json`/`--resolve-remote`, Jenkins and `verify-local.sh` integration, and README evidence syntax. D2/D5 delivered; D1/D3/D4 remain out of scope. |
