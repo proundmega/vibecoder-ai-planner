@@ -431,7 +431,7 @@ export class GitService {
                 403: `Not the project owner or a super admin`,
                 404: `Merge queue entry not found`,
                 409: `The entry is not queued`,
-                429: `Too many force calls for this user; retry after Retry-After seconds`,
+                429: `Too many force calls for this user; RATE_LIMITED envelope with retryAfter seconds`,
             },
         });
     }

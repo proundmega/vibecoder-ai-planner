@@ -573,7 +573,7 @@ router.post(
  *       409:
  *         description: The entry is not queued
  *       429:
- *         description: Too many force calls for this user; retry after Retry-After seconds
+ *         description: Too many force calls for this user; RATE_LIMITED envelope with retryAfter seconds
  */
 router.post(
   '/:projectId/merge-queue/:queueId/force',
@@ -583,6 +583,9 @@ router.post(
       const userId = req.user?.userId ?? req.user?.id;
       return userId ? `user:${userId}` : null;
     },
+    // The operator-facing limit must hold on trusted networks too.
+    skipIpWhitelist: true,
+    standardErrorEnvelope: true,
   }),
   validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
   requireAnyPermission('TICKET_STATUS_CHANGE'),

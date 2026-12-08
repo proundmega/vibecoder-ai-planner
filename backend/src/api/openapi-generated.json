@@ -6019,7 +6019,7 @@
             "description": "The entry is not queued"
           },
           "429": {
-            "description": "Too many force calls for this user; retry after Retry-After seconds"
+            "description": "Too many force calls for this user; RATE_LIMITED envelope with retryAfter seconds"
           }
         }
       }

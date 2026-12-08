@@ -1067,6 +1067,14 @@ describe('Generic Git routes', () => {
     expect(responses.slice(0, 10).every((res) => res.statusCode === 200)).toBe(true);
     expect(responses[10].statusCode).toBe(429);
     expect(responses[10].headers['retry-after']).toBeDefined();
+    expect(responses[10].body).toMatchObject({
+      success: false,
+      error: {
+        code: 'RATE_LIMITED',
+        message: expect.any(String),
+        retryAfter: expect.any(Number),
+      },
+    });
     expect(MergeQueueService.forceNow).toHaveBeenCalledTimes(10);
   });
 

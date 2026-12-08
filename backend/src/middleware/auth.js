@@ -400,19 +400,39 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
 // keyGenerator selects a non-IP bucket (for example an authenticated user id);
 // the default keeps the existing per-IP behavior for the auth routes.
 exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000, options = {}) => {
+  const retryBody = (retryAfter) => {
+    const seconds = retryAfter > 0 ? retryAfter : 1;
+    if (options.standardErrorEnvelope === true) {
+      return {
+        success: false,
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests, please try again later.',
+          retryAfter: seconds,
+        },
+      };
+    }
+    return {
+      error: 'Too many requests, please try again later.',
+      retryAfter: seconds,
+    };
+  };
   return async (req, res, next) => {
     // Skip rate limiting during integration tests
     if (process.env.INTEGRATION_TESTS === '1') return next();
     
-    // Check IP whitelist
-    try {
-      const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
-      const isWhitelisted = await IpWhitelistService.isWhitelisted(clientIp);
-      if (isWhitelisted) {
-        return next();
+    // Check IP whitelist unless the caller opts out (for a per-user limit
+    // that must also apply on trusted networks).
+    if (options.skipIpWhitelist !== true) {
+      try {
+        const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+        const isWhitelisted = await IpWhitelistService.isWhitelisted(clientIp);
+        if (isWhitelisted) {
+          return next();
+        }
+      } catch (error) {
+        console.error('IP whitelist check failed:', error.message);
       }
-    } catch (error) {
-      console.error('IP whitelist check failed:', error.message);
     }
     
     const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -447,10 +467,7 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000, options = {}) =
           
           if (limited === 1) {
             res.set('Retry-After', String(retryAfter > 0 ? retryAfter : 1));
-            return res.status(429).json({ 
-              error: 'Too many requests, please try again later.', 
-              retryAfter: retryAfter > 0 ? retryAfter : 1 
-            });
+            return res.status(429).json(retryBody(retryAfter));
           }
           
           req.rateLimits = { [bucket]: { count, resetAt: now + timeWindow } };
@@ -485,10 +502,7 @@ exports.rateLimiter = (maxRequests = 10, timeWindow = 60 * 1000, options = {}) =
 
     if (requests.count > maxRequests) {
       res.set('Retry-After', String(retryAfter > 0 ? retryAfter : 1));
-      return res.status(429).json({ 
-        error: 'Too many requests, please try again later.', 
-        retryAfter: retryAfter > 0 ? retryAfter : 1 
-      });
+      return res.status(429).json(retryBody(retryAfter));
     }
 
     req.rateLimits = { [bucket]: requests };

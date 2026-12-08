@@ -331,6 +331,74 @@ describe('Rate Limiter — high-volume regression', () => {
     expect(resB.status).not.toHaveBeenCalledWith(429);
   });
 
+  it('should use the standard error envelope when requested', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const limiter = auth.rateLimiter(1, 60000, { standardErrorEnvelope: true });
+    const req = { ip: '10.0.5.1', connection: { remoteAddress: '10.0.5.1' } };
+    const res = createMockRes();
+    const next = jest.fn();
+
+    await limiter(req, res, next);
+    await limiter(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(429);
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        code: 'RATE_LIMITED',
+        message: 'Too many requests, please try again later.',
+        retryAfter: expect.any(Number),
+      },
+    });
+  });
+
+  it('should keep the IP whitelist bypass by default', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const whitelist = jest.spyOn(
+      require('../services/IpWhitelistService'), 'isWhitelisted'
+    ).mockResolvedValue(true);
+    const limiter = auth.rateLimiter(2, 60000);
+    const req = { ip: '10.0.6.1', connection: { remoteAddress: '10.0.6.1' } };
+    const res = createMockRes();
+    const next = jest.fn();
+
+    await limiter(req, res, next);
+    await limiter(req, res, next);
+    await limiter(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(3);
+    expect(res.status).not.toHaveBeenCalledWith(429);
+    whitelist.mockRestore();
+  });
+
+  it('should enforce the limit on a whitelisted IP when skipIpWhitelist is set', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const whitelist = jest.spyOn(
+      require('../services/IpWhitelistService'), 'isWhitelisted'
+    ).mockResolvedValue(true);
+    const limiter = auth.rateLimiter(2, 60000, { skipIpWhitelist: true });
+    const req = { ip: '10.0.7.1', connection: { remoteAddress: '10.0.7.1' } };
+    const res = createMockRes();
+    const next = jest.fn();
+
+    await limiter(req, res, next);
+    await limiter(req, res, next);
+    await limiter(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(res.status).toHaveBeenCalledWith(429);
+    whitelist.mockRestore();
+  });
+
   it('should set Retry-After header on 429 response', async () => {
     const redisModule = require('../utils/redis');
     if (redisModule._resetRateLimitState) {
