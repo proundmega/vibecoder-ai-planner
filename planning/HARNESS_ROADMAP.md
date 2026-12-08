@@ -103,7 +103,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-119 | `DONE/fg-119-cleanup-cap-log` | Merged (#465, `d6772073`) | Warn once when the bounded webhook-secret cleanup reaches its batch cap; partial drains stay quiet; closes the `fg-117` D1 follow-up | fg-117 |
 | fg-120 | `DONE/fg-120-force-now-audit` | Merged (#467, `604ad6d2`) | Best-effort `merge_queue.forced` event with the human actor for a manual force; closes the `fg-118` D1 follow-up; D1/D2 remain deferred | fg-118 |
 | fg-121 | `DONE/fg-121-force-rate-limit` | Merged (#470, `3a79b5f9`) | Per-user 10/minute limiter on the manual force route; closes the `fg-118` D2 / `fg-120` D2 follow-up; D1 is in review as fg-122, D2 remains deferred | fg-118 |
-| fg-122 | `fg-122-force-limit-env` | In progress | Env-configurable force limit/window with startup bounds; closes the `fg-121` D1 follow-up | fg-121 |
+| fg-122 | `fg-122-force-limit-env` | In review (#473) | Env-configurable force limit/window with startup bounds; closes the `fg-121` D1 follow-up | fg-121 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

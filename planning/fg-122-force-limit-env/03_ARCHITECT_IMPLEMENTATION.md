@@ -55,3 +55,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-07 | `64919744` | Backend 207 suites / 2964 tests; targeted 126/126; generated API current; lint 0 errors | Adds the env-configurable force limit/window with startup bounds, Compose/.env plumbing, per-request resolution and the regenerated description. |

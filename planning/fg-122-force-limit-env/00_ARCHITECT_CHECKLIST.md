@@ -1,7 +1,7 @@
 ---
 id: "fg-122"
 title: "Env-Configurable Force Rate Limit"
-status: planned
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,8 +9,8 @@ template: light
 risk: "low"
 created: "2026-12-07"
 updated: "2026-12-07"
-pr: null
-branch: null
+pr: 473
+branch: "feat/fg-122-force-limit-env"
 depends_on: ["fg-121"]
 ---
 
