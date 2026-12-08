@@ -89,6 +89,13 @@ function splitRow(line) {
   return cells;
 }
 
+/** A Markdown separator row has only `:?-{3,}:?` cells. */
+function isSeparatorRow(line) {
+  if (!/^\s*\|/.test(line)) return false;
+  const cells = splitRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
 /**
  * Split a Markdown table body into rows with their 1-based line numbers.
  * Header and separator rows are skipped. Cells are trimmed and unescaped.
@@ -98,9 +105,9 @@ function tableRows(body, startLine = 1) {
   const lines = String(body || '').split('\n');
   lines.forEach((line, offset) => {
     if (!/^\s*\|/.test(line)) return;
-    // A separator needs at least one dash; an all-empty row is data, not a
-    // separator, so the claim rules can reject it.
-    if (/^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/.test(line)) return;
+    // Only a real separator is skipped; empty/dash data rows stay visible so
+    // the claim rules can reject them.
+    if (isSeparatorRow(line)) return;
     rows.push({ line: startLine + offset, raw: line, cells: splitRow(line) });
   });
   return rows;
@@ -181,6 +188,7 @@ module.exports = {
   section,
   lineAt,
   splitRow,
+  isSeparatorRow,
   tableRows,
   sectionTable,
   indexRow,

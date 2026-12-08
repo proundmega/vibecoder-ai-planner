@@ -17,6 +17,7 @@ const {
   sectionTable,
   lineAt,
   splitRow,
+  isSeparatorRow,
   indexRow,
   suiteDirs,
   suiteIds,
@@ -133,7 +134,7 @@ function checkTableWidths(text, file, add) {
   const lines = String(text || '').split('\n');
   for (let i = 0; i < lines.length - 1; i += 1) {
     if (!/^\s*\|/.test(lines[i])) continue;
-    if (!/^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/.test(lines[i + 1])) continue;
+    if (!isSeparatorRow(lines[i + 1])) continue;
     const header = splitRow(lines[i]).length;
     for (let j = i + 2; j < lines.length; j += 1) {
       if (!/^\s*\|/.test(lines[j])) break;
