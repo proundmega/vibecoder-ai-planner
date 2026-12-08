@@ -1,7 +1,7 @@
 ---
 id: "fg-121"
 title: "Rate-Limit Manual Merge-Queue Forcing"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -75,6 +75,14 @@ Failure modes and security:
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #470 implementation `c296a30a`, review fix `5a4dd418`; merge head `3a79b5f9` | ☑ |
+| Verification results | `03` → Results (backend full 2960; targeted 108; lint 0 errors); Jenkins PR-470 #4 (`7cab8862`) SUCCESS; merged as `3a79b5f9` | ☑ |
+| Suite closed | #470 merged `3a79b5f9`; `fg-118` D2 / `fg-120` D2 closed; fg-121 D1/D2 remain deferred | ☑ |
+
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
@@ -90,10 +98,10 @@ gate.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
