@@ -98,8 +98,9 @@ function tableRows(body, startLine = 1) {
   const lines = String(body || '').split('\n');
   lines.forEach((line, offset) => {
     if (!/^\s*\|/.test(line)) return;
-    if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
-    if (/^\s*\|\s*\|/.test(line)) return;
+    // A separator needs at least one dash; an all-empty row is data, not a
+    // separator, so the claim rules can reject it.
+    if (/^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/.test(line)) return;
     rows.push({ line: startLine + offset, raw: line, cells: splitRow(line) });
   });
   return rows;

@@ -70,7 +70,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of C1–C13 fixtures, the shared-parser refactor and the repo-wide clean run. | — | — |
-| 1 | independent reviewer | Seven blocking findings: C2 ignored the Status evidence table; C5 did not require `Merged` for done rows or handle `Merged (#N, commit)` and `In review`; C6 skipped incomplete rows; C1 accepted dated placeholder Results; C7 accepted ID-only matrix rows; FR5 vs C12 severity conflicted. | Added C2 table enforcement; rewrote C5 label/status parsing for both indexes; C6 now fails incomplete rows; C1/C7 reject dated/ID-only placeholders; aligned FR5 to warn for duplicates and documented multi-layer rows; added eight regression tests. | pending re-review |
+| 1 | independent reviewer | Seven blocking findings: C2 ignored the Status evidence table; C5 did not require `Merged` for done rows or handle `Merged (#N, commit)` and `In review`; C6 skipped incomplete rows; C1 accepted dated placeholder Results; C7 accepted ID-only matrix rows; FR5 vs C12 severity conflicted. | Added C2 table enforcement; rewrote C5 label/status parsing for both indexes; C6 now fails incomplete rows; C1/C7 reject dated/ID-only placeholders; aligned FR5 to warn for duplicates and documented multi-layer rows; added eight regression tests. | resolved in `72c64531` plus the C6 empty-row fix; awaiting final re-review |
 
 ## Review checklist
 
@@ -87,4 +87,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-07 | `e80455d0` + review fixes | 29/29 claim-check tests; repo 0 failures / 2 warnings; planning 13 suites; templates 8 | C1–C13 with the review hardening: evidence-table C2, strict C5 labels, complete C6 rows, dated/ID-only placeholder rejection, escaped-pipe-aware tables, and CI wiring coverage. D2/D5 delivered; D1/D3/D4 remain out of scope. |
+| 2026-12-07 | `e80455d0` + review fixes | 30/30 claim-check tests; repo 0 failures / 2 warnings; planning 13 suites; templates 8 | C1–C13 with the review hardening: evidence-table C2, strict C5 labels, complete C6 rows, dated/ID-only placeholder rejection, escaped-pipe-aware tables, and CI wiring coverage. D2/D5 delivered; D1/D3/D4 remain out of scope. |

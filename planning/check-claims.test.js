@@ -294,6 +294,21 @@ test('C6 an incomplete Status evidence row fails', () => {
   assert.ok(report.failures.some((result) => result.rule === 'C6'));
 });
 
+test('C6 empty-first-cell and all-empty Status evidence rows fail', () => {
+  const files = suiteFiles({
+    evidence: [
+      '| Claim | Evidence | Checked |',
+      '|---|---|---|',
+      '| | PR #123 | ☑ |',
+      '| | | |',
+    ].join('\n'),
+  });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-901-a', files }] });
+  const report = run({ root, repo });
+  assert.equal(report.ok, false);
+  assert.equal(report.failures.filter((result) => result.rule === 'C6').length, 2);
+});
+
 test('C1 dated but placeholder Results fail', () => {
   const dashed = suiteFiles({ results: '| 2026-12-07 | — | — | — |' });
   const pending = suiteFiles({

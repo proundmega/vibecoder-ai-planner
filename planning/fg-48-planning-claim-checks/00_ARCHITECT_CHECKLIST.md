@@ -38,7 +38,7 @@ labels without pretending to read the author's mind.
 |---|---|---|
 | Plan merged | n/a — the planning suite landed with the review-pipeline docs; #471 implements it | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | `03` → Results (29/29 tests; repo run 0 failures, 2 warnings) | ☑ |
+| Verification results | `03` → Results (30/30 tests; repo run 0 failures, 2 warnings) | ☑ |
 
 ## Readiness gate
 
