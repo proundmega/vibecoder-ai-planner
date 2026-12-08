@@ -46,7 +46,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the user key, the route order and the below-limit path. | — | — |
-| 1 | reviewer | NFR1 claimed no API-contract change while the PR added a 429 and regenerated artifacts; the 429 used the auth limiter's non-standard body; the per-file table/Results omitted the generated files and the round-1/final heads; the IP whitelist bypassed the per-user limit. | Rewrote NFR1 and added FR3; the force route now uses `standardErrorEnvelope` and `skipIpWhitelist`; added the generated files to the per-file table and matrix; recorded the missing heads and this round; regenerated the spec/client. | fixed at `5a4dd418`; final head and Jenkins recorded in the PR body |
+| 1 | reviewer | NFR1 claimed no API-contract change while the PR added a 429 and regenerated artifacts; the 429 used the auth limiter's non-standard body; the per-file table/Results omitted the generated files and the round-1/final heads; the IP whitelist bypassed the per-user limit. | Rewrote NFR1 and added FR3; the force route now uses `standardErrorEnvelope` and `skipIpWhitelist`; added the generated files to the per-file table and matrix; recorded the missing heads and this round; regenerated the spec/client. | approved; final head `7cab8862` (Jenkins #4); merged `3a79b5f9` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -59,3 +59,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-07 | `45dfd2fe` | Backend 206 suites / 2956 tests; targeted 105/105; lint 0 errors | Uses the controller's `userId ?? id` fallback for the limiter bucket so older tokens remain per-user. |
 | 2026-12-07 | `79f76783` (Jenkins #3) | Backend 206 suites / 2956 tests; targeted 105/105; generated API current; lint 0 errors | Docs head after the user-id fallback; Jenkins PR-470 #3 SUCCESS. |
 | 2026-12-07 | `5a4dd418` | Backend 206 suites / 2959 tests; targeted 108/108; generated API current; lint 0 errors | Review round 1: standard 429 envelope, whitelist opt-out, generated-file accounting; middleware and route tests extended. |
+| 2026-12-07 | `7cab8862` (final reviewed head; Jenkins #4) | Backend 206 suites / 2960 tests; targeted 108/108; generated API current; lint 0 errors | Final reviewed head after merging master `a75507bb` (one added master test); Jenkins PR-470 #4 SUCCESS. |
+| 2026-12-07 | merged `3a79b5f9` | Backend 206 suites / 2960 tests; targeted 108/108; generated API current; lint 0 errors | Merged as #470; closes the fg-118 D2 / fg-120 D2 follow-up. fg-121 D1 (env config) and D2 (per-entry cooldown) remain deferred. |
