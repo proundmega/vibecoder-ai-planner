@@ -16,6 +16,7 @@ const {
   section,
   sectionTable,
   lineAt,
+  splitRow,
   indexRow,
   suiteDirs,
   suiteIds,
@@ -84,6 +85,10 @@ function isChecked(cell) {
   return /^(?:☑|\[x\]|yes|checked|true)$/i.test(String(cell || '').trim());
 }
 
+function isPlaceholderCell(cell) {
+  return /^(?:—|-|pending|n\/a|not run|todo|tbd|\.\.\.|)$/i.test(String(cell || '').trim());
+}
+
 function evidencePath(cell) {
   let value = String(cell || '').replace(/`/g, '').trim();
   if (!value) return null;
@@ -116,15 +121,23 @@ function docExists(suiteDir, value) {
   return fs.existsSync(path.join(suiteDir, value));
 }
 
+function indexStatusSegments(file, row) {
+  if (path.basename(file) === 'HARNESS_ROADMAP.md') {
+    return [splitRow(row.raw)[2] || ''];
+  }
+  // PENDING rows carry the status in a bold segment such as **Merged (#1)**.
+  return [...row.raw.matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1]);
+}
+
 function checkTableWidths(text, file, add) {
   const lines = String(text || '').split('\n');
   for (let i = 0; i < lines.length - 1; i += 1) {
     if (!/^\s*\|/.test(lines[i])) continue;
     if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) continue;
-    const header = lines[i].replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').length;
+    const header = splitRow(lines[i]).length;
     for (let j = i + 2; j < lines.length; j += 1) {
       if (!/^\s*\|/.test(lines[j])) break;
-      const cells = lines[j].replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').length;
+      const cells = splitRow(lines[j]).length;
       if (cells !== header) {
         add('C13', 'warn', file, j + 1,
           `table row has ${cells} cells but the header has ${header}`);
@@ -198,8 +211,10 @@ function checkClaims({
             'status is done but 03 Results has no dated row');
         }
         for (const row of dated) {
-          const placeholder = row.cells.every((cell) => /^(?:—|-|)$/.test(cell));
-          if (placeholder || /\bNot run\b/i.test(row.cells.join(' '))) {
+          const rest = row.cells.slice(1);
+          const allPlaceholder = rest.every((cell) => isPlaceholderCell(cell));
+          const pending = rest.some((cell) => /^(?:pending|not run)$/i.test(cell.trim()));
+          if (allPlaceholder || pending) {
             add('C1', 'fail', implFile, row.line,
               'status is done but 03 Results is a placeholder');
           }
@@ -221,6 +236,19 @@ function checkClaims({
           add('C2', 'fail', file,
             lineOf(text, prose.match(/\bImplementation (?:is |was |has )?merged\b/i)[0]),
             `claims the implementation is merged while status is ${status}`);
+        }
+      }
+      // The canonical Status evidence table is a claim too. A planned suite may
+      // keep `pending`/`n/a`, but a checked or referenced implementation row is
+      // a contradiction even when the prose is clean.
+      const plannedEvidence = sectionTable(zero, /^## Status evidence\s*\n/m);
+      for (const row of plannedEvidence ? plannedEvidence.rows : []) {
+        if (!/implementation/i.test(row.cells[0] || '')) continue;
+        const proof = row.cells[1] || '';
+        const checked = isChecked(row.cells[2]);
+        if (checked || (!/^pending\b/i.test(proof) && !/^n\/a\b/i.test(proof))) {
+          add('C2', 'fail', zeroFile, row.line,
+            `claims the implementation while status is ${status}`);
         }
       }
     }
@@ -270,20 +298,26 @@ function checkClaims({
         const row = indexRow(read(file), fm.id);
         if (!row) continue;
         const label = relative(file);
+        const segments = indexStatusSegments(file, row);
+        const planMerged = segments.some((segment) => /^Plan merged\b/i.test(segment));
+        const bareMerged = segments.some((segment) => /^Merged\b/.test(segment));
+        const started = segments.some((segment) => /^(?:In review|In progress|Done)\b/i.test(segment));
         if (['planned', 'deferred'].includes(status)) {
-          if (/\bMerged \(#\d+\)/.test(row.raw) && !/\bPlan merged\b/i.test(row.raw)) {
+          if (bareMerged) {
             add('C5', 'fail', label, row.line,
               `${fm.id} says Merged but 00 is ${status}`);
+          } else if (started) {
+            add('C5', 'fail', label, row.line,
+              `${fm.id} says a started status but 00 is ${status}`);
           }
         }
         if (status === 'done') {
-          if (/\bPlan merged\b/i.test(row.raw)) {
+          if (planMerged) {
             add('C5', 'fail', label, row.line,
               `${fm.id} says Plan merged but 00 is done`);
-          }
-          if (/\bPlanned\b/.test(row.raw) && !/\bMerged\b/.test(row.raw)) {
+          } else if (!bareMerged) {
             add('C5', 'fail', label, row.line,
-              `${fm.id} says Planned but 00 is done`);
+              `${fm.id} does not say Merged while 00 is done`);
           }
         }
       }
@@ -296,7 +330,11 @@ function checkClaims({
     }
     for (const row of evidence ? evidence.rows : []) {
       if (row.cells[0] === 'Claim') continue;
-      if (row.cells.length < 3) continue;
+      if (row.cells.length !== 3) {
+        add('C6', 'fail', zeroFile, row.line,
+          'Status evidence row must have claim, evidence and checked state');
+        continue;
+      }
       const [claim, proof, checkedCell] = row.cells;
       if (!claim || !proof || !checkedCell) {
         add('C6', 'fail', zeroFile, row.line, 'Status evidence row is incomplete');
@@ -355,6 +393,13 @@ function checkClaims({
       }
       if (/^\|\s*\|\s*\|\s*\|\s*\|\s*$/m.test(impl)) {
         add('C7', 'fail', implFile, lineOf(impl, '| | | | |'), 'done suite has an empty table row');
+      }
+      for (const row of matrix ? matrix.rows : []) {
+        if (!/^(?:FR|NFR)\d+$/.test(row.cells[0])) continue;
+        if (row.cells.slice(1).every((cell) => isPlaceholderCell(cell))) {
+          add('C7', 'fail', implFile, row.line,
+            `done suite has a placeholder matrix row for ${row.cells[0]}`);
+        }
       }
     }
 

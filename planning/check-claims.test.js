@@ -220,6 +220,127 @@ test('FR5 missing and duplicate matrix rows are reported', () => {
   assert.ok(report.warnings.some((result) => result.rule === 'C12'));
 });
 
+test('C2 planned suite may not claim an implementation in Status evidence', () => {
+  const files = suiteFiles({
+    id: 'fg-911',
+    status: 'planned',
+    pr: 'null',
+    evidence: [
+      '| Claim | Evidence | Checked |',
+      '|---|---|---|',
+      '| Implementation merged | PR #123 | ☑ |',
+    ].join('\n'),
+  });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-911-a', files }] });
+  const report = run({ root, repo });
+  assert.equal(report.ok, false);
+  assert.ok(report.failures.some((result) => result.rule === 'C2'));
+});
+
+test('C2 a planned suite may keep a pending implementation row', () => {
+  const files = suiteFiles({
+    id: 'fg-915',
+    status: 'planned',
+    pr: 'null',
+    evidence: [
+      '| Claim | Evidence | Checked |',
+      '|---|---|---|',
+      '| Implementation merged | pending | ☐ |',
+    ].join('\n'),
+  });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-915-a', files }] });
+  const report = run({ root, repo });
+  assert.equal(report.ok, true);
+});
+
+test('C5 done rows must say Merged, including in pending', () => {
+  const files = suiteFiles({ id: 'fg-912' });
+  const { repo, root } = makeTree({
+    suites: [{ name: 'fg-912-a', files }],
+    pending: '| **fg-912** | `fg-912-a` | P2 | — | **In review (#123)** |\n',
+  });
+  const report = run({ root, repo });
+  assert.ok(report.failures.some((result) => result.rule === 'C5'));
+});
+
+test('C5 planned rows reject Merged with a commit and In review', () => {
+  const merged = suiteFiles({ id: 'fg-913', status: 'planned', pr: 'null' });
+  const started = suiteFiles({ id: 'fg-914', status: 'planned', pr: 'null' });
+  const { repo, root } = makeTree({
+    suites: [
+      { name: 'fg-913-a', files: merged },
+      { name: 'fg-914-b', files: started },
+    ],
+    roadmap: [
+      '| fg-913 | `fg-913-a` | Merged (#465, `d6772073`) | focus | — |',
+      '| fg-914 | `fg-914-b` | In review (#123) | focus | — |',
+    ].join('\n'),
+  });
+  const report = run({ root, repo });
+  assert.equal(report.failures.filter((result) => result.rule === 'C5').length, 2);
+});
+
+test('C6 an incomplete Status evidence row fails', () => {
+  const files = suiteFiles({
+    evidence: [
+      '| Claim | Evidence | Checked |',
+      '|---|---|---|',
+      '| Implementation merged | PR #123 |',
+    ].join('\n'),
+  });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-901-a', files }] });
+  const report = run({ root, repo });
+  assert.equal(report.ok, false);
+  assert.ok(report.failures.some((result) => result.rule === 'C6'));
+});
+
+test('C1 dated but placeholder Results fail', () => {
+  const dashed = suiteFiles({ results: '| 2026-12-07 | — | — | — |' });
+  const pending = suiteFiles({
+    id: 'fg-902',
+    results: '| 2026-12-07 | pending | — | pending |',
+  });
+  const { repo, root } = makeTree({
+    suites: [
+      { name: 'fg-901-a', files: dashed },
+      { name: 'fg-902-b', files: pending },
+    ],
+  });
+  const report = run({ root, repo });
+  assert.equal(report.failures.filter((result) => result.rule === 'C1').length, 2);
+});
+
+test('C7 an ID-only or dash matrix row fails a done suite', () => {
+  const files = suiteFiles({ matrix: '| FR1 | — | — | — | — |' });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-901-a', files }] });
+  const report = run({ root, repo });
+  assert.equal(report.ok, false);
+  assert.ok(report.failures.some((result) => result.rule === 'C7'));
+});
+
+test('C13 ignores escaped pipes and pipes inside code spans', () => {
+  const files = suiteFiles({
+    deferred: [
+      '| ID | Item | Source | Category | Follow-up | State |',
+      '|---|---|---|---|---|---|',
+      '| D1 | A \\| B | self | Tooling | `a|b` | open |',
+    ].join('\n'),
+  });
+  const { repo, root } = makeTree({ suites: [{ name: 'fg-901-a', files }] });
+  const report = run({ root, repo });
+  assert.ok(!report.warnings.some((result) => result.rule === 'C13'));
+});
+
+test('FR10 CI wiring runs the checker and its tests', () => {
+  const repo = path.dirname(__dirname);
+  const jenkins = fs.readFileSync(path.join(repo, 'Jenkinsfile'), 'utf8');
+  const verify = fs.readFileSync(path.join(repo, 'scripts/verify-local.sh'), 'utf8');
+  for (const text of [jenkins, verify]) {
+    assert.match(text, /planning\/check-claims\.js/);
+    assert.match(text, /planning\/check-claims\.test\.js/);
+  }
+});
+
 test('FR6 deferred-register counts contradicting prose warn', () => {
   const files = suiteFiles({
     deferred: [

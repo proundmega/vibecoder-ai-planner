@@ -57,6 +57,39 @@ function lineAt(text, index) {
 }
 
 /**
+ * Split one Markdown table row into trimmed cells. Escaped pipes (`\|`) and
+ * pipes inside an inline code span do not split a cell; a leading/trailing
+ * pipe is ignored.
+ */
+function splitRow(line) {
+  const value = String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let cell = '';
+  let inCode = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const char = value[i];
+    if (char === '\\' && value[i + 1] === '|') {
+      cell += '|';
+      i += 1;
+      continue;
+    }
+    if (char === '`') {
+      inCode = !inCode;
+      cell += char;
+      continue;
+    }
+    if (char === '|' && !inCode) {
+      cells.push(cell.trim());
+      cell = '';
+      continue;
+    }
+    cell += char;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/**
  * Split a Markdown table body into rows with their 1-based line numbers.
  * Header and separator rows are skipped. Cells are trimmed and unescaped.
  */
@@ -67,12 +100,7 @@ function tableRows(body, startLine = 1) {
     if (!/^\s*\|/.test(line)) return;
     if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
     if (/^\s*\|\s*\|/.test(line)) return;
-    const cells = line
-      .replace(/^\s*\|/, '')
-      .replace(/\|\s*$/, '')
-      .split('|')
-      .map((cell) => cell.trim());
-    rows.push({ line: startLine + offset, raw: line, cells });
+    rows.push({ line: startLine + offset, raw: line, cells: splitRow(line) });
   });
   return rows;
 }
@@ -151,6 +179,7 @@ module.exports = {
   collectRequirements,
   section,
   lineAt,
+  splitRow,
   tableRows,
   sectionTable,
   indexRow,

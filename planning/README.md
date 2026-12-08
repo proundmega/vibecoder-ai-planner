@@ -241,8 +241,13 @@ missing evidence paths). `C9`–`C13` warn (ambiguous/pending evidence, unknown
 follow-up IDs, deferred-count prose, unresolvable remote refs, duplicate IDs,
 table-shape drift). Evidence accepts `pending`, `n/a`, `PR #N`, `commit <sha>`,
 a local path, a `00`–`05` document reference, and `pending:`/`create:` for
-future paths. It never interprets design prose; the reviewer and human still
-own design correctness.
+future paths. Duplicate matrix rows warn rather than fail because one
+requirement may legitimately have one row per layer. `C6` validates every
+Status-evidence row that is present and requires all three columns, but it does
+not mandate specific claim names: done suites legitimately use `Plan merged`,
+`Plan + implementation`, `Implementation completed` and `Suite closed`
+variants, while `check-planning.js` still requires the table itself. It never
+interprets design prose; the reviewer and human still own design correctness.
 
 ## Migrating an older suite
 
