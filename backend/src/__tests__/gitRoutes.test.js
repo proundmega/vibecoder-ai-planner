@@ -1045,6 +1045,39 @@ describe('Generic Git routes', () => {
     expect(MergeQueueService.forceNow).not.toHaveBeenCalled();
   });
 
+  it('FG-121 FR1: rate-limits repeated force calls per user', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const queueId = '11111111-1111-4111-8111-111111111111';
+    MergeQueueService.forceNow.mockReset();
+    MergeQueueService.forceNow.mockResolvedValue({
+      processed: true,
+      entry: { id: queueId, status: 'queued' },
+    });
+
+    const responses = [];
+    for (let i = 0; i < 11; i += 1) {
+      responses.push(await auth(request(app)
+        .post(`/api/v1/git/1/merge-queue/${queueId}/force`)
+        .send({})));
+    }
+
+    expect(responses.slice(0, 10).every((res) => res.statusCode === 200)).toBe(true);
+    expect(responses[10].statusCode).toBe(429);
+    expect(responses[10].headers['retry-after']).toBeDefined();
+    expect(responses[10].body).toMatchObject({
+      success: false,
+      error: {
+        code: 'RATE_LIMITED',
+        message: expect.any(String),
+        retryAfter: expect.any(Number),
+      },
+    });
+    expect(MergeQueueService.forceNow).toHaveBeenCalledTimes(10);
+  });
+
   it('serializes a queue processing error instead of an empty object', async () => {
     MergeQueueService.processNext.mockResolvedValue({
       processed: true,

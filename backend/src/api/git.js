@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
+const { verifyToken, verifyTokenOrAgent, rateLimiter } = require('../middleware/auth');
 const { forProjectParam, forTicketParam } = require('../middleware/agentProjectScope');
 const {
   requireRuntime, requireProjectGrant, requireTicketGrant,
@@ -550,6 +550,8 @@ router.post(
  *       owner/super-admin only. An unknown entry is 404; a non-queued entry is
  *       409 `MERGE_BLOCKED` with its current state. Other queued entries keep
  *       their backoff, and the head pin, checks and approval gates still run.
+ *       At most 10 calls per authenticated user per rolling minute; the next
+ *       call is 429 with `Retry-After` (fg-121).
  *     parameters:
  *       - in: path
  *         name: projectId
@@ -570,10 +572,21 @@ router.post(
  *         description: Merge queue entry not found
  *       409:
  *         description: The entry is not queued
+ *       429:
+ *         description: Too many force calls for this user; RATE_LIMITED envelope with retryAfter seconds
  */
 router.post(
   '/:projectId/merge-queue/:queueId/force',
   verifyToken,
+  rateLimiter(10, 60 * 1000, {
+    keyGenerator: (req) => {
+      const userId = req.user?.userId ?? req.user?.id;
+      return userId ? `user:${userId}` : null;
+    },
+    // The operator-facing limit must hold on trusted networks too.
+    skipIpWhitelist: true,
+    standardErrorEnvelope: true,
+  }),
   validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
   requireAnyPermission('TICKET_STATUS_CHANGE'),
   gitController.forceMergeQueueEntry
