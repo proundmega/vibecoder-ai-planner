@@ -190,6 +190,8 @@ describe('BP-10: Environment Variable Validation', () => {
         ['GIT_WEBHOOK_RECEIVED_STALE_SECONDS', '300', '0', '604800'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_DAYS', '90', '0', '36500'],
         ['MERGE_VERIFY_INTERVAL_SECONDS', '300', '0', '3600'],
+        ['MERGE_FORCE_RATE_LIMIT', '10', '1', '1000'],
+        ['MERGE_FORCE_RATE_WINDOW_SECONDS', '60', '1', '3600'],
       ];
 
       for (const [key, fallback, min, max] of cases) {

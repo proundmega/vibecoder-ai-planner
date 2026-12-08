@@ -46,6 +46,8 @@ const optionalEnvVars = {
   MERGE_QUEUE_LEASE_SECONDS: { type: 'int', default: 900, min: 30, max: 86400 },
   // 0 disables the worker; any other value is the 10–3600 second cadence.
   MERGE_QUEUE_INTERVAL_SECONDS: { type: 'int', default: 0, min: 0, max: 3600, minNonZero: 10 },
+  MERGE_FORCE_RATE_LIMIT: { type: 'int', default: 10, min: 1, max: 1000 },
+  MERGE_FORCE_RATE_WINDOW_SECONDS: { type: 'int', default: 60, min: 1, max: 3600 },
   GITHUB_TOKEN_TTL_SECONDS: { type: 'int', default: 3600, min: 60, max: 3600 },
 };
 
