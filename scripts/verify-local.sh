@@ -245,7 +245,8 @@ run_agent_mode() {
         done
         ;;
       planning)
-        (cd "$ROOT" && node planning/check-planning.js && node planning/check-templates.js)
+        (cd "$ROOT" && node planning/check-planning.js && node planning/check-templates.js \
+          && node planning/check-claims.js && node --test planning/check-claims.test.js)
         ;;
     esac
   done
@@ -304,6 +305,8 @@ bash scripts/check-generated-api.sh
 step "Planning check"
 node planning/check-planning.js
 node planning/check-templates.js
+node planning/check-claims.js
+node --test planning/check-claims.test.js
 
 step "Agent verification gate tests"
 bash scripts/verify-local-agent.test.sh

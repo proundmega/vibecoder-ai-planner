@@ -40,7 +40,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Status evidence
 
-Keep this factual and short; `check-planning.js` checks the structure.
+Keep this factual and short; `check-planning.js` and `check-claims.js` check the structure.
 
 | Claim | Evidence | Checked |
 |---|---|---|

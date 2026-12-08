@@ -1,14 +1,14 @@
 ---
 id: "fg-48"
 title: "Planning Claim Verification"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
 created: "2026-11-03"
-updated: "2026-11-03"
-pr: null
-branch: null
+updated: "2026-12-07"
+pr: 471
+branch: "feat/fg-48-planning-claim-checks"
 depends_on: ["fg-31", "fg-47"]
 ---
 
@@ -36,35 +36,35 @@ labels without pretending to read the author's mind.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a — planned | ☐ |
+| Plan merged | n/a — the planning suite landed with the review-pipeline docs; #471 implements it | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Verification results | `03` → Results (30/30 tests; repo run 0 failures, 2 warnings) | ☑ |
 
 ## Readiness gate
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
-- [ ] `02` records the feasibility limits and the chosen design
-- [ ] `03` has a verification-matrix row for every `FR*`/`NFR*`
-- [ ] Deferred register below is complete
-- [ ] The design does not attempt NLP/prose understanding
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
+- [x] `02` records the feasibility limits and the chosen design
+- [x] `03` has a verification-matrix row for every `FR*`/`NFR*`
+- [x] Deferred register below is complete
+- [x] The design does not attempt NLP/prose understanding
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Prose/NLP claim extraction | self | Tooling | none — deliberately out of scope | open |
-| D2 | GitHub PR/commit existence resolution | self | Integration | optional network check | open |
+| D2 | GitHub PR/commit existence resolution | self | Integration | `--resolve-remote` | done (fg-48) |
 | D3 | Cross-suite semantic/design validation | self | Tooling | reviewer/human, not a script | open |
 | D4 | Auto-fix stale labels/prose | self | Tooling | none — keep the checker read-only | open |
-| D5 | Jenkins/pre-commit integration | self | CI | `fg-48` follow-up | open |
+| D5 | Jenkins/pre-commit integration | self | CI | Jenkins Planning Check + `verify-local.sh` | done (fg-48) |
 
 ## Decisions needed from the user
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Scope | structural evidence only / prose NLP | structural evidence only | Pending |
-| 2 | Failure mode | fail hard invariants + warn heuristics / warn only | fail hard, warn heuristics | Pending |
-| 3 | Evidence source | `00` Status evidence + `03` Results/matrix + indexes | that set | Pending |
+| 1 | Scope | structural evidence only / prose NLP | structural evidence only | Structural evidence only (implemented) |
+| 2 | Failure mode | fail hard invariants + warn heuristics / warn only | fail hard, warn heuristics | Hard rules fail; heuristics warn; `--strict` promotes |
+| 3 | Evidence source | `00` Status evidence + `03` Results/matrix + indexes | that set | That set (implemented) |
 
 ## Completion gate
 
