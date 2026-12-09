@@ -1,13 +1,13 @@
 ---
 id: "fg-49"
 title: "Planning Placeholder Check"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Infra"
 created: "2026-11-08"
 updated: "2026-12-08"
-pr: null
+pr: 475
 branch: "feat/fg-49-planning-placeholder-check"
 depends_on: ["fg-48"]
 ---
@@ -50,9 +50,9 @@ leave the suite incomplete.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | n/a — planning suite from the review-pipeline docs; #475 implements it | ☑ |
+| Implementation completed | `ac89a502` (this PR) | ☑ |
+| Verification results | `03` → Results (8/8 tests; repo 12 migrated + 39 legacy) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.

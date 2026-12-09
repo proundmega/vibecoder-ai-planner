@@ -63,4 +63,4 @@ node --test planning/check-planning.test.js
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-08 | pending | 8/8 placeholder-check tests; repo 12 migrated suites + 39 legacy reported; 0 failures | Adds the placeholder scan to `check-planning.js`: active suites only, fenced/inline/Results exemptions, legacy count, CI/`verify-local.sh` wiring and README scope. |
+| 2026-12-08 | `ac89a502` | 8/8 placeholder-check tests; repo 12 migrated suites + 39 legacy reported; 0 failures | Adds the placeholder scan to `check-planning.js`: active suites only, fenced/inline/Results exemptions, legacy count, CI/`verify-local.sh` wiring and README scope. |
