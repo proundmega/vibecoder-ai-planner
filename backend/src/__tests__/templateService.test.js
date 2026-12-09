@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const TemplateService = require('../services/TemplateService');
 const { pool } = require('../db');
 
@@ -19,6 +21,61 @@ describe('TemplateService', () => {
         '04_SPECIFICATION.md',
       ]);
       expect(result.every(f => f.required)).toBe(true);
+    });
+  });
+
+  describe('repo/product template drift (fg-50 FR2)', () => {
+    const planning = path.resolve(__dirname, '../../../planning');
+    const keys = [
+      '00_ARCHITECT_CHECKLIST.md',
+      '01_ARCHITECT_REQUIREMENT.md',
+      '02_ARCHITECT_DESIGN.md',
+      '03_ARCHITECT_IMPLEMENTATION.md',
+      '04_SPECIFICATION.md',
+    ];
+
+    function headings(text) {
+      return text
+        .split('\n')
+        .filter((line) => /^#{2,3} /.test(line))
+        .map((line) => line.trim());
+    }
+
+    it('keeps every required repo 00–04 heading in the product templates', () => {
+      for (const key of keys) {
+        const repo = fs.readFileSync(path.join(planning, key), 'utf8');
+        const product = TemplateService.getArchitectTemplateContent(key);
+        for (const heading of headings(repo)) {
+          expect(product).toContain(heading);
+        }
+      }
+    });
+
+    it('keeps the 01 assumptions/change-impact and 02 failure/security risk sections', () => {
+      const requirement = TemplateService.getArchitectTemplateContent('01_ARCHITECT_REQUIREMENT.md');
+      const design = TemplateService.getArchitectTemplateContent('02_ARCHITECT_DESIGN.md');
+      for (const heading of ['## Assumptions', '## Change impact']) {
+        expect(requirement).toContain(heading);
+      }
+      for (const heading of ['## Failure modes and recovery', '## Security considerations']) {
+        expect(design).toContain(heading);
+      }
+    });
+
+    it('keeps the lightweight 00 assumptions and change-impact sections', () => {
+      const lightweight = fs.readFileSync(
+        path.join(planning, 'lightweight', '00_ARCHITECT_CHECKLIST.md'),
+        'utf8'
+      );
+      expect(lightweight).toContain('## Assumptions');
+      expect(lightweight).toContain('## Change impact');
+    });
+
+    it('teaches YAML frontmatter instead of a legacy Status line', () => {
+      const checklist = TemplateService.getArchitectTemplateContent('00_ARCHITECT_CHECKLIST.md');
+      expect(checklist.startsWith('---\n')).toBe(true);
+      expect(checklist).toContain('status: planned');
+      expect(checklist).not.toMatch(/^\*\*Status\*\*/m);
     });
   });
 

@@ -107,16 +107,28 @@ class TemplateService {
 
   static getArchitectTemplateContent(fileKey) {
     const templates = {
-      '00_ARCHITECT_CHECKLIST.md': `# 00_ARCHITECT_CHECKLIST.md — {{Title}}
+      '00_ARCHITECT_CHECKLIST.md': `---
+id: "{{bp-XX-slug}}"
+title: "{{Title}}"
+status: planned          # planned | in_progress | in_review | done | deferred | cancelled
+priority: "{{P0 | P1 | P2 | P3 | P4}}"
+effort: "{{Small | Medium | Large}}"
+scope: "{{Frontend | Backend | Both | Agent | Infra}}"
+template: full           # full | light; use light for a small single-layer ticket
+risk: "{{low | medium | high}}"
+created: "${new Date().toISOString().split('T')[0]}"
+updated: "${new Date().toISOString().split('T')[0]}"
+pr: null                 # implementation PR only; planning PR goes in Status evidence
+branch: null             # branch name once created
+depends_on: []           # e.g. ["fg-30"]
+---
 
-**Status**: planned
-**Date created**: ${new Date().toISOString().split('T')[0]}
-**Priority**: P0 | P1 | P2 | P3 | P4
-**Scope**: Frontend | Backend | Both | Agent | Infra
-**Depends on**:
+# 00 — {{Title}} ({{id}})
 
-> Owns: status, ticket map, deferred scope, user decisions.
-> Other documents link here; they do not copy these tables.
+> **Full suite.** Owns status, evidence, readiness/completion gates, deferred
+> scope and user decisions. Requirements live in \`01\`, design in \`02\`,
+> verification/results in \`03\`. For a small single-layer ticket use the
+> lightweight \`00\`/\`03\`.
 
 ## Why this ticket exists
 2-4 sentences: the failure or gap, who it affects, what changes.
@@ -130,13 +142,27 @@ class TemplateService {
 | 04_SPECIFICATION.md | [ ] optional |
 | 05_RUNBOOK.md | [ ] optional |
 
-## Readiness gate
+## Readiness gate (before implementation)
 - [ ] 01 has numbered FR/NFR, each with a testable acceptance statement
 - [ ] 02 records the current-state audit and the chosen design
+- [ ] 02 carries failure modes and security considerations for medium/high risk
 - [ ] 03 has a verification-matrix row for every FR/NFR
 - [ ] Deferred register below is complete
 - [ ] Open decisions are answered or accepted as assumptions
 - [ ] No fact is duplicated across documents
+
+## Status evidence
+
+Keep this factual and short; \`check-planning.js\` and \`check-claims.js\` check the structure.
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | {{PR #N / date, or n/a}} | ☐ |
+| Implementation merged | {{PR #N + commit, or pending}} | ☐ |
+| Verification results | {{\`03\` Results row, or n/a}} | ☐ |
+
+A merged planning PR is **plan merged**, not \`done\`. Set \`status: done\` only
+after the implementation PR is merged and \`03\` has a dated Results row.
 
 ## Deferred register (canonical)
 | ID | Item | Source | Category | Follow-up | State |
@@ -299,6 +325,14 @@ trigger -> layer -> layer -> storage -> response
 |---|---|---|
 | {{...}} | | |
 
+## Review focus
+Point the independent reviewer at the risky seams; do not ask it to rediscover
+the whole design.
+
+| Area | Why it is risky | Reviewer check |
+|---|---|---|
+| {{integration/security/contract}} | {{...}} | {{command, file:line or test}} |
+
 ## Rollout
 1. migration -> backend -> frontend -> enable flag
 2. Rollback:
@@ -362,6 +396,14 @@ done. Ticket-specific additions:
 - [ ] No secret, .env, Jenkinsfile, or unrelated file touched
 - [ ] 04 (if present) matches what was actually built
 
+## Review record
+Record the review loop, not a narrative. The reviewer is a separate session or
+agent; only blocking findings gate.
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | {{primary / second}} | {{finding IDs or none}} | {{commit / change}} | {{new SHA / none}} |
+
 ## Results
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
@@ -369,8 +411,10 @@ done. Ticket-specific additions:
 `,
       '04_SPECIFICATION.md': `# 04_SPECIFICATION.md — Execution Spec
 
-Optional. Use when an implementation agent needs exact file operations. This
-file makes file operations exact; it does not restate 01, 02 or 03.
+Optional, execution-time only. Use when an implementation agent needs exact
+file operations. This file makes file operations exact; it does not restate
+01, 02 or 03. After execution, the code and tests are authoritative — do not
+keep editing this spec to match the code.
 
 **Generated from**: 01_ARCHITECT_REQUIREMENT.md, 02_ARCHITECT_DESIGN.md,
 03_ARCHITECT_IMPLEMENTATION.md
@@ -445,6 +489,11 @@ component.
 | Case | Expected behaviour |
 |---|---|
 | {{...}} | {{...}} |
+
+## Review notes
+Every requirement must appear in the test expectations; the agent must not
+create, modify or delete a file outside this list; record evidence and findings
+in 03. After execution, the code and tests are authoritative.
 
 ## Patterns to follow
 - Follow the surrounding code style.
