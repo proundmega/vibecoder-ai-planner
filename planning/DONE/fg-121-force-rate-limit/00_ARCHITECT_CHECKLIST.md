@@ -87,7 +87,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Make the force limit and window env-configurable | self | Operations | in review in `fg-122` | in review (fg-122) |
+| D1 | Make the force limit and window env-configurable | self | Operations | done in `fg-122` | done (#473, `c5b5eb94`) |
 | D2 | Per-entry force cooldown with a UI countdown | self | UX | follow-up; the API already returns `Retry-After` | open |
 
 ## Decisions needed from the user
