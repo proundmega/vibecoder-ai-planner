@@ -1,7 +1,7 @@
 ---
 id: "fg-123"
 title: "GitLab Deploy-Preview Verification"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -78,9 +78,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #477; feature `dd239efa`, review fix `51ef9d6c`; master merge `dd5606c1` | ☑ |
-| Verification results | `03` → Results (backend full 2978; targeted 143; lint 0 errors); Jenkins PR-477 #2 (`2cdf8811`) SUCCESS; final head recorded in the PR body | ☑ |
-| Suite closed | pending merge | ☐ |
+| Plan + implementation | PR #477; feature `dd239efa`, review fix `51ef9d6c`; master merge `dd5606c1`; merge head `c932bfd6` | ☑ |
+| Verification results | `03` → Results (backend full 2978; targeted 143; lint 0 errors); Jenkins PR-477 #3 (`d15483b2`) SUCCESS; merged as `c932bfd6` | ☑ |
+| Suite closed | #477 merged `c932bfd6`; GitLab half of `fg-114` D1 closed; Forgejo and the dashboard remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -96,10 +96,10 @@ Forgejo stays an explicit fail-closed provider.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

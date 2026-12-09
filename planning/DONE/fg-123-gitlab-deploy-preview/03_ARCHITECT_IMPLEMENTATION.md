@@ -42,7 +42,7 @@ Run `node planning/check-planning.js` and `node planning/check-templates.js`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the state mapping, URL sanitization and the unsupported-provider path. | — | — |
-| 1 | reviewer | GitLab has no `sha` filter, so a newer deployment of another commit could satisfy or fail the gate; pagination/pending/URL/updated_at/deploy-job fallback coverage was missing; the branch was behind master and the final-head evidence was incomplete. | Removed the `sha` query and filter `deployment.sha` client-side; dropped the CI job URL fallback; added other-SHA, pending, unsafe-URL, updated_at, multi-page and page-cap tests; merged master `dd5606c1` and reran the full/planning/check-claims pipeline; added the evidence rows and this round. | fixed at `51ef9d6c`; final head rebuilt |
+| 1 | reviewer | GitLab has no `sha` filter, so a newer deployment of another commit could satisfy or fail the gate; pagination/pending/URL/updated_at/deploy-job fallback coverage was missing; the branch was behind master and the final-head evidence was incomplete. | Removed the `sha` query and filter `deployment.sha` client-side; dropped the CI job URL fallback; added other-SHA, pending, unsafe-URL, updated_at, multi-page and page-cap tests; merged master `dd5606c1` and reran the full/planning/check-claims pipeline; added the evidence rows and this round. | approved; final head `d15483b2` (Jenkins #3); merged `c932bfd6` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -53,3 +53,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-08 | `dd239efa` | Backend 207 suites / 2971 tests; targeted 136/136; lint 0 errors | Adds GitLab deployment polling, state mapping, URL sanitization, bounded pagination and the capability/verifier tests. |
 | 2026-12-08 | `2cdf8811` (Jenkins #2) | Backend 207 suites / 2971 tests; targeted 136/136; lint 0 errors | Docs head with the suite and first results; Jenkins PR-477 #2 SUCCESS. |
 | 2026-12-08 | `51ef9d6c` | Backend 207 suites / 2978 tests; targeted 143/143; lint 0 errors | Review round 1: client-side SHA matching, dropped CI job URL, added the other-SHA, pending, unsafe-URL, updated_at, pagination and page-cap tests; merged master `dd5606c1` (fg-49 checks) and reran planning/check-claims. |
+| 2026-12-08 | `d15483b2` (final reviewed head; Jenkins #3) | Backend 207 suites / 2978 tests; targeted 143/143; lint 0 errors | Final reviewed head; Jenkins PR-477 #3 SUCCESS. |
+| 2026-12-08 | merged `c932bfd6` | Backend 207 suites / 2978 tests; targeted 143/143; lint 0 errors | Merged as #477; closes the GitLab half of the fg-114 D1 follow-up. Forgejo deployment verification and dashboard surfacing remain deferred. |
