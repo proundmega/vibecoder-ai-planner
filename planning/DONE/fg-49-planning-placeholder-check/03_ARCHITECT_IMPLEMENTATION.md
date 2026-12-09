@@ -58,11 +58,12 @@ node --test planning/check-planning.test.js
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of status scoping, fence/inline/Results exclusions, legacy reporting and the repository run. | — | — |
-| 1 | independent reviewer | FR4 gaps: double-backtick spans scanned; four-backtick fences closed early; `06_...` scanned outside 00–05. Branch also conflicted with master after #474. | `stripInlineCode` now matches arbitrary backtick runs; fences track the opening char and minimum length; docs are filtered to `0[0-5]_*.md`; rebased onto `43dd2e1c` keeping the fg-48 `Merged` row and fg-49 `In review` row. Added 05, 06, double-backtick, 4-backtick, deferred and cancelled tests. | pending re-review |
+| 1 | independent reviewer | FR4 gaps: double-backtick spans scanned; four-backtick fences closed early; `06_...` scanned outside 00–05. Branch also conflicted with master after #474. | `stripInlineCode` now matches arbitrary backtick runs; fences track the opening char and minimum length; docs are filtered to `0[0-5]_*.md`; rebased onto `43dd2e1c` keeping the fg-48 `Merged` row and fg-49 `In review` row. Added 05, 06, double-backtick, 4-backtick, deferred and cancelled tests. | approved; merged as #475 (`dd5606c1`) |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-08 | `ac89a502` | 8/8 placeholder-check tests; repo 12 migrated suites + 39 legacy reported; 0 failures | Adds the placeholder scan to `check-planning.js`: active suites only, fenced/inline/Results exemptions, legacy count, CI/`verify-local.sh` wiring and README scope. |
-| 2026-12-08 | review fixes | 10/10 placeholder-check tests; repo 11 migrated suites + 39 legacy reported; 0 failures | Review hardening: arbitrary-length inline code spans, opening-fence char/length tracking, `00`–`05` document scope, and expanded exemption tests. |
+| 2026-12-08 | `a7a5b11a` (review fixes) | 10/10 placeholder-check tests; repo 11 migrated suites + 39 legacy reported; 0 failures | Review hardening: arbitrary-length inline code spans, opening-fence char/length tracking, `00`–`05` document scope, and expanded exemption tests. |
+| 2026-12-09 | `dd5606c1` | Merged #475 (final head `a7a5b11a`); 10/10 placeholder-check tests; 11 migrated suites + 39 legacy reported; 0 failures; claim check clean with 2 warnings | Merged; closes fg-49. Fenced-block placeholders (D1) and `--fix` (D2) remain deferred. |
