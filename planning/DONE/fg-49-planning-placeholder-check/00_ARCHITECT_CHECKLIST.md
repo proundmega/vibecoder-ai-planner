@@ -1,12 +1,12 @@
 ---
 id: "fg-49"
 title: "Planning Placeholder Check"
-status: in_review
+status: done
 priority: "P2"
 effort: "Small"
 scope: "Infra"
 created: "2026-11-08"
-updated: "2026-12-08"
+updated: "2026-12-09"
 pr: 475
 branch: "feat/fg-49-planning-placeholder-check"
 depends_on: ["fg-48"]
@@ -50,8 +50,8 @@ leave the suite incomplete.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a — planning suite from the review-pipeline docs; #475 implements it | ☑ |
-| Implementation completed | `ac89a502` (this PR) | ☑ |
+| Plan merged | #475 (plan and implementation together), merged `dd5606c1` | ☑ |
+| Implementation completed | `dd5606c1` (merged as #475; final head `a7a5b11a`) | ☑ |
 | Verification results | `03` → Results (10/10 tests; repo 11 migrated + 39 legacy) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
@@ -71,10 +71,10 @@ after the implementation PR is merged and `03` has a dated Results row.
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [x] Every requirement is met
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
 
 ## Notes
 
