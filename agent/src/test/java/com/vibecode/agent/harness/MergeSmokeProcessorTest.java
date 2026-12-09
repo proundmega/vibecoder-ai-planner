@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,6 +46,7 @@ class MergeSmokeProcessorTest {
     private SandboxConfig sandboxConfig;
     private SandboxSpec sandboxSpec;
     private SandboxHandle handle;
+    private Path cacheDir;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -55,6 +58,8 @@ class MergeSmokeProcessorTest {
         api = mock(ApiService.class);
         workspace = mock(WorkspaceManager.class);
         when(workspace.getRepoDir()).thenReturn(tempDir);
+        cacheDir = tempDir.resolve("cache");
+        when(workspace.getCacheDir()).thenReturn(cacheDir);
         runner = mock(VerificationRunner.class);
         sandboxRunner = mock(SandboxRunner.class);
         sandboxConfig = mock(SandboxConfig.class);
@@ -75,6 +80,12 @@ class MergeSmokeProcessorTest {
         return new MergeSmokeProcessor(
             config, api, sandboxConfig, sandboxRunner,
             name -> workspace, runner, clock::get);
+    }
+
+    private MergeSmokeProcessor processor(AtomicLong clock, RepoProfileSource source) {
+        return new MergeSmokeProcessor(
+            config, api, sandboxConfig, sandboxRunner,
+            name -> workspace, runner, clock::get, source);
     }
 
     private MergeSmokeJob job(String extra) throws Exception {
@@ -113,6 +124,142 @@ class MergeSmokeProcessorTest {
         verify(api).finishMergeSmoke(
             1L, JOB_ID, "passed", 0, "ok", null);
         verify(workspace).cleanup();
+    }
+
+    // FG-124 FR1: the active profile supplies the sandbox image/env/caches.
+    @Test
+    void appliesTheActiveRepoProfileToTheSmokeSandbox() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(snapshot.version()).thenReturn(3);
+        SandboxConfig profileConfig = mock(SandboxConfig.class);
+        SandboxSpec profileSpec = mock(SandboxSpec.class);
+        when(sandboxConfig.withRepoProfile(profile, "1", 3, tempDir, cacheDir))
+            .thenReturn(profileConfig);
+        when(profileConfig.specFor(any(Path.class))).thenReturn(profileSpec);
+        when(sandboxRunner.create(profileSpec)).thenReturn(handle);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(sandboxConfig).withRepoProfile(profile, "1", 3, tempDir, cacheDir);
+        verify(sandboxRunner).create(profileSpec);
+        verify(api).finishMergeSmoke(1L, JOB_ID, "passed", 0, "ok", null);
+    }
+
+    @Test
+    void failsAnInvalidRepoProfileBeforeClone() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+
+        processor(new AtomicLong(0), () -> {
+            throw new IllegalArgumentException("bad image");
+        }).pollOnce();
+
+        verify(api).finishMergeSmoke(
+            1L, JOB_ID, "failed", null, null, "invalid repo profile: bad image");
+        verify(workspace, never()).cloneAtCommit(
+            anyString(), anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void refusesAProfileThatRequiresMtls() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        RepoProfile.Egress egress = mock(RepoProfile.Egress.class);
+        when(profile.egress()).thenReturn(egress);
+        when(egress.mtls()).thenReturn(mock(RepoProfile.Mtls.class));
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(api).finishMergeSmoke(
+            1L, JOB_ID, "failed", null, null,
+            "the active repo profile requires mTLS, which the smoke sandbox "
+                + "does not support");
+        verify(workspace, never()).cloneAtCommit(
+            anyString(), anyString(), anyString(), any(Duration.class));
+    }
+
+    // FG-124 FR2: a profile bound to another repository must not be applied.
+    @Test
+    void refusesAProfileThatPointsAtADifferentRepository() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        when(profile.repoUrl()).thenReturn("https://github.com/other/repo");
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(api).finishMergeSmoke(
+            1L, JOB_ID, "failed", null, null,
+            "the active repo profile points at a different repository than the "
+                + "one this agent clones; refusing to run the smoke command");
+        verify(workspace, never()).cloneAtCommit(
+            anyString(), anyString(), anyString(), any(Duration.class));
+        verify(sandboxRunner, never()).create(any(SandboxSpec.class));
+    }
+
+    // FG-124 FR2: SSH and HTTPS forms of the same repository still match.
+    @Test
+    void acceptsAProfileForTheSameRepositoryInAnotherUrlForm() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        when(profile.repoUrl()).thenReturn("git@github.com:acme/app.git");
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(snapshot.version()).thenReturn(1);
+        SandboxConfig profileConfig = mock(SandboxConfig.class);
+        when(sandboxConfig.withRepoProfile(profile, "1", 1, tempDir, cacheDir))
+            .thenReturn(profileConfig);
+        when(profileConfig.specFor(any(Path.class))).thenReturn(sandboxSpec);
+        when(sandboxRunner.create(sandboxSpec)).thenReturn(handle);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(sandboxConfig).withRepoProfile(profile, "1", 1, tempDir, cacheDir);
+        verify(api).finishMergeSmoke(1L, JOB_ID, "passed", 0, "ok", null);
+    }
+
+    // FG-124 FR2: a transient fetch failure logs and keeps the default sandbox.
+    @Test
+    void fallsBackToTheDefaultSandboxWhenTheProfileFetchFails() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(new AtomicLong(0), () -> {
+            throw new IOException("backend unavailable");
+        }).pollOnce();
+
+        verify(sandboxConfig).specFor(tempDir);
+        verify(sandboxRunner).create(sandboxSpec);
+        verify(sandboxConfig, never()).withRepoProfile(
+            any(), anyString(), anyInt(), any(), any());
+        verify(runner).run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class));
+        verify(api).finishMergeSmoke(1L, JOB_ID, "passed", 0, "ok", null);
+    }
+
+    // FG-124 FR1: a missing profile keeps the default sandbox.
+    @Test
+    void keepsTheDefaultSandboxWhenNoProfileIsActive() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(new AtomicLong(0), () -> null).pollOnce();
+
+        verify(sandboxConfig).specFor(tempDir);
+        verify(sandboxRunner).create(sandboxSpec);
+        verify(sandboxConfig, never()).withRepoProfile(
+            any(), anyString(), anyInt(), any(), any());
+        verify(api).finishMergeSmoke(1L, JOB_ID, "passed", 0, "ok", null);
     }
 
     @Test

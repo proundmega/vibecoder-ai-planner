@@ -312,6 +312,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-121** | `DONE/fg-121-force-rate-limit` | P3 | fg-118 | **Merged (#470, `3a79b5f9`)** — limit the manual force route to 10 calls per authenticated user per minute via an optional key generator; closes `fg-118` D2 / `fg-120` D2. fg-121 D1 (env config) is done by fg-122 (#473, `c5b5eb94`); D2 (per-entry cooldown) remains deferred. |
 | **fg-122** | `DONE/fg-122-force-limit-env` | P3 | fg-121 | **Merged (#473, `c5b5eb94`)** — `MERGE_FORCE_RATE_LIMIT` / `MERGE_FORCE_RATE_WINDOW_SECONDS` configure the force limiter with startup bounds; closes `fg-121` D1. fg-122 D1 (settings UI) and D2 (hot reload) remain deferred. |
 | **fg-123** | `DONE/fg-123-gitlab-deploy-preview` | P3 | fg-114 | **Merged (#477, `c932bfd6`)** — read GitLab deployments for the post-merge deploy gate; closes the GitLab half of `fg-114` D1 (Forgejo remains deferred). fg-123 D2 (dashboard) remains deferred. |
+| **fg-124** | `fg-124-smoke-profile` | P3 | fg-115, fg-39 | **In review (#481)** — apply the active repo profile image/env/caches/services to the post-merge smoke sandbox; closes `fg-115` D3. |
 
 ## Other (pa-*)
 
