@@ -1,7 +1,7 @@
 ---
 id: "fg-123"
 title: "GitLab Deploy-Preview Verification"
-status: planned
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Backend"
@@ -9,8 +9,8 @@ template: light
 risk: "low"
 created: "2026-12-08"
 updated: "2026-12-08"
-pr: null
-branch: null
+pr: 477
+branch: "feat/fg-123-gitlab-deploy-preview"
 depends_on: ["fg-114"]
 ---
 

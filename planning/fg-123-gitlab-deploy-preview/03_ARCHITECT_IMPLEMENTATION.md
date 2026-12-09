@@ -49,3 +49,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-08 | `dd239efa` | Backend 207 suites / 2971 tests; targeted 136/136; lint 0 errors | Adds GitLab deployment polling, state mapping, URL sanitization, bounded pagination and the capability/verifier tests. |
