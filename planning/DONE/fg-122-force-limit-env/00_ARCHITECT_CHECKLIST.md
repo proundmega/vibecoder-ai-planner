@@ -1,14 +1,14 @@
 ---
 id: "fg-122"
 title: "Env-Configurable Force Rate Limit"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend"
 template: light
 risk: "low"
 created: "2026-12-07"
-updated: "2026-12-07"
+updated: "2026-12-08"
 pr: 473
 branch: "feat/fg-122-force-limit-env"
 depends_on: ["fg-121"]
@@ -74,9 +74,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #473; feature `64919744`, review fix `cba3cb41`; master merge `ed0f5022` | ☑ |
-| Verification results | `03` → Results (backend full 2965; targeted 127; generated API current; lint 0 errors); Jenkins PR-473 #2 (`b58a61a3`) SUCCESS; final head recorded in the PR body | ☑ |
-| Suite closed | pending merge | ☐ |
+| Plan + implementation | PR #473; feature `64919744`, review fix `cba3cb41`; master merge `ed0f5022`; merge head `c5b5eb94` | ☑ |
+| Verification results | `03` → Results (backend full 2965; targeted 127; generated API current; lint 0 errors); Jenkins PR-473 #3 (`92c9ccfd`) SUCCESS; merged as `c5b5eb94` | ☑ |
+| Suite closed | #473 merged `c5b5eb94`; `fg-121` D1 closed; fg-122 D1/D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -92,10 +92,10 @@ the force gate is unchanged.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

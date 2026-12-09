@@ -309,8 +309,8 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-118** | `DONE/fg-118-merge-force-now` | P2 | fg-82 | **Merged (#461, `74f601a9`)** — Human-only `POST /merge-queue/:queueId/force` clears one queued entry's backoff and processes that target through the normal merge gate; `fg-82` D3. |
 | **fg-119** | `DONE/fg-119-cleanup-cap-log` | P3 | fg-117 | **Merged (#465, `d6772073`)** — Warn once when the bounded webhook-secret cleanup fills every allowed batch; a partial drain stays quiet; `fg-117` D1. |
 | **fg-120** | `DONE/fg-120-force-now-audit` | P3 | fg-118 | **Merged (#467, `604ad6d2`)** — append one best-effort `merge_queue.forced` event with the human actor for a successful manual force; closes `fg-118` D1. fg-120 D1 (UI timeline) and D2 (rate limiting) remain deferred. |
-| **fg-121** | `DONE/fg-121-force-rate-limit` | P3 | fg-118 | **Merged (#470, `3a79b5f9`)** — limit the manual force route to 10 calls per authenticated user per minute via an optional key generator; closes `fg-118` D2 / `fg-120` D2. fg-121 D1 (env config) is in review as fg-122; D2 (per-entry cooldown) remains deferred. |
-| **fg-122** | `fg-122-force-limit-env` | P3 | fg-121 | **In review (#473)** — `MERGE_FORCE_RATE_LIMIT` / `MERGE_FORCE_RATE_WINDOW_SECONDS` configure the force limiter with startup bounds; closes `fg-121` D1. |
+| **fg-121** | `DONE/fg-121-force-rate-limit` | P3 | fg-118 | **Merged (#470, `3a79b5f9`)** — limit the manual force route to 10 calls per authenticated user per minute via an optional key generator; closes `fg-118` D2 / `fg-120` D2. fg-121 D1 (env config) is done by fg-122 (#473, `c5b5eb94`); D2 (per-entry cooldown) remains deferred. |
+| **fg-122** | `DONE/fg-122-force-limit-env` | P3 | fg-121 | **Merged (#473, `c5b5eb94`)** — `MERGE_FORCE_RATE_LIMIT` / `MERGE_FORCE_RATE_WINDOW_SECONDS` configure the force limiter with startup bounds; closes `fg-121` D1. fg-122 D1 (settings UI) and D2 (hot reload) remain deferred. |
 
 ## Other (pa-*)
 
