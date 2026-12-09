@@ -11,7 +11,7 @@ const {
   frontmatter,
   collectRequirements,
   section,
-  indexRow,
+  splitRow,
 } = require('./lib/planning');
 
 const ROOT = process.env.PLANNING_ROOT || __dirname;
@@ -20,6 +20,7 @@ const STARTED = new Set(['in_progress', 'in_review', 'done']);
 const failures = [];
 const checked = [];
 const legacy = [];
+const reported = [];
 
 /** Remove inline code spans, including multi-backtick delimiters. */
 function stripInlineCode(line) {
@@ -52,11 +53,11 @@ function stripInlineCode(line) {
 }
 
 /**
- * fg-49: find `{{...}}` placeholders in prose. Fenced blocks, inline code and
- * the Results section are examples/history, not unresolved facts.
+ * fg-49/fg-50: lines of prose outside fenced blocks, inline code and the
+ * Results section. Examples and history are not unresolved facts.
  */
-function unresolvedPlaceholders(text) {
-  const hits = [];
+function proseLines(text) {
+  const kept = [];
   let fence = null;
   let inResults = false;
   const lines = String(text || '').split('\n');
@@ -81,12 +82,57 @@ function unresolvedPlaceholders(text) {
       if (/^##\s+/.test(line.trim())) inResults = false;
       else return;
     }
-    const prose = stripInlineCode(line);
-    for (const match of prose.matchAll(/\{\{[^{}\n]+\}\}/g)) {
-      hits.push({ line: index + 1, token: match[0] });
-    }
+    kept.push({ line: index + 1, text: stripInlineCode(line) });
   });
+  return kept;
+}
+
+/** fg-49: `{{...}}` placeholders in prose. */
+function unresolvedPlaceholders(text) {
+  const hits = [];
+  for (const { line, text: prose } of proseLines(text)) {
+    for (const match of prose.matchAll(/\{\{[^{}\n]+\}\}/g)) {
+      hits.push({ line, token: match[0] });
+    }
+  }
   return hits;
+}
+
+/** fg-50: retired model/routing wording in prose. */
+const RETIRED = /\b(?:IPEE|small model|7[Bb]|14[Bb]|34[Bb]|target model)\b/gi;
+
+function retiredTerms(text) {
+  const hits = [];
+  for (const { line, text: prose } of proseLines(text)) {
+    for (const match of prose.matchAll(RETIRED)) {
+      hits.push({ line, term: match[0] });
+    }
+  }
+  return hits;
+}
+
+/**
+ * fg-50 FR5: find an index row in either format — the detailed
+ * `| **fg-1** | path | ...` row and the short `| 8 | **fg-1** — title |` row.
+ */
+function indexRowAny(text, id) {
+  const escaped = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(
+    `^\\|\\s*(?:\\d+\\s*\\|\\s*)?(?:\\*\\*|~~)?\\s*${escaped}(?=[\\s|*~—–-])`,
+    'm'
+  );
+  const match = String(text || '').match(re);
+  if (!match) return null;
+  const start = String(text).lastIndexOf('\n', match.index) + 1;
+  const end = String(text).indexOf('\n', match.index);
+  return { raw: String(text).slice(start, end === -1 ? undefined : end) };
+}
+
+/** Directory cell of an index row, or null for the short format. */
+function indexPath(row) {
+  const cells = splitRow(row.raw);
+  const cell = cells.find((c) => /^`?(?:DONE\/)?(?:fg|bp|bt)-[0-9][\w-]*`?$/.test(c.trim()));
+  return cell ? cell.trim().replace(/`/g, '') : null;
 }
 
 const suiteIds = new Map();
@@ -113,6 +159,13 @@ function scanSuiteIds(base, prefix = '') {
 scanSuiteIds(ROOT);
 scanSuiteIds(path.join(ROOT, 'DONE'), 'DONE/');
 scanSuiteIds(path.join(ROOT, 'archived'), 'archived/');
+
+// fg-50 FR3: the root 00–05 templates must not teach retired wording.
+for (const file of fs.readdirSync(ROOT).filter((f) => /^0[0-5]_.*\.md$/.test(f))) {
+  for (const hit of retiredTerms(read(path.join(ROOT, file)))) {
+    failures.push(`planning/${file}:${hit.line}: retired wording "${hit.term}"`);
+  }
+}
 
 for (const name of fs.readdirSync(ROOT)) {
   const dir = path.join(ROOT, name);
@@ -172,6 +225,10 @@ for (const name of fs.readdirSync(ROOT)) {
   if (!/^(planned|in_progress|in_review|done|deferred|cancelled)$/.test(status || '')) {
     fail('00 frontmatter is missing a valid status');
   }
+  // fg-50 FR1: a done suite belongs in DONE/, never in the active root.
+  if (status === 'done') {
+    fail('status is done but the suite is not under planning/DONE/; move it');
+  }
   if (!/^## Deferred register \(canonical\)/m.test(zero)) {
     fail('00 is missing the canonical Deferred register');
   }
@@ -183,19 +240,27 @@ for (const name of fs.readdirSync(ROOT)) {
   const docs = fs.readdirSync(dir).filter((f) => /^0[0-5]_.*\.md$/.test(f));
   if (STARTED.has(status)) {
     for (const file of docs) {
-      for (const hit of unresolvedPlaceholders(read(path.join(dir, file)))) {
+      const text = read(path.join(dir, file));
+      for (const hit of unresolvedPlaceholders(text)) {
         fail(`${file}:${hit.line}: unresolved placeholder ${hit.token}`);
+      }
+      // fg-50 FR3: started suites must not carry retired model/routing wording.
+      for (const hit of retiredTerms(text)) {
+        fail(`${file}:${hit.line}: retired wording "${hit.term}"`);
       }
     }
   }
   for (const file of docs) {
-    if (file === '00_ARCHITECT_CHECKLIST.md') continue;
     const text = read(path.join(dir, file));
-    if (/^## Pending Scope Items/m.test(text)) {
+    if (file !== '00_ARCHITECT_CHECKLIST.md' && /^## Pending Scope Items/m.test(text)) {
       fail(`${file} still has a legacy Pending Scope section; link to 00 instead`);
     }
-    if (/^\s*(?:[-*]\s*)?\*\*Status:?\*\*/m.test(text)) {
-      fail(`${file} carries a Status line; status lives in 00 frontmatter`);
+    // fg-50 FR4: status lives in the YAML frontmatter, not a legacy
+    // `**Status**` line (inline/fenced examples are exempt).
+    for (const { line, text: prose } of proseLines(text)) {
+      if (/^\s*(?:[-*]\s*)?\*\*Status:?\*\*/.test(prose)) {
+        fail(`${file}:${line}: legacy Status line; status lives in 00 YAML frontmatter`);
+      }
     }
   }
 
@@ -267,29 +332,71 @@ for (const name of fs.readdirSync(ROOT)) {
   }
 
   if (fm.id) {
+    const missing = [];
     for (const file of [
       path.join(ROOT, '..', 'PENDING.txt'),
       path.join(ROOT, 'HARNESS_ROADMAP.md'),
     ]) {
       if (!fs.existsSync(file)) continue;
       const label = path.basename(file);
-      const row = indexRow(read(file), fm.id);
-      if (!row) continue;
+      const row = indexRowAny(read(file), fm.id);
+      if (!row) {
+        // fg-50 FR5: a missing row is reported, not fatal (the suite may be
+        // new); a label or path mismatch is fatal.
+        missing.push(label);
+        continue;
+      }
+      const rowPath = indexPath(row);
+      if (rowPath) {
+        const inDone = rowPath.startsWith('DONE/');
+        if (status === 'done' && !inDone) {
+          fail(`${label} row for ${fm.id} is not under DONE/ while 00 is done`);
+        }
+        if (status !== 'done' && inDone) {
+          fail(`${label} row for ${fm.id} is under DONE/ while 00 is ${status}`);
+        }
+      }
       if (['planned', 'deferred'].includes(status)) {
+        if (/\bIn review\b/i.test(row.raw)) {
+          fail(`${label} marks ${fm.id} as In review but 00 is ${status}`);
+        }
         if (/\bMerged \(#\d+\)/.test(row.raw) && !/\bPlan merged\b/i.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Merged but 00 is ${status}`);
+        }
+      }
+      if (status === 'in_progress' || status === 'in_review') {
+        if (/\bDeferred\b/i.test(row.raw)) {
+          fail(`${label} marks ${fm.id} as Deferred but 00 is ${status}`);
+        }
+        if (/\bPlanned\b/i.test(row.raw) && !/\b(?:In progress|In review|Merged|Plan merged)\b/i.test(row.raw)) {
+          fail(`${label} marks ${fm.id} as Planned but 00 is ${status}`);
         }
       }
       if (status === 'done') {
         if (/\bPlan merged\b/i.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Plan merged but 00 is done`);
         }
+        if (/\bIn review\b/i.test(row.raw) && !/\bMerged\b/i.test(row.raw)) {
+          fail(`${label} marks ${fm.id} as In review but 00 is done`);
+        }
         if (/\bPlanned\b/.test(row.raw) && !/\bMerged\b/.test(row.raw)) {
           fail(`${label} marks ${fm.id} as Planned but 00 is done`);
         }
+        if (!/\b(?:Merged|Done|Complete)\b/i.test(row.raw)) {
+          fail(`${label} row for done suite ${fm.id} has no Merged/Done/Complete label`);
+        }
       }
     }
+    if (missing.length) {
+      reported.push(`${name} has no index row in ${missing.join(' or ')}`);
+    }
   }
+}
+
+if (reported.length) {
+  console.log(
+    `Planning check: ${reported.length} migrated suite(s) without an index row: ${reported.join('; ')}`
+  );
 }
 
 if (failures.length) {

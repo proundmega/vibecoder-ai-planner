@@ -212,18 +212,24 @@ row for every requirement; light suites own requirements in `00` and the matrix
 in `03`. It also validates `template`/`risk` when present, enforces the
 full/light layout (`01` for full; no `01`/`02` for light), and checks
 light-suite requirement coverage. A `done` suite must have a PR, a dated Results
-row and no placeholders; a `planned` suite must not claim an implementation. It
-also checks that `PENDING.txt` and `HARNESS_ROADMAP.md` labels agree with `00`
-(`Plan merged` vs `Merged`). Suite `id` values must be unique across active,
-`DONE/` and `archived/` suites; duplicates fail the check. Legacy suites are
-skipped, so the historical backlog does not fail.
+row and no placeholders, and must live under `planning/DONE/`; a `planned`
+suite must not claim an implementation. It also checks that `PENDING.txt` and
+`HARNESS_ROADMAP.md` labels and paths agree with `00` (`Plan merged` vs
+`Merged`, `DONE/` only for done); a suite with no index row is reported, not
+failed. Suite `id` values must be unique across active, `DONE/` and `archived/`
+suites; duplicates fail the check. Legacy suites are skipped, so the historical
+backlog does not fail.
 
 Active migrated suites (`in_progress`, `in_review`, `done`) also fail on
-unresolved `{{...}}` placeholders in any `00`–`05` document, reported as
-`suite: file:line: unresolved placeholder {{TOKEN}}`. `planned`, `deferred` and
-`cancelled` suites are exempt, as are fenced code blocks (any fence length), inline code spans (any
-backtick run) and the `## Results` section. Legacy suites without frontmatter are counted and
-skipped until `fg-50` migrates them.
+unresolved `{{...}}` placeholders and on retired model/routing wording
+(`IPEE`, `small model`, `7B`, `14B`, `34B`, `Target model`) in any `00`–`05`
+document and in the root `planning/0*.md` templates. Output is
+`suite: file:line: unresolved placeholder {{TOKEN}}` or
+`suite: file:line: retired wording "TERM"`. `planned`, `deferred` and
+`cancelled` suites are exempt, as are fenced code blocks (any fence length),
+inline code spans (any backtick run) and the `## Results` section. A migrated
+suite must use YAML frontmatter, not a legacy `**Status**:` line. Legacy suites
+without frontmatter are counted and skipped until `fg-50` migrates them.
 
 `check-templates.js` enforces the template line caps and required sections.
 

@@ -247,3 +247,127 @@ test('NFR1 repeated runs are deterministic and offline', () => {
   assert.equal(first.stdout, second.stdout);
   assert.equal(first.stderr, second.stderr);
 });
+
+function suiteWithResults({ id = 'fg-920', status = 'done', pr = '1', extra = '' } = {}) {
+  const suite = lightSuite({ id, status, pr, zero: extra });
+  suite['03_ARCHITECT_IMPLEMENTATION.md'] = [
+    `# 03 — Fixture (${id})`,
+    '',
+    '## Verification matrix (canonical)',
+    '',
+    '| Req | Layer | Test file | Test case | Command |',
+    '|---|---|---|---|---|',
+    '| FR1 | unit | `x.test.js` | case | `node --test` |',
+    '',
+    '## Results',
+    '',
+    '| Date | Commit | Suites | Outcome |',
+    '|---|---|---|---|',
+    '| 2026-12-09 | abc123 | 1/1 | pass |',
+    '',
+  ].join('\n');
+  return suite;
+}
+
+test('FR1 an active done suite fails; a DONE suite passes', () => {
+  const { root } = makeTree({
+    'fg-920-active-done': suiteWithResults({ id: 'fg-920' }),
+    'DONE/fg-921-moved-done': suiteWithResults({ id: 'fg-921' }),
+  });
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /fg-920-active-done: status is done but the suite is not under planning\/DONE\//);
+  assert.doesNotMatch(result.stderr, /fg-921-moved-done/);
+});
+
+test('FR3 retired wording fails in a started suite and passes in examples, planned suites and DONE', () => {
+  const started = lightSuite({ id: 'fg-922', zero: 'This uses a small model.' });
+  const quoted = lightSuite({
+    id: 'fg-923',
+    zero: ['Prose `small model` and:', '', '```', '7B model', '```'].join('\n'),
+  });
+  const planned = lightSuite({ id: 'fg-924', status: 'planned', zero: 'Target model: 14B' });
+  const { root } = makeTree({
+    'fg-922-started': started,
+    'fg-923-quoted': quoted,
+    'fg-924-planned': planned,
+    'DONE/fg-925-old': { '00_ARCHITECT_CHECKLIST.md': '# Old\n\nIPEE with a small model\n' },
+  });
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /fg-922-started: 00_ARCHITECT_CHECKLIST\.md:\d+: retired wording "small model"/);
+  assert.doesNotMatch(result.stderr, /fg-923-quoted/);
+  assert.doesNotMatch(result.stderr, /fg-924-planned/);
+  assert.doesNotMatch(result.stderr, /fg-925-old/);
+});
+
+test('FR3 retired wording in a root template fails', () => {
+  const { root } = makeTree({ 'fg-926-planned': lightSuite({ id: 'fg-926', status: 'planned' }) });
+  write(path.join(root, '00_ARCHITECT_CHECKLIST.md'), '# 00 template\n\nRuns on a 7B model.\n');
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /planning\/00_ARCHITECT_CHECKLIST\.md:\d+: retired wording "7B"/);
+});
+
+test('FR4 a migrated planned suite with a legacy Status line fails', () => {
+  const suite = lightSuite({ status: 'planned', zero: '**Status**: planned' });
+  const { root } = makeTree({ 'fg-927-legacy-status': suite });
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /fg-927-legacy-status: 00_ARCHITECT_CHECKLIST\.md:\d+: legacy Status line/);
+});
+
+test('FR4 a DONE legacy suite with a Status line passes', () => {
+  const { root } = makeTree({
+    'fg-928-planned': lightSuite({ id: 'fg-928', status: 'planned' }),
+    'DONE/fg-929-legacy': { '00_ARCHITECT_CHECKLIST.md': '# Old\n\n**Status**: done\n' },
+  });
+
+  const result = run(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Planning check passed/);
+});
+
+test('FR5 an index label that contradicts 00 fails', () => {
+  const suite = lightSuite({ id: 'fg-930', status: 'planned' });
+  const { repo, root } = makeTree({ 'fg-930-planned': suite });
+  write(path.join(repo, 'PENDING.txt'), '| **fg-930** | `fg-930-planned` | P2 | none | Merged (#1) |\n');
+  write(path.join(root, 'HARNESS_ROADMAP.md'), '| fg-930 | `fg-930-planned` | Merged (#1) | x | |\n');
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /PENDING\.txt marks fg-930 as Merged but 00 is planned/);
+  assert.match(result.stderr, /HARNESS_ROADMAP\.md marks fg-930 as Merged but 00 is planned/);
+});
+
+test('FR5 a DONE/ path row for an active suite fails', () => {
+  const suite = lightSuite({ id: 'fg-931', status: 'planned' });
+  const { repo, root } = makeTree({ 'fg-931-planned': suite });
+  write(path.join(repo, 'PENDING.txt'), '| **fg-931** | `DONE/fg-931-planned` | P2 | none | Planned |\n');
+  write(path.join(root, 'HARNESS_ROADMAP.md'), '| fg-931 | `DONE/fg-931-planned` | Planned | x | |\n');
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /is under DONE\/ while 00 is planned/);
+});
+
+test('FR5 a suite with no index row is reported, not fatal', () => {
+  const suite = lightSuite({ id: 'fg-932', status: 'planned' });
+  const { root } = makeTree({ 'fg-932-planned': suite });
+
+  const result = run(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 migrated suite\(s\) without an index row: fg-932-planned has no index row in PENDING\.txt or HARNESS_ROADMAP\.md/);
+});

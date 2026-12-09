@@ -77,10 +77,10 @@ cd backend && npm test -- templateService
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending | pending | pending |
+| 0 | author | None; self-check of the slice 1 checker rules and fixtures. | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-12-09 | slice 1 | 18/18 `check-planning` tests; repo 10 migrated + 39 legacy, 0 failures; `fg-53` reported without an index row | Slice 1 (FR1, FR3, FR4, FR5): active `done` suites fail outside `DONE/`; started suites and root `00`–`05` templates reject retired wording; migrated suites reject legacy `**Status**` lines; index rows are matched in both formats and checked for label/path drift, with a missing row reported. Templates and the `04` lifecycle remain for slice 2 (FR2, FR6). |

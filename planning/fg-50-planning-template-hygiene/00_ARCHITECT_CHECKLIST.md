@@ -1,14 +1,14 @@
 ---
 id: "fg-50"
 title: "Planning Template Hygiene"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Infra"
 created: "2026-11-08"
-updated: "2026-11-09"
+updated: "2026-12-09"
 pr: null
-branch: null
+branch: feat/fg-50-planning-template-hygiene
 depends_on: ["fg-48", "fg-49"]
 ---
 
