@@ -105,7 +105,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-121 | `DONE/fg-121-force-rate-limit` | Merged (#470, `3a79b5f9`) | Per-user 10/minute limiter on the manual force route; closes the `fg-118` D2 / `fg-120` D2 follow-up; D1 is done by fg-122 (#473, `c5b5eb94`), D2 remains deferred | fg-118 |
 | fg-122 | `DONE/fg-122-force-limit-env` | Merged (#473, `c5b5eb94`) | Env-configurable force limit/window with startup bounds; closes the `fg-121` D1 follow-up; D1/D2 remain deferred | fg-121 |
 | fg-123 | `DONE/fg-123-gitlab-deploy-preview` | Merged (#477, `c932bfd6`) | GitLab deployment polling for the post-merge deploy gate; closes the GitLab half of the `fg-114` D1 follow-up; Forgejo and dashboard remain deferred | fg-114 |
-| fg-124 | `fg-124-smoke-profile` | In review (#481) | Apply the active repo profile image/env/caches/services to the smoke sandbox; closes the `fg-115` D3 follow-up | fg-115, fg-39 |
+| fg-124 | `DONE/fg-124-smoke-profile` | Merged (#481, `d90e999f`) | Apply the active repo profile image/env/caches/services to the smoke sandbox; closes the `fg-115` D3 follow-up; D1/D2/D3 remain deferred | fg-115, fg-39 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
