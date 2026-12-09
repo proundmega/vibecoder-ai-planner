@@ -1,12 +1,12 @@
 ---
 id: "fg-48"
 title: "Planning Claim Verification"
-status: in_review
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
 created: "2026-11-03"
-updated: "2026-12-07"
+updated: "2026-12-08"
 pr: 471
 branch: "feat/fg-48-planning-claim-checks"
 depends_on: ["fg-31", "fg-47"]
@@ -36,9 +36,9 @@ labels without pretending to read the author's mind.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a — the planning suite landed with the review-pipeline docs; #471 implements it | ☑ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` → Results (30/30 tests; repo run 0 failures, 2 warnings) | ☑ |
+| Plan merged | #471 (plan and implementation together), merged `5fef9c05` | ☑ |
+| Implementation merged | `5fef9c05` (merged as #471) | ☑ |
+| Verification results | `03` → Results (30/30 tests; post-merge planning 12 suites; repo 0 failures, 2 warnings) | ☑ |
 
 ## Readiness gate
 
@@ -68,10 +68,10 @@ labels without pretending to read the author's mind.
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met
-- [ ] Verification matrix in `03` is green and has a row for every requirement
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
-- [ ] Review record in `03` shows all blocking findings resolved
-- [ ] Deferred register reflects what was actually left out
+- [x] Every `FR*`/`NFR*` acceptance statement in `01` is met
+- [x] Verification matrix in `03` is green and has a row for every requirement
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
+- [x] Review record in `03` shows all blocking findings resolved
+- [x] Deferred register reflects what was actually left out
