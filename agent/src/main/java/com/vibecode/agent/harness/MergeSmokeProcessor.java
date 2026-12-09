@@ -203,6 +203,19 @@ public final class MergeSmokeProcessor {
                     "invalid repo profile: " + error.getMessage());
                 return;
             }
+            // fg-124 review: the profile must describe the repository this job
+            // clones. The backend returns the project's active profile by
+            // project/status only, so a project reconnected to another
+            // repository can still report the previous profile; applying its
+            // image/env/caches/services to the new repository would be wrong.
+            if (profileSnapshot != null
+                && !profileRepoMatchesConfigured(profileSnapshot.profile(), repoUrl)) {
+                finish(projectId, job, "failed", null, null,
+                    "the active repo profile points at a different repository "
+                        + "than the one this agent clones; refusing to run the "
+                        + "smoke command");
+                return;
+            }
             if (profileSnapshot != null && profileSnapshot.profile() != null
                 && profileSnapshot.profile().egress() != null
                 && profileSnapshot.profile().egress().mtls() != null) {
@@ -304,6 +317,31 @@ public final class MergeSmokeProcessor {
     private Duration remaining(long deadlineNanos) {
         long left = deadlineNanos - nowNanos.getAsLong();
         return Duration.ofNanos(Math.max(0L, left));
+    }
+
+    private static boolean profileRepoMatchesConfigured(
+        RepoProfile profile,
+        String configuredUrl
+    ) {
+        if (profile == null || profile.repoUrl() == null || profile.repoUrl().isBlank()) {
+            return true;
+        }
+        if (configuredUrl == null || configuredUrl.isBlank()) {
+            return true;
+        }
+        return normalizeRepoUrl(profile.repoUrl()).equals(normalizeRepoUrl(configuredUrl));
+    }
+
+    private static String normalizeRepoUrl(String value) {
+        String normalized = String.valueOf(value).trim().toLowerCase(java.util.Locale.ROOT);
+        // git@github.com:owner/repo, ssh://git@github.com/owner/repo and
+        // ssh://git@github.com:22/owner/repo are the same repository as
+        // https://github.com/owner/repo.
+        normalized = normalized.replaceFirst("^git@([^:]+):", "https://$1/");
+        normalized = normalized.replaceFirst("^ssh://git@([^/:]+)(?::\\d+)?/", "https://$1/");
+        return normalized
+            .replaceAll("\\.git$", "")
+            .replaceAll("/+$", "");
     }
 
     private static String repoName(String repoUrl) {
