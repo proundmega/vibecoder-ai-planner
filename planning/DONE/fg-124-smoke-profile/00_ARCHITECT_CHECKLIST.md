@@ -1,14 +1,14 @@
 ---
 id: "fg-124"
 title: "Profile-Aware Smoke Sandbox"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Agent"
 template: light
 risk: "medium"
 created: "2026-12-08"
-updated: "2026-12-08"
+updated: "2026-12-09"
 pr: 481
 branch: "feat/fg-124-smoke-profile"
 depends_on: ["fg-115", "fg-39"]
@@ -83,9 +83,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #481; feature `852ca518`, review fix `f6f5fecb` | ☑ |
-| Verification results | `03` → Results (agent 1364, 10 skipped; targeted 18; backend 2978; lint 0 errors); Jenkins PR-481 #3 (`f6f5fecb`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #481; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #481; feature `852ca518`, review fix `f6f5fecb`; master merge `b4331c98`; merge head `d90e999f` | ☑ |
+| Verification results | `03` → Results (agent 1364, 10 skipped; targeted 18; backend 2978; lint 0 errors); Jenkins PR-481 #5 (`400bda84`) SUCCESS; merged as `d90e999f` | ☑ |
+| Merge | #481 merged `d90e999f`; `fg-115` D3 closed; fg-124 D1/D2/D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -102,10 +102,10 @@ profile only supplies the sandbox image/env/caches/services.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
