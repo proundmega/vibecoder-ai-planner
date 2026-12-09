@@ -31,7 +31,7 @@ processor to apply the active profile to its sandbox.
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
 | FR1 | A claimed smoke job fetches the active repo profile before the command deadline and applies its image, environment, caches and services through `SandboxConfig.withRepoProfile`; a missing profile keeps the existing default sandbox. | Processor test with a profile source verifies `withRepoProfile(profile, projectId, version, repoDir, cacheDir)` and that the profile sandbox spec is created. |
-| FR2 | An invalid profile fails the job with `invalid repo profile: ...` before clone; a profile requiring mTLS fails closed with a clear error; a transient fetch failure logs and uses the default sandbox. | Processor tests cover the invalid and mTLS paths (no clone) and the existing default path. |
+| FR2 | An invalid profile fails the job with `invalid repo profile: ...` before clone; a profile whose `repo_url` points at a different repository fails before clone; a profile requiring mTLS fails closed with a clear error; a transient fetch failure or a missing profile keeps the default sandbox. | Processor tests cover the invalid, mismatched and mTLS paths (no clone or sandbox) and the transient/missing paths that still run the command and pass. |
 | NFR1 | No schema, route or API-contract change; the command still runs in the Docker sandbox with one clone + command deadline, never publishes, and host mode stays refused. | Existing smoke, sandbox and host-mode tests pass; no generated API diff. |
 
 ## Assumptions
@@ -47,14 +47,21 @@ processor to apply the active profile to its sandbox.
 
 `MergeSmokeProcessor` gains a `RepoProfileSource` (defaulting to the existing
 `RepoProfileFetcher`), fetches the active profile before the deadline and uses
-the resulting `SandboxConfig` for the sandbox. The backend job/queue, command
-timeout, reporting, host-mode refusal and no-publish behavior are unchanged.
-Tests add a fake source for the profile, invalid and mTLS paths.
+the resulting `SandboxConfig` for the sandbox. Before applying it, the profile's
+`repo_url` is compared with the configured clone URL using the same
+normalization as the build and fix paths, so a stale profile cannot be applied
+to a reconnected repository. The backend job/queue, command timeout, reporting,
+host-mode refusal and no-publish behavior are unchanged. Tests add a fake source
+for the profile, mismatch, invalid, mTLS, transient-failure and missing-profile
+paths.
 
 Failure modes and security:
 
 - An invalid profile fails the job before clone instead of running project code
   with a partially applied environment.
+- A profile bound to a different repository fails before clone, so a project
+  reconnected after the profile was activated cannot run with the old profile's
+  image/env/caches.
 - An mTLS-requiring profile fails closed rather than running without
   certificates.
 - A transient profile fetch failure keeps the default sandbox and logs; the
@@ -71,6 +78,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #481; feature `852ca518`, review fix `f6f5fecb` | ☑ |
+| Verification results | `03` → Results (agent 1364, 10 skipped; targeted 18; backend 2978; lint 0 errors); Jenkins PR-481 #3 (`f6f5fecb`) SUCCESS; later heads are docs-only | ☑ |
+| Merge | added by the closeout PR | ☐ |
 
 ## Deferred register (canonical)
 
