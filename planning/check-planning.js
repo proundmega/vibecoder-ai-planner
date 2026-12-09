@@ -16,8 +16,42 @@ const {
 
 const ROOT = process.env.PLANNING_ROOT || __dirname;
 const SKIP = new Set(['DONE', 'archived', 'lightweight']);
+const STARTED = new Set(['in_progress', 'in_review', 'done']);
 const failures = [];
 const checked = [];
+const legacy = [];
+
+/**
+ * fg-49: find `{{...}}` placeholders in prose. Fenced blocks, inline code and
+ * the Results section are examples/history, not unresolved facts.
+ */
+function unresolvedPlaceholders(text) {
+  const hits = [];
+  let inFence = false;
+  let inResults = false;
+  const lines = String(text || '').split('\n');
+  lines.forEach((line, index) => {
+    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) {
+      if (!inFence) inFence = true;
+      else if (/^ {0,3}(?:`{3,}|~{3,})\s*$/.test(line)) inFence = false;
+      return;
+    }
+    if (inFence) return;
+    if (/^##\s+Results\s*$/.test(line.trim())) {
+      inResults = true;
+      return;
+    }
+    if (inResults) {
+      if (/^##\s+/.test(line.trim())) inResults = false;
+      else return;
+    }
+    const prose = line.replace(/`[^`]*`/g, '');
+    for (const match of prose.matchAll(/\{\{[^{}\n]+\}\}/g)) {
+      hits.push({ line: index + 1, token: match[0] });
+    }
+  });
+  return hits;
+}
 
 const suiteIds = new Map();
 
@@ -52,7 +86,10 @@ for (const name of fs.readdirSync(ROOT)) {
 
   const zero = read(checklist);
   const fm = frontmatter(zero);
-  if (!fm) continue; // legacy suite
+  if (!fm) {
+    legacy.push(name); // reported, never scanned for placeholders
+    continue;
+  }
   checked.push(name);
 
   const fail = (msg) => failures.push(`${name}: ${msg}`);
@@ -107,6 +144,13 @@ for (const name of fs.readdirSync(ROOT)) {
   }
 
   const docs = fs.readdirSync(dir).filter((f) => /^\d\d_.*\.md$/.test(f));
+  if (STARTED.has(status)) {
+    for (const file of docs) {
+      for (const hit of unresolvedPlaceholders(read(path.join(dir, file)))) {
+        fail(`${file}:${hit.line}: unresolved placeholder ${hit.token}`);
+      }
+    }
+  }
   for (const file of docs) {
     if (file === '00_ARCHITECT_CHECKLIST.md') continue;
     const text = read(path.join(dir, file));
@@ -190,6 +234,7 @@ for (const name of fs.readdirSync(ROOT)) {
       path.join(ROOT, '..', 'PENDING.txt'),
       path.join(ROOT, 'HARNESS_ROADMAP.md'),
     ]) {
+      if (!fs.existsSync(file)) continue;
       const label = path.basename(file);
       const row = indexRow(read(file), fm.id);
       if (!row) continue;
@@ -216,4 +261,7 @@ if (failures.length) {
   process.exit(1);
 }
 
+if (legacy.length) {
+  console.log(`Planning check: ${legacy.length} legacy suite(s) skipped by the placeholder scan.`);
+}
 console.log(`Planning check passed for ${checked.length} migrated suite(s).`);

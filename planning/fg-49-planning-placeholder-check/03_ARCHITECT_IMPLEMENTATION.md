@@ -57,10 +57,10 @@ node --test planning/check-planning.test.js
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending | pending | pending |
+| 0 | author | None; self-check of status scoping, fence/inline/Results exclusions, legacy reporting and the repository run. | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-12-08 | pending | 8/8 placeholder-check tests; repo 12 migrated suites + 39 legacy reported; 0 failures | Adds the placeholder scan to `check-planning.js`: active suites only, fenced/inline/Results exemptions, legacy count, CI/`verify-local.sh` wiring and README scope. |

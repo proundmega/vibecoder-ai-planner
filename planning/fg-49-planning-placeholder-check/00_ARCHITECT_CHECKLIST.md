@@ -1,14 +1,14 @@
 ---
 id: "fg-49"
 title: "Planning Placeholder Check"
-status: planned
+status: in_progress
 priority: "P2"
 effort: "Small"
 scope: "Infra"
 created: "2026-11-08"
-updated: "2026-11-09"
+updated: "2026-12-08"
 pr: null
-branch: null
+branch: "feat/fg-49-planning-placeholder-check"
 depends_on: ["fg-48"]
 ---
 

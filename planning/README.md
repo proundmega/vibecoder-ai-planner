@@ -218,6 +218,13 @@ also checks that `PENDING.txt` and `HARNESS_ROADMAP.md` labels agree with `00`
 `DONE/` and `archived/` suites; duplicates fail the check. Legacy suites are
 skipped, so the historical backlog does not fail.
 
+Active migrated suites (`in_progress`, `in_review`, `done`) also fail on
+unresolved `{{...}}` placeholders in any `00`–`05` document, reported as
+`suite: file:line: unresolved placeholder {{TOKEN}}`. `planned`, `deferred` and
+`cancelled` suites are exempt, as are fenced code blocks, inline code spans and
+the `## Results` section. Legacy suites without frontmatter are counted and
+skipped until `fg-50` migrates them.
+
 `check-templates.js` enforces the template line caps and required sections.
 
 `check-claims.js` verifies the claims that can be expressed as structured
