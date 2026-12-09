@@ -1,7 +1,7 @@
 ---
 id: "fg-124"
 title: "Profile-Aware Smoke Sandbox"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-08"
 updated: "2026-12-08"
-pr: null
+pr: 481
 branch: "feat/fg-124-smoke-profile"
 depends_on: ["fg-115", "fg-39"]
 ---

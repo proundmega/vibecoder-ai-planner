@@ -46,3 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-08 | `852ca518` | Agent 1360 tests (10 skipped); backend 2978; lint 0 errors | Fetches the active profile before the deadline, applies image/env/caches/services, and fails closed for invalid/mTLS profiles. |
