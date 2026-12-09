@@ -1,7 +1,7 @@
 ---
 id: "fg-125"
 title: "Merge Queue Panel and Force-Now Control"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-09"
 updated: "2026-12-09"
-pr: null
+pr: 484
 branch: "feat/fg-125-merge-queue-ui"
 depends_on: ["fg-118", "fg-121", "fg-122"]
 ---
@@ -70,6 +70,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #484; feature `f47850f7` | ☑ |
+| Verification results | `03` → Results (frontend 710/74; targeted 15; backend 2978; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #484; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 

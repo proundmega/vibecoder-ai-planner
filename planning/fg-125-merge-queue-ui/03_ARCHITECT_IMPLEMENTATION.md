@@ -46,3 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-09 | `f47850f7` | Frontend 710/74; targeted 15; backend 2978; typecheck; lint 0 errors | Adds the merge-queue panel, typed API wrapper and Force-now control; closes fg-118 D3. |
