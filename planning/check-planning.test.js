@@ -193,11 +193,42 @@ test('FR4 fenced, inline and Results placeholders are ignored', () => {
       '{{DATE}}',
       '```',
       '',
-      'Inline `{{DATE}}` example.',
+      '````',
+      '```',
+      '{{AFTER_INNER_FENCE}}',
+      '````',
+      '',
+      'Inline `{{DATE}}` and ``{{OWNER}}`` examples.',
     ].join('\n'),
     implementation: '| {{DATE}} | {{SHA}} | {{COUNT}} | {{OUTCOME}} |',
   });
+  suite['06_EXTRA.md'] = '# 06\n\nIgnored {{DATE}}\n';
   const { root } = makeTree({ 'fg-908-started': suite });
+
+  const result = run(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Planning check passed/);
+});
+
+test('FR4 a placeholder in an optional 05 fails', () => {
+  const suite = lightSuite();
+  suite['05_RUNBOOK.md'] = '# 05\n\nRollback on {{DATE}}\n';
+  const { root } = makeTree({ 'fg-910-started': suite });
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /05_RUNBOOK\.md:\d+: unresolved placeholder \{\{DATE\}\}/);
+});
+
+test('FR1 deferred and cancelled suites are exempt', () => {
+  const deferred = lightSuite({ id: 'fg-911', status: 'deferred', zero: '{{DATE}}' });
+  const cancelled = lightSuite({ id: 'fg-912', status: 'cancelled', zero: '{{DATE}}' });
+  const { root } = makeTree({
+    'fg-911-deferred': deferred,
+    'fg-912-cancelled': cancelled,
+  });
 
   const result = run(root);
 

@@ -21,22 +21,58 @@ const failures = [];
 const checked = [];
 const legacy = [];
 
+/** Remove inline code spans, including multi-backtick delimiters. */
+function stripInlineCode(line) {
+  let prose = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] !== '`') {
+      prose += line[i];
+      i += 1;
+      continue;
+    }
+    let run = 0;
+    while (line[i + run] === '`') run += 1;
+    const marker = '`'.repeat(run);
+    let close = line.indexOf(marker, i + run);
+    while (close !== -1) {
+      let closeRun = 0;
+      while (line[close + closeRun] === '`') closeRun += 1;
+      if (closeRun === run) break;
+      close = line.indexOf(marker, close + closeRun);
+    }
+    if (close === -1) {
+      prose += line.slice(i);
+      break;
+    }
+    prose += ' ';
+    i = close + run;
+  }
+  return prose;
+}
+
 /**
  * fg-49: find `{{...}}` placeholders in prose. Fenced blocks, inline code and
  * the Results section are examples/history, not unresolved facts.
  */
 function unresolvedPlaceholders(text) {
   const hits = [];
-  let inFence = false;
+  let fence = null;
   let inResults = false;
   const lines = String(text || '').split('\n');
   lines.forEach((line, index) => {
-    if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) {
-      if (!inFence) inFence = true;
-      else if (/^ {0,3}(?:`{3,}|~{3,})\s*$/.test(line)) inFence = false;
+    if (fence) {
+      const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
+        fence = null;
+      }
       return;
     }
-    if (inFence) return;
+    const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (open) {
+      fence = { char: open[1][0], length: open[1].length };
+      return;
+    }
     if (/^##\s+Results\s*$/.test(line.trim())) {
       inResults = true;
       return;
@@ -45,7 +81,7 @@ function unresolvedPlaceholders(text) {
       if (/^##\s+/.test(line.trim())) inResults = false;
       else return;
     }
-    const prose = line.replace(/`[^`]*`/g, '');
+    const prose = stripInlineCode(line);
     for (const match of prose.matchAll(/\{\{[^{}\n]+\}\}/g)) {
       hits.push({ line: index + 1, token: match[0] });
     }
@@ -143,7 +179,8 @@ for (const name of fs.readdirSync(ROOT)) {
     fail('00 has more than one Deferred register');
   }
 
-  const docs = fs.readdirSync(dir).filter((f) => /^\d\d_.*\.md$/.test(f));
+  // fg-49 scopes the scan (and the other per-document checks) to 00–05.
+  const docs = fs.readdirSync(dir).filter((f) => /^0[0-5]_.*\.md$/.test(f));
   if (STARTED.has(status)) {
     for (const file of docs) {
       for (const hit of unresolvedPlaceholders(read(path.join(dir, file)))) {

@@ -52,7 +52,7 @@ leave the suite incomplete.
 |---|---|---|
 | Plan merged | n/a — planning suite from the review-pipeline docs; #475 implements it | ☑ |
 | Implementation completed | `ac89a502` (this PR) | ☑ |
-| Verification results | `03` → Results (8/8 tests; repo 12 migrated + 39 legacy) | ☑ |
+| Verification results | `03` → Results (10/10 tests; repo 11 migrated + 39 legacy) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.

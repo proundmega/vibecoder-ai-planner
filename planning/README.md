@@ -221,8 +221,8 @@ skipped, so the historical backlog does not fail.
 Active migrated suites (`in_progress`, `in_review`, `done`) also fail on
 unresolved `{{...}}` placeholders in any `00`–`05` document, reported as
 `suite: file:line: unresolved placeholder {{TOKEN}}`. `planned`, `deferred` and
-`cancelled` suites are exempt, as are fenced code blocks, inline code spans and
-the `## Results` section. Legacy suites without frontmatter are counted and
+`cancelled` suites are exempt, as are fenced code blocks (any fence length), inline code spans (any
+backtick run) and the `## Results` section. Legacy suites without frontmatter are counted and
 skipped until `fg-50` migrates them.
 
 `check-templates.js` enforces the template line caps and required sections.

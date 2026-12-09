@@ -41,8 +41,8 @@
 |---|---|---|---|---|
 | FR1 | Node script | `planning/check-planning.test.js` | `FR1 in-progress suite with {{DATE}} fails`; `FR1 planned suite with {{DATE}} passes` | `node --test planning/check-planning.test.js` |
 | FR2 | Node script | `planning/check-planning.test.js` | `FR2 failure names suite path, line and token` | `node --test planning/check-planning.test.js` |
-| FR3 | Node script | `planning/check-planning.test.js` | `FR3 DONE/archived/lightweight/legacy fixtures pass and are reported separately` | `node --test planning/check-planning.test.js` |
-| FR4 | Node script | `planning/check-planning.test.js` | `FR4 04/05 placeholder fails`; `FR4 fenced/inline examples and Results placeholder pass` | `node --test planning/check-planning.test.js` |
+| FR3 | Node script | `planning/check-planning.test.js` | `FR3 DONE/archived/lightweight/legacy fixtures pass and are reported separately`; deferred/cancelled exempt | `node --test planning/check-planning.test.js` |
+| FR4 | Node script | `planning/check-planning.test.js` | `FR4 04/05 placeholder fails`; single/double-backtick, 3/4-backtick fences, Results and `06` pass | `node --test planning/check-planning.test.js` |
 | FR5 | Node script | `planning/check-planning.test.js` | `FR5 repository self-check exits 0` | `node --test planning/check-planning.test.js` |
 | NFR1 | Node script | `planning/check-planning.test.js` | `NFR1 repeated runs are deterministic and offline` | `node --test planning/check-planning.test.js` |
 
@@ -58,9 +58,11 @@ node --test planning/check-planning.test.js
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of status scoping, fence/inline/Results exclusions, legacy reporting and the repository run. | — | — |
+| 1 | independent reviewer | FR4 gaps: double-backtick spans scanned; four-backtick fences closed early; `06_...` scanned outside 00–05. Branch also conflicted with master after #474. | `stripInlineCode` now matches arbitrary backtick runs; fences track the opening char and minimum length; docs are filtered to `0[0-5]_*.md`; rebased onto `43dd2e1c` keeping the fg-48 `Merged` row and fg-49 `In review` row. Added 05, 06, double-backtick, 4-backtick, deferred and cancelled tests. | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-08 | `ac89a502` | 8/8 placeholder-check tests; repo 12 migrated suites + 39 legacy reported; 0 failures | Adds the placeholder scan to `check-planning.js`: active suites only, fenced/inline/Results exemptions, legacy count, CI/`verify-local.sh` wiring and README scope. |
+| 2026-12-08 | review fixes | 10/10 placeholder-check tests; repo 11 migrated suites + 39 legacy reported; 0 failures | Review hardening: arbitrary-length inline code spans, opening-fence char/length tracking, `00`–`05` document scope, and expanded exemption tests. |
