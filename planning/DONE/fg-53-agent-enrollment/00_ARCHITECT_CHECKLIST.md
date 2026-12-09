@@ -46,18 +46,18 @@ needed to mint and revoke enrollment tokens.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
-- [ ] `01` has assumptions and change impact; `02` has failure modes and
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
+- [x] `01` has assumptions and change impact; `02` has failure modes and
       security considerations (non-small tickets) — see `fg-45`
-- [ ] `02` records the current-state audit and the chosen design
-- [ ] `03` has a verification-matrix row for every `FR*`/`NFR*`
-- [ ] Tests are named with their requirement ID so `fg-51` can trace evidence
-- [ ] Deferred register below is complete; out-of-scope items are recorded here
-- [ ] Open decisions are answered or explicitly accepted as assumptions
-- [ ] No fact is duplicated across documents (see `planning/README.md`)
-- [ ] Review policy is applied: independent reviewer, evidence-backed findings,
+- [x] `02` records the current-state audit and the chosen design
+- [x] `03` has a verification-matrix row for every `FR*`/`NFR*`
+- [x] Tests are named with their requirement ID so `fg-51` can trace evidence
+- [x] Deferred register below is complete; out-of-scope items are recorded here
+- [x] Open decisions are answered or explicitly accepted as assumptions
+- [x] No fact is duplicated across documents (see `planning/README.md`)
+- [x] Review policy is applied: independent reviewer, evidence-backed findings,
       blocking-only fix rounds (`planning/README.md` §Review policy)
-- [ ] Status evidence below matches the intended status
+- [x] Status evidence below matches the intended status
 
 ## Status evidence
 
@@ -106,14 +106,14 @@ record it as an assumption in `01`.
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met
-- [ ] Verification matrix in `03` is green and has a row for every requirement
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `fg-51` traceability report has no non-waived `missing`/`partial` requirements (manual until `fg-51` lands)
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00` (`Plan merged` vs `Merged`)
-- [ ] Review record in `03` shows all blocking findings resolved
-- [ ] Deferred register reflects what was actually left out
+- [x] Every `FR*`/`NFR*` acceptance statement in `01` is met
+- [x] Verification matrix in `03` is green and has a row for every requirement
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `fg-51` traceability report has no non-waived `missing`/`partial` requirements (manual until `fg-51` lands)
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00` (`Plan merged` vs `Merged`)
+- [x] Review record in `03` shows all blocking findings resolved
+- [x] Deferred register reflects what was actually left out
 
 ## Notes
 
@@ -129,8 +129,9 @@ record it as an assumption in `01`.
 - Enrolled agents get `agents.project_id`; legacy/manual agents keep
   `project_id = NULL` and remain owner-scoped. The broader project-agents
   migration is D11, not a dependency of this ticket.
-- The planning PR merged as #173; the implementation PR is #174 (in review).
-  `PENDING.txt` carries **In review (#174)** until it merges.
+- The planning PR merged as #173; the implementation merged as #174
+  (`7f2ec4ef`) and follow-up #175 (`b44d30b4`). `PENDING.txt` and
+  `HARNESS_ROADMAP.md` mark the suite **Merged (#174, #175)**.
 
 ## Relationship to fg-54 (planned)
 
