@@ -30,7 +30,7 @@ D1 asks for the limit and window to be configurable.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | `MERGE_FORCE_RATE_LIMIT` (1..1000, default 10) and `MERGE_FORCE_RATE_WINDOW_SECONDS` (1..3600, default 60) configure the force limiter. Startup validation rejects non-integers and out-of-range values; the config helper falls back for missing/invalid direct input. | Config tests cover defaults, overrides and fallbacks; the env-validation bounds test covers both keys at min/max and outside the range. |
+| FR1 | `MERGE_FORCE_RATE_LIMIT` (1..1000, default 10) and `MERGE_FORCE_RATE_WINDOW_SECONDS` (1..3600, default 60) configure the force limiter. Startup validation rejects non-integers and out-of-range values; the config helper re-applies the same strict digit syntax and bounds for direct input. | Config tests cover defaults, overrides, accepted bounds and out-of-range/non-integer fallbacks; the env-validation bounds test covers both keys at min/max and outside the range. |
 | FR2 | The force route resolves the config per request, so a deployment (or test) with a lower limit blocks earlier; the default preserves fg-121's 10/60 behavior. | Route test sets `MERGE_FORCE_RATE_LIMIT=2`, sends 3 owner requests, sees 200/200/429 and 2 service calls. |
 | NFR1 | No schema, migration or error-shape change; Compose and `.env.example` pass the keys, and the OpenAPI description is refreshed with the regenerated spec/client. Other routes are unchanged. | Existing suites pass; `check-generated-api.sh` is current; the compose/env lines carry the defaults. |
 
@@ -39,7 +39,7 @@ D1 asks for the limit and window to be configurable.
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
 | A1 | Reading two small env values per force request is negligible. | A hot path would add parsing overhead; force is a rare manual action. | The route test exercises the per-request path. |
-| A2 | Startup validation is the authority; the helper's fallback is only for direct callers/tests. | An invalid runtime edit would silently use the default instead of failing. | `envValidation` rejects non-integers/out-of-range before startup; config tests cover the fallback. |
+| A2 | Startup validation is the first gate; the helper re-applies the same strict syntax and bounds so direct callers/tests behave identically. | A direct caller could exceed the documented bounds if the helper only checked positivity. | `envValidation` rejects non-integers/out-of-range before startup; config tests cover `1001`, `3601`, `2abc`, `1.5` and exponent forms. |
 | A3 | Seconds are a sufficient window granularity. | Sub-second windows would need a different key. | The env key is explicitly `..._WINDOW_SECONDS` with a 1..3600 bound. |
 
 ## Change impact
@@ -54,7 +54,9 @@ Failure modes and security:
 
 - Invalid or out-of-range env values fail startup instead of silently disabling
   the limit.
-- A zero/negative direct value falls back to the documented default.
+- A non-digit, out-of-range or non-positive direct value falls back to the
+  documented default; the helper never returns a value outside 1..1000 or
+  1..3600 seconds.
 - The bucket remains the authenticated user (or IP fallback); the force limit
   still applies on whitelisted IPs and every merge gate still runs.
 
@@ -67,6 +69,14 @@ Failure modes and security:
 - [x] No database schema, migration or agent-boundary change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #473; feature `64919744`, review fix `cba3cb41`; master merge `ed0f5022` | ☑ |
+| Verification results | `03` → Results (backend full 2965; targeted 127; generated API current; lint 0 errors); Jenkins PR-473 #2 (`b58a61a3`) SUCCESS; final head recorded in the PR body | ☑ |
+| Suite closed | pending merge | ☐ |
 
 ## Deferred register (canonical)
 
