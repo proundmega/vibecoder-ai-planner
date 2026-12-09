@@ -60,6 +60,11 @@ vi.mock('@/composables/useMemory', async () => {
   }
 })
 
+vi.mock('@/api/mergeQueue', () => ({
+  fetchMergeQueue: vi.fn().mockResolvedValue([]),
+  forceMergeQueueEntry: vi.fn(),
+}))
+
 import ProjectDetail from '@/views/ProjectDetail.vue'
 
 const GitChild = { template: '<div class="git-child">Git child</div>' }
@@ -167,6 +172,18 @@ describe('ProjectDetail child routes', () => {
     expect(wrapper.text()).toContain('Branches')
     expect(wrapper.text()).toContain('Create Branch')
     expect(wrapper.text()).toContain('Reviews')
+  })
+
+  it('renders the merge queue panel on the Merge Queue tab', async () => {
+    const { wrapper } = await mountAt('/projects/1')
+
+    const queueTab = wrapper.findAll('button').find(button => button.text() === 'Merge Queue')
+    expect(queueTab).toBeTruthy()
+    await queueTab!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.merge-queue-panel').exists()).toBe(true)
+    expect(wrapper.text()).toContain('No merge queue entries.')
   })
 
   it('loads the active tab after returning from a directly loaded child route', async () => {

@@ -1,0 +1,150 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
+
+const api = vi.hoisted(() => ({
+  fetchMergeQueue: vi.fn(),
+  forceMergeQueueEntry: vi.fn(),
+}))
+
+vi.mock('@/api/mergeQueue', () => api)
+
+import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
+
+enableAutoUnmount(afterEach)
+
+function entry(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'q1',
+    projectId: 1,
+    ticketId: 42,
+    prNumber: 7,
+    provider: 'github',
+    headSha: 'a'.repeat(40),
+    baseBranch: 'main',
+    baseSha: 'b'.repeat(40),
+    mergeMethod: 'squash',
+    priority: 0,
+    status: 'queued',
+    retryable: false,
+    attempts: 1,
+    nextAttemptAt: null,
+    errorCode: null,
+    error: null,
+    enqueuedAt: '2026-12-09T00:00:00Z',
+    updatedAt: '2026-12-09T00:00:00Z',
+    mergedAt: null,
+    ...overrides,
+  }
+}
+
+function mountPanel() {
+  return mount(MergeQueuePanel, { props: { projectId: '1' } })
+}
+
+describe('MergeQueuePanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('FG-125 FR1 lists entries and only offers force for queued rows', async () => {
+    api.fetchMergeQueue.mockResolvedValue([
+      entry({ error: 'checks pending', nextAttemptAt: '2026-12-09T12:00:00Z' }),
+      entry({ id: 'q2', ticketId: 43, status: 'merged', error: null }),
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenCalledWith('1')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.findAll('button').filter(b => b.text() === 'Force now')).toHaveLength(1)
+    expect(wrapper.text()).toContain('#42')
+    expect(wrapper.text()).toContain('#43')
+    expect(wrapper.text()).toContain('merged')
+    expect(wrapper.text()).toContain('checks pending')
+  })
+
+  it('FG-125 FR2 forces a queued entry after confirmation and refreshes', async () => {
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockResolvedValueOnce([entry({ status: 'merging' })])
+    api.forceMergeQueueEntry.mockResolvedValue({ processed: true })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    expect(api.forceMergeQueueEntry).not.toHaveBeenCalled()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    expect(api.forceMergeQueueEntry).toHaveBeenCalledWith('1', 'q1')
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Merge queue entry #42 was forced.')
+    expect(wrapper.text()).toContain('merging')
+  })
+
+  it('FG-125 FR2 surfaces a force error without refreshing', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
+      new Error('Only the project owner or a super admin can force the merge queue'),
+      { status: 403 },
+    ))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      'Only the project owner or a super admin can force the merge queue',
+    )
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(1)
+  })
+
+  it('FG-125 FR2 shows the rate-limit retry message on 429', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
+      new Error('Too many requests. Please try again in 30 seconds.'),
+      { status: 429, rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-09T12:00:30Z' } },
+    ))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Please try again in 30 seconds')
+  })
+
+  it('FG-125 FR1 shows a load error and retries', async () => {
+    api.fetchMergeQueue
+      .mockRejectedValueOnce(new Error('queue unavailable'))
+      .mockResolvedValueOnce([])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('queue unavailable')
+    await wrapper.findAll('button').find(b => b.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('No merge queue entries.')
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+  })
+
+  it('FG-125 FR1 renders the empty state', async () => {
+    api.fetchMergeQueue.mockResolvedValue([])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('No merge queue entries.')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(0)
+  })
+})
