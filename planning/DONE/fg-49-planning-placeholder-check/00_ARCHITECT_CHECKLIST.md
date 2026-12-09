@@ -52,7 +52,7 @@ leave the suite incomplete.
 |---|---|---|
 | Plan merged | #475 (plan and implementation together), merged `dd5606c1` | ☑ |
 | Implementation completed | `dd5606c1` (merged as #475; final head `a7a5b11a`) | ☑ |
-| Verification results | `03` → Results (10/10 tests; repo 11 migrated + 39 legacy) | ☑ |
+| Verification results | `03` → Results (10/10 tests; 11 migrated + 39 legacy at `dd5606c1`, 10 migrated at the closeout head `6749b7f2`) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
