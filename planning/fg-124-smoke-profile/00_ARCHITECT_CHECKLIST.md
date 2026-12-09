@@ -85,7 +85,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #481; feature `852ca518`, review fix `f6f5fecb` | ☑ |
 | Verification results | `03` → Results (agent 1364, 10 skipped; targeted 18; backend 2978; lint 0 errors); Jenkins PR-481 #3 (`f6f5fecb`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | added by the closeout PR | ☐ |
+| Merge | pending (#481); the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
