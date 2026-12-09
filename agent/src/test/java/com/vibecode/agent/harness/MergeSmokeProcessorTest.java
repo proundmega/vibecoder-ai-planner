@@ -77,6 +77,12 @@ class MergeSmokeProcessorTest {
             name -> workspace, runner, clock::get);
     }
 
+    private MergeSmokeProcessor processor(AtomicLong clock, RepoProfileSource source) {
+        return new MergeSmokeProcessor(
+            config, api, sandboxConfig, sandboxRunner,
+            name -> workspace, runner, clock::get, source);
+    }
+
     private MergeSmokeJob job(String extra) throws Exception {
         // Mirrors MergeSmokeService.mapRow (camelCase) exactly.
         return MAPPER.readValue("""
@@ -113,6 +119,63 @@ class MergeSmokeProcessorTest {
         verify(api).finishMergeSmoke(
             1L, JOB_ID, "passed", 0, "ok", null);
         verify(workspace).cleanup();
+    }
+
+    @Test
+    void appliesTheActiveRepoProfileToTheSmokeSandbox() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(snapshot.version()).thenReturn(3);
+        SandboxConfig profileConfig = mock(SandboxConfig.class);
+        SandboxSpec profileSpec = mock(SandboxSpec.class);
+        when(sandboxConfig.withRepoProfile(profile, "1", 3, tempDir, null))
+            .thenReturn(profileConfig);
+        when(profileConfig.specFor(any(Path.class))).thenReturn(profileSpec);
+        when(sandboxRunner.create(profileSpec)).thenReturn(handle);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+        when(runner.run(eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult("npm run smoke", 0, "ok", false)));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(sandboxConfig).withRepoProfile(profile, "1", 3, tempDir, null);
+        verify(sandboxRunner).create(profileSpec);
+        verify(api).finishMergeSmoke(1L, JOB_ID, "passed", 0, "ok", null);
+    }
+
+    @Test
+    void failsAnInvalidRepoProfileBeforeClone() throws Exception {
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+
+        processor(new AtomicLong(0), () -> {
+            throw new IllegalArgumentException("bad image");
+        }).pollOnce();
+
+        verify(api).finishMergeSmoke(
+            1L, JOB_ID, "failed", null, null, "invalid repo profile: bad image");
+        verify(workspace, never()).cloneAtCommit(
+            anyString(), anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void refusesAProfileThatRequiresMtls() throws Exception {
+        RepoProfile profile = mock(RepoProfile.class);
+        RepoProfile.Egress egress = mock(RepoProfile.Egress.class);
+        when(profile.egress()).thenReturn(egress);
+        when(egress.mtls()).thenReturn(mock(RepoProfile.Mtls.class));
+        RepoProfileSnapshot snapshot = mock(RepoProfileSnapshot.class);
+        when(snapshot.profile()).thenReturn(profile);
+        when(api.claimMergeSmoke(1L, 900)).thenReturn(job(""));
+
+        processor(new AtomicLong(0), () -> snapshot).pollOnce();
+
+        verify(api).finishMergeSmoke(
+            1L, JOB_ID, "failed", null, null,
+            "the active repo profile requires mTLS, which the smoke sandbox "
+                + "does not support");
+        verify(workspace, never()).cloneAtCommit(
+            anyString(), anyString(), anyString(), any(Duration.class));
     }
 
     @Test

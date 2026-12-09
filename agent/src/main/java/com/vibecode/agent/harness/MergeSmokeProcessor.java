@@ -32,6 +32,7 @@ public final class MergeSmokeProcessor {
     private final java.util.function.Function<String, WorkspaceManager> workspaceFactory;
     private final VerificationRunner verificationRunner;
     private final LongSupplier nowNanos;
+    private final RepoProfileSource repoProfileSource;
     private volatile boolean warnedNoSandbox = false;
 
     public MergeSmokeProcessor(
@@ -92,6 +93,28 @@ public final class MergeSmokeProcessor {
         VerificationRunner verificationRunner,
         LongSupplier nowNanos
     ) {
+        this(
+            config,
+            apiService,
+            sandboxConfig,
+            sandboxRunner,
+            workspaceFactory,
+            verificationRunner,
+            nowNanos,
+            null
+        );
+    }
+
+    MergeSmokeProcessor(
+        AgentConfig config,
+        ApiService apiService,
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        java.util.function.Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        LongSupplier nowNanos,
+        RepoProfileSource repoProfileSource
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.sandboxConfig = sandboxConfig == null ? SandboxConfig.defaults() : sandboxConfig;
@@ -102,6 +125,9 @@ public final class MergeSmokeProcessor {
             ? new VerificationRunner()
             : verificationRunner;
         this.nowNanos = nowNanos == null ? System::nanoTime : nowNanos;
+        this.repoProfileSource = repoProfileSource == null
+            ? new RepoProfileFetcher(apiService, config)
+            : repoProfileSource;
     }
 
     /** Claim and run at most one smoke job per agent poll cycle. */
@@ -163,6 +189,28 @@ public final class MergeSmokeProcessor {
                     "no repository URL is configured for this agent");
                 return;
             }
+            // fg-124 (fg-115 D3): fetch the active repo profile before the
+            // deadline starts, then apply its image/env/caches/services to the
+            // sandbox. A missing profile keeps the default sandbox.
+            RepoProfileSnapshot profileSnapshot = null;
+            try {
+                profileSnapshot = repoProfileSource.fetch();
+            } catch (IOException error) {
+                log.warn("Could not fetch the repo profile for smoke job {}: {}",
+                    job.id(), error.getMessage());
+            } catch (IllegalArgumentException error) {
+                finish(projectId, job, "failed", null, null,
+                    "invalid repo profile: " + error.getMessage());
+                return;
+            }
+            if (profileSnapshot != null && profileSnapshot.profile() != null
+                && profileSnapshot.profile().egress() != null
+                && profileSnapshot.profile().egress().mtls() != null) {
+                finish(projectId, job, "failed", null, null,
+                    "the active repo profile requires mTLS, which the smoke sandbox "
+                        + "does not support");
+                return;
+            }
             // One total deadline covers clone + command. The backend lease is
             // timeout + 60s, so charging each step the full timeout could let
             // the lease expire and a second agent rerun the command.
@@ -175,8 +223,15 @@ public final class MergeSmokeProcessor {
             workspace.cloneAtCommit(
                 repoUrl, job.baseBranch(), job.mergeCommitSha(),
                 remaining(deadlineNanos));
+            SandboxConfig effectiveSandbox = sandboxConfig;
+            if (profileSnapshot != null) {
+                effectiveSandbox = sandboxConfig.withRepoProfile(
+                    profileSnapshot.profile(), config.getProjectId(),
+                    profileSnapshot.version(), workspace.getRepoDir(),
+                    workspace.getCacheDir());
+            }
             sandbox = sandboxRunner.create(
-                sandboxConfig.specFor(workspace.getRepoDir()));
+                effectiveSandbox.specFor(workspace.getRepoDir()));
             if (sandbox == null) {
                 finish(projectId, job, "failed", null, null,
                     "sandbox is unavailable for the smoke command");

@@ -71,7 +71,7 @@ change in the first slice.
 |---|---|---|---|---|---|
 | D1 | Per-environment smoke commands and matrix support | fg-36 D13 | Agent | follow-up | open |
 | D2 | Frontend editor for the smoke command | fg-36 D13 | UX | follow-up | open |
-| D3 | Apply the active repo profile to the smoke sandbox (image/env/cache) | fg-115 | Agent | follow-up; the first slice uses the default sandbox | open |
+| D3 | Apply the active repo profile to the smoke sandbox (image/env/cache) | fg-115 | Agent | in review in `fg-124` | in review (fg-124) |
 
 ## Decisions needed from the user
 
