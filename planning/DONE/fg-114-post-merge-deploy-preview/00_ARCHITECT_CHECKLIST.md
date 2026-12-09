@@ -76,7 +76,7 @@ verified.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | GitLab/Forgejo deployment support | fg-36 D13 | Provider | follow-up; GitHub first | open |
+| D1 | GitLab/Forgejo deployment support | fg-36 D13 | Provider | GitLab in review in `fg-123`; Forgejo remains deferred (no deployments API) | in review (GitLab, fg-123); Forgejo open |
 | D2 | Deployment URL/environment selection and dashboard surfacing | fg-36 D13 | Observability | follow-up | open |
 | D3 | Smoke command (fg-115) | fg-36 D13 | Agent | separate suite | done (fg-115 #460, `93cfe2f8`) |
 

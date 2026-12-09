@@ -623,7 +623,23 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     expect(result.incident.reason).not.toContain('checks_green');
   });
 
-  it('fails closed when the provider has no deployments API', async () => {
+  it('fails the deploy gate closed when the provider has no deployments API', async () => {
+    const { service } = fakeService();
+
+    const gate = await service.deploymentGate({
+      provider: 'forgejo',
+      project_id: PROJECT_ID,
+      merge_commit_sha: MERGE_SHA,
+    }, 'preview');
+
+    expect(gate).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'VERIFY_DEPLOY_UNSUPPORTED',
+    });
+    expect(service.git.getDeploymentStatus).not.toHaveBeenCalled();
+  });
+
+  it('FG-123 FR3: polls a GitLab deployment now that the provider supports it', async () => {
     const { db } = fakeDb({
       projectSettings: settings({ post_merge_deploy_environment: 'preview' }),
     });
@@ -631,6 +647,10 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
     service.git.getCommitChecks.mockResolvedValue({
       state: 'success',
       checks: [{ name: 'build', state: 'success' }],
+    });
+    service.git.getDeploymentStatus.mockResolvedValue({
+      state: 'success',
+      url: 'https://preview.example.com',
     });
 
     const result = await service.start({
@@ -642,9 +662,13 @@ describe('PostMergeVerificationService (fg-36d1)', () => {
       baseBranch: 'main',
     });
 
-    expect(result.status).toBe('failed');
-    expect(result.errorCode).toBe('VERIFY_DEPLOY_UNSUPPORTED');
-    expect(service.git.getDeploymentStatus).not.toHaveBeenCalled();
+    expect(result.status).toBe('passed');
+    expect(service.git.getDeploymentStatus).toHaveBeenCalledWith(
+      PROJECT_ID, MERGE_SHA, 'preview', { provider: 'gitlab' });
+    expect(result.checks.deployment).toMatchObject({
+      state: 'success',
+      url: 'https://preview.example.com',
+    });
   });
 
   it('retries a deployment provider error as VERIFY_DEPLOY_ERROR', async () => {
