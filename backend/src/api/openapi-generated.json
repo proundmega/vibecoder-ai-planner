@@ -5980,7 +5980,7 @@
           "Git"
         ],
         "summary": "Force a queued merge entry to run now",
-        "description": "fg-118 (fg-82 D3): clears one queued entry's retry backoff and processes that entry through the normal merge gate. Human owner/super-admin only. An unknown entry is 404; a non-queued entry is 409 `MERGE_BLOCKED` with its current state. Other queued entries keep their backoff, and the head pin, checks and approval gates still run. At most 10 calls per authenticated user per rolling minute; the next call is 429 with `Retry-After` (fg-121).\n",
+        "description": "fg-118 (fg-82 D3): clears one queued entry's retry backoff and processes that entry through the normal merge gate. Human owner/super-admin only. An unknown entry is 404; a non-queued entry is 409 `MERGE_BLOCKED` with its current state. Other queued entries keep their backoff, and the head pin, checks and approval gates still run. At most `MERGE_FORCE_RATE_LIMIT` calls (default 10) per authenticated user per `MERGE_FORCE_RATE_WINDOW_SECONDS` (default 60); the next call is 429 with `Retry-After` (fg-121/fg-122).\n",
         "parameters": [
           {
             "in": "path",

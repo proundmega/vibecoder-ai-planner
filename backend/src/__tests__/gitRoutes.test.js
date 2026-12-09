@@ -1078,6 +1078,41 @@ describe('Generic Git routes', () => {
     expect(MergeQueueService.forceNow).toHaveBeenCalledTimes(10);
   });
 
+  it('FG-122 FR2: applies the configured force limit', async () => {
+    const redisModule = require('../utils/redis');
+    if (redisModule._resetRateLimitState) {
+      redisModule._resetRateLimitState();
+    }
+    const previous = process.env.MERGE_FORCE_RATE_LIMIT;
+    process.env.MERGE_FORCE_RATE_LIMIT = '2';
+    const queueId = '11111111-1111-4111-8111-111111111111';
+    MergeQueueService.forceNow.mockReset();
+    MergeQueueService.forceNow.mockResolvedValue({
+      processed: true,
+      entry: { id: queueId, status: 'queued' },
+    });
+
+    try {
+      const responses = [];
+      for (let i = 0; i < 3; i += 1) {
+        responses.push(await auth(request(app)
+          .post(`/api/v1/git/1/merge-queue/${queueId}/force`)
+          .send({})));
+      }
+
+      expect(responses[0].statusCode).toBe(200);
+      expect(responses[1].statusCode).toBe(200);
+      expect(responses[2].statusCode).toBe(429);
+      expect(MergeQueueService.forceNow).toHaveBeenCalledTimes(2);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.MERGE_FORCE_RATE_LIMIT;
+      } else {
+        process.env.MERGE_FORCE_RATE_LIMIT = previous;
+      }
+    }
+  });
+
   it('serializes a queue processing error instead of an empty object', async () => {
     MergeQueueService.processNext.mockResolvedValue({
       processed: true,
