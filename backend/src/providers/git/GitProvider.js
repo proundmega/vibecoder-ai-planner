@@ -81,6 +81,7 @@ const PROVIDERS = Object.freeze({
     checks: true,
     merge: true,
     commitChecks: true,
+    deployments: true,
     revert: true,
     // GitLab has no rebase merge method; use a merge commit or squash.
     mergeMethods: ['merge', 'squash'],

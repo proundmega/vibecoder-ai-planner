@@ -7,7 +7,7 @@ const {
   ReviewUpdateError,
 } = require('../../errors/HttpError');
 const {
-  getCapabilities, webhookHeader, verifySharedSecret,
+  getCapabilities, webhookHeader, verifySharedSecret, safeReviewUrl,
 } = require('./GitProvider');
 const { isRetryableStatus } = require('../retryable');
 
@@ -309,6 +309,39 @@ function aggregateStates(checks) {
   if (checks.some(check => check.state === 'failure')) return 'failure';
   if (checks.some(check => check.state === 'pending')) return 'pending';
   return 'success';
+}
+
+/**
+ * fg-123 (fg-114 D1): GitLab deployment states map onto the verifier's
+ * success/failure/pending vocabulary. A canceled deployment did not complete,
+ * so it fails closed; running/blocked/created states stay pending.
+ */
+function normalizeDeploymentState(state) {
+  const text = String(state || '').trim().toLowerCase();
+  if (text === 'success') return 'success';
+  if (['failed', 'failure', 'canceled', 'cancelled', 'error'].includes(text)) {
+    return 'failure';
+  }
+  return text === '' ? 'missing' : 'pending';
+}
+
+function deploymentTime(deployment) {
+  const raw = deployment && (deployment.updated_at || deployment.created_at);
+  const time = Date.parse(raw || '');
+  return Number.isFinite(time) ? time : 0;
+}
+
+function newestDeployment(deployments) {
+  let newest = null;
+  let newestTime = -Infinity;
+  for (const deployment of deployments) {
+    const time = deploymentTime(deployment);
+    if (!newest || time > newestTime) {
+      newest = deployment;
+      newestTime = time;
+    }
+  }
+  return newest;
 }
 
 function classifyGitlabRevert(status, text) {
@@ -836,6 +869,108 @@ class GitLabGitProvider {
       state: aggregateStates(checks),
       checks,
       total: checks.length,
+    };
+  }
+
+  /**
+   * fg-123 (fg-114 D1): read the deployment for a commit/environment from the
+   * GitLab Deployments API. A missing deployment stays pending until the
+   * verifier deadline; a failed/canceled deployment fails the gate.
+   */
+  async getDeploymentStatus(projectRepo, commitSha, environment) {
+    const sha = String(commitSha || '').trim();
+    if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+      throw new ValidationError('A valid commit SHA is required');
+    }
+    const env = String(environment || '').trim();
+    if (!env) throw new ValidationError('A deployment environment is required');
+
+    const query = new URLSearchParams({
+      per_page: '100',
+      order_by: 'created_at',
+      sort: 'desc',
+      sha,
+      environment: env,
+    });
+    const deployments = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      let response;
+      let text;
+      try {
+        ({ response, text } = await this.request(
+          'GET',
+          `/projects/${this._projectId(projectRepo)}/deployments?${query}&page=${page}`
+        ));
+      } catch (error) {
+        throw new MergeError(
+          `GitLab could not read deployment status: ${error.message || 'network error'}`,
+          { retryable: true }
+        );
+      }
+      if (!response.ok) {
+        throw new MergeError(
+          `Failed to read deployment status: HTTP ${response.status}`,
+          {
+            retryable: isRetryableStatus(response.status, text),
+            providerStatus: response.status,
+          }
+        );
+      }
+      let batch;
+      try {
+        batch = JSON.parse(text);
+      } catch {
+        throw new MergeError(
+          'GitLab returned an invalid deployment response',
+          { retryable: true }
+        );
+      }
+      if (!Array.isArray(batch)) {
+        throw new MergeError(
+          'GitLab returned an invalid deployment response',
+          { retryable: true }
+        );
+      }
+      deployments.push(...batch);
+      const next = response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('x-next-page')
+        : null;
+      if (!next || !String(next).trim()) break;
+      if (page === MAX_PAGES) {
+        throw new ValidationError(
+          'GitLab returned too many deployments; refusing to truncate');
+      }
+    }
+
+    const matching = deployments.filter(deployment => (
+      String(deployment && deployment.environment
+        ? deployment.environment.name || ''
+        : '').trim().toLowerCase() === env.toLowerCase()
+    ));
+    const deployment = newestDeployment(matching);
+    if (!deployment) {
+      return {
+        commitSha: sha,
+        environment: env,
+        state: 'missing',
+        deploymentId: null,
+        statusId: null,
+        url: null,
+        updatedAt: null,
+      };
+    }
+    return {
+      commitSha: sha,
+      environment: deployment.environment.name || env,
+      state: normalizeDeploymentState(deployment.status),
+      deploymentId: deployment.id == null ? null : deployment.id,
+      statusId: null,
+      url: safeReviewUrl(
+        (deployment.environment && deployment.environment.external_url)
+          || (deployment.deployable && deployment.deployable.web_url)
+          || null
+      ),
+      updatedAt: deployment.updated_at || deployment.created_at || null,
     };
   }
 

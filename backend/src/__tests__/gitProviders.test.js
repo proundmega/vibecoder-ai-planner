@@ -35,7 +35,7 @@ describe('Git provider contract', () => {
     expect(getCapabilities('gitlab')).toMatchObject({
       supportsReviewRequests: true,
       supportsInstallations: false,
-      supportsDeployments: false,
+      supportsDeployments: true,
       reviewRequestName: 'merge request',
       requiresBaseUrl: true,
     });
@@ -1372,6 +1372,118 @@ describe('GitLab provider', () => {
     try {
       await expect(provider().getCommitChecks(
         { repoUrl: 'group/sub/repo' }, 'nope'))
+        .rejects.toMatchObject({ statusCode: 400 });
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: reads the newest deployment in the requested environment', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    global.fetch = jest.fn().mockResolvedValue(response(200, [
+      {
+        id: 1,
+        status: 'running',
+        environment: { name: 'preview', external_url: 'https://old.example.com' },
+        created_at: '2026-12-07T10:00:00Z',
+      },
+      {
+        id: 2,
+        status: 'success',
+        environment: { name: 'Preview', external_url: 'https://preview.example.com' },
+        created_at: '2026-12-07T12:00:00Z',
+      },
+      {
+        id: 3,
+        status: 'failed',
+        environment: { name: 'staging' },
+        created_at: '2026-12-07T13:00:00Z',
+      },
+    ]));
+    try {
+      const result = await provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, sha, 'preview');
+
+      expect(result).toMatchObject({
+        commitSha: sha,
+        environment: 'Preview',
+        state: 'success',
+        deploymentId: 2,
+        statusId: null,
+        url: 'https://preview.example.com/',
+      });
+      expect(global.fetch.mock.calls[0][0]).toContain(`sha=${sha}`);
+      expect(global.fetch.mock.calls[0][0]).toContain('environment=preview');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: maps failed and canceled deployments to failure', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    try {
+      for (const status of ['failed', 'canceled']) {
+        global.fetch = jest.fn().mockResolvedValue(response(200, [{
+          id: 1,
+          status,
+          environment: { name: 'preview' },
+          created_at: '2026-12-07T12:00:00Z',
+        }]));
+
+        await expect(provider().getDeploymentStatus(
+          { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+          .resolves.toMatchObject({ state: 'failure' });
+      }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: returns missing when no deployment matches', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, []));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), 'preview'))
+        .resolves.toMatchObject({
+          state: 'missing',
+          environment: 'preview',
+          deploymentId: null,
+          url: null,
+        });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR2: keeps a deployment read error retryable', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      response(503, { message: 'unavailable' })
+    );
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), 'preview'))
+        .rejects.toMatchObject({
+          details: { retryable: true, providerStatus: 503 },
+        });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR2: rejects invalid deployment input before calling GitLab', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn();
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'nope', 'preview'))
+        .rejects.toMatchObject({ statusCode: 400 });
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), '  '))
         .rejects.toMatchObject({ statusCode: 400 });
       expect(global.fetch).not.toHaveBeenCalled();
     } finally {

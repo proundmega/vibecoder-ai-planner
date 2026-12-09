@@ -104,6 +104,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-120 | `DONE/fg-120-force-now-audit` | Merged (#467, `604ad6d2`) | Best-effort `merge_queue.forced` event with the human actor for a manual force; closes the `fg-118` D1 follow-up; D1/D2 remain deferred | fg-118 |
 | fg-121 | `DONE/fg-121-force-rate-limit` | Merged (#470, `3a79b5f9`) | Per-user 10/minute limiter on the manual force route; closes the `fg-118` D2 / `fg-120` D2 follow-up; D1 is done by fg-122 (#473, `c5b5eb94`), D2 remains deferred | fg-118 |
 | fg-122 | `DONE/fg-122-force-limit-env` | Merged (#473, `c5b5eb94`) | Env-configurable force limit/window with startup bounds; closes the `fg-121` D1 follow-up; D1/D2 remain deferred | fg-121 |
+| fg-123 | `fg-123-gitlab-deploy-preview` | In progress | GitLab deployment polling for the post-merge deploy gate; closes the GitLab half of the `fg-114` D1 follow-up | fg-114 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
