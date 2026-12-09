@@ -346,8 +346,8 @@ test('FR5 an index label that contradicts 00 fails', () => {
   const result = run(root);
 
   assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /PENDING\.txt marks fg-930 as Merged but 00 is planned/);
-  assert.match(result.stderr, /HARNESS_ROADMAP\.md marks fg-930 as Merged but 00 is planned/);
+  assert.match(result.stderr, /PENDING\.txt marks fg-930 as "Merged \(#1\)" but 00 is planned/);
+  assert.match(result.stderr, /HARNESS_ROADMAP\.md marks fg-930 as "Merged \(#1\)" but 00 is planned/);
 });
 
 test('FR5 a DONE/ path row for an active suite fails', () => {
@@ -370,4 +370,86 @@ test('FR5 a suite with no index row is reported, not fatal', () => {
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /1 migrated suite\(s\) without an index row: fg-932-planned has no index row in PENDING\.txt or HARNESS_ROADMAP\.md/);
+});
+
+test('FR5 stacked emphasis rows are matched and still label-checked', () => {
+  const suite = lightSuite({ id: 'fg-933', status: 'in_progress', pr: '174' });
+  const { repo, root } = makeTree({ 'fg-933-in-progress': suite });
+  write(
+    path.join(repo, 'PENDING.txt'),
+    '| ~~**fg-933**~~ | `fg-933-in-progress` | P1 | none | **Merged (#174, #175)** |\n'
+  );
+  write(
+    path.join(root, 'HARNESS_ROADMAP.md'),
+    '| fg-933 | `fg-933-in-progress` | **Merged (#174, #175)** | x | |\n'
+  );
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.doesNotMatch(result.stdout, /has no index row/);
+  assert.match(result.stderr, /PENDING\.txt marks fg-933 as "Merged \(#174, #175\)" but 00 is in_progress/);
+  assert.match(result.stderr, /HARNESS_ROADMAP\.md marks fg-933 as "Merged \(#174, #175\)" but 00 is in_progress/);
+});
+
+test('FR5 cross-status labels fail: in_review vs Merged, in_progress vs In review, planned vs In progress', () => {
+  const { repo, root } = makeTree({
+    'fg-934-review': lightSuite({ id: 'fg-934', status: 'in_review', pr: '1' }),
+    'fg-935-progress': lightSuite({ id: 'fg-935', status: 'in_progress', pr: '2' }),
+    'fg-936-planned': lightSuite({ id: 'fg-936', status: 'planned' }),
+  });
+  write(
+    path.join(repo, 'PENDING.txt'),
+    [
+      '| **fg-934** | `fg-934-review` | P2 | none | **Merged (#1)** |',
+      '| **fg-935** | `fg-935-progress` | P2 | none | **In review (#2)** |',
+      '| **fg-936** | `fg-936-planned` | P2 | none | **In progress** |',
+      '',
+    ].join('\n')
+  );
+  write(
+    path.join(root, 'HARNESS_ROADMAP.md'),
+    [
+      '| fg-934 | `fg-934-review` | Merged (#1) | x | |',
+      '| fg-935 | `fg-935-progress` | In review (#2) | x | |',
+      '| fg-936 | `fg-936-planned` | In progress | x | |',
+      '',
+    ].join('\n')
+  );
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /marks fg-934 as "Merged \(#1\)" but 00 is in_review/);
+  assert.match(result.stderr, /marks fg-935 as "In review \(#2\)" but 00 is in_progress/);
+  assert.match(result.stderr, /marks fg-936 as "In progress" but 00 is planned/);
+});
+
+test('FR3 retired plurals are rejected', () => {
+  const suite = lightSuite({ id: 'fg-937', zero: 'Small models and target models are retired.' });
+  const { root } = makeTree({ 'fg-937-started': suite });
+
+  const result = run(root);
+
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /retired wording "Small models"/);
+  assert.match(result.stderr, /retired wording "target models"/);
+});
+
+test('FR5 a multi-slice in-progress row stays valid', () => {
+  const suite = lightSuite({ id: 'fg-938', status: 'in_progress', pr: '1' });
+  const { repo, root } = makeTree({ 'fg-938-progress': suite });
+  write(
+    path.join(repo, 'PENDING.txt'),
+    '| **fg-938** | `fg-938-progress` | P2 | none | **Slices 1-2 merged (#1, #2); slice 3 in progress** |\n'
+  );
+  write(
+    path.join(root, 'HARNESS_ROADMAP.md'),
+    '| fg-938 | `fg-938-progress` | Slices 1-2 merged (#1, #2); slice 3 in progress | x | |\n'
+  );
+
+  const result = run(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Planning check passed/);
 });

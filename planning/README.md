@@ -216,14 +216,15 @@ row and no placeholders, and must live under `planning/DONE/`; a `planned`
 suite must not claim an implementation. It also checks that `PENDING.txt` and
 `HARNESS_ROADMAP.md` labels and paths agree with `00` (`Plan merged` vs
 `Merged`, `DONE/` only for done); a suite with no index row is reported, not
-failed. Suite `id` values must be unique across active, `DONE/` and `archived/`
-suites; duplicates fail the check. Legacy suites are skipped, so the historical
-backlog does not fail.
+failed. Index validation covers active migrated suites; `DONE/` and `archived/`
+rows are historical and are not re-checked. Suite `id` values must be unique
+across active, `DONE/` and `archived/` suites; duplicates fail the check. Legacy
+suites are skipped, so the historical backlog does not fail.
 
 Active migrated suites (`in_progress`, `in_review`, `done`) also fail on
 unresolved `{{...}}` placeholders and on retired model/routing wording
 (`IPEE`, `small model`, `7B`, `14B`, `34B`, `Target model`) in any `00`–`05`
-document and in the root `planning/0*.md` templates. Output is
+document and in the root `planning/0[0-5]_*.md` templates. Output is
 `suite: file:line: unresolved placeholder {{TOKEN}}` or
 `suite: file:line: retired wording "TERM"`. `planned`, `deferred` and
 `cancelled` suites are exempt, as are fenced code blocks (any fence length),

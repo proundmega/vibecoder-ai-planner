@@ -99,7 +99,7 @@ function unresolvedPlaceholders(text) {
 }
 
 /** fg-50: retired model/routing wording in prose. */
-const RETIRED = /\b(?:IPEE|small model|7[Bb]|14[Bb]|34[Bb]|target model)\b/gi;
+const RETIRED = /\b(?:IPEE|small models?|7[Bb]|14[Bb]|34[Bb]|target models?)\b/gi;
 
 function retiredTerms(text) {
   const hits = [];
@@ -114,11 +114,12 @@ function retiredTerms(text) {
 /**
  * fg-50 FR5: find an index row in either format — the detailed
  * `| **fg-1** | path | ...` row and the short `| 8 | **fg-1** — title |` row.
+ * Emphasis may be stacked (`~~**fg-1**~~`) when a closed row is kept.
  */
 function indexRowAny(text, id) {
   const escaped = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(
-    `^\\|\\s*(?:\\d+\\s*\\|\\s*)?(?:\\*\\*|~~)?\\s*${escaped}(?=[\\s|*~—–-])`,
+    `^\\|\\s*(?:\\d+\\s*\\|\\s*)?(?:(?:\\*\\*|~~))*\\s*${escaped}(?=[\\s|*~—–-])`,
     'm'
   );
   const match = String(text || '').match(re);
@@ -127,6 +128,51 @@ function indexRowAny(text, id) {
   const end = String(text).indexOf('\n', match.index);
   return { raw: String(text).slice(start, end === -1 ? undefined : end) };
 }
+
+/** Coarse category of a status-like index label. */
+function indexCategory(text) {
+  const value = String(text || '');
+  if (/\bPlan merged\b/i.test(value)) return 'plan_merged';
+  // A multi-slice suite is still in progress even when earlier slices merged.
+  if (/\bSlices?\b[^|]*\bmerged\b/i.test(value)) return 'in_progress';
+  if (/\bMerged \(#\d+/.test(value)) return 'merged';
+  if (/\bIn review\b/i.test(value)) return 'in_review';
+  if (/\bIn progress\b/i.test(value)) return 'in_progress';
+  if (/\bDone\b|\bComplete\b/i.test(value)) return 'done';
+  if (/\bDeferred\b/i.test(value)) return 'deferred';
+  if (/\bPlanned\b/i.test(value)) return 'planned';
+  return null;
+}
+
+/** Status-like label in an index row, ignoring the description prose. */
+function indexLabel(row) {
+  const cells = splitRow(row.raw);
+  const candidates = [];
+  if (cells[2]) candidates.push(cells[2]);
+  for (const bold of row.raw.match(/\*\*([^*]+)\*\*/g) || []) {
+    candidates.push(bold.replace(/\*\*/g, ''));
+  }
+  if (cells.length) candidates.push(cells[cells.length - 1]);
+  candidates.push(row.raw);
+  for (const candidate of candidates) {
+    const category = indexCategory(candidate);
+    if (category) {
+      return {
+        category,
+        text: candidate.replace(/\*\*|~~/g, '').trim(),
+      };
+    }
+  }
+  return null;
+}
+
+const ALLOWED_LABELS = {
+  planned: ['planned', 'plan_merged'],
+  deferred: ['deferred', 'plan_merged'],
+  in_progress: ['in_progress', 'plan_merged'],
+  in_review: ['in_review', 'plan_merged'],
+  done: ['merged', 'done'],
+};
 
 /** Directory cell of an index row, or null for the short format. */
 function indexPath(row) {
@@ -356,35 +402,11 @@ for (const name of fs.readdirSync(ROOT)) {
           fail(`${label} row for ${fm.id} is under DONE/ while 00 is ${status}`);
         }
       }
-      if (['planned', 'deferred'].includes(status)) {
-        if (/\bIn review\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as In review but 00 is ${status}`);
-        }
-        if (/\bMerged \(#\d+\)/.test(row.raw) && !/\bPlan merged\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as Merged but 00 is ${status}`);
-        }
-      }
-      if (status === 'in_progress' || status === 'in_review') {
-        if (/\bDeferred\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as Deferred but 00 is ${status}`);
-        }
-        if (/\bPlanned\b/i.test(row.raw) && !/\b(?:In progress|In review|Merged|Plan merged)\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as Planned but 00 is ${status}`);
-        }
-      }
-      if (status === 'done') {
-        if (/\bPlan merged\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as Plan merged but 00 is done`);
-        }
-        if (/\bIn review\b/i.test(row.raw) && !/\bMerged\b/i.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as In review but 00 is done`);
-        }
-        if (/\bPlanned\b/.test(row.raw) && !/\bMerged\b/.test(row.raw)) {
-          fail(`${label} marks ${fm.id} as Planned but 00 is done`);
-        }
-        if (!/\b(?:Merged|Done|Complete)\b/i.test(row.raw)) {
-          fail(`${label} row for done suite ${fm.id} has no Merged/Done/Complete label`);
-        }
+      // fg-50 FR5: the row label must not contradict the 00 status.
+      const rowLabel = indexLabel(row);
+      const allowed = ALLOWED_LABELS[status];
+      if (rowLabel && allowed && !allowed.includes(rowLabel.category)) {
+        fail(`${label} marks ${fm.id} as "${rowLabel.text}" but 00 is ${status}`);
       }
     }
     if (missing.length) {

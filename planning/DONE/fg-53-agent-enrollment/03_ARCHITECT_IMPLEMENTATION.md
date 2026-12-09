@@ -197,4 +197,4 @@ cd backend  && bash integration-test/run.sh --only
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-12-09 | `b44d30b4` | backend 2016 tests/163 suites; frontend 653 tests/74 files; agent 824 tests | Lifecycle cleanup (fg-50 FR1): the suite was still active with `status: in_progress` although #174 (`7f2ec4ef`) and #175 (`b44d30b4`) merged. Closed and moved to `DONE/` without rewriting the historical design. |
