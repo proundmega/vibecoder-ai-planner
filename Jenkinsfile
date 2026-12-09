@@ -87,6 +87,7 @@ pipeline {
                     sh 'node planning/check-templates.js'
                     sh 'node planning/check-claims.js'
                     sh 'node --test planning/check-claims.test.js'
+                    sh 'node --test planning/check-planning.test.js'
                 }
             }
         }

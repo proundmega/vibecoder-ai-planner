@@ -16,8 +16,78 @@ const {
 
 const ROOT = process.env.PLANNING_ROOT || __dirname;
 const SKIP = new Set(['DONE', 'archived', 'lightweight']);
+const STARTED = new Set(['in_progress', 'in_review', 'done']);
 const failures = [];
 const checked = [];
+const legacy = [];
+
+/** Remove inline code spans, including multi-backtick delimiters. */
+function stripInlineCode(line) {
+  let prose = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] !== '`') {
+      prose += line[i];
+      i += 1;
+      continue;
+    }
+    let run = 0;
+    while (line[i + run] === '`') run += 1;
+    const marker = '`'.repeat(run);
+    let close = line.indexOf(marker, i + run);
+    while (close !== -1) {
+      let closeRun = 0;
+      while (line[close + closeRun] === '`') closeRun += 1;
+      if (closeRun === run) break;
+      close = line.indexOf(marker, close + closeRun);
+    }
+    if (close === -1) {
+      prose += line.slice(i);
+      break;
+    }
+    prose += ' ';
+    i = close + run;
+  }
+  return prose;
+}
+
+/**
+ * fg-49: find `{{...}}` placeholders in prose. Fenced blocks, inline code and
+ * the Results section are examples/history, not unresolved facts.
+ */
+function unresolvedPlaceholders(text) {
+  const hits = [];
+  let fence = null;
+  let inResults = false;
+  const lines = String(text || '').split('\n');
+  lines.forEach((line, index) => {
+    if (fence) {
+      const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
+        fence = null;
+      }
+      return;
+    }
+    const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (open) {
+      fence = { char: open[1][0], length: open[1].length };
+      return;
+    }
+    if (/^##\s+Results\s*$/.test(line.trim())) {
+      inResults = true;
+      return;
+    }
+    if (inResults) {
+      if (/^##\s+/.test(line.trim())) inResults = false;
+      else return;
+    }
+    const prose = stripInlineCode(line);
+    for (const match of prose.matchAll(/\{\{[^{}\n]+\}\}/g)) {
+      hits.push({ line: index + 1, token: match[0] });
+    }
+  });
+  return hits;
+}
 
 const suiteIds = new Map();
 
@@ -52,7 +122,10 @@ for (const name of fs.readdirSync(ROOT)) {
 
   const zero = read(checklist);
   const fm = frontmatter(zero);
-  if (!fm) continue; // legacy suite
+  if (!fm) {
+    legacy.push(name); // reported, never scanned for placeholders
+    continue;
+  }
   checked.push(name);
 
   const fail = (msg) => failures.push(`${name}: ${msg}`);
@@ -106,7 +179,15 @@ for (const name of fs.readdirSync(ROOT)) {
     fail('00 has more than one Deferred register');
   }
 
-  const docs = fs.readdirSync(dir).filter((f) => /^\d\d_.*\.md$/.test(f));
+  // fg-49 scopes the scan (and the other per-document checks) to 00–05.
+  const docs = fs.readdirSync(dir).filter((f) => /^0[0-5]_.*\.md$/.test(f));
+  if (STARTED.has(status)) {
+    for (const file of docs) {
+      for (const hit of unresolvedPlaceholders(read(path.join(dir, file)))) {
+        fail(`${file}:${hit.line}: unresolved placeholder ${hit.token}`);
+      }
+    }
+  }
   for (const file of docs) {
     if (file === '00_ARCHITECT_CHECKLIST.md') continue;
     const text = read(path.join(dir, file));
@@ -190,6 +271,7 @@ for (const name of fs.readdirSync(ROOT)) {
       path.join(ROOT, '..', 'PENDING.txt'),
       path.join(ROOT, 'HARNESS_ROADMAP.md'),
     ]) {
+      if (!fs.existsSync(file)) continue;
       const label = path.basename(file);
       const row = indexRow(read(file), fm.id);
       if (!row) continue;
@@ -216,4 +298,7 @@ if (failures.length) {
   process.exit(1);
 }
 
+if (legacy.length) {
+  console.log(`Planning check: ${legacy.length} legacy suite(s) skipped by the placeholder scan.`);
+}
 console.log(`Planning check passed for ${checked.length} migrated suite(s).`);

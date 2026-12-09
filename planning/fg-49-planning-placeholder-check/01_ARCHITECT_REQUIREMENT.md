@@ -33,9 +33,9 @@ result is a suite that looks structurally valid but has missing facts.
 
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
-| A1 | The status in `00` frontmatter is the authoritative "started" signal. | A started suite could be skipped, or a planned suite could fail before it is filled in. | Checker test for each status; reviewer spot-check. | open |
-| A2 | Fenced code blocks are examples, not unresolved facts. | Real placeholders inside fences would be missed. | Require authors to move real placeholders outside fences; test both cases. | open |
-| A3 | Active legacy suites can be reported separately and migrated in `fg-50` instead of scanned in place. | Retired wording/placeholders in legacy suites remain unchecked until migration. | `fg-50` staged migration; checker reports the legacy count. | open |
+| A1 | The status in `00` frontmatter is the authoritative "started" signal. | A started suite could be skipped, or a planned suite could fail before it is filled in. | Checker test for each status; reviewer spot-check. | validated |
+| A2 | Fenced code blocks are examples, not unresolved facts. | Real placeholders inside fences would be missed. | Require authors to move real placeholders outside fences; test both cases. | validated |
+| A3 | Active legacy suites can be reported separately and migrated in `fg-50` instead of scanned in place. | Retired wording/placeholders in legacy suites remain unchecked until migration. | `fg-50` staged migration; checker reports the legacy count. | validated (39 active legacy suites reported) |
 
 ## Functional requirements
 
