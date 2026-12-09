@@ -736,6 +736,14 @@ describe('GitLab provider', () => {
     status,
     text: async () => JSON.stringify(body),
   });
+  const paged = (status, body, next) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get: (name) => (name.toLowerCase() === 'x-next-page' ? next : null),
+    },
+    text: async () => JSON.stringify(body),
+  });
   const provider = (base = baseUrl) => git.gitlab.createProvider({
     baseUrl: base,
     credential: 'token',
@@ -1379,27 +1387,38 @@ describe('GitLab provider', () => {
     }
   });
 
-  it('FG-123 FR1: reads the newest deployment in the requested environment', async () => {
+  it('FG-123 FR1: reads the newest deployment for the merge commit in the environment', async () => {
     const original = global.fetch;
     const sha = 'c'.repeat(40);
+    const otherSha = 'd'.repeat(40);
     global.fetch = jest.fn().mockResolvedValue(response(200, [
       {
         id: 1,
+        sha,
         status: 'running',
         environment: { name: 'preview', external_url: 'https://old.example.com' },
         created_at: '2026-12-07T10:00:00Z',
       },
       {
         id: 2,
+        sha: sha.toUpperCase(),
         status: 'success',
         environment: { name: 'Preview', external_url: 'https://preview.example.com' },
         created_at: '2026-12-07T12:00:00Z',
       },
       {
         id: 3,
+        sha: otherSha,
+        status: 'failed',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T13:00:00Z',
+      },
+      {
+        id: 4,
+        sha,
         status: 'failed',
         environment: { name: 'staging' },
-        created_at: '2026-12-07T13:00:00Z',
+        created_at: '2026-12-07T14:00:00Z',
       },
     ]));
     try {
@@ -1414,8 +1433,36 @@ describe('GitLab provider', () => {
         statusId: null,
         url: 'https://preview.example.com/',
       });
-      expect(global.fetch.mock.calls[0][0]).toContain(`sha=${sha}`);
       expect(global.fetch.mock.calls[0][0]).toContain('environment=preview');
+      expect(global.fetch.mock.calls[0][0]).not.toContain(`sha=${sha}`);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: ignores a newer deployment of another commit', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    global.fetch = jest.fn().mockResolvedValue(response(200, [
+      {
+        id: 1,
+        sha,
+        status: 'success',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T10:00:00Z',
+      },
+      {
+        id: 2,
+        sha: 'd'.repeat(40),
+        status: 'failed',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T12:00:00Z',
+      },
+    ]));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+        .resolves.toMatchObject({ state: 'success', deploymentId: 1 });
     } finally {
       global.fetch = original;
     }
@@ -1428,6 +1475,7 @@ describe('GitLab provider', () => {
       for (const status of ['failed', 'canceled']) {
         global.fetch = jest.fn().mockResolvedValue(response(200, [{
           id: 1,
+          sha,
           status,
           environment: { name: 'preview' },
           created_at: '2026-12-07T12:00:00Z',
@@ -1442,9 +1490,102 @@ describe('GitLab provider', () => {
     }
   });
 
-  it('FG-123 FR1: returns missing when no deployment matches', async () => {
+  it('FG-123 FR1: keeps running, created and blocked deployments pending', async () => {
     const original = global.fetch;
-    global.fetch = jest.fn().mockResolvedValue(response(200, []));
+    const sha = 'c'.repeat(40);
+    try {
+      for (const status of ['running', 'created', 'blocked']) {
+        global.fetch = jest.fn().mockResolvedValue(response(200, [{
+          id: 1,
+          sha,
+          status,
+          environment: { name: 'preview' },
+          created_at: '2026-12-07T12:00:00Z',
+        }]));
+
+        await expect(provider().getDeploymentStatus(
+          { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+          .resolves.toMatchObject({ state: 'pending' });
+      }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: sanitizes the URL and ignores the deploy-job URL', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    try {
+      for (const environment of [
+        { name: 'preview', external_url: 'javascript:alert(1)' },
+        { name: 'preview' },
+      ]) {
+        global.fetch = jest.fn().mockResolvedValue(response(200, [{
+          id: 1,
+          sha,
+          status: 'success',
+          environment,
+          deployable: { web_url: 'https://ci.example.com/job/1' },
+          created_at: '2026-12-07T12:00:00Z',
+        }]));
+
+        await expect(provider().getDeploymentStatus(
+          { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+          .resolves.toMatchObject({ state: 'success', url: null });
+      }
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: prefers updated_at when choosing the newest deployment', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    global.fetch = jest.fn().mockResolvedValue(response(200, [
+      {
+        id: 1,
+        sha,
+        status: 'success',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T10:00:00Z',
+        updated_at: '2026-12-07T14:00:00Z',
+      },
+      {
+        id: 2,
+        sha,
+        status: 'failed',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T12:00:00Z',
+        updated_at: '2026-12-07T12:30:00Z',
+      },
+    ]));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+        .resolves.toMatchObject({ state: 'success', deploymentId: 1 });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: returns missing when only other commits deployed', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, [
+      {
+        id: 1,
+        sha: 'd'.repeat(40),
+        status: 'success',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T12:00:00Z',
+      },
+      {
+        id: 2,
+        sha: 'e'.repeat(40),
+        status: 'failed',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T13:00:00Z',
+      },
+    ]));
     try {
       await expect(provider().getDeploymentStatus(
         { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), 'preview'))
@@ -1454,6 +1595,53 @@ describe('GitLab provider', () => {
           deploymentId: null,
           url: null,
         });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR1: returns missing when the environment is absent', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(response(200, []));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), 'preview'))
+        .resolves.toMatchObject({ state: 'missing' });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR2: follows deployment pages and stops at the end', async () => {
+    const original = global.fetch;
+    const sha = 'c'.repeat(40);
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(paged(200, [], '2'))
+      .mockResolvedValueOnce(paged(200, [{
+        id: 7,
+        sha,
+        status: 'success',
+        environment: { name: 'preview' },
+        created_at: '2026-12-07T12:00:00Z',
+      }], ''));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, sha, 'preview'))
+        .resolves.toMatchObject({ state: 'success', deploymentId: 7 });
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FG-123 FR2: fails closed at the deployment page cap', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue(paged(200, [], '2'));
+    try {
+      await expect(provider().getDeploymentStatus(
+        { repoUrl: 'group/sub/repo' }, 'c'.repeat(40), 'preview'))
+        .rejects.toMatchObject({ statusCode: 400 });
+      expect(global.fetch).toHaveBeenCalledTimes(50);
     } finally {
       global.fetch = original;
     }

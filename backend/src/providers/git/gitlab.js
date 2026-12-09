@@ -889,7 +889,6 @@ class GitLabGitProvider {
       per_page: '100',
       order_by: 'created_at',
       sort: 'desc',
-      sha,
       environment: env,
     });
     const deployments = [];
@@ -942,8 +941,13 @@ class GitLabGitProvider {
       }
     }
 
+    // GitLab's deployments endpoint has no SHA filter, so match the recorded
+    // merge commit client-side. A newer deployment of another commit in the
+    // same environment must not satisfy or fail this gate.
     const matching = deployments.filter(deployment => (
-      String(deployment && deployment.environment
+      String(deployment && deployment.sha ? deployment.sha : '')
+        .trim().toLowerCase() === sha.toLowerCase()
+      && String(deployment && deployment.environment
         ? deployment.environment.name || ''
         : '').trim().toLowerCase() === env.toLowerCase()
     ));
@@ -966,9 +970,9 @@ class GitLabGitProvider {
       deploymentId: deployment.id == null ? null : deployment.id,
       statusId: null,
       url: safeReviewUrl(
-        (deployment.environment && deployment.environment.external_url)
-          || (deployment.deployable && deployment.deployable.web_url)
-          || null
+        deployment.environment && deployment.environment.external_url
+          ? deployment.environment.external_url
+          : null
       ),
       updatedAt: deployment.updated_at || deployment.created_at || null,
     };
