@@ -51,3 +51,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `00aafa83` | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Adds the policy route, the panel limit line, the tolerated policy failure and the `stale` array type; closes fg-122 D1 and fg-125 D6. |
