@@ -1,0 +1,46 @@
+# 03 — Implementation (fg-133)
+
+> **Light suite:** use with the lightweight `00`; requirements live here.
+
+## Plan
+
+1. **Type-filtered read** — `getHarnessProjectEvents(projectId, { type:
+   'merge_queue.forced', limit: '10' })` on mount and Refresh, best-effort —
+   verify: render and silent-failure tests.
+2. **View model** — defensive payload access into a computed row list; hide the
+   section when empty — verify: partial-payload and empty tests.
+3. **Force refresh** — reload the timeline after a successful force — verify:
+   force test asserts a second read.
+4. **Index the suite** — `PENDING.txt`, `HARNESS_ROADMAP.md` and fg-125 D3.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `frontend/src/components/MergeQueuePanel.vue` | MODIFY | Timeline read, row view model, section markup and styles. |
+| `frontend/src/__tests__/mergeQueuePanel.test.ts` | MODIFY | Render, silent failure, empty and force-refresh cases. |
+| `planning/DONE/fg-125-merge-queue-ui/00_ARCHITECT_CHECKLIST.md` | MODIFY | D3 points at fg-133. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
+| `planning/fg-133-forced-timeline/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Frontend unit | `mergeQueuePanel.test.ts` | two events render time, ticket, PR, provider, sha, actor, attempts; the wrapper is type-filtered and limited | `cd frontend && npm test -- --run mergeQueuePanel` |
+| FR2 | Frontend unit | `mergeQueuePanel.test.ts` | a rejected read is silent and the queue still renders; an empty list hides the section | `cd frontend && npm test -- --run mergeQueuePanel` |
+| FR3 | Frontend unit | `mergeQueuePanel.test.ts` | a successful force reloads the timeline | `cd frontend && npm test -- --run mergeQueuePanel` |
+| NFR1 | Frontend | full suite, typecheck, lint | no backend diff; types and suite pass | `cd frontend && npm run typecheck && npm run lint && npm test -- --run` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of the best-effort read and the defensive payload access. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|

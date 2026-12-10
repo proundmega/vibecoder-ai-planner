@@ -7,7 +7,12 @@ const api = vi.hoisted(() => ({
   forceMergeQueueEntry: vi.fn(),
 }))
 
+const harnessApi = vi.hoisted(() => ({
+  getHarnessProjectEvents: vi.fn(),
+}))
+
 vi.mock('@/api/mergeQueue', () => api)
+vi.mock('@/api/harnessObservability', () => harnessApi)
 
 import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
 import type { VueWrapper } from '@vue/test-utils'
@@ -49,6 +54,30 @@ function mountPanel() {
   return mount(MergeQueuePanel, { props: { projectId: '1' } })
 }
 
+function forcedEvent(overrides: Record<string, unknown> = {}) {
+  return {
+    event_id: 'evt-1',
+    trace_id: 'trace-1',
+    run_id: null,
+    ticket_id: 42,
+    project_id: 1,
+    agent_id: null,
+    session_id: null,
+    type: 'merge_queue.forced',
+    version: 1,
+    payload: {
+      mergeQueueId: 'q1',
+      provider: 'github',
+      prNumber: 7,
+      headSha: 'a'.repeat(40),
+      attempts: 1,
+      actorId: '5',
+    },
+    created_at: '2026-12-10T12:00:00Z',
+    ...overrides,
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: unknown) => void
@@ -69,6 +98,7 @@ describe('MergeQueuePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.fetchMergeForceLimit.mockResolvedValue({ maxRequests: 10, windowSeconds: 60 })
+    harnessApi.getHarnessProjectEvents.mockResolvedValue([])
   })
 
   it('FG-125 FR1 lists entries and only offers force for queued rows', async () => {
@@ -464,6 +494,110 @@ describe('MergeQueuePanel', () => {
     expect(wrapper.text()).toContain('#5')
     expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('queued')
     expect(wrapper.find('.error').exists()).toBe(false)
+  })
+
+  it('FG-133 FR1 lists recent forced merges newest first', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    harnessApi.getHarnessProjectEvents.mockResolvedValue([
+      forcedEvent({
+        event_id: 'evt-2',
+        ticket_id: 44,
+        created_at: '2026-12-10T12:05:00Z',
+        payload: {
+          mergeQueueId: 'q2',
+          provider: 'forgejo',
+          prNumber: 9,
+          headSha: 'b'.repeat(40),
+          attempts: 2,
+          actorId: '7',
+        },
+      }),
+      forcedEvent(),
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(harnessApi.getHarnessProjectEvents).toHaveBeenCalledWith('1', {
+      type: 'merge_queue.forced',
+      limit: '10',
+    })
+    expect(wrapper.find('.forced-timeline h3').text()).toBe('Recent forced merges')
+
+    const rows = wrapper.findAll('.forced-timeline li')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('ticket #44')
+    expect(rows[0].text()).toContain('PR #9 (forgejo)')
+    expect(rows[0].text()).toContain('bbbbbbbb')
+    expect(rows[0].text()).toContain('by user 7')
+    expect(rows[0].text()).toContain('attempt 2')
+    expect(rows[0].find('.forced-at').text()).not.toBe('')
+
+    expect(rows[1].text()).toContain('ticket #42')
+    expect(rows[1].text()).toContain('PR #7 (github)')
+    expect(rows[1].text()).toContain('by user 5')
+  })
+
+  it('FG-133 FR2 renders a partial payload without the missing fields', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    harnessApi.getHarnessProjectEvents.mockResolvedValue([
+      forcedEvent({ ticket_id: 45, payload: { mergeQueueId: 'q3' } }),
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const row = wrapper.find('.forced-timeline li')
+    expect(row.text()).toContain('ticket #45')
+    expect(row.text()).not.toContain('PR #')
+    expect(row.text()).not.toContain('by user')
+    expect(row.text()).not.toContain('attempt')
+  })
+
+  it('FG-133 FR2 keeps the queue when the timeline read fails', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    harnessApi.getHarnessProjectEvents.mockRejectedValue(
+      Object.assign(new Error('forbidden'), { status: 403 }),
+    )
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('#42')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    expect(wrapper.find('.forced-timeline').exists()).toBe(false)
+  })
+
+  it('FG-133 FR2 hides the timeline when there are no forced events', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('.forced-timeline').exists()).toBe(false)
+  })
+
+  it('FG-133 FR3 reloads the timeline after a successful force', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockResolvedValue({ processed: true })
+    harnessApi.getHarnessProjectEvents
+      .mockResolvedValueOnce([forcedEvent({ event_id: 'evt-old', ticket_id: 7 })])
+      .mockResolvedValueOnce([
+        forcedEvent({ event_id: 'evt-new', ticket_id: 42 }),
+        forcedEvent({ event_id: 'evt-old', ticket_id: 7 }),
+      ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.findAll('.forced-timeline li')).toHaveLength(1)
+
+    await forceConfirm(wrapper)
+
+    expect(harnessApi.getHarnessProjectEvents).toHaveBeenCalledTimes(2)
+    const rows = wrapper.findAll('.forced-timeline li')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('ticket #42')
+    expect(rows[1].text()).toContain('ticket #7')
   })
 
   it('FG-125 FR1 renders the empty state', async () => {
