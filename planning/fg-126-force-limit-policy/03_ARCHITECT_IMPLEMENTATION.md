@@ -20,6 +20,7 @@
 | `backend/src/controllers/gitController.js` | MODIFY | `getMergeQueuePolicy` action. |
 | `backend/src/api/git.js` | MODIFY | Additive policy route + JSDoc. |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated spec. |
+| `frontend/src/api/generated/services/GitService.ts` | MODIFY | Regenerated client (CI Generated API gate). |
 | `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Defaults, env override and non-owner 403. |
 | `frontend/src/api/mergeQueue.ts` | MODIFY | Policy type/wrapper; `stale` array type. |
 | `frontend/src/components/MergeQueuePanel.vue` | MODIFY | Header limit line + policy refresh. |
@@ -52,3 +53,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `00aafa83` | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Adds the policy route, the panel limit line, the tolerated policy failure and the `stale` array type; closes fg-122 D1 and fg-125 D6. |
+| 2026-12-10 | `b821930d` (Jenkins #3) | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Regenerates the frontend API client for the policy route (CI Generated API gate); Jenkins PR-488 #3 SUCCESS. |
