@@ -43,3 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `4aba5872` | Frontend 725/74; targeted 19; backend 2987; typecheck; lint 0 errors | Guards the post-unmount force 429 and makes the cooldown lifecycle tests deterministic; closes fg-128 D4. |
+| 2026-12-10 | `44667378` (Jenkins #1, #2) | Frontend 725/74; targeted 19; backend 2987; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-499 #1 and #2 SUCCESS. |
