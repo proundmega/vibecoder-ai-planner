@@ -44,4 +44,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `74661a67` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Reverts the status selection and keeps the rows when a filtered read fails; closes fg-127 D3. |
 | 2026-12-10 | `9563926d` (Jenkins #1, #2) | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-504 #1 and #2 SUCCESS. |
 | 2026-12-10 | `e5026e8a` (final docs head; Jenkins #3) | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Final docs head; Jenkins PR-504 #3 SUCCESS. |
-| 2026-12-10 | merged `783893fa` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Merged as #504; closes fg-127 D3. fg-131 D1-D2 remain deferred. |
+| 2026-12-10 | merged `783893fa` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Merged as #504; closes fg-127 D3; D1 done in fg-132 (#506, `2f28df0d`). fg-131 D2 remains deferred. |

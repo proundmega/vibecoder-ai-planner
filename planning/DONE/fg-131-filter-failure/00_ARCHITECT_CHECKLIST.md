@@ -70,13 +70,13 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #504; feature `74661a67`; merge head `783893fa` | ☑ |
 | Verification results | `03` → Results (frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors); Jenkins PR-504 #3 (`e5026e8a`) SUCCESS; merged as `783893fa` | ☑ |
-| Merge | #504 merged `783893fa`; fg-127 D3 closed; fg-131 D1-D2 remain deferred | ☑ |
+| Merge | #504 merged `783893fa`; fg-127 D3 closed; D1 done in fg-132 (#506, `2f28df0d`); D2 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | in review in `fg-132` | in review (fg-132) |
+| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | done in `fg-132` | done (#506, `2f28df0d`) |
 | D2 | Announce the reverted filter to assistive tech | self | Accessibility | follow-up; the select change is silent today | open |
 
 ## Decisions needed from the user

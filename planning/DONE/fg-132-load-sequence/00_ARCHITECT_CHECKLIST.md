@@ -1,7 +1,7 @@
 ---
 id: "fg-132"
 title: "Merge Queue Stale List Response Guard"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -41,7 +41,7 @@ sequence token so only the latest read may write the panel.
 
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
-| A1 | The sequence token is a plain closure counter; unmount needs no reset beyond the existing `disposed` guard. | A stale write on a dead instance. | The token check runs before any write; the existing unmount case still passes. |
+| A1 | The sequence token is a plain closure counter; unmount needs no reset. A late list read can still write dead refs, which is harmless (no timers or DOM); the force path keeps its `disposed` guard. | A stale write on a dead instance. | The token check runs before any panel write; late writes have no timers or DOM effect. |
 | A2 | `force()` may call a superseded `load()`; its notice/warning still describe the force and stay valid. | A missing force message. | The overlap test asserts the force notice is still shown. |
 | A3 | Refresh/select remain disabled while `loading`, so the only realistic overlap is a force plus a filter change. | An untested path. | The overlap test models exactly that path. |
 
@@ -70,9 +70,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #506; feature `232f3e07` | ☑ |
-| Verification results | `03` → Results (frontend 730/74; targeted 24; backend 3025; typecheck; lint 0 errors); Jenkins PR-506 #1/#2 (`f376d198`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #506; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #506; feature `232f3e07`; merge head `2f28df0d` (on top of fg-51 `fda5c052`) | ☑ |
+| Verification results | `03` → Results (frontend 730/74; targeted 24; backend 3025 on the PR base; typecheck; lint 0 errors); Jenkins PR-506 #3 (`7325eec9`) SUCCESS; merged-tree rerun backend 3049/212; merged as `2f28df0d` | ☑ |
+| Merge | #506 merged `2f28df0d`; fg-131 D1 closed; fg-132 D1-D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -87,10 +87,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
