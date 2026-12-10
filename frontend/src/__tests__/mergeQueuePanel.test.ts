@@ -14,6 +14,12 @@ import type { VueWrapper } from '@vue/test-utils'
 
 enableAutoUnmount(afterEach)
 
+// A fake clock must never leak into the next case: several tests install one,
+// and an early failure would otherwise leave setTimeout/Date faked.
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 function entry(overrides: Record<string, unknown> = {}) {
   return {
     id: 'q1',
@@ -218,17 +224,13 @@ describe('MergeQueuePanel', () => {
     await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
 
     vi.useFakeTimers()
-    try {
-      wrapper.unmount()
-      rejectForce(Object.assign(new Error('Too many requests.'), {
-        status: 429,
-        rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-10T00:00:30Z' },
-      }))
-      await flushPromises()
-      expect(vi.getTimerCount()).toBe(0)
-    } finally {
-      vi.useRealTimers()
-    }
+    wrapper.unmount()
+    rejectForce(Object.assign(new Error('Too many requests.'), {
+      status: 429,
+      rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-10T00:00:30Z' },
+    }))
+    await flushPromises()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('FG-125 FR1 shows a load error and retries', async () => {
@@ -383,5 +385,9 @@ describe('MergeQueuePanel', () => {
 
     expect(wrapper.text()).toContain('No merge queue entries.')
     expect(wrapper.findAll('tbody tr')).toHaveLength(0)
+  })
+
+  it('FG-130 FR1 leaves real timers installed for the next case', () => {
+    expect(vi.isFakeTimers()).toBe(false)
   })
 })

@@ -1,0 +1,42 @@
+# 03 — Implementation (fg-130)
+
+> **Light suite:** use with the lightweight `00`; requirements live here.
+
+## Plan
+
+1. **Module-level restore** — add `afterEach(() => vi.useRealTimers())` next to
+   the auto-unmount hook — verify: the suite passes in default and shuffled
+   order.
+2. **Drop the local restore** — remove the unmount case's `try/finally`
+   `vi.useRealTimers()` — verify: the unmount test still asserts a zero timer
+   count.
+3. **Close fg-129 D2** — the register points at this suite.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `frontend/src/__tests__/mergeQueuePanel.test.ts` | MODIFY | Module-level `afterEach` timer restore; remove the local `finally`. |
+| `planning/DONE/fg-129-cooldown-hardening/00_ARCHITECT_CHECKLIST.md` | MODIFY | D2 points at fg-130. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
+| `planning/fg-130-timer-hygiene/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Frontend unit | `mergeQueuePanel.test.ts` | 19 cases pass with the restore in `afterEach`, including the unmount case | `cd frontend && npm test -- --run mergeQueuePanel --sequence.shuffle` |
+| NFR1 | Frontend | full suite, typecheck, lint | no source diff outside the test file | `cd frontend && npm run typecheck && npm run lint && npm test -- --run` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; the change is the reviewer-identified fg-129 D2 nit. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
