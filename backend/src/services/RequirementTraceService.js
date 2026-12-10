@@ -692,6 +692,13 @@ class RequirementTraceService {
       report = await this.getLatest(ticketId, db);
     } catch (error) {
       logger.warn(`Requirement trace gate unavailable for ticket ${ticketId}: ${error.message}`);
+      // `warn` stays advisory, but `enforce` must not silently allow a
+      // transition just because the trace store is unavailable.
+      if (mode === 'enforce') {
+        throw new TraceabilityGateError('Requirement traceability is unavailable', {
+          reason: 'trace_unavailable',
+        });
+      }
       return { mode, allowed: true, blocked: false, reason: 'trace_unavailable' };
     }
     if (!report.evidenceSha) {

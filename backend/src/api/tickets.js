@@ -302,6 +302,19 @@ router.get(
  *         name: ticketId
  *         required: true
  *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [requirementIds, reason]
+ *             properties:
+ *               requirementIds:
+ *                 type: array
+ *                 items: { type: string, pattern: '^(FR|NFR)[0-9]+$' }
+ *               reason: { type: string }
+ *               expiresAt: { type: string, format: date-time, nullable: true }
  *     responses:
  *       200:
  *         description: Updated report with waived rows

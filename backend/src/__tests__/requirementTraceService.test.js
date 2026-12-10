@@ -580,4 +580,19 @@ describe('FR7 gate', () => {
     pool.query.mockResolvedValueOnce({ rows: [] });
     expect(await RequirementTraceService.assertGate('42', {})).toMatchObject({ allowed: true, reason: 'no_snapshot' });
   });
+
+  test('enforce fails closed when the trace store is unavailable; warn stays advisory', async () => {
+    process.env.TRACEABILITY_GATE_MODE = 'warn';
+    pool.query.mockRejectedValueOnce(new Error('db down'));
+    expect(await RequirementTraceService.assertGate('42', {})).toMatchObject({
+      allowed: true,
+      blocked: false,
+      reason: 'trace_unavailable',
+    });
+
+    process.env.TRACEABILITY_GATE_MODE = 'enforce';
+    pool.query.mockRejectedValueOnce(new Error('db down'));
+    await expect(RequirementTraceService.assertGate('42', {}))
+      .rejects.toMatchObject({ code: 'TRACEABILITY_GATE_BLOCKED', details: { reason: 'trace_unavailable' } });
+  });
 });

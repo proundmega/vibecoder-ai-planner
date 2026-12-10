@@ -234,11 +234,17 @@ export class TicketsService {
     /**
      * Waive named requirement gaps at the latest evidence SHA
      * @param ticketId
+     * @param requestBody
      * @returns any Updated report with waived rows
      * @throws ApiError
      */
     public static postTicketsTraceabilityWaive(
         ticketId: NumericId,
+        requestBody: {
+            requirementIds: Array<string>;
+            reason: string;
+            expiresAt?: string | null;
+        },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'POST',
@@ -246,6 +252,8 @@ export class TicketsService {
             path: {
                 'ticketId': ticketId,
             },
+            body: requestBody,
+            mediaType: 'application/json',
         });
     }
     /**
