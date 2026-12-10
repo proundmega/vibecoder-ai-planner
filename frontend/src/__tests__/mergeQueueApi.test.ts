@@ -31,6 +31,14 @@ describe('mergeQueue API', () => {
     )
   })
 
+  it('FG-125 FR2 propagates a client error from the force route', async () => {
+    mockPost.mockRejectedValue(new Error('Merge queue entry not found'))
+
+    await expect(forceMergeQueueEntry(7, 'q1')).rejects.toThrow(
+      'Merge queue entry not found',
+    )
+  })
+
   it('FG-125 FR2 posts to the encoded force route', async () => {
     mockPost.mockResolvedValue({ processed: true })
 

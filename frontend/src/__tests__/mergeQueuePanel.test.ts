@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/mergeQueue', () => api)
 
 import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
+import type { VueWrapper } from '@vue/test-utils'
 
 enableAutoUnmount(afterEach)
 
@@ -39,6 +40,12 @@ function entry(overrides: Record<string, unknown> = {}) {
 
 function mountPanel() {
   return mount(MergeQueuePanel, { props: { projectId: '1' } })
+}
+
+async function forceConfirm(wrapper: VueWrapper) {
+  await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+  await flushPromises()
 }
 
 describe('MergeQueuePanel', () => {
@@ -131,11 +138,86 @@ describe('MergeQueuePanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('queue unavailable')
+    expect(wrapper.text()).not.toContain('No merge queue entries.')
     await wrapper.findAll('button').find(b => b.text() === 'Retry')!.trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('No merge queue entries.')
     expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+  })
+
+  it('FG-125 FR2 reports a busy result as not forced and refreshes', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockResolvedValue({ processed: false, reason: 'busy' })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await forceConfirm(wrapper)
+
+    expect(wrapper.text()).toContain('Another merge is in progress; the entry was not forced.')
+    expect(wrapper.text()).not.toContain('was forced.')
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+  })
+
+  it('FG-125 FR2 surfaces a merge-gate error result', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockResolvedValue({
+      processed: true,
+      entry: entry({ status: 'failed' }),
+      error: { code: 'MERGE_FAILED', message: 'Required checks are failing' },
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await forceConfirm(wrapper)
+
+    expect(wrapper.text()).toContain('Required checks are failing')
+    expect(wrapper.text()).not.toContain('was forced.')
+  })
+
+  it.each([
+    [404, 'Merge queue entry not found'],
+    [409, 'The merge queue entry is merged and cannot be forced'],
+  ])('FG-125 FR2 surfaces a %i force error', async (status, message) => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockRejectedValue(
+      Object.assign(new Error(message), { status }),
+    )
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await forceConfirm(wrapper)
+
+    expect(wrapper.text()).toContain(message)
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(1)
+  })
+
+  it('FG-125 FR1 refreshes on demand', async () => {
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockResolvedValueOnce([])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('No merge queue entries.')
+  })
+
+  it('FG-125 FR1 keeps existing rows when a refresh fails', async () => {
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockRejectedValueOnce(new Error('refresh failed'))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('refresh failed')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
   })
 
   it('FG-125 FR1 renders the empty state', async () => {

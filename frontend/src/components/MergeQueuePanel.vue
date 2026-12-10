@@ -14,12 +14,23 @@ const entries = ref<MergeQueueEntry[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
+const warning = ref<string | null>(null)
 const confirming = ref<string | null>(null)
 const forcing = ref<string | null>(null)
 
 function messageOf(err: unknown): string {
   if (err instanceof Error && err.message) return err.message
   return 'Could not reach the merge queue'
+}
+
+function notProcessedMessage(reason: string | null | undefined): string {
+  if (reason === 'busy') {
+    return 'Another merge is in progress; the entry was not forced.'
+  }
+  if (reason === 'empty') {
+    return 'The merge queue is empty; nothing was forced.'
+  }
+  return 'The merge queue entry was not processed.'
 }
 
 async function load(): Promise<void> {
@@ -38,11 +49,20 @@ async function force(entry: MergeQueueEntry): Promise<void> {
   forcing.value = entry.id
   error.value = null
   notice.value = null
+  warning.value = null
   try {
-    await forceMergeQueueEntry(props.projectId, entry.id)
-    notice.value = `Merge queue entry #${entry.ticketId} was forced.`
+    const result = await forceMergeQueueEntry(props.projectId, entry.id)
     confirming.value = null
+    // The route answers 200 with processed:false (busy/empty) or an error when
+    // the merge gate blocks, so the body decides the outcome, not the status.
     await load()
+    if (result.error) {
+      error.value = result.error.message || 'The merge gate failed'
+    } else if (result.processed === false) {
+      warning.value = notProcessedMessage(result.reason)
+    } else if (!error.value) {
+      notice.value = `Merge queue entry #${entry.ticketId} was forced.`
+    }
   } catch (err) {
     error.value = messageOf(err)
   } finally {
@@ -78,13 +98,14 @@ onMounted(load)
     </header>
 
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="warning" class="warning" role="status">{{ warning }}</p>
     <p v-if="error" class="error" role="alert">
       {{ error }}
       <button class="btn-small" :disabled="loading" @click="load">Retry</button>
     </p>
-    <p v-if="loading" class="loading">Loading merge queue...</p>
-    <p v-else-if="entries.length === 0" class="empty">No merge queue entries.</p>
-    <table v-else class="queue-table">
+    <p v-if="loading && entries.length === 0" class="loading">Loading merge queue...</p>
+    <p v-else-if="!loading && !error && entries.length === 0" class="empty">No merge queue entries.</p>
+    <table v-if="entries.length > 0" class="queue-table">
       <thead>
         <tr>
           <th>Status</th>
@@ -168,6 +189,14 @@ onMounted(load)
   border-radius: 6px;
   background: #ecfdf5;
   color: #065f46;
+}
+
+.warning {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
 }
 
 .error {
