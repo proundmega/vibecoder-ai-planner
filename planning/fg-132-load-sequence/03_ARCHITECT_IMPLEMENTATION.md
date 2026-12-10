@@ -1,0 +1,44 @@
+# 03 — Implementation (fg-132)
+
+> **Light suite:** use with the lightweight `00`; requirements live here.
+
+## Plan
+
+1. **Sequence token** — bump `loadSeq` on every `load()` and ignore a stale
+   completion before any panel write — verify: overlap test.
+2. **Guarded loading reset** — only the newest read clears `loading` —
+   verify: overlap test asserts it stays true until the newest settles.
+3. **Stale failure** — a superseded read that rejects must not paint an error —
+   verify: second overlap test.
+4. **Index the suite** — `PENDING.txt`, `HARNESS_ROADMAP.md` and fg-131 D1.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `frontend/src/components/MergeQueuePanel.vue` | MODIFY | `loadSeq` token; stale reads skip writes and the loading reset. |
+| `frontend/src/__tests__/mergeQueuePanel.test.ts` | MODIFY | Force + filter overlap: stale success and stale failure. |
+| `planning/DONE/fg-131-filter-failure/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-132. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
+| `planning/fg-132-load-sequence/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Frontend unit | `mergeQueuePanel.test.ts` | an older read resolving/rejecting after the force's read changes nothing | `cd frontend && npm test -- --run mergeQueuePanel` |
+| FR2 | Frontend unit | `mergeQueuePanel.test.ts` | `loading` stays true until the newest read settles | `cd frontend && npm test -- --run mergeQueuePanel` |
+| NFR1 | Frontend | full suite, typecheck, lint | no backend diff; types and suite pass | `cd frontend && npm run typecheck && npm run lint && npm test -- --run` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of the token placement and the force notice path. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|

@@ -114,6 +114,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-129 | `DONE/fg-129-cooldown-hardening` | Merged (#499, `cf6c6eaf`) | Guard a post-unmount force 429 and make the cooldown lifecycle tests deterministic (fake timers, restart, cleanup); closes the `fg-128` D4 follow-up; D1-D2 remain deferred | fg-128 |
 | fg-130 | `DONE/fg-130-timer-hygiene` | Merged (#501, `6ed4eee2`) | Restore real timers after every cooldown test so a fake clock cannot leak across cases; closes the `fg-129` D2 follow-up; D1 remains deferred | fg-129 |
 | fg-131 | `DONE/fg-131-filter-failure` | Merged (#504, `783893fa`) | Revert the status selection to the filter that produced the visible rows when a filtered read fails; closes the `fg-127` D3 follow-up; D1-D2 remain deferred | fg-127 |
+| fg-132 | `fg-132-load-sequence` | In progress | Ignore superseded merge-queue reads with a request sequence token; closes the `fg-131` D1 follow-up | fg-131 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

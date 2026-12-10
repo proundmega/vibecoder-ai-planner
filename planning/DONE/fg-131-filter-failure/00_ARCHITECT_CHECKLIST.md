@@ -76,7 +76,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | follow-up; the select/refresh are enabled during an in-flight force, so a filter change plus the force's post-result load can overlap | open |
+| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | in progress in `fg-132` | in progress (fg-132) |
 | D2 | Announce the reverted filter to assistive tech | self | Accessibility | follow-up; the select change is silent today | open |
 
 ## Decisions needed from the user
