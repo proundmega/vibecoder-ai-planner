@@ -1,7 +1,7 @@
 ---
 id: "fg-129"
 title: "Merge Queue Cooldown Lifecycle Hardening"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -39,8 +39,8 @@ gap: guard the post-unmount 429 and make the lifecycle tests deterministic.
 
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
-| A1 | `flushPromises` from `@vue/test-utils` uses `setTimeout`, so fake timers need a microtask/`$nextTick` settle helper instead. | Tests hang or miss the render. | The helper is only `$nextTick`, and every asynchronous assertion passes under fake timers. |
-| A2 | Vue's scheduler uses microtasks, so `$nextTick` still flushes renders while `setTimeout` is faked. | The confirm button never renders. | The restart/expiry tests click through the two-step control under fake timers. |
+| A1 | `@vue/test-utils` captures `setImmediate` when imported (before fake timers), so `flushPromises` still settles under fake timers. | Tests hang or miss the render. | The tests use `flushPromises` throughout and every asynchronous assertion passes under fake timers. |
+| A2 | Vue's scheduler uses microtasks, so renders flush between timer advances. | The confirm button never renders. | The restart/expiry tests click through the two-step control under fake timers. |
 | A3 | A disposed panel needs no state cleanup beyond skipping the cooldown; the instance is being discarded. | Wasted guard or a leak. | The unmount test asserts a zero timer count after the late 429. |
 
 ## Change impact
@@ -71,15 +71,16 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #499; feature `4aba5872` | ☑ |
-| Verification results | `03` → Results (frontend 725/74; targeted 19; backend 2987; typecheck; lint 0 errors); Jenkins PR-499 #1/#2 (`44667378`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #499; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #499; feature `4aba5872`; merge head `cf6c6eaf` (on top of fg-51 `c8f15f6f`) | ☑ |
+| Verification results | `03` → Results (frontend 725/74; targeted 19; backend 2987 on the PR base; typecheck; lint 0 errors); Jenkins PR-499 #3 (`d5f6fa55`) SUCCESS; merged-tree rerun backend 3025/211; merged as `cf6c6eaf` | ☑ |
+| Merge | #499 merged `cf6c6eaf`; fg-128 D4 closed; fg-129 D1-D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Treat the whole force handler as cancelled after unmount, not just the cooldown | self | Robustness | follow-up; the other post-unmount writes are harmless ref writes today | open |
+| D2 | Restore real timers in `afterEach` for the fake-timer tests | reviewer | Testing | follow-up; the first two fake-timer tests leave fake timers active until the unmount test's `finally` restores them, so a reorder or early failure can leak them | open |
 
 ## Decisions needed from the user
 
@@ -87,10 +88,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

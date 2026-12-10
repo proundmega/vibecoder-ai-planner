@@ -70,7 +70,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #495; feature `142ffc0d`; merge head `40f42c45` | ☑ |
 | Verification results | `03` → Results (frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors); Jenkins PR-495 #3 (`4c4a458e`) SUCCESS; merged as `40f42c45` | ☑ |
-| Merge | #495 merged `40f42c45`; fg-121 D2 and fg-125 D2 closed; fg-128 D1-D4 remain deferred | ☑ |
+| Merge | #495 merged `40f42c45`; fg-121 D2 and fg-125 D2 closed; fg-128 D1-D3 remain deferred; D4 done in fg-129 (#499, `cf6c6eaf`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -79,7 +79,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Share one countdown with the global rate-limit store/banner | self | UX | follow-up; the panel timer is local | open |
 | D2 | Persist the cooldown across navigation | self | UX | follow-up; the store has localStorage | open |
 | D3 | Show the absolute retry timestamp next to the countdown | self | UX | follow-up; `retryAt` is already returned | open |
-| D4 | Guard a 429 that arrives after unmount and cover restart/cleanup with fake timers | reviewer | Testing | in review in `fg-129` | in review (fg-129) |
+| D4 | Guard a 429 that arrives after unmount and cover restart/cleanup with fake timers | reviewer | Testing | done in `fg-129` | done (#499, `cf6c6eaf`) |
 
 ## Decisions needed from the user
 

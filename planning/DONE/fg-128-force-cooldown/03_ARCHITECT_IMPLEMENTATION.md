@@ -46,4 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `142ffc0d` | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Adds the 429 cooldown countdown, disabled force controls and cleanup; closes fg-121 D2 / fg-125 D2. |
 | 2026-12-10 | `4d646c51` (Jenkins #1) | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-495 #1 SUCCESS. |
 | 2026-12-10 | `4c4a458e` (final docs head; Jenkins #3) | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Final docs head; Jenkins PR-495 #3 SUCCESS. |
-| 2026-12-10 | merged `40f42c45` | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Merged as #495; closes fg-121 D2 / fg-125 D2. fg-128 D1-D4 remain deferred. |
+| 2026-12-10 | merged `40f42c45` | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Merged as #495; closes fg-121 D2 / fg-125 D2; D4 done in fg-129 (#499, `cf6c6eaf`). fg-128 D1-D3 remain deferred. |
