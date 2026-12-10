@@ -1,13 +1,13 @@
 ---
 id: "fg-50"
 title: "Planning Template Hygiene"
-status: in_progress
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Infra"
 created: "2026-11-08"
-updated: "2026-12-09"
-pr: null
+updated: "2026-12-10"
+pr: 485
 branch: feat/fg-50-planning-template-hygiene
 depends_on: ["fg-48", "fg-49"]
 ---
@@ -57,9 +57,9 @@ suites that escape the checker.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | n/a — the suite landed with the review-pipeline docs; #482 and #485 implement it | ☑ |
+| Implementation completed | #482 (`f90c04c8`) + #485 (`36191e7e`) | ☑ |
+| Verification results | `03` → Results (23/23 tests; 9 migrated + 39 legacy at `36191e7e`) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
@@ -80,10 +80,10 @@ after the implementation PR is merged and `03` has a dated Results row.
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [x] Every requirement is met
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
 
 ## Notes
 
