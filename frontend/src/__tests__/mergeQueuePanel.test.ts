@@ -64,7 +64,7 @@ describe('MergeQueuePanel', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    expect(api.fetchMergeQueue).toHaveBeenCalledWith('1')
+    expect(api.fetchMergeQueue).toHaveBeenCalledWith('1', {})
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
     expect(wrapper.findAll('button').filter(b => b.text() === 'Force now')).toHaveLength(1)
     expect(wrapper.text()).toContain('#42')
@@ -243,6 +243,36 @@ describe('MergeQueuePanel', () => {
 
     expect(wrapper.text()).not.toContain('Force limit:')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+  })
+
+  it('FG-127 FR1 filters by status and keeps the filter on refresh', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', {})
+
+    await wrapper.find('select').setValue('failed')
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', { status: 'failed' })
+
+    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', { status: 'failed' })
+  })
+
+  it('FG-127 FR1 clears the filter back to all entries', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.find('select').setValue('failed')
+    await flushPromises()
+    await wrapper.find('select').setValue('')
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', {})
   })
 
   it('FG-125 FR1 renders the empty state', async () => {

@@ -14,6 +14,8 @@ const props = defineProps<{
 
 const entries = ref<MergeQueueEntry[]>([])
 const forceLimit = ref<MergeForceLimit | null>(null)
+const statusFilter = ref('')
+const STATUS_OPTIONS = ['queued', 'merging', 'merged', 'failed', 'cancelled'] as const
 const loading = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -40,7 +42,10 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    entries.value = await fetchMergeQueue(props.projectId)
+    entries.value = await fetchMergeQueue(
+      props.projectId,
+      statusFilter.value ? { status: statusFilter.value } : {},
+    )
   } catch (err) {
     error.value = messageOf(err)
   } finally {
@@ -113,9 +118,20 @@ onMounted(refresh)
           Force limit: {{ forceLimit.maxRequests }} per {{ forceLimit.windowSeconds }}s
         </p>
       </div>
-      <button class="btn-secondary" :disabled="loading" @click="refresh">
-        Refresh
-      </button>
+      <div class="panel-actions">
+        <label class="filter">
+          <span>Status</span>
+          <select v-model="statusFilter" :disabled="loading" @change="load">
+            <option value="">All</option>
+            <option v-for="status in STATUS_OPTIONS" :key="status" :value="status">
+              {{ status }}
+            </option>
+          </select>
+        </label>
+        <button class="btn-secondary" :disabled="loading" @click="refresh">
+          Refresh
+        </button>
+      </div>
     </header>
 
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -208,6 +224,28 @@ onMounted(refresh)
   margin: 0.25rem 0 0;
   color: #6b7280;
   font-size: 0.85rem;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: #6b7280;
+  font-size: 0.8rem;
+}
+
+.filter select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #111827;
 }
 
 .notice {
