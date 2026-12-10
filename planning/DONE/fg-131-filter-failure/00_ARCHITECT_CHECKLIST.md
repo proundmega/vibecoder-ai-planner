@@ -1,7 +1,7 @@
 ---
 id: "fg-131"
 title: "Merge Queue Filter Failure Revert"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -68,15 +68,15 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #504; feature `74661a67` | ☑ |
-| Verification results | `03` → Results (frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors); Jenkins PR-504 #1/#2 (`9563926d`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #504; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #504; feature `74661a67`; merge head `783893fa` | ☑ |
+| Verification results | `03` → Results (frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors); Jenkins PR-504 #3 (`e5026e8a`) SUCCESS; merged as `783893fa` | ☑ |
+| Merge | #504 merged `783893fa`; fg-127 D3 closed; fg-131 D1-D2 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | follow-up; the select and refresh are disabled while loading, so the UI cannot currently race itself | open |
+| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | follow-up; the select/refresh are enabled during an in-flight force, so a filter change plus the force's post-result load can overlap | open |
 | D2 | Announce the reverted filter to assistive tech | self | Accessibility | follow-up; the select change is silent today | open |
 
 ## Decisions needed from the user
@@ -85,10 +85,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

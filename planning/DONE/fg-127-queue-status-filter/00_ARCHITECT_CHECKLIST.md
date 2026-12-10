@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #493; feature `333df60c`; merge head `23219bc3` | ☑ |
 | Verification results | `03` → Results (frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors); Jenkins PR-493 #3 (`3958daab`) SUCCESS; merged as `23219bc3` | ☑ |
-| Merge | #493 merged `23219bc3`; fg-125 D4 closed; fg-127 D1-D3 remain deferred | ☑ |
+| Merge | #493 merged `23219bc3`; fg-125 D4 closed; fg-127 D1-D2 remain deferred; D3 done in fg-131 (#504, `783893fa`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -77,7 +77,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Persist the filter in the URL query | self | UX | follow-up; no route coupling today | open |
 | D2 | Show per-status counts in the filter | self | UX | follow-up; needs an aggregate read | open |
-| D3 | Clear or revert the table when a filtered read fails | reviewer | UX | in review in `fg-131` | in review (fg-131) |
+| D3 | Clear or revert the table when a filtered read fails | reviewer | UX | done in `fg-131` | done (#504, `783893fa`) |
 
 ## Decisions needed from the user
 

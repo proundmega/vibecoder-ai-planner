@@ -33,6 +33,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the revert guard and the successful path. | — | — |
+| 1 | reviewer | None blocking. Non-blocking: the D1 rationale said the select/refresh cannot race while loading, but they are enabled during an in-flight force, so a filter change plus the force's post-result `load()` can overlap; D1 already covers the sequence-token fix. | Corrected the D1 rationale; the targeted revert, failed-refresh no-op and success path are otherwise correct, and the regression test fails (`expected 'failed' to be ''`) without the revert. | approved; final head `e5026e8a` (Jenkins #3); merged `783893fa` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -42,3 +43,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-10 | `74661a67` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Reverts the status selection and keeps the rows when a filtered read fails; closes fg-127 D3. |
 | 2026-12-10 | `9563926d` (Jenkins #1, #2) | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-504 #1 and #2 SUCCESS. |
+| 2026-12-10 | `e5026e8a` (final docs head; Jenkins #3) | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Final docs head; Jenkins PR-504 #3 SUCCESS. |
+| 2026-12-10 | merged `783893fa` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Merged as #504; closes fg-127 D3. fg-131 D1-D2 remain deferred. |
