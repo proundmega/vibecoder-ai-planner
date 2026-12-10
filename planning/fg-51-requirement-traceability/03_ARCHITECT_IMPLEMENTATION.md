@@ -38,7 +38,8 @@ Indicative; exact signatures belong in `04` if one is written.
 | `backend/src/controllers/traceability.js` | CREATE | Read/recompute/waive/revoke/events handlers |
 | `backend/src/api/v1/tickets.js` | MODIFY | Mount traceability routes |
 | `backend/src/services/PhaseService.js` | MODIFY | Call the trace gate before `review -> human_approval`; coordinate with `fg-36` merge transition |
-| `backend/src/migrations/NNN_ticket_requirement_trace.sql` | CREATE | Trace + event tables, including `run_id` and its index |
+| `backend/src/migrations/079_ticket_requirement_trace.sql` | CREATE | Trace + event tables, including `run_id` and its index |
+| `backend/src/migrations/081_ticket_trace_events_no_ticket_fk.sql` | CREATE | Drop the events ticket FK so the audit insert does not wait on the caller's `FOR UPDATE` lock |
 | `backend/src/migrations/NNN_ticket_requirement_trace_rollback.sql` | CREATE | Drop tables/indexes |
 | `backend/src/migrations/apply.js` | MODIFY | Register the migration |
 | `backend/src/middleware/permissions.js` | MODIFY | Add `TICKET_TRACEABILITY_WAIVE` |
@@ -49,6 +50,7 @@ Indicative; exact signatures belong in `04` if one is written.
 | `frontend/src/views/TicketDetail.vue` | MODIFY | Traceability panel |
 | `frontend/src/api/tickets.ts` | MODIFY | Traceability client calls |
 | `frontend/src/__tests__/traceability.test.js` | CREATE | Panel/counts/rows and event `run_id` display |
+| `backend/src/__tests__/integration/traceGateLock.integration.test.js` | CREATE | Real-PG lock regression for warn/enforce and the durable event |
 | `planning/03_ARCHITECT_IMPLEMENTATION.md` | MODIFY | Document the requirement-ID test naming convention |
 | `planning/README.md` | MODIFY | Document the traceability gate |
 
@@ -74,7 +76,7 @@ Indicative; exact signatures belong in `04` if one is written.
 | FR4 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR4 passing verification marks verified; failed/timed-out marks partial/missing` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 | FR5 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR5 same SHA is idempotent; new SHA replaces the snapshot` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 | FR6 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR6 counts equal rows; no composite score field` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
-| FR7 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/phaseService.test.js`; `backend/src/__tests__/fixEscalationService.test.js` | `FR7 enforce blocks missing/partial; warn records and allows; off skips; review -> human_approval blocks in enforce; escalation is gated and leaves a durable gate_blocked event` | `cd backend && npm test -- "requirementTrace|phaseService|fixEscalationService"` |
+| FR7 | Backend unit + real PG | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/phaseService.test.js`; `backend/src/__tests__/fixEscalationService.test.js`; `backend/src/__tests__/integration/traceGateLock.integration.test.js` | `FR7 enforce blocks missing/partial; warn records and allows; off skips; review -> human_approval blocks in enforce; escalation is gated; a blocked gate returns under a held ticket lock and keeps the event` | `cd backend && npm test -- "requirementTrace|phaseService|fixEscalationService"`; `cd backend && npm run test:integration -- traceGateLock` |
 | FR8 | Backend unit + route | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/traceabilityWaiveRoute.test.js` | `FR8 scoped waiver allows named ID; other gaps block; expiry/audit tested; route enforces TICKET_TRACEABILITY_WAIVE and rejects agents` | `cd backend && npm test -- "requirementTrace|traceabilityController|traceabilityWaiveRoute"` |
 | FR9 | Agent unit | `agent/src/test/java/com/vibecode/agent/harness/ReviewContextTest.java` | `FR9 review context contains gap rows; fix request lists requirement IDs` | `cd agent && mvn test` |
 | FR10 | Backend + frontend | `backend/src/__tests__/requirementTraceService.test.js`; `frontend/src/__tests__/traceability.test.js` | `FR10 event carries run_id and is queryable by ticket and run_id; panel renders counts/rows` | `cd backend && npm test -- "requirementTrace|traceabilityController"`; `cd frontend && npm test -- traceability` |

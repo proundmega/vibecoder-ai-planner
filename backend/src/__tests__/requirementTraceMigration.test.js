@@ -46,6 +46,24 @@ describe('migration 079 requirement trace', () => {
     expect(rollback).toContain('TICKET_TRACEABILITY_WAIVE');
   });
 
+  test('drops the events ticket FK so the gate audit does not wait on the row lock', () => {
+    const names = SQL_FILES.map(file => path.basename(file));
+    expect(names).toContain('081_ticket_trace_events_no_ticket_fk.sql');
+    expect(names.indexOf('081_ticket_trace_events_no_ticket_fk.sql')).toBeGreaterThan(
+      names.indexOf('080_ticket_traceability_waiver.sql')
+    );
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../migrations/081_ticket_trace_events_no_ticket_fk.sql'),
+      'utf8'
+    );
+    const rollback = fs.readFileSync(
+      path.join(__dirname, '../migrations/081_ticket_trace_events_no_ticket_fk_rollback.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('DROP CONSTRAINT IF EXISTS ticket_requirement_trace_events_ticket_id_fkey');
+    expect(rollback).toContain('FOREIGN KEY (ticket_id) REFERENCES tickets(id)');
+  });
+
   test('ships a rollback that removes both tables', () => {
     const rollback = fs.readFileSync(
       path.join(__dirname, '../migrations/079_ticket_requirement_trace_rollback.sql'),

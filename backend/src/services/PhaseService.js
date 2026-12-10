@@ -216,7 +216,7 @@ class PhaseService {
              FROM ticket_review_attempts
             WHERE ticket_id = $1
               AND status = 'completed'
-            ORDER BY completed_at DESC NULLS LAST, id DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT 1`,
           [ticketId]
         );
