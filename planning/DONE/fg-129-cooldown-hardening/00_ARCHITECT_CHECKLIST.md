@@ -73,14 +73,14 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #499; feature `4aba5872`; merge head `cf6c6eaf` (on top of fg-51 `c8f15f6f`) | ☑ |
 | Verification results | `03` → Results (frontend 725/74; targeted 19; backend 2987 on the PR base; typecheck; lint 0 errors); Jenkins PR-499 #3 (`d5f6fa55`) SUCCESS; merged-tree rerun backend 3025/211; merged as `cf6c6eaf` | ☑ |
-| Merge | #499 merged `cf6c6eaf`; fg-128 D4 closed; fg-129 D1-D2 remain deferred | ☑ |
+| Merge | #499 merged `cf6c6eaf`; fg-128 D4 closed; fg-129 D1 remains deferred; D2 done in fg-130 (#501, `6ed4eee2`) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Treat the whole force handler as cancelled after unmount, not just the cooldown | self | Robustness | follow-up; the other post-unmount writes are harmless ref writes today | open |
-| D2 | Restore real timers in `afterEach` for the fake-timer tests | reviewer | Testing | in review in `fg-130` | in review (fg-130) |
+| D2 | Restore real timers in `afterEach` for the fake-timer tests | reviewer | Testing | done in `fg-130` | done (#501, `6ed4eee2`) |
 
 ## Decisions needed from the user
 

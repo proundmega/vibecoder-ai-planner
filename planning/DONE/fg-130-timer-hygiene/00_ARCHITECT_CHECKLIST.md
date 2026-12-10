@@ -1,7 +1,7 @@
 ---
 id: "fg-130"
 title: "Merge Queue Cooldown Test Timer Hygiene"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -40,7 +40,7 @@ and removes the now-redundant local `finally`.
 | ID | Assumption | Impact if wrong | Validation / evidence |
 |---|---|---|---|
 | A1 | Vitest's default `sequence.hooks` ("stack") runs the later-registered `afterEach` first, so timers are restored before the auto-unmount. | Unmount runs under fake timers, which is still safe but less clear. | The shuffled run passes with the auto-unmount in place. |
-| A2 | No test depends on fake timers surviving past its own body. | A test breaks once restoration moves to `afterEach`. | All 19 cases pass in the default order and shuffled. |
+| A2 | No test depends on fake timers surviving past its own body. | A test breaks once restoration moves to `afterEach`. | All 20 cases pass in the default order and shuffled. |
 
 ## Change impact
 
@@ -66,9 +66,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #501; feature `d69f9248` | ☑ |
-| Verification results | `03` → Results (frontend 726/74; targeted 20 default + shuffled; backend 3025; typecheck; lint 0 errors); Jenkins PR-501 #1/#2 (`b0aa3aa3`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #501; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #501; feature `d69f9248`; merge head `6ed4eee2` | ☑ |
+| Verification results | `03` → Results (frontend 726/74; targeted 20 default + shuffled; backend 3025; typecheck; lint 0 errors); Jenkins PR-501 #3 (`65cf765c`) SUCCESS; merged as `6ed4eee2` | ☑ |
+| Merge | #501 merged `6ed4eee2`; fg-129 D2 closed; fg-130 D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -82,10 +82,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
