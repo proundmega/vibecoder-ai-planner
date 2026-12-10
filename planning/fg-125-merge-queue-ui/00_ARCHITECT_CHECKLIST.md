@@ -31,8 +31,8 @@ fg-118 D3 asks for the force control in that UI.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | The project detail "Merge Queue" tab lists the project's merge queue entries (newest first) with status, ticket, head SHA, merge method, attempts, next attempt time and the last error; it has loading, empty, error-with-retry and manual refresh states. | Component tests mount the panel with a mocked API and assert rows, empty, error and refresh behavior. |
-| FR2 | A `queued` entry exposes a two-step "Force now" control that calls the existing force route and refreshes the list on success; non-queued entries show no control; 403/404/409 and 429 responses surface the backend message (including the retry-after message). | Component tests cover confirm → POST → refresh, hidden control for non-queued rows, and the error/429 paths. |
+| FR1 | The project detail "Merge Queue" tab lists the project's merge queue entries (newest first) with status, ticket, head SHA, merge method, attempts, next attempt time and the last error; it has loading, empty, error-with-retry and manual refresh states, never shows the empty message alongside an error, and keeps loaded rows when a refresh fails. | Component tests mount the panel with a mocked API and assert rows, empty, error, retry, manual refresh and refresh-failure retention, and that the empty text is absent on a load error. |
+| FR2 | A `queued` entry exposes a two-step "Force now" control that calls the existing force route and refreshes the list after every force; a `processed:false` body (`busy`/`empty`) and a merge-gate `error` body are reported as not-success; non-queued entries show no control; 403/404/409 and 429 responses surface the backend message (including the retry-after message). | Component tests cover confirm → POST → refresh, `processed:false` and gate-error bodies, hidden control for non-queued rows, and the 403/404/409/429 paths. |
 | NFR1 | Frontend-only: no schema, route, validator or generated-client change; the existing list/force routes and their owner/super-admin authorization stay the boundary. | No backend diff; `npm run typecheck`, lint and the frontend suite pass. |
 
 ## Assumptions
@@ -75,8 +75,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #484; feature `f47850f7` | ☑ |
-| Verification results | `03` → Results (frontend 710/74; targeted 15; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #1 (`7f4a5f47`) SUCCESS; later heads are docs-only | ☑ |
+| Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9` | ☑ |
+| Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #6 (`93263921`) SUCCESS on the merged tree `f90c04c8`; later heads are docs-only | ☑ |
 | Merge | PR #484; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
@@ -87,6 +87,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | follow-up; the API returns `Retry-After` | open |
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
 | D4 | Filter the panel by status | self | UX | follow-up; the list route already accepts `status` | open |
+| D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
 
 ## Decisions needed from the user
 
