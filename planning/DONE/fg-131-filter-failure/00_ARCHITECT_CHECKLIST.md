@@ -76,7 +76,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | in progress in `fg-132` | in progress (fg-132) |
+| D1 | Ignore out-of-order list responses with a request sequence token | self | Robustness | in review in `fg-132` | in review (fg-132) |
 | D2 | Announce the reverted filter to assistive tech | self | Accessibility | follow-up; the select change is silent today | open |
 
 ## Decisions needed from the user

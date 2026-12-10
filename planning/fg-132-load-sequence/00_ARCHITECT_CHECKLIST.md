@@ -1,7 +1,7 @@
 ---
 id: "fg-132"
 title: "Merge Queue Stale List Response Guard"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 506
 branch: "feat/fg-132-load-sequence"
 depends_on: ["fg-131"]
 ---
@@ -65,6 +65,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #506; feature `232f3e07` | ☑ |
+| Verification results | `03` → Results (frontend 730/74; targeted 24; backend 3025; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #506; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
