@@ -25,6 +25,9 @@ const forcing = ref<string | null>(null)
 const cooldownLeft = ref(0)
 let cooldownUntil: number | null = null
 let cooldownTimer: ReturnType<typeof setTimeout> | null = null
+// A force request can settle after the panel unmounts; a late 429 must not
+// schedule a ticker or write cooldown state on the discarded instance.
+let disposed = false
 
 function clearCooldown(): void {
   if (cooldownTimer) {
@@ -47,6 +50,7 @@ function tickCooldown(): void {
 }
 
 function startCooldown(seconds: number): void {
+  if (disposed) return
   clearCooldown()
   cooldownUntil = Date.now() + seconds * 1000
   tickCooldown()
@@ -114,6 +118,7 @@ async function force(entry: MergeQueueEntry): Promise<void> {
       notice.value = `Merge queue entry #${entry.ticketId} was forced.`
     }
   } catch (err) {
+    if (disposed) return
     const status = (err as { status?: number }).status
     if (status === 429) {
       const retryAfter = (err as { rateLimitInfo?: { retryAfter?: number } })
@@ -146,7 +151,10 @@ function nextAttempt(entry: MergeQueueEntry): string {
 }
 
 onMounted(refresh)
-onUnmounted(clearCooldown)
+onUnmounted(() => {
+  disposed = true
+  clearCooldown()
+})
 </script>
 
 <template>
