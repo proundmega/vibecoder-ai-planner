@@ -15,6 +15,9 @@ const props = defineProps<{
 const entries = ref<MergeQueueEntry[]>([])
 const forceLimit = ref<MergeForceLimit | null>(null)
 const statusFilter = ref('')
+// The filter that produced the rows currently on screen. A failed read must not
+// leave those rows under a selection that never loaded.
+const appliedFilter = ref('')
 const STATUS_OPTIONS = ['queued', 'merging', 'merged', 'failed', 'cancelled'] as const
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -74,13 +77,21 @@ function notProcessedMessage(reason: string | null | undefined): string {
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
+  const requestedFilter = statusFilter.value
   try {
     entries.value = await fetchMergeQueue(
       props.projectId,
-      statusFilter.value ? { status: statusFilter.value } : {},
+      requestedFilter ? { status: requestedFilter } : {},
     )
+    appliedFilter.value = requestedFilter
   } catch (err) {
     error.value = messageOf(err)
+    // Keep the selection and the rows consistent: the visible rows belong to
+    // the last successful filter, so fall back to it rather than mislabelling
+    // them under the failed selection.
+    if (statusFilter.value === requestedFilter) {
+      statusFilter.value = appliedFilter.value
+    }
   } finally {
     loading.value = false
   }

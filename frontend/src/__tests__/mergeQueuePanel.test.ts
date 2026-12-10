@@ -387,6 +387,42 @@ describe('MergeQueuePanel', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(0)
   })
 
+  it('FG-131 FR1 reverts the filter and keeps the rows when a filtered read fails', async () => {
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockRejectedValueOnce(new Error('Could not reach the merge queue'))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', {})
+
+    await wrapper.find('select').setValue('failed')
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', { status: 'failed' })
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Could not reach the merge queue')
+    expect(wrapper.text()).not.toContain('No merge queue entries.')
+  })
+
+  it('FG-131 FR1 keeps the filter and rows when a refresh fails', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.find('select').setValue('queued')
+    await flushPromises()
+
+    api.fetchMergeQueue.mockRejectedValueOnce(new Error('Could not reach the merge queue'))
+    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('queued')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Could not reach the merge queue')
+  })
+
   it('FG-130 FR1 leaves real timers installed for the next case', () => {
     expect(vi.isFakeTimers()).toBe(false)
   })

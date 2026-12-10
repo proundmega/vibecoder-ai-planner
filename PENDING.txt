@@ -319,6 +319,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-128** | `DONE/fg-128-force-cooldown` | P3 | fg-121, fg-125 | **Merged (#495, `40f42c45`)** — show a live force cooldown countdown from the 429 Retry-After and disable the force controls until it expires; closes `fg-121` D2 / `fg-125` D2. fg-128 D1-D4 remain deferred. |
 | **fg-129** | `DONE/fg-129-cooldown-hardening` | P3 | fg-128 | **Merged (#499, `cf6c6eaf`)** — guard a force 429 that settles after unmount and cover the cooldown lifecycle (expiry, restart, cleanup) with deterministic fake timers; closes `fg-128` D4. fg-129 D1-D2 remain deferred. |
 | **fg-130** | `DONE/fg-130-timer-hygiene` | P3 | fg-129 | **Merged (#501, `6ed4eee2`)** — restore real timers in `afterEach` for the cooldown fake-timer tests so an early failure cannot leak the fake clock; closes `fg-129` D2. fg-130 D1 remains deferred. |
+| **fg-131** | `fg-131-filter-failure` | P3 | fg-127 | **In review (#504)** — revert the status selection to the filter that produced the visible rows when a filtered read fails; closes `fg-127` D3. |
 
 ## Other (pa-*)
 
