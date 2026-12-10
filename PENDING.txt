@@ -317,6 +317,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-126** | `DONE/fg-126-force-limit-policy` | P3 | fg-122, fg-125 | **Merged (#488, `b8d6d059`)** — add the merge-queue force-limit policy read route and show the effective limit/window in the panel; closes `fg-122` D1 and `fg-125` D6. fg-126 D1-D3 remain deferred. |
 | **fg-127** | `DONE/fg-127-queue-status-filter` | P3 | fg-125 | **Merged (#493, `23219bc3`)** — add a status filter to the merge-queue panel using the existing list query; closes `fg-125` D4. fg-127 D1-D3 remain deferred. |
 | **fg-128** | `DONE/fg-128-force-cooldown` | P3 | fg-121, fg-125 | **Merged (#495, `40f42c45`)** — show a live force cooldown countdown from the 429 Retry-After and disable the force controls until it expires; closes `fg-121` D2 / `fg-125` D2. fg-128 D1-D4 remain deferred. |
+| **fg-129** | `fg-129-cooldown-hardening` | P3 | fg-128 | **In progress** — guard a force 429 that settles after unmount and cover the cooldown lifecycle (expiry, restart, cleanup) with deterministic fake timers; closes `fg-128` D4. |
 
 ## Other (pa-*)
 

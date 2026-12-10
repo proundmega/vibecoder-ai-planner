@@ -79,7 +79,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Share one countdown with the global rate-limit store/banner | self | UX | follow-up; the panel timer is local | open |
 | D2 | Persist the cooldown across navigation | self | UX | follow-up; the store has localStorage | open |
 | D3 | Show the absolute retry timestamp next to the countdown | self | UX | follow-up; `retryAt` is already returned | open |
-| D4 | Guard a 429 that arrives after unmount and cover restart/cleanup with fake timers | reviewer | Testing | follow-up; `onUnmounted` only clears a timer that already started, and the countdown test uses a real 1.1s wait with no restart case | open |
+| D4 | Guard a 429 that arrives after unmount and cover restart/cleanup with fake timers | reviewer | Testing | in progress in `fg-129` | in progress (fg-129) |
 
 ## Decisions needed from the user
 

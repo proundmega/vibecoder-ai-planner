@@ -136,27 +136,99 @@ describe('MergeQueuePanel', () => {
     ).toBeDefined()
   })
 
-  it('FG-128 FR1 counts down and re-enables force at zero', async () => {
+  it('FG-129 FR2 ticks the cooldown and re-enables force with no timer left', async () => {
     api.fetchMergeQueue.mockResolvedValue([entry()])
     api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
-      new Error('Too many requests. Please try again in 1 seconds.'),
-      { status: 429, rateLimitInfo: { retryAfter: 1, retryAt: '2026-12-10T00:00:01Z' } },
+      new Error('Too many requests. Please try again in 5 seconds.'),
+      { status: 429, rateLimitInfo: { retryAfter: 5, retryAt: '2026-12-10T00:00:05Z' } },
     ))
+
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T00:00:00Z'))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    const forceButton = () => wrapper.findAll('button').find(b => b.text() === 'Force now')
+    expect(wrapper.text()).toContain('Force limit reached; try again in 5s.')
+    expect(forceButton()!.attributes('disabled')).toBeDefined()
+    expect(api.forceMergeQueueEntry).toHaveBeenCalledWith('1', 'q1')
+    expect(vi.getTimerCount()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.text()).toContain('try again in 2s')
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).not.toContain('Force limit reached')
+    expect(forceButton()!.attributes('disabled')).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('FG-129 FR2 restarts the countdown from a second 429 with one timer', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry
+      .mockRejectedValueOnce(Object.assign(
+        new Error('Too many requests. Please try again in 1 seconds.'),
+        { status: 429, rateLimitInfo: { retryAfter: 1, retryAt: '2026-12-10T00:00:01Z' } },
+      ))
+      .mockRejectedValueOnce(Object.assign(
+        new Error('Too many requests. Please try again in 4 seconds.'),
+        { status: 429, rateLimitInfo: { retryAfter: 4, retryAt: '2026-12-10T00:00:09Z' } },
+      ))
+
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-10T00:00:00Z'))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const forceButton = () => wrapper.findAll('button').find(b => b.text() === 'Force now')
+    const confirmForce = async () => {
+      await forceButton()!.trigger('click')
+      await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+      await flushPromises()
+    }
+
+    await confirmForce()
+    expect(wrapper.text()).toContain('try again in 1s')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(forceButton()!.attributes('disabled')).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(5000)
+    await confirmForce()
+    expect(wrapper.text()).toContain('try again in 4s')
+    expect(vi.getTimerCount()).toBe(1)
+    expect(api.forceMergeQueueEntry).toHaveBeenCalledTimes(2)
+  })
+
+  it('FG-129 FR1 ignores a 429 that settles after unmount', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    let rejectForce: (reason: unknown) => void = () => {}
+    api.forceMergeQueueEntry.mockReturnValue(
+      new Promise((_resolve, reject) => { rejectForce = reject }),
+    )
 
     const wrapper = mountPanel()
     await flushPromises()
-    await forceConfirm(wrapper)
 
-    const forceButton = () => wrapper.findAll('button').find(b => b.text() === 'Force now')
-    expect(wrapper.text()).toContain('Force limit reached; try again in 1s.')
-    expect(forceButton()!.attributes('disabled')).toBeDefined()
-    expect(api.forceMergeQueueEntry).toHaveBeenCalledWith('1', 'q1')
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
 
-    await new Promise((resolve) => setTimeout(resolve, 1100))
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('Force limit reached')
-    expect(forceButton()!.attributes('disabled')).toBeUndefined()
+    vi.useFakeTimers()
+    try {
+      wrapper.unmount()
+      rejectForce(Object.assign(new Error('Too many requests.'), {
+        status: 429,
+        rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-10T00:00:30Z' },
+      }))
+      await flushPromises()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('FG-125 FR1 shows a load error and retries', async () => {
