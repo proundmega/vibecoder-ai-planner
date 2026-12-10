@@ -77,7 +77,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Persist the filter in the URL query | self | UX | follow-up; no route coupling today | open |
 | D2 | Show per-status counts in the filter | self | UX | follow-up; needs an aggregate read | open |
-| D3 | Clear or revert the table when a filtered read fails | reviewer | UX | follow-up; a failed filter change currently keeps the previous filter's rows under the new selection | open |
+| D3 | Clear or revert the table when a filtered read fails | reviewer | UX | in progress in `fg-131` | in progress (fg-131) |
 
 ## Decisions needed from the user
 
