@@ -161,7 +161,7 @@ describe('TicketPlanningService', () => {
       expect(insertCalls[0][0]).toContain('INSERT INTO ticket_planning');
       expect(insertCalls[0][1][0]).toBe('ticket-1');
       expect(insertCalls[0][1][1]).toBe('00_ARCHITECT_CHECKLIST.md');
-      expect(insertCalls[0][1][2]).toContain('ARCHITECT_CHECKLIST');
+      expect(insertCalls[0][1][2]).toContain('# 00 —');
       expect(insertCalls[0][1][3]).toBe('user-1');
     });
 
@@ -323,7 +323,7 @@ describe('TemplateService', () => {
   describe('getArchitectTemplateContent', () => {
     it('should return content for 00_ARCHITECT_CHECKLIST.md', () => {
       const content = TemplateService.getArchitectTemplateContent('00_ARCHITECT_CHECKLIST.md');
-      expect(content).toContain('ARCHITECT_CHECKLIST');
+      expect(content).toContain('# 00 —');
       expect(content).toContain('## Why this ticket exists');
       expect(content).toContain('## Readiness gate');
       expect(content).toContain('## Deferred register');

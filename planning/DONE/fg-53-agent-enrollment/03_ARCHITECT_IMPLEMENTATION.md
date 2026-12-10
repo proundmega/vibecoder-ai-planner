@@ -172,26 +172,26 @@ cd backend  && bash integration-test/run.sh --only
 
 ## Review checklist
 
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] Migration has a rollback and is registered in `apply.js`
-- [ ] API contract matches `02`; OpenAPI/types regenerated if it changed
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `04` (if present) matches what was actually built
-- [ ] `check-planning.js` passes; no status/claim/index mismatch
-- [ ] Independent reviewer evidence is recorded; every blocking finding is resolved
-- [ ] `status: done` only if the implementation PR is merged and Results is non-placeholder
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
+- [x] Every `FR*`/`NFR*` has a passing row in the matrix
+- [x] Error paths and edge cases are covered, not only the happy path
+- [x] Migration has a rollback and is registered in `apply.js`
+- [x] API contract matches `02`; OpenAPI/types regenerated if it changed
+- [x] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
+- [x] `04` (if present) matches what was actually built
+- [x] `check-planning.js` passes; no status/claim/index mismatch
+- [x] Independent reviewer evidence is recorded; every blocking finding is resolved
+- [x] `status: done` only if the implementation PR is merged and Results is non-placeholder
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | | | |
+| 0 | author | None; self-check of the plan and implementation slices. | — | — |
 | 1 | independent review (PR #173) | Project scoping was not stored/enforced; refresh replay could revoke a concurrent/lost-response winner. | Added `agents.project_id` + route enforcement and tests; added refresh `family_id` + grace window and concurrent/lost-response/reuse tests. Non-blocking verification, metrics, credential-file, decision, index and retention-index gaps also closed. | superseded by round 2 |
 | 2 | independent review (PR #173) | Grace replay could mint a fresh pair for a stolen old token; project scope missed ticket read/list and several agent routes. | Replaced grace with an encrypted idempotency replay cache (same key → same pair; different/absent key → family revoke) and negative theft tests; added the exhaustive agent route inventory and read/list cross-project tests. | superseded by round 3 |
 | 3 | independent review (PR #173) | `POST /projects/:id/tickets` missing from the inventory/enforcement; client timer/401 refreshes could race with different keys; heartbeat method typo; duplicate `TicketService.js` row. | Applied the assertion at route middleware (TicketService unchanged) and added create tests; specified single-flight refresh and coalescing; corrected `POST /agents-status/:id/heartbeat`; merged the file row. | superseded by round 4 |
-| 4 | independent review (PR #173) | Harness project observability/privacy/budget/kill-switch routes were agent-authenticated without project scope; idempotency-key wire convention inconsistent. | Made the project/global harness operator routes JWT-only and added auth tests; kept run-scoped agent routes project-asserted; standardized on the body `idempotency_key`; added the handler-auth provider-config route to the self-scoped inventory. | pending |
+| 4 | independent review (PR #173) | Harness project observability/privacy/budget/kill-switch routes were agent-authenticated without project scope; idempotency-key wire convention inconsistent. | Made the project/global harness operator routes JWT-only and added auth tests; kept run-scoped agent routes project-asserted; standardized on the body `idempotency_key`; added the handler-auth provider-config route to the self-scoped inventory. | merged as #174 (`7f2ec4ef`); follow-up #175 (`b44d30b4`) |
 
 ## Results
 

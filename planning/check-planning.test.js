@@ -340,7 +340,7 @@ test('FR4 a DONE legacy suite with a Status line passes', () => {
 test('FR5 an index label that contradicts 00 fails', () => {
   const suite = lightSuite({ id: 'fg-930', status: 'planned' });
   const { repo, root } = makeTree({ 'fg-930-planned': suite });
-  write(path.join(repo, 'PENDING.txt'), '| **fg-930** | `fg-930-planned` | P2 | none | Merged (#1) |\n');
+  write(path.join(repo, 'PENDING.txt'), '| **fg-930** | `fg-930-planned` | P2 | none | **Merged (#1)** |\n');
   write(path.join(root, 'HARNESS_ROADMAP.md'), '| fg-930 | `fg-930-planned` | Merged (#1) | x | |\n');
 
   const result = run(root);
@@ -447,6 +447,21 @@ test('FR5 a multi-slice in-progress row stays valid', () => {
     path.join(root, 'HARNESS_ROADMAP.md'),
     '| fg-938 | `fg-938-progress` | Slices 1-2 merged (#1, #2); slice 3 in progress | x | |\n'
   );
+
+  const result = run(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Planning check passed/);
+});
+
+test('FR5 a status word in the description is not treated as the row label', () => {
+  const suite = lightSuite({ id: 'fg-939', status: 'planned' });
+  const { repo, root } = makeTree({ 'fg-939-planned': suite });
+  write(
+    path.join(repo, 'PENDING.txt'),
+    '| **fg-939** | `fg-939-planned` | P2 | none | Complete the migration in a later slice; generated output was Merged (#9) years ago. |\n'
+  );
+  write(path.join(root, 'HARNESS_ROADMAP.md'), '| fg-939 | `fg-939-planned` | Planned | x | |\n');
 
   const result = run(root);
 

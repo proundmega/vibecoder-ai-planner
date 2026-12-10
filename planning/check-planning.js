@@ -152,8 +152,6 @@ function indexLabel(row) {
   for (const bold of row.raw.match(/\*\*([^*]+)\*\*/g) || []) {
     candidates.push(bold.replace(/\*\*/g, ''));
   }
-  if (cells.length) candidates.push(cells[cells.length - 1]);
-  candidates.push(row.raw);
   for (const candidate of candidates) {
     const category = indexCategory(candidate);
     if (category) {
