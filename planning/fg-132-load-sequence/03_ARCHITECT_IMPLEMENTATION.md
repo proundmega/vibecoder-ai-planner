@@ -43,3 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `232f3e07` | Frontend 730/74; targeted 24; backend 3025; typecheck; lint 0 errors | Ignores superseded list reads with a sequence token; closes fg-131 D1. |
+| 2026-12-10 | `f376d198` (Jenkins #1, #2) | Frontend 730/74; targeted 24; backend 3025; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-506 #1 and #2 SUCCESS. |
