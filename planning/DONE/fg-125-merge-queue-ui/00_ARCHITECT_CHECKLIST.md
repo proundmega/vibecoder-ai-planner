@@ -1,7 +1,7 @@
 ---
 id: "fg-125"
 title: "Merge Queue Panel and Force-Now Control"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -75,9 +75,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9` | ☑ |
-| Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #6 (`93263921`) SUCCESS on the merged tree `f90c04c8`; later heads are docs-only | ☑ |
-| Merge | PR #484; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9`; merge head `f94f0290` | ☑ |
+| Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #7 (`cf86725d`) SUCCESS; merged as `f94f0290` | ☑ |
+| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1-D6 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -88,6 +88,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
 | D4 | Filter the panel by status | self | UX | follow-up; the list route already accepts `status` | open |
 | D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
+| D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | follow-up; the backend returns an array, but the field is unused by the panel | open |
 
 ## Decisions needed from the user
 
@@ -96,10 +97,10 @@ rate limiting on the backend.*
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

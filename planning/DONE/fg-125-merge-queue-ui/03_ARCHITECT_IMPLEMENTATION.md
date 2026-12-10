@@ -39,7 +39,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the tab wiring, the two-step confirm and the error paths. | — | — |
-| 1 | reviewer | The force result was ignored: HTTP 200 with `processed:false` (busy/empty) or a gate `error` rendered as success. The error banner and the empty state rendered together. The branch/evidence were behind master `f90c04c8`, and 404/409, manual refresh and client error propagation were untested. | Typed `MergeQueueForceResult` and surface `processed:false`/gate `error` as not-success; made the error/empty states exclusive and kept loaded rows on a failed refresh; merged master `f90c04c8`; added 404/409, `processed:false`, gate-error, refresh, retention and propagation tests. | fix `93263921`; Jenkins PR-484 #6 SUCCESS on the merged tree |
+| 1 | reviewer | The force result was ignored: HTTP 200 with `processed:false` (busy/empty) or a gate `error` rendered as success. The error banner and the empty state rendered together. The branch/evidence were behind master `f90c04c8`, and 404/409, manual refresh and client error propagation were untested. | Typed `MergeQueueForceResult` and surface `processed:false`/gate `error` as not-success; made the error/empty states exclusive and kept loaded rows on a failed refresh; merged master `f90c04c8`; added 404/409, `processed:false`, gate-error, refresh, retention and propagation tests. Non-blocking: `MergeQueueForceResult.stale` is typed boolean while the backend returns an array (unused; tracked as D6). | approved; final head `cf86725d` (Jenkins #7); merged `f94f0290` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -51,3 +51,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-09 | `7f4a5f47` (Jenkins #1) | Frontend 710/74; targeted 15; backend 2978; typecheck; lint 0 errors | Docs head with the suite and first results; Jenkins PR-484 #1 SUCCESS. |
 | 2026-12-09 | `664946f9` (merge master) | Frontend 710/74; backend 2978; planning 10 suites / 8 templates | Merges master `f90c04c8` (fg-50 planning checker) before the review fixes; no conflict and the new checker passes. |
 | 2026-12-09 | `93263921` (Jenkins #6) | Frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors | Review round 1: typed force result, `processed:false`/gate-error reporting, exclusive error/empty states, rows retained on refresh failure, 404/409/refresh/client-error tests; Jenkins PR-484 #6 SUCCESS on the merged tree. |
+| 2026-12-09 | `cf86725d` (final docs head; Jenkins #7) | Frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors | Final docs head; Jenkins PR-484 #7 SUCCESS. |
+| 2026-12-09 | merged `f94f0290` | Frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors | Merged as #484; closes fg-118 D3. fg-125 D1-D6 remain deferred. |
