@@ -41,3 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `d69f9248` | Frontend 726/74; targeted 20 default + shuffled; backend 3025; typecheck; lint 0 errors | Restores real timers after every cooldown test and asserts it; closes fg-129 D2. |
+| 2026-12-10 | `b0aa3aa3` (Jenkins #1, #2) | Frontend 726/74; targeted 20 default + shuffled; backend 3025; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-501 #1 and #2 SUCCESS. |
