@@ -1,7 +1,9 @@
 # 04 — Execution Spec ({{id}})
 
-Optional. Use when an implementation agent needs exact file operations. This
-file makes operations exact; it does **not** restate `01`, `02` or `03`.
+Optional, execution-time only. Use when an implementation agent needs exact
+file operations. This file makes operations exact; it does **not** restate
+`01`, `02` or `03`. After execution, the code and tests are authoritative — do
+not keep editing this spec to match the code.
 
 **Generated from:** `01_ARCHITECT_REQUIREMENT.md`,
 `02_ARCHITECT_DESIGN.md`, `03_ARCHITECT_IMPLEMENTATION.md`

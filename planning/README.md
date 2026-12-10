@@ -11,7 +11,7 @@ documents with **one owner per fact** — no fact is copied into a second file.
 | `01_ARCHITECT_REQUIREMENT.md` | full only | problem, goals/non-goals, numbered `FR*`/`NFR*`, assumptions, change impact |
 | `02_ARCHITECT_DESIGN.md` | full only | current-state audit, design, data model, contracts, failure modes, security, review focus, rollout |
 | `03_ARCHITECT_IMPLEMENTATION.md` | yes | work order, per-file changes, **verification matrix**, review record, results |
-| `04_SPECIFICATION.md` | optional | exact file operations for an implementation agent |
+| `04_SPECIFICATION.md` | optional | execution-time only: exact file operations for an implementation agent; after execution the code and tests are authoritative, not this spec |
 | `05_RUNBOOK.md` | optional | operational procedures (health, recover, dead-letter, rollback) |
 
 `ENGINEERING_STANDARDS.md` holds the repo-wide rules (paths, commands, test
