@@ -293,6 +293,56 @@ router.get(
 
 /**
  * @openapi
+ * /tickets/{ticketId}/traceability/waive:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Waive named requirement gaps at the latest evidence SHA
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Updated report with waived rows
+ */
+router.post(
+  '/:ticketId/traceability/waive',
+  verifyToken,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireAnyPermission('TICKET_TRACEABILITY_WAIVE'),
+  (req, res, next) => traceabilityController.waive(req, res, next).catch(next)
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/traceability/waive/{requirementId}:
+ *   delete:
+ *     tags: [Tickets]
+ *     summary: Revoke a requirement traceability waiver
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: requirementId
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Updated report
+ */
+router.delete(
+  '/:ticketId/traceability/waive/:requirementId',
+  verifyToken,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireAnyPermission('TICKET_TRACEABILITY_WAIVE'),
+  (req, res, next) => traceabilityController.revokeWaiver(req, res, next).catch(next)
+);
+
+/**
+ * @openapi
  * /tickets/{ticketId}/traceability/recompute:
  *   post:
  *     tags: [Tickets]

@@ -30,6 +30,22 @@ describe('migration 079 requirement trace', () => {
     expect(sql).not.toContain('REFERENCES agents');
   });
 
+  test('registers the waiver permission migration and its rollback', () => {
+    const names = SQL_FILES.map(file => path.basename(file));
+    expect(names).toContain('080_ticket_traceability_waiver.sql');
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../migrations/080_ticket_traceability_waiver.sql'),
+      'utf8'
+    );
+    const rollback = fs.readFileSync(
+      path.join(__dirname, '../migrations/080_ticket_traceability_waiver_rollback.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('TICKET_TRACEABILITY_WAIVE');
+    expect(sql).toContain("r.name IN ('project_admin', 'super_admin')");
+    expect(rollback).toContain('TICKET_TRACEABILITY_WAIVE');
+  });
+
   test('ships a rollback that removes both tables', () => {
     const rollback = fs.readFileSync(
       path.join(__dirname, '../migrations/079_ticket_requirement_trace_rollback.sql'),

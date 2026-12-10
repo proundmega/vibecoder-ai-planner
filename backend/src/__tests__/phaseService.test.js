@@ -25,12 +25,17 @@ jest.mock('../services/FixRequestService', () => ({
   createOrEnsureWithClient: jest.fn(),
 }));
 
+jest.mock('../services/RequirementTraceService', () => ({
+  assertGate: jest.fn().mockResolvedValue({ allowed: true }),
+}));
+
 const phaseService = require('../services/PhaseService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
-const { NotFoundError, ValidationError } = require('../errors/HttpError');
+const RequirementTraceService = require('../services/RequirementTraceService');
+const { NotFoundError, ValidationError, TraceabilityGateError } = require('../errors/HttpError');
 
 describe('PhaseService', () => {
   const mockPool = require('../db').pool;
@@ -507,5 +512,46 @@ describe('PhaseService', () => {
       )).rejects.toThrow(ValidationError);
       expect(client.query).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('fg-51 requirement trace gate', () => {
+  const tracePool = require('../db').pool;
+  test('review -> human_approval checks the snapshot at the reviewed SHA', async () => {
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'review', reviewed_sha: 'abc123', status: 'review' }] })
+        .mockResolvedValueOnce({}) // UPDATE
+        .mockResolvedValueOnce({}) // INSERT
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    tracePool.connect.mockReturnValue(mockClient);
+
+    await phaseService.transition('ticket-1', 'human_approval', 'human', 'user-1');
+
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
+      sha: 'abc123',
+      actor: expect.objectContaining({ type: 'user', userId: 'user-1' }),
+      db: mockClient,
+    }));
+  });
+
+  test('an enforce rejection aborts the transition and rolls back', async () => {
+    const blocked = new TraceabilityGateError('gaps', { gaps: 2 });
+    RequirementTraceService.assertGate.mockRejectedValueOnce(blocked);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'review', reviewed_sha: 'abc123' }] })
+        .mockResolvedValueOnce({}), // ROLLBACK
+      release: jest.fn(),
+    };
+    tracePool.connect.mockReturnValue(mockClient);
+
+    await expect(phaseService.transition('ticket-1', 'human_approval', 'human', 'user-1')).rejects.toBe(blocked);
+    expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(mockClient.query).not.toHaveBeenCalledWith('COMMIT');
   });
 });

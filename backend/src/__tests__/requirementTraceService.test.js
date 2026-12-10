@@ -1,3 +1,7 @@
+jest.mock('../services/ProjectAccessService', () => ({
+  assertProjectMember: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('../db', () => ({
   pool: {
     query: jest.fn().mockResolvedValue({ rows: [] }),
@@ -6,6 +10,7 @@ jest.mock('../db', () => ({
 }));
 
 const { pool } = require('../db');
+const ProjectAccessService = require('../services/ProjectAccessService');
 const RequirementTraceService = require('../services/RequirementTraceService');
 
 const REQUIREMENTS = `
@@ -451,5 +456,128 @@ describe('review hardening', () => {
       if (original === undefined) delete process.env.TRACE_MAX_REQUIREMENTS;
       else process.env.TRACE_MAX_REQUIREMENTS = original;
     }
+  });
+});
+
+function latestRows(overrides = {}) {
+  return [{
+    requirement_id: 'FR1',
+    status: 'partial',
+    code_refs: ['a.js'],
+    test_refs: [],
+    verification_refs: [],
+    evidence_sha: 'abc123',
+    computed_at: '2026-12-10T00:00:00.000Z',
+    waiver_reason: null,
+    waiver_expires_at: null,
+    waiver_by: null,
+    ...overrides,
+  }];
+}
+
+describe('FR8 waivers', () => {
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+
+  test('a scoped waiver becomes waived and other rows keep their status', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ project_id: '7' }] })
+      .mockResolvedValueOnce({ rows: latestRows() })
+      .mockResolvedValueOnce({ rows: [{ requirement_id: 'FR1' }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: latestRows({ waiver_reason: 'tracked elsewhere', waiver_expires_at: future, waiver_by: 7 }),
+      });
+
+    const report = await RequirementTraceService.waive(
+      '42',
+      ['FR1'],
+      { reason: 'tracked elsewhere', expiresAt: future },
+      { type: 'user', userId: 7 }
+    );
+
+    expect(ProjectAccessService.assertProjectMember).toHaveBeenCalledWith(7, '7', {}, expect.anything());
+    expect(report.requirements[0].status).toBe('waived');
+    expect(report.counts.waived).toBe(1);
+  });
+
+  test('an expired waiver is not effective', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: latestRows({ waiver_reason: 'old', waiver_expires_at: '2020-01-01T00:00:00.000Z' }),
+    });
+
+    const report = await RequirementTraceService.getLatest('42');
+    expect(report.requirements[0].status).toBe('partial');
+    expect(report.counts.waived).toBe(0);
+  });
+
+  test('agents cannot waive and unknown ids are rejected', async () => {
+    await expect(RequirementTraceService.waive('42', ['FR1'], { reason: 'x' }, { type: 'agent', agentId: 3 }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ project_id: '7' }] })
+      .mockResolvedValueOnce({ rows: latestRows() });
+
+    await expect(RequirementTraceService.waive('42', ['FR99'], { reason: 'x' }, { type: 'user', userId: 7 }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  test('revoke clears the waiver and records the event', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ project_id: '7' }] })
+      .mockResolvedValueOnce({ rows: latestRows({ waiver_reason: 'x', waiver_by: 7 }) })
+      .mockResolvedValueOnce({ rows: [{ requirement_id: 'FR1' }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: latestRows() });
+
+    const report = await RequirementTraceService.revokeWaiver('42', 'FR1', { type: 'user', userId: 7 });
+    expect(report.requirements[0].status).toBe('partial');
+    expect(pool.query.mock.calls.some(call => call[1] && call[1][1] === 'waiver_revoked')).toBe(true);
+  });
+});
+
+describe('FR7 gate', () => {
+  const original = process.env.TRACEABILITY_GATE_MODE;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TRACEABILITY_GATE_MODE;
+    else process.env.TRACEABILITY_GATE_MODE = original;
+  });
+
+  test('warn records a gap and allows', async () => {
+    process.env.TRACEABILITY_GATE_MODE = 'warn';
+    pool.query
+      .mockResolvedValueOnce({ rows: latestRows() })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const result = await RequirementTraceService.assertGate('42', { sha: 'abc123' });
+
+    expect(result).toMatchObject({ mode: 'warn', allowed: true, blocked: true, gaps: 1 });
+    expect(pool.query.mock.calls.some(call => call[1] && call[1][1] === 'gate_blocked')).toBe(true);
+  });
+
+  test('enforce blocks missing/partial and stale SHAs', async () => {
+    process.env.TRACEABILITY_GATE_MODE = 'enforce';
+    pool.query
+      .mockResolvedValueOnce({ rows: latestRows() })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(RequirementTraceService.assertGate('42', { sha: 'abc123' }))
+      .rejects.toMatchObject({ code: 'TRACEABILITY_GATE_BLOCKED', details: { gaps: 1, stale: false } });
+
+    pool.query
+      .mockResolvedValueOnce({ rows: latestRows({ status: 'verified', test_refs: ['a.test.js'] }) })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await expect(RequirementTraceService.assertGate('42', { sha: 'deadbeef' }))
+      .rejects.toMatchObject({ code: 'TRACEABILITY_GATE_BLOCKED', details: { gaps: 0, stale: true } });
+  });
+
+  test('off skips the check and a missing snapshot is grandfathered', async () => {
+    process.env.TRACEABILITY_GATE_MODE = 'off';
+    expect(await RequirementTraceService.assertGate('42', {})).toMatchObject({ mode: 'off', allowed: true });
+
+    process.env.TRACEABILITY_GATE_MODE = 'enforce';
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    expect(await RequirementTraceService.assertGate('42', {})).toMatchObject({ allowed: true, reason: 'no_snapshot' });
   });
 });

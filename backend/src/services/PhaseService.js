@@ -3,6 +3,7 @@ const DependencyService = require('./DependencyService');
 const TicketReadinessService = require('./TicketReadinessService');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
+const RequirementTraceService = require('./RequirementTraceService');
 const { NotFoundError, ValidationError, ReadinessError } = require('../errors/HttpError');
 
 class PhaseService {
@@ -94,6 +95,23 @@ class PhaseService {
           toStatus: newStatus,
           toPhase,
           source: `phase_transition:${toPhase}`,
+          actor: {
+            type: actorType === 'agent' ? 'agent' : (actorType === 'system' ? 'system' : 'user'),
+            userId: actorType === 'human' ? actorId : null,
+            agentId: actorType === 'agent' ? actorId : null,
+            role: actorType,
+          },
+          db: client,
+        });
+      }
+
+      // fg-51 FR7: gate the review -> human_approval transition on the
+      // requirement snapshot. `warn` records the gap and allows; `enforce`
+      // throws before the phase history is written. A ticket without a
+      // snapshot is grandfathered (NFR5).
+      if (toPhase === 'human_approval') {
+        await RequirementTraceService.assertGate(ticketId, {
+          sha: ticket.reviewed_sha || null,
           actor: {
             type: actorType === 'agent' ? 'agent' : (actorType === 'system' ? 'system' : 'user'),
             userId: actorType === 'human' ? actorId : null,

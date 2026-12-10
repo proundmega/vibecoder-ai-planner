@@ -35,6 +35,26 @@ class TraceabilityController {
     );
     res.json({ success: true, data: report });
   }
+
+  async waive(req, res) {
+    const ids = req.body?.requirementIds || req.body?.ids || [];
+    const report = await RequirementTraceService.waive(
+      req.params.ticketId,
+      ids,
+      { reason: req.body?.reason, expiresAt: req.body?.expiresAt || null },
+      actorFrom(req)
+    );
+    res.json({ success: true, data: report, message: 'Traceability waiver granted' });
+  }
+
+  async revokeWaiver(req, res) {
+    const report = await RequirementTraceService.revokeWaiver(
+      req.params.ticketId,
+      req.params.requirementId,
+      actorFrom(req)
+    );
+    res.json({ success: true, data: report, message: 'Traceability waiver revoked' });
+  }
 }
 
 module.exports = new TraceabilityController();

@@ -1,7 +1,13 @@
 const crypto = require('crypto');
 const { pool } = require('../db');
 const logger = require('../utils/logger');
-const { ValidationError, ForbiddenError } = require('../errors/HttpError');
+const ProjectAccessService = require('./ProjectAccessService');
+const {
+  ValidationError,
+  NotFoundError,
+  ForbiddenError,
+  TraceabilityGateError,
+} = require('../errors/HttpError');
 
 const STATUSES = ['verified', 'partial', 'missing', 'waived'];
 const REPORT_FORMATS = ['jest', 'vitest', 'junit', 'pytest'];
@@ -286,13 +292,6 @@ function redact(value) {
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-***');
 }
 
-function sameSha(left, right) {
-  if (!left || !right) return false;
-  const a = String(left).toLowerCase();
-  const b = String(right).toLowerCase();
-  return a === b || (a.length >= 7 && b.startsWith(a)) || (b.length >= 7 && a.startsWith(b));
-}
-
 function verificationRefs(verification, evidenceSha) {
   const refs = [];
   for (const entry of Array.isArray(verification) ? verification : []) {
@@ -378,10 +377,28 @@ function computeSnapshot({
   };
 }
 
-function mapRow(row) {
+function gateMode() {
+  const configured = String(process.env.TRACEABILITY_GATE_MODE || 'warn').toLowerCase();
+  return ['off', 'warn', 'enforce'].includes(configured) ? configured : 'warn';
+}
+
+function sameSha(left, right) {
+  if (!left || !right) return false;
+  const a = String(left).toLowerCase();
+  const b = String(right).toLowerCase();
+  return a === b || (a.length >= 7 && b.startsWith(a)) || (b.length >= 7 && a.startsWith(b));
+}
+
+function activeWaiver(row, now = new Date()) {
+  if (!row.waiver_reason) return false;
+  if (!row.waiver_expires_at) return true;
+  return new Date(row.waiver_expires_at).getTime() > new Date(now).getTime();
+}
+
+function mapRow(row, now = new Date()) {
   return {
     id: row.requirement_id,
-    status: row.status,
+    status: activeWaiver(row, now) ? 'waived' : row.status,
     codeRefs: row.code_refs || [],
     testRefs: row.test_refs || [],
     verificationRefs: row.verification_refs || [],
@@ -550,7 +567,8 @@ class RequirementTraceService {
       [ticketId]
     );
     if (!result.rows.length) return emptyReport(ticketId);
-    const requirements = result.rows.map(mapRow);
+    const now = new Date();
+    const requirements = result.rows.map(row => mapRow(row, now));
     const counts = { verified: 0, partial: 0, missing: 0, waived: 0 };
     for (const row of requirements) counts[row.status] += 1;
     return {
@@ -560,6 +578,144 @@ class RequirementTraceService {
       counts,
       requirements,
     };
+  }
+
+  async recordEvent(ticketId, action, { runId = null, sha = null, actor = {}, detail = null } = {}, db = pool) {
+    await db.query(
+      `INSERT INTO ticket_requirement_trace_events
+         (ticket_id, action, run_id, evidence_sha, actor_type, actor_user_id, actor_agent_id, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+      [
+        ticketId,
+        action,
+        runId,
+        sha,
+        actor.type || 'system',
+        actor.userId ?? null,
+        actor.agentId ?? null,
+        detail === null ? null : JSON.stringify(detail),
+      ]
+    );
+  }
+
+  /** FR8: only a project member with the waiver permission may waive, never an agent. */
+  async assertCanWaive(ticketId, actor = {}, db = pool) {
+    if (actor.type === 'agent') {
+      throw new ForbiddenError('Agents cannot waive traceability gaps');
+    }
+    if (!actor.userId) throw new ForbiddenError('A user is required to waive traceability gaps');
+    const result = await db.query(
+      'SELECT project_id FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+      [ticketId]
+    );
+    if (!result.rows.length) throw new NotFoundError('Ticket not found');
+    await ProjectAccessService.assertProjectMember(actor.userId, result.rows[0].project_id, {}, db);
+  }
+
+  /** FR8: scoped waiver for named requirement IDs at the latest evidence SHA. */
+  async waive(ticketId, requirementIds, { reason, expiresAt = null } = {}, actor = {}, db = pool) {
+    const ids = [...new Set((Array.isArray(requirementIds) ? requirementIds : []).map(String))];
+    if (!ids.length) throw new ValidationError('at least one requirement id is required');
+    if (!String(reason || '').trim()) throw new ValidationError('a waiver reason is required');
+    const expires = expiresAt ? new Date(expiresAt) : null;
+    if (expires && Number.isNaN(expires.getTime())) throw new ValidationError('expiresAt must be a valid date');
+    if (expires && expires.getTime() <= Date.now()) throw new ValidationError('expiresAt must be in the future');
+    await this.assertCanWaive(ticketId, actor, db);
+
+    const report = await this.getLatest(ticketId, db);
+    if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to waive');
+    const known = new Set(report.requirements.map(row => row.id));
+    const unknown = ids.filter(id => !known.has(id));
+    if (unknown.length) throw new ValidationError('unknown requirement id in waiver', unknown);
+
+    await db.query(
+      `UPDATE ticket_requirement_trace
+          SET waiver_reason = $1,
+              waiver_expires_at = $2,
+              waiver_by = $3
+        WHERE ticket_id = $4
+          AND evidence_sha = $5
+          AND requirement_id = ANY($6::text[])`,
+      [
+        String(reason).trim(),
+        expires ? expires.toISOString() : null,
+        actor.userId,
+        ticketId,
+        report.evidenceSha,
+        ids,
+      ]
+    );
+    await this.recordEvent(ticketId, 'waived', {
+      sha: report.evidenceSha,
+      actor,
+      detail: { requirementIds: ids, reason: String(reason).trim(), expiresAt: expires ? expires.toISOString() : null },
+    }, db);
+    return this.getLatest(ticketId, db);
+  }
+
+  /** FR8: revoking clears the waiver; the computed status becomes visible again. */
+  async revokeWaiver(ticketId, requirementId, actor = {}, db = pool) {
+    await this.assertCanWaive(ticketId, actor, db);
+    const report = await this.getLatest(ticketId, db);
+    if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to revoke');
+    const result = await db.query(
+      `UPDATE ticket_requirement_trace
+          SET waiver_reason = NULL,
+              waiver_expires_at = NULL,
+              waiver_by = NULL
+        WHERE ticket_id = $1
+          AND evidence_sha = $2
+          AND requirement_id = $3
+          AND waiver_reason IS NOT NULL
+        RETURNING requirement_id`,
+      [ticketId, report.evidenceSha, requirementId]
+    );
+    if (!result.rows.length) throw new NotFoundError('Waiver not found');
+    await this.recordEvent(ticketId, 'waiver_revoked', {
+      sha: report.evidenceSha,
+      actor,
+      detail: { requirementId },
+    }, db);
+    return this.getLatest(ticketId, db);
+  }
+
+  /**
+   * FR7: gate `review -> human_approval` and merge consumers.
+   * `warn` records and allows; `enforce` throws; a missing snapshot is
+   * grandfathered (NFR5).
+   */
+  async assertGate(ticketId, { sha = null, actor = {}, db = pool } = {}) {
+    const mode = gateMode();
+    if (mode === 'off') return { mode, allowed: true, blocked: false, gaps: 0 };
+    let report;
+    try {
+      report = await this.getLatest(ticketId, db);
+    } catch (error) {
+      logger.warn(`Requirement trace gate unavailable for ticket ${ticketId}: ${error.message}`);
+      return { mode, allowed: true, blocked: false, reason: 'trace_unavailable' };
+    }
+    if (!report.evidenceSha) {
+      return { mode, allowed: true, blocked: false, reason: 'no_snapshot' };
+    }
+    const stale = Boolean(sha) && !sameSha(sha, report.evidenceSha);
+    const gaps = report.counts.partial + report.counts.missing;
+    const blocked = gaps > 0 || stale;
+    if (blocked) {
+      await this.recordEvent(ticketId, 'gate_blocked', {
+        sha: report.evidenceSha,
+        actor,
+        detail: { mode, gaps, stale, requestedSha: sha || null },
+      }, db);
+    }
+    if (blocked && mode === 'enforce') {
+      throw new TraceabilityGateError('Requirement traceability has unresolved gaps', {
+        gaps,
+        stale,
+        evidenceSha: report.evidenceSha,
+        requestedSha: sha || null,
+      });
+    }
+    return { mode, allowed: true, blocked, gaps, stale, evidenceSha: report.evidenceSha };
   }
 
   /** FR10: event rows, filterable by run_id. */

@@ -232,6 +232,43 @@ export class TicketsService {
         });
     }
     /**
+     * Waive named requirement gaps at the latest evidence SHA
+     * @param ticketId
+     * @returns any Updated report with waived rows
+     * @throws ApiError
+     */
+    public static postTicketsTraceabilityWaive(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/traceability/waive',
+            path: {
+                'ticketId': ticketId,
+            },
+        });
+    }
+    /**
+     * Revoke a requirement traceability waiver
+     * @param ticketId
+     * @param requirementId
+     * @returns any Updated report
+     * @throws ApiError
+     */
+    public static deleteTicketsTraceabilityWaive(
+        ticketId: NumericId,
+        requirementId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/tickets/{ticketId}/traceability/waive/{requirementId}',
+            path: {
+                'ticketId': ticketId,
+                'requirementId': requirementId,
+            },
+        });
+    }
+    /**
      * Recompute the requirement snapshot for the supplied PR head
      * @param ticketId
      * @param requestBody
