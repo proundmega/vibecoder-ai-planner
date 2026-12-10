@@ -129,6 +129,19 @@ class MergeError extends AppError {
   }
 }
 
+/**
+ * fg-51: requirement traceability has non-waived missing/partial rows or a
+ * stale snapshot. 409 because the reviewed evidence no longer matches the
+ * transition/merge request.
+ */
+class TraceabilityGateError extends ConflictError {
+  constructor(message = 'Requirement traceability has unresolved gaps', details = {}) {
+    super(message);
+    this.code = 'TRACEABILITY_GATE_BLOCKED';
+    this.details = details;
+  }
+}
+
 class DependencyConflictError extends ConflictError {
   constructor(message = 'Dependencies are not done', details = null) {
     super(message);
@@ -206,6 +219,7 @@ module.exports = {
   MergeHeadMovedError,
   MergeQueueBusyError,
   MergeError,
+  TraceabilityGateError,
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,

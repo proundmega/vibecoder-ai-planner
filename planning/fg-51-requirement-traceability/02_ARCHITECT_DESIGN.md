@@ -238,6 +238,9 @@ No `readiness: 87%` field. Counts and rows only.
 | Annotation typo | `@req FR99` | Unknown ID | `UNKNOWN_REQUIREMENT_ID` failure | Fix annotation |
 | Waiver expires | Time passes | Expiry check | Recompute; gap returns | Renew or fix |
 | Secret in report | Log/test output leaks | Redaction scan | Reject evidence; redact event | Rotate/fix source |
+| Gate audit under a ticket lock | Blocked gate while the caller holds `FOR UPDATE` | Real-PG lock test | Events keep `ticket_id` but drop its FK (081); the audit insert uses the pool and never waits on the parent row | None |
+| Escalation blocked in `enforce` | Round/attempt-limit escalation reaches `human_approval` with gaps | `TRACEABILITY_GATE_BLOCKED` | The escalation transaction aborts, including its `failed`/`fix_failed` writes, so no partial failure marker commits; the request stays retryable | Waive/recompute, or resolve the ticket manually; retry then escalates |
+| Trace store unavailable in `enforce` | DB/read error while checking the gate | `trace_unavailable` | Fail closed; no event is written because the audit store is the unavailable resource | Restore the store and retry |
 
 ## Security considerations
 

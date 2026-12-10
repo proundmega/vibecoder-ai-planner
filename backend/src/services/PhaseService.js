@@ -3,7 +3,17 @@ const DependencyService = require('./DependencyService');
 const TicketReadinessService = require('./TicketReadinessService');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
+const RequirementTraceService = require('./RequirementTraceService');
 const { NotFoundError, ValidationError, ReadinessError } = require('../errors/HttpError');
+
+function traceActor(actorType, actorId) {
+  return {
+    type: actorType === 'agent' ? 'agent' : (actorType === 'system' ? 'system' : 'user'),
+    userId: actorType === 'human' ? actorId : null,
+    agentId: actorType === 'agent' ? actorId : null,
+    role: actorType,
+  };
+}
 
 class PhaseService {
   constructor() {
@@ -189,6 +199,34 @@ class PhaseService {
       throw new ValidationError(
         `Cannot transition from '${currentPhase}' to '${toPhase}'. Allowed: ${allowed.join(', ')}`
       );
+    }
+
+    // fg-51 FR7: gate every entry to human_approval here so escalations and
+    // any other applyTransition caller cannot bypass it. `warn` records and
+    // allows; `enforce` throws before the phase history is written. A ticket
+    // without a snapshot is grandfathered (NFR5).
+    if (toPhase === 'human_approval') {
+      // `tickets.reviewed_sha` is populated by the fix flow; a first review
+      // may only have a completed review attempt, so fall back to it rather
+      // than silently skipping the stale-SHA check.
+      let reviewedSha = ticket.reviewed_sha || null;
+      if (!reviewedSha) {
+        const attempt = await client.query(
+          `SELECT reviewed_sha
+             FROM ticket_review_attempts
+            WHERE ticket_id = $1
+              AND status = 'completed'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1`,
+          [ticketId]
+        );
+        reviewedSha = attempt.rows[0]?.reviewed_sha || null;
+      }
+      await RequirementTraceService.assertGate(ticketId, {
+        sha: reviewedSha,
+        actor: traceActor(actorType, actorId),
+        db: client,
+      });
     }
 
     await client.query(

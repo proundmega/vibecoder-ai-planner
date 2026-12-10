@@ -134,6 +134,14 @@ Before `review -> human_approval` and before merge:
 - A suite-level green run without a mapped test is `partial`, not `verified`.
 - Missing/partial requirements block in `enforce`; waivers name specific
   requirement IDs and carry a reason, expiry, permission and audit row.
+  `POST /tickets/:id/traceability/waive` requires `TICKET_TRACEABILITY_WAIVE`
+  plus project membership and refuses an agent caller.
+- The gate runs on `review -> human_approval`. `TRACEABILITY_GATE_MODE`
+  (`off|warn|enforce`, default `warn`) records `gate_blocked` and allows in
+  `warn`, and rejects the transition in `enforce` when non-waived
+  `missing`/`partial` rows exist or the snapshot SHA is not the reviewed SHA.
+  A ticket without a snapshot is grandfathered; `enforce` fails closed when the
+  trace store is unavailable.
 - Recompute (`POST /tickets/:id/traceability/recompute`) uses the agent
   `X-API-Key` evidence path. A human JWT is a break-glass path and is rejected
   unless `TRACEABILITY_ALLOW_HUMAN_RECOMPUTE=true`; the event records

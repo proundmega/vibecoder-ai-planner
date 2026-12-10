@@ -385,7 +385,7 @@ All responses: `{ success: boolean, data: ..., requestId?: string }` or `{ succe
 - `/api/docs` — Swagger UI; `/api/openapi.json` — raw spec (generated from JSDoc via swagger-jsdoc).
 - Agents auth via `X-API-Key` header. Mock keys: starts with `test-` or equals `mock-agent-key`.
 - `TICKET_DELETE` enforced in `TicketService.delete()` (not middleware) — `user` role can delete own tickets only.
-- 30 permissions, 4 roles: `user`(9), `member`(14), `project_admin`(26), `super_admin`(30).
+- 4 roles (`user`, `member`, `project_admin`, `super_admin`); `super_admin` holds every permission. `TICKET_TRACEABILITY_WAIVE` (migration 080) is granted to `project_admin` and `super_admin`.
 
 **Ticket status transitions**: `backlog→in_progress`, `in_progress→review|backlog`, `review→done|backlog`. `done` has no outgoing transitions.
 
