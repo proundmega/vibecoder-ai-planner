@@ -66,6 +66,19 @@ describe('FixQueueService (fg-32b1)', () => {
     );
   });
 
+  it('includes the missing/partial requirement IDs for the reviewed SHA', async () => {
+    pool.query.mockResolvedValue({ rows: [requestRow({ requirement_ids: ['FR1', 'NFR2'] })] });
+    const service = new FixQueueService();
+
+    const rows = await service.listQueue(7);
+
+    expect(rows[0].requirement_ids).toEqual(['FR1', 'NFR2']);
+    const [sql] = pool.query.mock.calls[0];
+    expect(sql).toContain('FROM ticket_requirement_trace rt');
+    expect(sql).toContain('rt.evidence_sha = fr.reviewed_sha');
+    expect(sql).toContain("rt.status IN ('missing', 'partial')");
+  });
+
   it('renders the previous review attempt verification and reviewed diff', async () => {
     pool.query.mockResolvedValue({ rows: [requestRow({
       attempt_verification: {

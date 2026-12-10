@@ -189,6 +189,29 @@ class PromptBuilderTest {
     }
 
     @Test
+    void fixPromptListsMissingAndPartialRequirementIds() {
+        String prompt = new PromptBuilder().buildFix(new PromptBuilder.FixContext(
+            ticket(),
+            List.of(),
+            List.of(),
+            1,
+            "a".repeat(40),
+            List.of(),
+            null,
+            List.of(),
+            null,
+            List.of(),
+            List.of(),
+            List.of("FR2", "NFR1")
+        ));
+
+        assertTrue(prompt.contains("Missing or partial requirements at the reviewed SHA"));
+        assertTrue(prompt.contains("- FR2"));
+        assertTrue(prompt.contains("- NFR1"));
+        assertTrue(prompt.contains("so the re-review can verify them"));
+    }
+
+    @Test
     void fixPromptNamesTheBaseConflictsAndTheRegenerationHints() {
         String prompt = new PromptBuilder().buildFix(new PromptBuilder.FixContext(
             ticket(),

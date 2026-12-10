@@ -43,12 +43,17 @@ Indicative; exact signatures belong in `04` if one is written.
 | `backend/src/migrations/NNN_ticket_requirement_trace_rollback.sql` | CREATE | Drop tables/indexes |
 | `backend/src/migrations/apply.js` | MODIFY | Register the migration |
 | `backend/src/middleware/permissions.js` | MODIFY | Add `TICKET_TRACEABILITY_WAIVE` |
-| `agent/src/main/java/com/vibecode/agent/harness/VerificationRunner.java` | MODIFY | Expose command/exit/SHA for evidence |
-| `agent/src/main/java/com/vibecode/agent/service/ReviewProcessor.java` | MODIFY | Include the gap report in review context (`fg-31`) and fix-request IDs (`fg-32`) |
-| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | MODIFY | Consume traceability gate failures and the merge/head check (`fg-36`) |
-| `agent/src/test/java/com/vibecode/agent/harness/ReviewContextTest.java` | CREATE | Review-context/fix-request evidence tests |
-| `frontend/src/views/TicketDetail.vue` | MODIFY | Traceability panel |
-| `frontend/src/api/tickets.ts` | MODIFY | Traceability client calls |
+| `agent/src/main/java/com/vibecode/agent/service/ReviewProcessor.java` | MODIFY | Fetch the latest gap report and inject it into the review prompt (`fg-31`) |
+| `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | MODIFY | `getTraceability` read call |
+| `agent/src/main/java/com/vibecode/agent/harness/FixWorker.java` | MODIFY | Map the queue `requirement_ids` into the fix claim (`fg-32`) |
+| `agent/src/main/java/com/vibecode/agent/harness/FixTicketProcessor.java` | MODIFY | Carry requirement IDs into the fix context |
+| `agent/src/main/java/com/vibecode/agent/harness/PromptBuilder.java` | MODIFY | Render missing/partial requirement IDs in the fix prompt |
+| `agent/src/test/java/com/vibecode/agent/service/ReviewContextTest.java` | CREATE | Review-context gap-report tests |
+| `agent/src/test/java/com/vibecode/agent/harness/PromptBuilderTest.java` | MODIFY | Fix-prompt requirement-ID assertions |
+| `backend/src/services/FixQueueService.js` | MODIFY | Join missing/partial requirement IDs for the reviewed SHA (`fg-32`) |
+| `frontend/src/api/traceability.ts` | CREATE | Typed traceability client calls |
+| `frontend/src/components/TraceabilityPanel.vue` | CREATE | Counts, requirement rows and computation events |
+| `frontend/src/views/TicketDetail.vue` | MODIFY | Mount the traceability panel |
 | `frontend/src/__tests__/traceability.test.js` | CREATE | Panel/counts/rows and event `run_id` display |
 | `backend/src/__tests__/integration/traceGateLock.integration.test.js` | CREATE | Real-PG lock regression for warn/enforce and the durable event |
 | `planning/03_ARCHITECT_IMPLEMENTATION.md` | MODIFY | Document the requirement-ID test naming convention |
@@ -78,7 +83,7 @@ Indicative; exact signatures belong in `04` if one is written.
 | FR6 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR6 counts equal rows; no composite score field` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 | FR7 | Backend unit + real PG | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/phaseService.test.js`; `backend/src/__tests__/fixEscalationService.test.js`; `backend/src/__tests__/integration/traceGateLock.integration.test.js` | `FR7 enforce blocks missing/partial; warn records and allows; off skips; review -> human_approval blocks in enforce; escalation is gated; a blocked gate returns under a held ticket lock and keeps the event` | `cd backend && npm test -- "requirementTrace|phaseService|fixEscalationService"`; `cd backend && npm run test:integration -- traceGateLock` |
 | FR8 | Backend unit + route | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/traceabilityWaiveRoute.test.js` | `FR8 scoped waiver allows named ID; other gaps block; expiry/audit tested; route enforces TICKET_TRACEABILITY_WAIVE and rejects agents` | `cd backend && npm test -- "requirementTrace|traceabilityController|traceabilityWaiveRoute"` |
-| FR9 | Agent unit | `agent/src/test/java/com/vibecode/agent/harness/ReviewContextTest.java` | `FR9 review context contains gap rows; fix request lists requirement IDs` | `cd agent && mvn test` |
+| FR9 | Agent + backend unit | `agent/src/test/java/com/vibecode/agent/service/ReviewContextTest.java`; `agent/src/test/java/com/vibecode/agent/harness/PromptBuilderTest.java`; `agent/src/test/java/com/vibecode/agent/harness/FixWorkerTest.java`; `backend/src/__tests__/fixQueueService.test.js` | `FR9 review context contains gap rows; fix request lists requirement IDs` | `cd agent && mvn test`; `cd backend && npm test -- fixQueueService` |
 | FR10 | Backend + frontend | `backend/src/__tests__/requirementTraceService.test.js`; `frontend/src/__tests__/traceability.test.js` | `FR10 event carries run_id and is queryable by ticket and run_id; panel renders counts/rows` | `cd backend && npm test -- "requirementTrace|traceabilityController"`; `cd frontend && npm test -- traceability` |
 | NFR1 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR1 repeated runs are deterministic and offline` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 | NFR2 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR2 secrets are absent from rows/events/logs` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |

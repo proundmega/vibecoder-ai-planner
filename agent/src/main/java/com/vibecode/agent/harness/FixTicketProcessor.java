@@ -148,7 +148,8 @@ public final class FixTicketProcessor {
                 claim.previousVerification(),
                 claim.previousDiffSummary(),
                 claim.verificationCommands(),
-                conflictFiles
+                conflictFiles,
+                claim.requirementIds()
             ), sandboxedBash, egressAllowlist);
 
             if (expired(deadline)) {
@@ -318,8 +319,28 @@ public final class FixTicketProcessor {
         List<String> previousVerification,
         String previousDiffSummary,
         List<String> acceptanceCriteria,
-        List<String> planningDocs
+        List<String> planningDocs,
+        List<String> requirementIds
     ) {
+        public FixClaim(
+            String requestId,
+            long ticketId,
+            String branch,
+            String reviewedSha,
+            int round,
+            List<PromptBuilder.FixFinding> findings,
+            String feedback,
+            List<String> verificationCommands,
+            List<String> previousVerification,
+            String previousDiffSummary,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs
+        ) {
+            this(requestId, ticketId, branch, reviewedSha, round, findings, feedback,
+                verificationCommands, previousVerification, previousDiffSummary,
+                acceptanceCriteria, planningDocs, List.of());
+        }
+
         public FixClaim {
             findings = findings == null ? List.of() : List.copyOf(findings);
             acceptanceCriteria = acceptanceCriteria == null
@@ -329,6 +350,8 @@ public final class FixTicketProcessor {
                 ? List.of() : List.copyOf(verificationCommands);
             previousVerification = previousVerification == null
                 ? List.of() : List.copyOf(previousVerification);
+            requirementIds = requirementIds == null
+                ? List.of() : List.copyOf(requirementIds);
         }
     }
 

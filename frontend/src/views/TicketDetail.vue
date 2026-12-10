@@ -12,6 +12,7 @@ import TicketEditModal from '@/components/TicketEditModal.vue'
 import VButton from '@/components/VButton.vue'
 import TicketQuestionCard from '@/components/TicketQuestionCard.vue'
 import ReadinessPanel from '@/components/ReadinessPanel.vue'
+import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -506,6 +507,8 @@ async function handleShowTemplateSelect() {
         :can-edit="Boolean(readiness?.canEditCriteria) && canUpdate()"
         @refresh="loadReadiness"
       />
+
+      <TraceabilityPanel v-if="ticket" :ticket-id="ticketId" />
 
       <div v-if="ticket?.ready === false && ticket.blockedBy?.length" class="dependency-block">
         <h3>Blocked by dependencies</h3>

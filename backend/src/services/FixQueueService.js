@@ -289,6 +289,13 @@ class FixQueueService {
                   FROM ticket_review_findings f
                  WHERE f.attempt_id = fr.attempt_id
               ), '[]'::json) AS findings,
+              COALESCE((
+                SELECT json_agg(rt.requirement_id ORDER BY rt.requirement_id)
+                  FROM ticket_requirement_trace rt
+                 WHERE rt.ticket_id = fr.ticket_id
+                   AND rt.evidence_sha = fr.reviewed_sha
+                   AND rt.status IN ('missing', 'partial')
+              ), '[]'::json) AS requirement_ids,
               a.verification AS attempt_verification,
               COALESCE((
                 SELECT json_agg(json_build_object(
