@@ -39,3 +39,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `333df60c` | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Adds the status filter and query wiring; closes fg-125 D4. |

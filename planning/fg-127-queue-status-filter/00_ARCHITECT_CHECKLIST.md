@@ -1,7 +1,7 @@
 ---
 id: "fg-127"
 title: "Merge Queue Status Filter"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 493
 branch: "feat/fg-127-queue-status-filter"
 depends_on: ["fg-125"]
 ---
@@ -62,6 +62,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #493; feature `333df60c` | ☑ |
+| Verification results | `03` → Results (frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #493; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
