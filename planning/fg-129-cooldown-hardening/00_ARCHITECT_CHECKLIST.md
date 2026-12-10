@@ -1,7 +1,7 @@
 ---
 id: "fg-129"
 title: "Merge Queue Cooldown Lifecycle Hardening"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 499
 branch: "feat/fg-129-cooldown-hardening"
 depends_on: ["fg-128"]
 ---
@@ -66,6 +66,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #499; feature `4aba5872` | ☑ |
+| Verification results | `03` → Results (frontend 725/74; targeted 19; backend 2987; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #499; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
