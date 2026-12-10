@@ -134,6 +134,10 @@ Before `review -> human_approval` and before merge:
 - A suite-level green run without a mapped test is `partial`, not `verified`.
 - Missing/partial requirements block in `enforce`; waivers name specific
   requirement IDs and carry a reason, expiry, permission and audit row.
+- Recompute (`POST /tickets/:id/traceability/recompute`) uses the agent
+  `X-API-Key` evidence path. A human JWT is a break-glass path and is rejected
+  unless `TRACEABILITY_ALLOW_HUMAN_RECOMPUTE=true`; the event records
+  `actor_type` from the credential, so an agent key stays `agent`.
 
 ### Claim verification
 

@@ -212,6 +212,14 @@ function parseJUnitReport(raw) {
   if (/<testcase\b/.test(text) && cases.length === 0) {
     throw new Error('malformed JUnit XML');
   }
+  // A truncated payload can stop before any <testcase> (for example an
+  // unclosed <testsuite). If the text is not a complete suite, record the
+  // parse failure instead of silently returning zero cases.
+  const hasClosedSuite = /<testsuites?\b[^>]*\/>/.test(text) ||
+    /<testsuite\b[\s\S]*<\/testsuite>/.test(text);
+  if (!/<testcase\b/.test(text) && !hasClosedSuite) {
+    throw new Error('malformed JUnit XML');
+  }
   return cases;
 }
 

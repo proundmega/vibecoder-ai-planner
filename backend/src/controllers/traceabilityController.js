@@ -1,11 +1,14 @@
 const RequirementTraceService = require('../services/RequirementTraceService');
 
 function actorFrom(req) {
-  if (req.user && req.user.userId) {
-    return { type: 'user', userId: req.user.userId, role: req.user.role };
-  }
+  // verifyTokenOrAgent sets both req.agent and a synthetic req.user for agent
+  // credentials. The agent must win so evidence recompute is recorded as the
+  // agent/supervisor path instead of being rejected as a human caller.
   if (req.agent) {
     return { type: 'agent', userId: null, agentId: req.agent.id };
+  }
+  if (req.user && req.user.userId) {
+    return { type: 'user', userId: req.user.userId, role: req.user.role };
   }
   return { type: 'system' };
 }

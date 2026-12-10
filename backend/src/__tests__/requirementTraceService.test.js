@@ -365,6 +365,9 @@ describe('review hardening', () => {
   test('malformed JUnit, Jest and pytest reports are reported as unusable', () => {
     for (const report of [
       { format: 'junit', content: '<testsuite><testcase' },
+      // No <testcase> marker at all: a truncated suite must still fail closed.
+      { format: 'junit', content: '<testsuite name="api">' },
+      { format: 'junit', content: 'not xml at all' },
       { format: 'jest', content: '{not json' },
       { format: 'pytest', content: '{not json' },
     ]) {
@@ -376,6 +379,16 @@ describe('review hardening', () => {
       expect(snapshot.errors.some(error => error.code === 'REPORT_PARSE_FAILED')).toBe(true);
       expect(snapshot.requirements.every(row => row.status !== 'verified')).toBe(true);
     }
+  });
+
+  test('a well-formed empty JUnit suite is zero cases, not a parse failure', () => {
+    const snapshot = RequirementTraceService.computeSnapshot({
+      requirementText: REQUIREMENTS,
+      reports: [{ format: 'junit', content: '<testsuite name="api"></testsuite>' }],
+      evidenceSha: 'abc1234',
+    });
+
+    expect(snapshot.errors.some(error => error.code === 'REPORT_PARSE_FAILED')).toBe(false);
   });
 
   test('recompute records a parse failure event and returns the errors', async () => {
@@ -417,6 +430,23 @@ describe('review hardening', () => {
     try {
       const { errors } = RequirementTraceService.parseRequirements(REQUIREMENTS);
       expect(errors.some(error => error.code === 'TOO_MANY_REQUIREMENTS')).toBe(true);
+    } finally {
+      if (original === undefined) delete process.env.TRACE_MAX_REQUIREMENTS;
+      else process.env.TRACE_MAX_REQUIREMENTS = original;
+    }
+  });
+
+  test('recompute rejects an oversized registry before writing', async () => {
+    const original = process.env.TRACE_MAX_REQUIREMENTS;
+    process.env.TRACE_MAX_REQUIREMENTS = '1';
+    pool.query.mockResolvedValueOnce({
+      rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }],
+    });
+    try {
+      await expect(RequirementTraceService.recompute('42', { sha: 'abc1234' }, { type: 'agent', agentId: 3 }))
+        .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(pool.query.mock.calls.some(call => /ON CONFLICT/.test(String(call[0])))).toBe(false);
+      expect(pool.query.mock.calls.some(call => call[1] && call[1][1] === 'computed')).toBe(false);
     } finally {
       if (original === undefined) delete process.env.TRACE_MAX_REQUIREMENTS;
       else process.env.TRACE_MAX_REQUIREMENTS = original;

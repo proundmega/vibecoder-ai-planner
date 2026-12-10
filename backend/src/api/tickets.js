@@ -302,13 +302,37 @@ router.get(
  *         name: ticketId
  *         required: true
  *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sha]
+ *             properties:
+ *               sha: { type: string, description: 'PR head SHA the evidence was produced at' }
+ *               runId: { type: string, description: 'Harness run that produced the evidence' }
+ *               manifest:
+ *                 type: object
+ *                 description: 'Optional traceability.json manifest (requirement -> code/test mappings)'
+ *               annotations:
+ *                 type: array
+ *                 items: { type: string }
+ *               reports:
+ *                 type: array
+ *                 items: { type: object }
+ *               verification:
+ *                 type: array
+ *                 items: { type: object }
  *     responses:
  *       200:
  *         description: Recomputed report
+ *       403:
+ *         description: Human recompute is disabled (TRACEABILITY_ALLOW_HUMAN_RECOMPUTE)
  */
 router.post(
   '/:ticketId/traceability/recompute',
-  verifyToken,
+  verifyTokenOrAgent,
   forTicketParam(),
   validatePathParams({ ticketId: pathParams.ticketId }),
   requireAnyPermission('TICKET_UPDATE'),

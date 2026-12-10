@@ -234,17 +234,40 @@ export class TicketsService {
     /**
      * Recompute the requirement snapshot for the supplied PR head
      * @param ticketId
+     * @param requestBody
      * @returns any Recomputed report
      * @throws ApiError
      */
     public static postTicketsTraceabilityRecompute(
         ticketId: NumericId,
+        requestBody: {
+            /**
+             * PR head SHA the evidence was produced at
+             */
+            sha: string;
+            /**
+             * Harness run that produced the evidence
+             */
+            runId?: string;
+            /**
+             * Optional traceability.json manifest (requirement -> code/test mappings)
+             */
+            manifest?: Record<string, any>;
+            annotations?: Array<string>;
+            reports?: Array<Record<string, any>>;
+            verification?: Array<Record<string, any>>;
+        },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/tickets/{ticketId}/traceability/recompute',
             path: {
                 'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `Human recompute is disabled (TRACEABILITY_ALLOW_HUMAN_RECOMPUTE)`,
             },
         });
     }
