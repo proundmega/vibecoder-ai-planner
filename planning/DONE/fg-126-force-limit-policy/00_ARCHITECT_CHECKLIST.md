@@ -1,7 +1,7 @@
 ---
 id: "fg-126"
 title: "Merge Queue Force-Limit Policy Read"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Backend + Frontend"
@@ -73,9 +73,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #488; feature `00aafa83`, review fix `bc938469`; master merge `ef07d33e` | ☑ |
-| Verification results | `03` → Results (backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors); merged master `eab90226`; Jenkins PR-488 #6 (`a09ace9e`) SUCCESS on the merged tree; later heads are docs-only | ☑ |
-| Merge | PR #488; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #488; feature `00aafa83`, review fix `bc938469`; master merge `ef07d33e`; merge head `b8d6d059` | ☑ |
+| Verification results | `03` → Results (backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors); merged master `eab90226`; Jenkins PR-488 #9 (`92cb5f52`) SUCCESS; merged as `b8d6d059` | ☑ |
+| Merge | #488 merged `b8d6d059`; fg-122 D1 and fg-125 D6 closed; fg-126 D1-D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -91,10 +91,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

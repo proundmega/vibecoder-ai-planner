@@ -77,7 +77,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9`; merge head `f94f0290` | ☑ |
 | Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #7 (`cf86725d`) SUCCESS; merged as `f94f0290` | ☑ |
-| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1-D6 remain deferred | ☑ |
+| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1-D5 remain deferred; D6 done in fg-126 (#488, `b8d6d059`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -88,7 +88,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
 | D4 | Filter the panel by status | self | UX | follow-up; the list route already accepts `status` | open |
 | D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
-| D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | in review in `fg-126` | in review (fg-126) |
+| D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | done in `fg-126` | done (#488, `b8d6d059`) |
 
 ## Decisions needed from the user
 
