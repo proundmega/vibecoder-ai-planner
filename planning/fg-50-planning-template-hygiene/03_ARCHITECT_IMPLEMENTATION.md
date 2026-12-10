@@ -60,7 +60,7 @@
 | FR2 | Backend unit | `backend/src/__tests__/templateService.test.js` | `FR2 repo/product 00–04 headings and banned phrases agree, including assumptions/change impact/failure modes/security and lightweight 00 assumptions/change impact` | `cd backend && npm test -- templateService` |
 | FR3 | Node script | `planning/check-planning.test.js` | `FR3 retired wording in an in-progress suite fails; planned, DONE/ and legacy fixtures pass/report separately; fenced/inline examples pass` | `node --test planning/check-planning.test.js` |
 | FR4 | Node script | `planning/check-planning.test.js` | `FR4 legacy **Status** planned suite fails; legacy done fixture passes` | `node --test planning/check-planning.test.js` |
-| FR5 | Node script | `planning/check-planning.test.js` | `FR5 mismatched/missing index row fails` | `node --test planning/check-planning.test.js` |
+| FR5 | Node script | `planning/check-planning.test.js` | `FR5 mismatched label/path fails; missing row is reported; stacked emphasis is matched` | `node --test planning/check-planning.test.js` |
 | FR6 | Docs | `planning/README.md`, `planning/04_SPECIFICATION.md` | `FR6 execution-only wording present` | `node planning/check-planning.js` |
 | FR7 | Node script | `planning/check-planning.test.js` | `FR7 repository self-check exits 0` | `node --test planning/check-planning.test.js` |
 | NFR1 | Node script | `planning/check-planning.test.js` | `NFR1 repeated runs deterministic; no network` | `node --test planning/check-planning.test.js` |
@@ -77,10 +77,11 @@ cd backend && npm test -- templateService
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending | pending | pending |
+| 0 | author | None; self-check of the slice 1 checker rules and fixtures. | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| 2026-12-09 | `4d549f4c` (slice 1; review fixes on this branch) | 22/22 `check-planning` tests; repo 9 migrated + 39 legacy, 0 failures | Slice 1 (FR1, FR3, FR4, FR5): active `done` suites fail outside `DONE/`; started suites and root `00`–`05` templates reject retired wording; migrated suites reject legacy `**Status**` lines; index rows are matched in both formats (including `~~**id**~~`) and the row label must not contradict `00` across every status pair. Review fix: `fg-53` was merged in #174/#175, so it was closed with evidence and moved to `DONE/` instead of being reported as a missing row. Templates and the `04` lifecycle remain for slice 2 (FR2, FR6). |
+| 2026-12-09 | `4a3059a3` | 22/22 `check-planning` tests; repo 9 migrated + 39 legacy, 0 failures | Review fixes: stacked `~~**id**~~` rows are matched, every status pair rejects a contradicting index label, retired plurals are caught, `fg-53` was closed as merged (#174/#175) and moved to `DONE/`, and README documents active-only index validation. |
