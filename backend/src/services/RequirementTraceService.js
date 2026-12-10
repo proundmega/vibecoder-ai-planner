@@ -1,0 +1,570 @@
+const crypto = require('crypto');
+const { pool } = require('../db');
+const logger = require('../utils/logger');
+const { ValidationError } = require('../errors/HttpError');
+
+const STATUSES = ['verified', 'partial', 'missing', 'waived'];
+const REPORT_FORMATS = ['jest', 'vitest', 'junit', 'pytest'];
+const DEFAULT_MAX_REPORT_BYTES = 2_000_000;
+const DEFAULT_MAX_REQUIREMENTS = 500;
+
+function maxReportBytes() {
+  const value = parseInt(process.env.TRACE_MAX_REPORT_BYTES || '', 10);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_MAX_REPORT_BYTES;
+}
+
+function maxRequirements() {
+  const value = parseInt(process.env.TRACE_MAX_REQUIREMENTS || '', 10);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_MAX_REQUIREMENTS;
+}
+
+/** Split one Markdown table row, honouring escaped pipes and inline code. */
+function splitRow(line) {
+  const value = String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let cell = '';
+  let inCode = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const char = value[i];
+    if (char === '\\' && value[i + 1] === '|') {
+      cell += '|';
+      i += 1;
+      continue;
+    }
+    if (char === '`') {
+      inCode = !inCode;
+      cell += char;
+      continue;
+    }
+    if (char === '|' && !inCode) {
+      cells.push(cell.trim());
+      cell = '';
+      continue;
+    }
+    cell += char;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/**
+ * FR1: parse `FR*`/`NFR*` rows and acceptance statements. Duplicate IDs and
+ * rows without acceptance are reported, not silently dropped.
+ */
+function parseRequirements(text) {
+  const requirements = [];
+  const errors = [];
+  const seen = new Set();
+  for (const line of String(text || '').split('\n')) {
+    if (!/^\s*\|/.test(line)) continue;
+    const cells = splitRow(line);
+    const id = String(cells[0] || '').replace(/[`*]/g, '').trim();
+    if (!/^(?:FR|NFR)\d+$/.test(id)) continue;
+    const requirement = String(cells[1] || '').trim();
+    const acceptance = String(cells[2] || '').trim();
+    if (seen.has(id)) {
+      errors.push({ code: 'DUPLICATE_REQUIREMENT_ID', requirementId: id });
+      continue;
+    }
+    seen.add(id);
+    if (!acceptance) {
+      errors.push({ code: 'MISSING_ACCEPTANCE', requirementId: id });
+      continue;
+    }
+    requirements.push({ id, requirement, acceptance });
+  }
+  if (requirements.length > maxRequirements()) {
+    errors.push({ code: 'TOO_MANY_REQUIREMENTS', limit: maxRequirements() });
+  }
+  return { requirements, errors };
+}
+
+function asArray(value) {
+  if (Array.isArray(value)) return value.map(item => String(item)).filter(Boolean);
+  return [];
+}
+
+/**
+ * FR2: explicit manifest mappings. Unknown IDs are a failure, so a typo cannot
+ * attach evidence silently.
+ */
+function parseManifest(raw, knownIds) {
+  const mappings = {};
+  const errors = [];
+  if (raw === undefined || raw === null || raw === '') return { mappings, errors };
+  let data = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return { mappings, errors: [{ code: 'MANIFEST_PARSE_FAILED' }] };
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { mappings, errors: [{ code: 'MANIFEST_PARSE_FAILED' }] };
+  }
+  const entries = data.requirements || {};
+  for (const [id, entry] of Object.entries(entries)) {
+    if (knownIds && !knownIds.has(id)) {
+      errors.push({ code: 'UNKNOWN_REQUIREMENT_ID', requirementId: id });
+      continue;
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push({ code: 'MANIFEST_PARSE_FAILED', requirementId: id });
+      continue;
+    }
+    mappings[id] = {
+      code: asArray(entry.code),
+      tests: asArray(entry.tests),
+    };
+  }
+  return { mappings, errors };
+}
+
+function isTestFile(file) {
+  return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.|(?:Test|Tests|IT)\.java$/i.test(
+    String(file || '')
+  );
+}
+
+function annotationRequirementIds(text) {
+  const ids = new Set();
+  for (const match of String(text || '').matchAll(/@req\s+((?:(?:FR|NFR)\d+\s*[, ]*\s*)+)/g)) {
+    for (const id of match[1].matchAll(/(?:FR|NFR)\d+/g)) ids.add(id[0]);
+  }
+  for (const match of String(text || '').matchAll(/@(?:Tag|DisplayName)\(\s*["']([^"']+)["']/g)) {
+    for (const id of match[1].matchAll(/\b(?:FR|NFR)\d+\b/g)) ids.add(id[0]);
+  }
+  for (const match of String(text || '').matchAll(/\[((?:FR|NFR)\d+)\]/g)) {
+    ids.add(match[1]);
+  }
+  return [...ids];
+}
+
+/**
+ * FR2: explicit code/test annotations (`@req FR1`, `[FR1]`, `@Tag("FR1")`).
+ * A test file annotates the test; any other file annotates code.
+ */
+function collectAnnotations(entries, knownIds) {
+  const mappings = {};
+  const errors = [];
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const file = String(entry && entry.file ? entry.file : '').trim();
+    if (!file) continue;
+    const isTest = isTestFile(file) || entry.kind === 'test';
+    const ids = new Set(annotationRequirementIds(entry.text || ''));
+    // Test names commonly read `FR1 resets the password`; only test files get
+    // the plain-ID form so a passing comment in production code cannot attach
+    // test evidence by accident.
+    if (isTest) {
+      for (const match of String(entry.text || '').matchAll(/\b(?:FR|NFR)\d+\b/g)) ids.add(match[0]);
+    }
+    if (!ids.size) continue;
+    for (const id of ids) {
+      if (knownIds && !knownIds.has(id)) {
+        errors.push({ code: 'UNKNOWN_REQUIREMENT_ID', requirementId: id, file });
+        continue;
+      }
+      mappings[id] = mappings[id] || { code: [], tests: [] };
+      const ref = entry.testName ? `${file}::${entry.testName}` : file;
+      if (isTest) mappings[id].tests.push(ref);
+      else mappings[id].code.push(ref);
+    }
+  }
+  return { mappings, errors };
+}
+
+function parseJestReport(raw) {
+  const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  const cases = [];
+  for (const suite of data.testResults || []) {
+    for (const assertion of suite.assertionResults || []) {
+      const name = assertion.fullName || assertion.title || '';
+      const status = assertion.status === 'passed'
+        ? 'passed'
+        : assertion.status === 'pending' || assertion.status === 'skipped'
+          ? 'skipped'
+          : 'failed';
+      cases.push({ name, file: suite.name || assertion.ancestorTitles?.join(' > ') || '', status });
+    }
+  }
+  return cases;
+}
+
+function parseJUnitReport(raw) {
+  const cases = [];
+  const text = String(raw || '');
+  for (const match of text.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+    const attrs = match[1] || '';
+    const body = match[2] || '';
+    const attr = name => {
+      const hit = attrs.match(new RegExp(`${name}="([^"]*)"`));
+      return hit ? hit[1] : '';
+    };
+    const failed = /<(?:failure|error)\b/.test(body) || /\bstatus="(?:failed|error)"/.test(body);
+    const skipped = /<skipped\b/.test(body);
+    cases.push({
+      name: attr('name'),
+      file: attr('classname') || attr('file') || '',
+      status: skipped ? 'skipped' : failed ? 'failed' : 'passed',
+    });
+  }
+  return cases;
+}
+
+function parsePytestReport(raw) {
+  const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  return (data.tests || []).map(test => ({
+    name: test.nodeid || test.name || '',
+    file: String(test.nodeid || '').split('::')[0],
+    status: test.outcome === 'passed' ? 'passed' : test.outcome === 'skipped' ? 'skipped' : 'failed',
+  }));
+}
+
+/**
+ * FR3: ingest a machine-readable report. Malformed and oversized reports are
+ * reported as errors; they never mark a requirement verified.
+ */
+function parseReport({ format, content } = {}) {
+  const normalized = String(format || '').toLowerCase();
+  if (!REPORT_FORMATS.includes(normalized)) {
+    return { cases: [], errors: [{ code: 'UNKNOWN_REPORT_FORMAT', format: normalized }], capped: false };
+  }
+  const bytes = typeof content === 'string' ? Buffer.byteLength(content) : Buffer.byteLength(JSON.stringify(content || ''));
+  if (bytes > maxReportBytes()) {
+    return { cases: [], errors: [{ code: 'REPORT_CAPPED', bytes }], capped: true };
+  }
+  try {
+    if (normalized === 'jest' || normalized === 'vitest') {
+      return { cases: parseJestReport(content), errors: [], capped: false };
+    }
+    if (normalized === 'junit') {
+      return { cases: parseJUnitReport(content), errors: [], capped: false };
+    }
+    return { cases: parsePytestReport(content), errors: [], capped: false };
+  } catch {
+    return { cases: [], errors: [{ code: 'REPORT_PARSE_FAILED', format: normalized }], capped: false };
+  }
+}
+
+function testCaseIds(name) {
+  return [...new Set([...String(name || '').matchAll(/\b(?:FR|NFR)\d+\b/g)].map(match => match[0]))];
+}
+
+function mergeMappings(...sources) {
+  const merged = {};
+  for (const source of sources) {
+    for (const [id, mapping] of Object.entries(source || {})) {
+      merged[id] = merged[id] || { code: [], tests: [] };
+      merged[id].code.push(...(mapping.code || []));
+      merged[id].tests.push(...(mapping.tests || []));
+    }
+  }
+  for (const id of Object.keys(merged)) {
+    merged[id].code = [...new Set(merged[id].code)];
+    merged[id].tests = [...new Set(merged[id].tests)];
+  }
+  return merged;
+}
+
+const SECRET_PATTERNS = [
+  /(--(?:token|password|secret|api[-_]?key)=\S+)/gi,
+  /\bBearer\s+\S+/gi,
+  /\bsk-[A-Za-z0-9_-]{8,}/g,
+];
+
+/** NFR2: strip likely secrets before a ref is stored or returned. */
+function redact(value) {
+  let text = String(value ?? '');
+  for (const pattern of SECRET_PATTERNS) {
+    text = text.replace(pattern, match => `${match.split('=')[0]}=***`);
+  }
+  return text;
+}
+
+function verificationRefs(verification) {
+  const refs = [];
+  for (const entry of Array.isArray(verification) ? verification : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const exitCode = Number(entry.exitCode);
+    const label = redact(entry.command || entry.name || 'verification');
+    refs.push({
+      ref: `${label} (exit ${Number.isFinite(exitCode) ? exitCode : 'unknown'})`,
+      passed: exitCode === 0 && entry.timedOut !== true,
+      sha: entry.sha || null,
+    });
+  }
+  return refs;
+}
+
+/**
+ * FR5/FR6: one row per requirement with code, test and verification refs.
+ * Counts are derived from rows; there is deliberately no composite score.
+ */
+function computeSnapshot({
+  requirementText = '',
+  manifest = null,
+  annotations = [],
+  reports = [],
+  verification = [],
+  evidenceSha = '',
+  now = new Date(),
+} = {}) {
+  const registry = parseRequirements(requirementText);
+  const knownIds = new Set(registry.requirements.map(item => item.id));
+  const manifestResult = parseManifest(manifest, knownIds);
+  const annotationResult = collectAnnotations(annotations, knownIds);
+  const mappings = mergeMappings(manifestResult.mappings, annotationResult.mappings);
+
+  const errors = [...registry.errors, ...manifestResult.errors, ...annotationResult.errors];
+  const cases = [];
+  let capped = false;
+  for (const report of Array.isArray(reports) ? reports : []) {
+    const parsed = parseReport(report);
+    cases.push(...parsed.cases);
+    errors.push(...parsed.errors);
+    if (parsed.capped) capped = true;
+  }
+
+  const verifications = verificationRefs(verification);
+  const requirements = registry.requirements.map(({ id }) => {
+    const mapping = mappings[id] || { code: [], tests: [] };
+    const matching = cases.filter(test => testCaseIds(test.name).includes(id));
+    const passingTest = matching.some(test => test.status === 'passed');
+    const passingVerification = verifications.some(ref => ref.passed);
+    const testRefs = [...new Set([
+      ...mapping.tests,
+      ...matching.map(test => `${test.file || 'test'}::${test.name}`),
+    ])];
+    const codeRefs = [...new Set(mapping.code)];
+    let status;
+    if (!codeRefs.length && !testRefs.length) status = 'missing';
+    else if (codeRefs.length && testRefs.length && (passingTest || passingVerification)) status = 'verified';
+    else status = 'partial';
+    return {
+      id,
+      status,
+      codeRefs,
+      testRefs,
+      verificationRefs: verifications.map(ref => ref.ref),
+    };
+  });
+
+  const counts = { verified: 0, partial: 0, missing: 0, waived: 0 };
+  for (const row of requirements) counts[row.status] += 1;
+  return {
+    evidenceSha: String(evidenceSha || ''),
+    computedAt: new Date(now).toISOString(),
+    counts,
+    requirements,
+    errors,
+    capped,
+    deterministicKey: crypto
+      .createHash('sha256')
+      .update(JSON.stringify({ evidenceSha, requirements }))
+      .digest('hex'),
+  };
+}
+
+function mapRow(row) {
+  return {
+    id: row.requirement_id,
+    status: row.status,
+    codeRefs: row.code_refs || [],
+    testRefs: row.test_refs || [],
+    verificationRefs: row.verification_refs || [],
+    waiverReason: row.waiver_reason || null,
+    waiverExpiresAt: row.waiver_expires_at || null,
+  };
+}
+
+function emptyReport(ticketId) {
+  return {
+    ticketId,
+    evidenceSha: null,
+    computedAt: null,
+    counts: { verified: 0, partial: 0, missing: 0, waived: 0 },
+    requirements: [],
+  };
+}
+
+class RequirementTraceService {
+  /** Load the requirement file from the latest planning row (01, then 00). */
+  async loadRequirements(ticketId, db = pool) {
+    const result = await db.query(
+      `SELECT file_key, content
+         FROM ticket_planning
+        WHERE ticket_id = $1
+          AND file_key IN ('01_ARCHITECT_REQUIREMENT.md', '00_ARCHITECT_CHECKLIST.md')
+        ORDER BY file_key ASC, version DESC`,
+      [ticketId]
+    );
+    const preferred = result.rows.find(row => row.file_key === '01_ARCHITECT_REQUIREMENT.md');
+    const fallback = result.rows.find(row => row.file_key === '00_ARCHITECT_CHECKLIST.md');
+    return (preferred || fallback || {}).content || '';
+  }
+
+  /** FR5: persist a snapshot; same SHA is idempotent per requirement. */
+  async persist(ticketId, snapshot, actor = {}, runId = null, db = pool) {
+    for (const row of snapshot.requirements) {
+      await db.query(
+        `INSERT INTO ticket_requirement_trace
+           (ticket_id, requirement_id, status, code_refs, test_refs, verification_refs, evidence_sha, computed_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8)
+         ON CONFLICT (ticket_id, requirement_id, evidence_sha)
+         DO UPDATE SET status = EXCLUDED.status,
+                       code_refs = EXCLUDED.code_refs,
+                       test_refs = EXCLUDED.test_refs,
+                       verification_refs = EXCLUDED.verification_refs,
+                       computed_at = EXCLUDED.computed_at`,
+        [
+          ticketId,
+          row.id,
+          row.status,
+          JSON.stringify(row.codeRefs),
+          JSON.stringify(row.testRefs),
+          JSON.stringify(row.verificationRefs),
+          snapshot.evidenceSha,
+          snapshot.computedAt,
+        ]
+      );
+    }
+    await db.query(
+      `INSERT INTO ticket_requirement_trace_events
+         (ticket_id, action, run_id, evidence_sha, actor_type, actor_user_id, actor_agent_id, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+      [
+        ticketId,
+        'computed',
+        runId,
+        snapshot.evidenceSha,
+        actor.type || 'system',
+        actor.userId ?? null,
+        actor.agentId ?? null,
+        JSON.stringify({ counts: snapshot.counts, capped: snapshot.capped }),
+      ]
+    );
+    if (snapshot.capped) {
+      await db.query(
+        `INSERT INTO ticket_requirement_trace_events
+           (ticket_id, action, run_id, evidence_sha, actor_type, actor_user_id, actor_agent_id, detail)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+        [
+          ticketId,
+          'report_capped',
+          runId,
+          snapshot.evidenceSha,
+          actor.type || 'system',
+          actor.userId ?? null,
+          actor.agentId ?? null,
+          JSON.stringify({ limitBytes: maxReportBytes() }),
+        ]
+      );
+    }
+  }
+
+  /**
+   * Recompute for a SHA. The service consumes evidence; it never runs tests or
+   * mutates the repository (NFR3).
+   */
+  async recompute(ticketId, input = {}, actor = {}, runId = null, db = pool) {
+    const evidenceSha = String(input.sha || input.evidenceSha || '').trim();
+    if (!evidenceSha) throw new ValidationError('evidence sha is required');
+    const requirementText = input.requirementText !== undefined
+      ? input.requirementText
+      : await this.loadRequirements(ticketId, db);
+    const snapshot = computeSnapshot({
+      requirementText,
+      manifest: input.manifest,
+      annotations: input.annotations,
+      reports: input.reports,
+      verification: input.verification,
+      evidenceSha,
+    });
+    if (snapshot.errors.some(error => error.code === 'UNKNOWN_REQUIREMENT_ID')) {
+      throw new ValidationError('unknown requirement id in mapping', snapshot.errors);
+    }
+    if (snapshot.errors.some(error => ['DUPLICATE_REQUIREMENT_ID', 'MISSING_ACCEPTANCE'].includes(error.code))) {
+      throw new ValidationError('requirement registry is invalid', snapshot.errors);
+    }
+    await this.persist(ticketId, snapshot, actor, runId, db);
+    logger.info(
+      `Requirement trace computed for ticket ${ticketId} at ${evidenceSha}: ` +
+      `${snapshot.counts.verified} verified, ${snapshot.counts.partial} partial, ${snapshot.counts.missing} missing`
+    );
+    return {
+      ticketId,
+      evidenceSha: snapshot.evidenceSha,
+      computedAt: snapshot.computedAt,
+      counts: snapshot.counts,
+      requirements: snapshot.requirements,
+    };
+  }
+
+  /** FR6/FG-36: latest snapshot and gap report. */
+  async getLatest(ticketId, db = pool) {
+    const result = await db.query(
+      `SELECT *
+         FROM ticket_requirement_trace
+        WHERE ticket_id = $1
+          AND evidence_sha = (
+            SELECT evidence_sha
+              FROM ticket_requirement_trace
+             WHERE ticket_id = $1
+             ORDER BY computed_at DESC
+             LIMIT 1
+          )
+        ORDER BY requirement_id ASC`,
+      [ticketId]
+    );
+    if (!result.rows.length) return emptyReport(ticketId);
+    const requirements = result.rows.map(mapRow);
+    const counts = { verified: 0, partial: 0, missing: 0, waived: 0 };
+    for (const row of requirements) counts[row.status] += 1;
+    return {
+      ticketId,
+      evidenceSha: result.rows[0].evidence_sha,
+      computedAt: result.rows[0].computed_at,
+      counts,
+      requirements,
+    };
+  }
+
+  /** FR10: event rows, filterable by run_id. */
+  async listEvents(ticketId, { runId = null } = {}, db = pool) {
+    const result = await db.query(
+      `SELECT id, action, run_id, evidence_sha, actor_type, actor_user_id, actor_agent_id, detail, created_at
+         FROM ticket_requirement_trace_events
+        WHERE ticket_id = $1
+          AND ($2::text IS NULL OR run_id = $2)
+        ORDER BY created_at DESC`,
+      [ticketId, runId]
+    );
+    return result.rows.map(row => ({
+      id: row.id,
+      action: row.action,
+      runId: row.run_id,
+      evidenceSha: row.evidence_sha,
+      actorType: row.actor_type,
+      actorUserId: row.actor_user_id,
+      actorAgentId: row.actor_agent_id,
+      detail: row.detail || null,
+      createdAt: row.created_at,
+    }));
+  }
+}
+
+const service = new RequirementTraceService();
+Object.assign(service, {
+  STATUSES,
+  REPORT_FORMATS,
+  splitRow,
+  parseRequirements,
+  parseManifest,
+  collectAnnotations,
+  parseReport,
+  redact,
+  computeSnapshot,
+});
+
+module.exports = service;
