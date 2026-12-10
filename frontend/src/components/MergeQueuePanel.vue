@@ -18,6 +18,9 @@ const statusFilter = ref('')
 // The filter that produced the rows currently on screen. A failed read must not
 // leave those rows under a selection that never loaded.
 const appliedFilter = ref('')
+// A read can overlap another (a filter change while a force is in flight, then
+// the force's own reload). Only the newest read may write the panel.
+let loadSeq = 0
 const STATUS_OPTIONS = ['queued', 'merging', 'merged', 'failed', 'cancelled'] as const
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -75,16 +78,21 @@ function notProcessedMessage(reason: string | null | undefined): string {
 }
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   error.value = null
   const requestedFilter = statusFilter.value
   try {
-    entries.value = await fetchMergeQueue(
+    const rows = await fetchMergeQueue(
       props.projectId,
       requestedFilter ? { status: requestedFilter } : {},
     )
+    if (seq !== loadSeq) return
+    entries.value = rows
     appliedFilter.value = requestedFilter
   } catch (err) {
+    // A superseded read must not paint an error over the newer rows.
+    if (seq !== loadSeq) return
     error.value = messageOf(err)
     // Keep the selection and the rows consistent: the visible rows belong to
     // the last successful filter, so fall back to it rather than mislabelling
@@ -93,7 +101,7 @@ async function load(): Promise<void> {
       statusFilter.value = appliedFilter.value
     }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

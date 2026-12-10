@@ -49,6 +49,16 @@ function mountPanel() {
   return mount(MergeQueuePanel, { props: { projectId: '1' } })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 async function forceConfirm(wrapper: VueWrapper) {
   await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
   await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
@@ -375,6 +385,85 @@ describe('MergeQueuePanel', () => {
     await flushPromises()
 
     expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', {})
+  })
+
+  it('FG-132 FR1/FR2 ignores an older read that resolves after the force reload', async () => {
+    const forceGate = deferred<{ processed: boolean }>()
+    const filterRead = deferred<ReturnType<typeof entry>[]>()
+    const forceRead = deferred<ReturnType<typeof entry>[]>()
+
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockReturnValueOnce(filterRead.promise)
+      .mockReturnValueOnce(forceRead.promise)
+    api.forceMergeQueueEntry.mockReturnValue(forceGate.promise)
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('#42')
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    // The select is enabled while the force is in flight, so this read overlaps
+    // the reload the force will start once its result arrives.
+    await wrapper.find('select').setValue('failed')
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('1', { status: 'failed' })
+
+    forceGate.resolve({ processed: true })
+    await flushPromises()
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+
+    // The older filtered read settles first: it must not touch the panel.
+    filterRead.resolve([entry({ ticketId: 7, status: 'queued' })])
+    await flushPromises()
+    expect(wrapper.text()).toContain('#42')
+    expect(wrapper.text()).not.toContain('#7')
+    expect(wrapper.find('select').attributes('disabled')).toBeDefined()
+
+    forceRead.resolve([entry({ ticketId: 99, status: 'failed' })])
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('#99')
+    expect(wrapper.text()).toContain('Merge queue entry #42 was forced.')
+    expect(wrapper.find('select').attributes('disabled')).toBeUndefined()
+  })
+
+  it('FG-132 FR1 ignores a stale read that rejects after the force reload', async () => {
+    const forceGate = deferred<{ processed: boolean }>()
+    const filterRead = deferred<ReturnType<typeof entry>[]>()
+    const forceRead = deferred<ReturnType<typeof entry>[]>()
+
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockReturnValueOnce(filterRead.promise)
+      .mockReturnValueOnce(forceRead.promise)
+    api.forceMergeQueueEntry.mockReturnValue(forceGate.promise)
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.find('select').setValue('queued')
+    await flushPromises()
+
+    forceGate.resolve({ processed: true })
+    await flushPromises()
+    forceRead.resolve([entry({ ticketId: 5, status: 'queued' })])
+    await flushPromises()
+
+    filterRead.reject(Object.assign(new Error('stale failure'), { status: 500 }))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('#5')
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('queued')
+    expect(wrapper.find('.error').exists()).toBe(false)
   })
 
   it('FG-125 FR1 renders the empty state', async () => {
