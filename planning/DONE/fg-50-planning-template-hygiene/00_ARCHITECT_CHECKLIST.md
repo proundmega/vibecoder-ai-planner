@@ -59,7 +59,7 @@ suites that escape the checker.
 |---|---|---|
 | Plan merged | n/a — the suite landed with the review-pipeline docs; #482 and #485 implement it | ☑ |
 | Implementation completed | #482 (`f90c04c8`) + #485 (`36191e7e`) | ☑ |
-| Verification results | `03` → Results (23/23 tests; 9 migrated + 39 legacy at `36191e7e`) | ☑ |
+| Verification results | `03` → Results (23/23 tests; 10 migrated + 39 legacy at `36191e7e`, 8 at this closeout head) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.

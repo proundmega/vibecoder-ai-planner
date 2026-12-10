@@ -140,7 +140,7 @@ specified there.
 - **fg-47** independent second reviewer (different model family/provider; advisory first)
 - **fg-48** deterministic `check-claims` script for structured evidence and index labels (merged #471, `5fef9c05`)
 - **fg-49** planning placeholder check (migrated started suites fail on unresolved `{{...}}`; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported)
-- **fg-50** planning template hygiene (move completed suites to `DONE/`, `00`–`04` template drift test, retired-wording checks for migrated active suites/root templates, index validation, execution-only `04`)
+- **fg-50** planning template hygiene (move completed suites to `DONE/`, `00`–`04` two-way template drift test, retired-wording checks for migrated active suites/root templates, index validation, execution-only `04`; merged #482, #485)
 - **fg-51** requirement traceability (every `FR*`/`NFR*` maps to code, a test and passing verification at the reviewed SHA; gap report gates human approval/merge; scoped waivers; consumed by `fg-32`/`fg-36`)
 - **fg-52** spec review, effort/risk scoring and policy-gated auto-merge (separate reviewer/estimator/merger; default off; shadow before canary)
 
