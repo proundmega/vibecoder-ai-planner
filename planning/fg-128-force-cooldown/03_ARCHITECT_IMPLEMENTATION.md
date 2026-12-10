@@ -42,3 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `142ffc0d` | Frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors | Adds the 429 cooldown countdown, disabled force controls and cleanup; closes fg-121 D2 / fg-125 D2. |

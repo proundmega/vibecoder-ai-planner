@@ -88,7 +88,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Make the force limit and window env-configurable | self | Operations | done in `fg-122` | done (#473, `c5b5eb94`) |
-| D2 | Per-entry force cooldown with a UI countdown | self | UX | in progress in `fg-128` | in progress (fg-128) |
+| D2 | Per-entry force cooldown with a UI countdown | self | UX | in review in `fg-128` | in review (fg-128) |
 
 ## Decisions needed from the user
 
