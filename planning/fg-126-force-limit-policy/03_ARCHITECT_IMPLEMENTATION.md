@@ -45,6 +45,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the route authorization, the informational failure path and the spec regen. | — | — |
+| 1 | reviewer | The branch/evidence were behind master `eab90226`, the `00` change impact named `fetchMergeQueuePolicy` instead of `fetchMergeForceLimit`, and the default 10/60 route test did not clear `MERGE_FORCE_RATE_LIMIT`/`MERGE_FORCE_RATE_WINDOW_SECONDS`. | Merged master `eab90226` (`ef07d33e`), corrected the wrapper name, cleared/restored both env vars in the default test, and reran the full pipeline and Jenkins on the merged tree. | fix `bc938469`; merged-tree rerun below |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -54,3 +55,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-10 | `00aafa83` | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Adds the policy route, the panel limit line, the tolerated policy failure and the `stale` array type; closes fg-122 D1 and fg-125 D6. |
 | 2026-12-10 | `b821930d` (Jenkins #3) | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Regenerates the frontend API client for the policy route (CI Generated API gate); Jenkins PR-488 #3 SUCCESS. |
+| 2026-12-10 | `ef07d33e` (merge master) | Backend 2987; frontend 720/74; planning 9 suites / 8 templates | Merges master `eab90226` (fg-50 closeout) before the review fixes; no conflict, new checker passes. |
+| 2026-12-10 | `bc938469` | Backend 2987; targeted 87; frontend 720/74; typecheck; lint 0 errors | Review round 1: isolates the default force-limit test from caller env and corrects the wrapper name in `00`. |

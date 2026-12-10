@@ -46,7 +46,7 @@ corrects the `MergeQueueForceResult.stale` type recorded as fg-125 D6.
 ## Change impact
 
 Adds a read route and controller action that call
-`mergeForceRateLimitConfig()`, plus `fetchMergeQueuePolicy` and a header line in
+`mergeForceRateLimitConfig()`, plus `fetchMergeForceLimit` and a header line in
 `MergeQueuePanel.vue`. It also widens `MergeQueueForceResult.stale` to the
 array the backend returns. No schema, queue behavior, limiter behavior or
 authorization change.
@@ -73,8 +73,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #488; feature `00aafa83` | ☑ |
-| Verification results | `03` → Results (backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors); Jenkins PR-488 #3 (`b821930d`) SUCCESS; later heads are docs-only | ☑ |
+| Plan + implementation | PR #488; feature `00aafa83`, review fix `bc938469`; master merge `ef07d33e` | ☑ |
+| Verification results | `03` → Results (backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors); merged master `eab90226`; Jenkins rerun recorded below | ☑ |
 | Merge | PR #488; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
