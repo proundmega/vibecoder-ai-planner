@@ -40,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `333df60c` | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Adds the status filter and query wiring; closes fg-125 D4. |
+| 2026-12-10 | `504fa458` (Jenkins #1) | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-493 #1 SUCCESS. |
