@@ -43,4 +43,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `333df60c` | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Adds the status filter and query wiring; closes fg-125 D4. |
 | 2026-12-10 | `504fa458` (Jenkins #1) | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-493 #1 SUCCESS. |
 | 2026-12-10 | `3958daab` (final docs head; Jenkins #3) | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Final docs head; Jenkins PR-493 #3 SUCCESS. |
-| 2026-12-10 | merged `23219bc3` | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Merged as #493; closes fg-125 D4. fg-127 D1-D3 remain deferred. |
+| 2026-12-10 | merged `23219bc3` | Frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors | Merged as #493; closes fg-125 D4; D3 done in fg-131 (#504, `783893fa`). fg-127 D1-D2 remain deferred. |
