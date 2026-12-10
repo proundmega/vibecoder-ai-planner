@@ -7,7 +7,7 @@ effort: "Large"
 scope: "Both"
 created: "2026-11-08"
 updated: "2026-12-10"
-pr: null
+pr: 502
 branch: feat/fg-51-trace-gate
 depends_on: ["fg-31", "fg-32", "fg-36", "fg-45", "fg-48"]
 ---
