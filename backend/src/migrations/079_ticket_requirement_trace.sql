@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS ticket_requirement_trace_events (
   evidence_sha TEXT,
   actor_type VARCHAR(16) NOT NULL CHECK (actor_type IN ('user', 'agent', 'system')),
   actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
-  actor_agent_id BIGINT REFERENCES agents(id) ON DELETE SET NULL,
+  actor_agent_id BIGINT,
   detail JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

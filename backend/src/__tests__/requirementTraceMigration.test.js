@@ -26,6 +26,8 @@ describe('migration 079 requirement trace', () => {
     expect(sql).toContain('idx_requirement_trace_head');
     expect(sql).toContain('(ticket_id, requirement_id, evidence_sha)');
     expect(sql).toContain('idx_requirement_trace_events_run');
+    // 057 drops `agents`; a FK from this table would make the clean cut fail.
+    expect(sql).not.toContain('REFERENCES agents');
   });
 
   test('ships a rollback that removes both tables', () => {
