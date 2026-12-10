@@ -160,8 +160,8 @@ describe('FR4 verification evidence', () => {
     const snapshot = RequirementTraceService.computeSnapshot({
       requirementText: REQUIREMENTS,
       manifest: { requirements: { FR1: { code: ['PasswordService.js'], tests: ['password.test.js'] } } },
-      verification: [{ command: 'npm test -- password', exitCode: 0, sha: 'abc' }],
-      evidenceSha: 'abc',
+      verification: [{ command: 'npm test -- password', exitCode: 0, sha: 'abc1234' }],
+      evidenceSha: 'abc1234',
     });
 
     expect(snapshot.requirements.find(row => row.id === 'FR1').status).toBe('verified');
@@ -171,8 +171,8 @@ describe('FR4 verification evidence', () => {
     const snapshot = RequirementTraceService.computeSnapshot({
       requirementText: REQUIREMENTS,
       manifest: { requirements: { FR1: { code: ['PasswordService.js'], tests: ['password.test.js'] } } },
-      verification: [{ command: 'npm test -- password', exitCode: 1 }],
-      evidenceSha: 'abc',
+      verification: [{ command: 'npm test -- password', exitCode: 1, sha: 'abc1234' }],
+      evidenceSha: 'abc1234',
     });
 
     expect(snapshot.requirements.find(row => row.id === 'FR1').status).toBe('partial');
@@ -182,19 +182,21 @@ describe('FR4 verification evidence', () => {
 describe('FR5/FR6 snapshot persistence and report', () => {
   test('recompute writes trace rows idempotently and an event row', async () => {
     const input = {
-      sha: 'abc123',
-      requirementText: REQUIREMENTS,
+      sha: 'abc1234',
       manifest: { requirements: { FR1: { code: ['PasswordService.js'], tests: ['password.test.js'] } } },
-      verification: [{ command: 'npm test', exitCode: 0 }],
+      verification: [{ command: 'npm test', exitCode: 0, sha: 'abc1234' }],
     };
+    const requirementsRow = { rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }] };
 
-    const first = await RequirementTraceService.recompute('42', input, { type: 'user', userId: 7 }, 'run-1');
+    pool.query.mockResolvedValueOnce(requirementsRow);
+    const first = await RequirementTraceService.recompute('42', input, { type: 'agent', agentId: 3 }, 'run-1');
     expect(first.counts.verified).toBe(1);
     expect(pool.query.mock.calls.filter(call => /ON CONFLICT/.test(call[0])).length).toBe(3);
     expect(pool.query.mock.calls.some(call => /ticket_requirement_trace_events/.test(call[0]) && call[1][1] === 'computed')).toBe(true);
 
     pool.query.mockClear();
-    await RequirementTraceService.recompute('42', input, { type: 'user', userId: 7 }, 'run-1');
+    pool.query.mockResolvedValueOnce(requirementsRow);
+    await RequirementTraceService.recompute('42', input, { type: 'agent', agentId: 3 }, 'run-1');
     expect(pool.query.mock.calls.filter(call => /ON CONFLICT/.test(call[0])).length).toBe(3);
   });
 
@@ -288,14 +290,17 @@ describe('NFRs', () => {
     });
 
     const refs = snapshot.requirements.find(row => row.id === 'FR1').verificationRefs;
-    expect(refs.join(' ')).not.toContain('super-secret');
-    expect(refs.join(' ')).toContain('--token=***');
+    const joined = JSON.stringify(refs);
+    expect(joined).not.toContain('super-secret');
+    expect(joined).toContain('--token=***');
+    expect(RequirementTraceService.redact('Bearer abc123secret')).toBe('Bearer ***');
+    expect(RequirementTraceService.redact('sk-abcdefghijklmnop')).toBe('sk-***');
   });
 
   test('NFR3 recompute writes only trace and event rows', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }] });
     await RequirementTraceService.recompute('42', {
       sha: 'abc',
-      requirementText: REQUIREMENTS,
     }, { type: 'agent', agentId: 3 });
 
     const sql = pool.query.mock.calls.map(call => String(call[0])).join('\n');
@@ -318,11 +323,11 @@ describe('NFRs', () => {
       expect(snapshot.errors.some(error => error.code === 'REPORT_CAPPED')).toBe(true);
 
       pool.query.mockClear();
+      pool.query.mockResolvedValueOnce({ rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }] });
       await RequirementTraceService.recompute('42', {
         sha: 'abc',
-        requirementText: REQUIREMENTS,
         reports: [{ format: 'junit', content: `<testcase name="${huge}"/>` }],
-      }, { type: 'user', userId: 7 });
+      }, { type: 'agent', agentId: 3 });
       expect(pool.query.mock.calls.some(call => call[1] && call[1][1] === 'report_capped')).toBe(true);
     } finally {
       if (original === undefined) delete process.env.TRACE_MAX_REPORT_BYTES;
@@ -334,5 +339,87 @@ describe('NFRs', () => {
     pool.query.mockResolvedValueOnce({ rows: [] });
     const report = await RequirementTraceService.getLatest('99');
     expect(report.counts).toEqual({ verified: 0, partial: 0, missing: 0, waived: 0 });
+  });
+});
+
+describe('review hardening', () => {
+  test('stale or SHA-less verification does not verify a new head', () => {
+    const base = {
+      requirementText: REQUIREMENTS,
+      manifest: { requirements: { FR1: { code: ['a.js'], tests: ['a.test.js'] } } },
+      evidenceSha: 'newhead1',
+    };
+    const stale = RequirementTraceService.computeSnapshot({
+      ...base,
+      verification: [{ command: 'npm test', exitCode: 0, sha: 'oldhead1' }],
+    });
+    const missing = RequirementTraceService.computeSnapshot({
+      ...base,
+      verification: [{ command: 'npm test', exitCode: 0 }],
+    });
+
+    expect(stale.requirements.find(row => row.id === 'FR1').status).toBe('partial');
+    expect(missing.requirements.find(row => row.id === 'FR1').status).toBe('partial');
+  });
+
+  test('malformed JUnit, Jest and pytest reports are reported as unusable', () => {
+    for (const report of [
+      { format: 'junit', content: '<testsuite><testcase' },
+      { format: 'jest', content: '{not json' },
+      { format: 'pytest', content: '{not json' },
+    ]) {
+      const snapshot = RequirementTraceService.computeSnapshot({
+        requirementText: REQUIREMENTS,
+        reports: [report],
+        evidenceSha: 'abc1234',
+      });
+      expect(snapshot.errors.some(error => error.code === 'REPORT_PARSE_FAILED')).toBe(true);
+      expect(snapshot.requirements.every(row => row.status !== 'verified')).toBe(true);
+    }
+  });
+
+  test('recompute records a parse failure event and returns the errors', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }],
+    });
+
+    const report = await RequirementTraceService.recompute('42', {
+      sha: 'abc1234',
+      reports: [{ format: 'jest', content: '{not json' }],
+    }, { type: 'agent', agentId: 3 }, 'run-1');
+
+    expect(report.errors.some(error => error.code === 'REPORT_PARSE_FAILED')).toBe(true);
+    expect(pool.query.mock.calls.some(call => call[1] && call[1][1] === 'report_parse_failed')).toBe(true);
+  });
+
+  test('a human recompute is rejected unless explicitly allowed', async () => {
+    const original = process.env.TRACEABILITY_ALLOW_HUMAN_RECOMPUTE;
+    delete process.env.TRACEABILITY_ALLOW_HUMAN_RECOMPUTE;
+    try {
+      await expect(RequirementTraceService.recompute('42', { sha: 'abc1234' }, { type: 'user', userId: 7 }))
+        .rejects.toMatchObject({ code: 'FORBIDDEN' });
+    } finally {
+      if (original !== undefined) process.env.TRACEABILITY_ALLOW_HUMAN_RECOMPUTE = original;
+    }
+  });
+
+  test('an empty registry is rejected instead of writing an empty snapshot', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(RequirementTraceService.recompute('42', { sha: 'abc1234' }, { type: 'agent', agentId: 3 }))
+      .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(pool.query.mock.calls.some(call => /ON CONFLICT/.test(String(call[0])))).toBe(false);
+  });
+
+  test('too many requirements is rejected', () => {
+    const original = process.env.TRACE_MAX_REQUIREMENTS;
+    process.env.TRACE_MAX_REQUIREMENTS = '1';
+    try {
+      const { errors } = RequirementTraceService.parseRequirements(REQUIREMENTS);
+      expect(errors.some(error => error.code === 'TOO_MANY_REQUIREMENTS')).toBe(true);
+    } finally {
+      if (original === undefined) delete process.env.TRACE_MAX_REQUIREMENTS;
+      else process.env.TRACE_MAX_REQUIREMENTS = original;
+    }
   });
 });

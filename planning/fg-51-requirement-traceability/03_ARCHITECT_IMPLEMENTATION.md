@@ -7,19 +7,19 @@
 
 1. **Registry + mapping format** — parse `01` requirements; support manifest and
    annotations; reject duplicates/unknown IDs — verify:
-   `cd backend && npm test -- requirementTrace`.
+   `cd backend && npm test -- "requirementTrace|traceabilityController"`.
 2. **Evidence adapters** — JUnit XML, Jest/Vitest JSON, pytest JSON, CI and
    supervisor results; cap size/time — verify:
-   `cd backend && npm test -- requirementTrace`.
+   `cd backend && npm test -- "requirementTrace|traceabilityController"`.
 3. **Trace service + migration** — persist snapshots per SHA; idempotent
    recompute; gap-report and event endpoints with `run_id` — verify:
-   `cd backend && npm test -- requirementTrace`.
+   `cd backend && npm test -- "requirementTrace|traceabilityController"`.
 4. **Gate + waiver + audit** — `off|warn|enforce`; scoped waivers; events;
    project membership — verify:
-   `cd backend && npm test -- requirementTrace`.
+   `cd backend && npm test -- "requirementTrace|traceabilityController"`.
 5. **Reviewer/fixer/merge integration** — gap report in `fg-31` review context,
    fix request IDs in `fg-32`, stale-SHA check in `fg-36` — verify:
-   `cd agent && mvn test`, `cd backend && npm test -- requirementTrace`, and the
+   `cd agent && mvn test`, `cd backend && npm test -- "requirementTrace|traceabilityController"`, and the
    contract/transition tests.
 6. **UI + observability** — traceability panel on `TicketDetail`; counts +
    rows; event query by ticket and `run_id` — verify:
@@ -68,23 +68,21 @@ Indicative; exact signatures belong in `04` if one is written.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR1 rejects duplicate/missing-acceptance requirement; clean registry passes` | `cd backend && npm test -- requirementTrace` |
-| FR2 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR2 manifest and annotation mappings resolve; unmapped requirement is missing` | `cd backend && npm test -- requirementTrace` |
-| FR3 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR3 JUnit/Jest/Vitest/pytest fixtures map tests; failing/absent test is not verified` | `cd backend && npm test -- requirementTrace` |
-| FR4 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR4 passing verification marks verified; failed/timed-out marks partial/missing` | `cd backend && npm test -- requirementTrace` |
-| FR5 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR5 same SHA is idempotent; new SHA replaces the snapshot` | `cd backend && npm test -- requirementTrace` |
-| FR6 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR6 counts equal rows; no composite score field` | `cd backend && npm test -- requirementTrace` |
-| FR7 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR7 enforce blocks missing/partial; warn records and allows; off skips` | `cd backend && npm test -- requirementTrace` |
-| FR7 | Backend unit | `backend/src/__tests__/phaseService.test.js` | `FR7 review -> human_approval transition blocks in enforce` | `cd backend && npm test -- phaseService` |
-| FR8 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR8 scoped waiver allows named ID; other gaps block; expiry/audit tested` | `cd backend && npm test -- requirementTrace` |
+| FR1 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR1 rejects duplicate/missing-acceptance requirement; clean registry passes` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR2 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR2 manifest and annotation mappings resolve; unmapped requirement is missing` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR3 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR3 JUnit/Jest/Vitest/pytest fixtures map tests; failing/absent test is not verified` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR4 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR4 passing verification marks verified; failed/timed-out marks partial/missing` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR5 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR5 same SHA is idempotent; new SHA replaces the snapshot` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR6 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR6 counts equal rows; no composite score field` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| FR7 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js`; `backend/src/__tests__/phaseService.test.js` | `FR7 enforce blocks missing/partial; warn records and allows; off skips; review -> human_approval blocks in enforce` | `cd backend && npm test -- "requirementTrace|phaseService"` |
+| FR8 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR8 scoped waiver allows named ID; other gaps block; expiry/audit tested` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 | FR9 | Agent unit | `agent/src/test/java/com/vibecode/agent/harness/ReviewContextTest.java` | `FR9 review context contains gap rows; fix request lists requirement IDs` | `cd agent && mvn test` |
-| FR10 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `FR10 event carries run_id and is queryable by ticket and run_id` | `cd backend && npm test -- requirementTrace` |
-| FR10 | Frontend unit | `frontend/src/__tests__/traceability.test.js` | `FR10 panel renders counts/rows; event displays ticket/run_id` | `cd frontend && npm test -- traceability` |
-| NFR1 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR1 repeated runs are deterministic and offline` | `cd backend && npm test -- requirementTrace` |
-| NFR2 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR2 secrets are absent from rows/events/logs` | `cd backend && npm test -- requirementTrace` |
-| NFR3 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR3 agent path cannot mutate repo or approve; recompute writes only trace/event rows` | `cd backend && npm test -- requirementTrace` |
-| NFR4 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR4 oversized/malformed report records report_capped/parse failure` | `cd backend && npm test -- requirementTrace` |
-| NFR5 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR5 grandfathered ticket is not blocked; enforce is explicit` | `cd backend && npm test -- requirementTrace` |
+| FR10 | Backend + frontend | `backend/src/__tests__/requirementTraceService.test.js`; `frontend/src/__tests__/traceability.test.js` | `FR10 event carries run_id and is queryable by ticket and run_id; panel renders counts/rows` | `cd backend && npm test -- "requirementTrace|traceabilityController"`; `cd frontend && npm test -- traceability` |
+| NFR1 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR1 repeated runs are deterministic and offline` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| NFR2 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR2 secrets are absent from rows/events/logs` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| NFR3 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR3 agent path cannot mutate repo or approve; recompute writes only trace/event rows` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| NFR4 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR4 oversized/malformed report records report_capped/parse failure` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
+| NFR5 | Backend unit | `backend/src/__tests__/requirementTraceService.test.js` | `NFR5 grandfathered ticket is not blocked; enforce is explicit` | `cd backend && npm test -- "requirementTrace|traceabilityController"` |
 
 ## Verification commands
 

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../db');
 const logger = require('../utils/logger');
-const { ValidationError } = require('../errors/HttpError');
+const { ValidationError, ForbiddenError } = require('../errors/HttpError');
 
 const STATUSES = ['verified', 'partial', 'missing', 'waived'];
 const REPORT_FORMATS = ['jest', 'vitest', 'junit', 'pytest'];
@@ -209,6 +209,9 @@ function parseJUnitReport(raw) {
       status: skipped ? 'skipped' : failed ? 'failed' : 'passed',
     });
   }
+  if (/<testcase\b/.test(text) && cases.length === 0) {
+    throw new Error('malformed JUnit XML');
+  }
   return cases;
 }
 
@@ -267,30 +270,31 @@ function mergeMappings(...sources) {
   return merged;
 }
 
-const SECRET_PATTERNS = [
-  /(--(?:token|password|secret|api[-_]?key)=\S+)/gi,
-  /\bBearer\s+\S+/gi,
-  /\bsk-[A-Za-z0-9_-]{8,}/g,
-];
-
 /** NFR2: strip likely secrets before a ref is stored or returned. */
 function redact(value) {
-  let text = String(value ?? '');
-  for (const pattern of SECRET_PATTERNS) {
-    text = text.replace(pattern, match => `${match.split('=')[0]}=***`);
-  }
-  return text;
+  return String(value ?? '')
+    .replace(/(--(?:token|password|secret|api[-_]?key)=)\S+/gi, '$1***')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer ***')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-***');
 }
 
-function verificationRefs(verification) {
+function sameSha(left, right) {
+  if (!left || !right) return false;
+  const a = String(left).toLowerCase();
+  const b = String(right).toLowerCase();
+  return a === b || (a.length >= 7 && b.startsWith(a)) || (b.length >= 7 && a.startsWith(b));
+}
+
+function verificationRefs(verification, evidenceSha) {
   const refs = [];
   for (const entry of Array.isArray(verification) ? verification : []) {
     if (!entry || typeof entry !== 'object') continue;
     const exitCode = Number(entry.exitCode);
     const label = redact(entry.command || entry.name || 'verification');
+    const shaMatches = Boolean(entry.sha) && sameSha(entry.sha, evidenceSha);
     refs.push({
       ref: `${label} (exit ${Number.isFinite(exitCode) ? exitCode : 'unknown'})`,
-      passed: exitCode === 0 && entry.timedOut !== true,
+      passed: exitCode === 0 && entry.timedOut !== true && shaMatches,
       sha: entry.sha || null,
     });
   }
@@ -326,7 +330,7 @@ function computeSnapshot({
     if (parsed.capped) capped = true;
   }
 
-  const verifications = verificationRefs(verification);
+  const verifications = verificationRefs(verification, evidenceSha);
   const requirements = registry.requirements.map(({ id }) => {
     const mapping = mappings[id] || { code: [], tests: [] };
     const matching = cases.filter(test => testCaseIds(test.name).includes(id));
@@ -346,7 +350,7 @@ function computeSnapshot({
       status,
       codeRefs,
       testRefs,
-      verificationRefs: verifications.map(ref => ref.ref),
+      verificationRefs: verifications.map(ref => ({ ref: ref.ref, sha: ref.sha, passed: ref.passed })),
     };
   });
 
@@ -405,7 +409,7 @@ class RequirementTraceService {
   }
 
   /** FR5: persist a snapshot; same SHA is idempotent per requirement. */
-  async persist(ticketId, snapshot, actor = {}, runId = null, db = pool) {
+  async persist(ticketId, snapshot, actor = {}, runId = null, db = pool, errors = []) {
     for (const row of snapshot.requirements) {
       await db.query(
         `INSERT INTO ticket_requirement_trace
@@ -444,20 +448,28 @@ class RequirementTraceService {
         JSON.stringify({ counts: snapshot.counts, capped: snapshot.capped }),
       ]
     );
-    if (snapshot.capped) {
+    const detail = snapshot.capped
+      ? { limitBytes: maxReportBytes() }
+      : { errors: errors.map(error => error.code) };
+    for (const action of [
+      ...(snapshot.capped ? ['report_capped'] : []),
+      ...(errors.some(error => ['REPORT_PARSE_FAILED', 'UNKNOWN_REPORT_FORMAT'].includes(error.code))
+        ? ['report_parse_failed']
+        : []),
+    ]) {
       await db.query(
         `INSERT INTO ticket_requirement_trace_events
            (ticket_id, action, run_id, evidence_sha, actor_type, actor_user_id, actor_agent_id, detail)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
         [
           ticketId,
-          'report_capped',
+          action,
           runId,
           snapshot.evidenceSha,
           actor.type || 'system',
           actor.userId ?? null,
           actor.agentId ?? null,
-          JSON.stringify({ limitBytes: maxReportBytes() }),
+          JSON.stringify(detail),
         ]
       );
     }
@@ -468,11 +480,16 @@ class RequirementTraceService {
    * mutates the repository (NFR3).
    */
   async recompute(ticketId, input = {}, actor = {}, runId = null, db = pool) {
+    // The evidence path is the agent/supervisor/CI credential. A human
+    // TICKET_UPDATE request must not be able to fabricate a snapshot.
+    if (actor.type === 'user' && process.env.TRACEABILITY_ALLOW_HUMAN_RECOMPUTE !== 'true') {
+      throw new ForbiddenError('recompute requires the agent/supervisor evidence path');
+    }
     const evidenceSha = String(input.sha || input.evidenceSha || '').trim();
     if (!evidenceSha) throw new ValidationError('evidence sha is required');
-    const requirementText = input.requirementText !== undefined
-      ? input.requirementText
-      : await this.loadRequirements(ticketId, db);
+    // Requirements are always loaded from ticket_planning; caller-supplied
+    // requirement text is ignored.
+    const requirementText = await this.loadRequirements(ticketId, db);
     const snapshot = computeSnapshot({
       requirementText,
       manifest: input.manifest,
@@ -484,10 +501,13 @@ class RequirementTraceService {
     if (snapshot.errors.some(error => error.code === 'UNKNOWN_REQUIREMENT_ID')) {
       throw new ValidationError('unknown requirement id in mapping', snapshot.errors);
     }
-    if (snapshot.errors.some(error => ['DUPLICATE_REQUIREMENT_ID', 'MISSING_ACCEPTANCE'].includes(error.code))) {
+    if (snapshot.errors.some(error => ['DUPLICATE_REQUIREMENT_ID', 'MISSING_ACCEPTANCE', 'TOO_MANY_REQUIREMENTS'].includes(error.code))) {
       throw new ValidationError('requirement registry is invalid', snapshot.errors);
     }
-    await this.persist(ticketId, snapshot, actor, runId, db);
+    if (!snapshot.requirements.length) {
+      throw new ValidationError('no requirements found for this ticket');
+    }
+    await this.persist(ticketId, snapshot, actor, runId, db, snapshot.errors);
     logger.info(
       `Requirement trace computed for ticket ${ticketId} at ${evidenceSha}: ` +
       `${snapshot.counts.verified} verified, ${snapshot.counts.partial} partial, ${snapshot.counts.missing} missing`
@@ -498,6 +518,8 @@ class RequirementTraceService {
       computedAt: snapshot.computedAt,
       counts: snapshot.counts,
       requirements: snapshot.requirements,
+      errors: snapshot.errors,
+      capped: snapshot.capped,
     };
   }
 
@@ -509,9 +531,11 @@ class RequirementTraceService {
         WHERE ticket_id = $1
           AND evidence_sha = (
             SELECT evidence_sha
-              FROM ticket_requirement_trace
+              FROM ticket_requirement_trace_events
              WHERE ticket_id = $1
-             ORDER BY computed_at DESC
+               AND action = 'computed'
+               AND evidence_sha IS NOT NULL
+             ORDER BY created_at DESC
              LIMIT 1
           )
         ORDER BY requirement_id ASC`,
