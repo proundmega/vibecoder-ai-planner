@@ -41,3 +41,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `74661a67` | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Reverts the status selection and keeps the rows when a filtered read fails; closes fg-127 D3. |
+| 2026-12-10 | `9563926d` (Jenkins #1, #2) | Frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-504 #1 and #2 SUCCESS. |
