@@ -41,6 +41,22 @@ describe('TemplateService', () => {
         .map((line) => line.trim());
     }
 
+    // Intentional product-only sections (repo templates omit them).
+    const productOnly = {
+      '00_ARCHITECT_CHECKLIST.md': ['## Ticket map'],
+      '01_ARCHITECT_REQUIREMENT.md': ['## Open questions'],
+      '02_ARCHITECT_DESIGN.md': ['## Data flow', '## Open questions'],
+      '03_ARCHITECT_IMPLEMENTATION.md': ['## Verification commands', '## Review checklist'],
+      '04_SPECIFICATION.md': [],
+    };
+
+    function unexpectedHeadings(repoText, productText, allow = []) {
+      const repo = new Set(headings(repoText));
+      return headings(productText).filter(
+        (heading) => !repo.has(heading) && !allow.includes(heading)
+      );
+    }
+
     it('keeps every required repo 00–04 heading in the product templates', () => {
       for (const key of keys) {
         const repo = fs.readFileSync(path.join(planning, key), 'utf8');
@@ -49,6 +65,20 @@ describe('TemplateService', () => {
           expect(product).toContain(heading);
         }
       }
+    });
+
+    it('rejects product-only headings unless they are on the allowlist', () => {
+      for (const key of keys) {
+        const repo = fs.readFileSync(path.join(planning, key), 'utf8');
+        const product = TemplateService.getArchitectTemplateContent(key);
+        expect(unexpectedHeadings(repo, product, productOnly[key])).toEqual([]);
+      }
+    });
+
+    it('proves a product-only drift probe would fail the comparison', () => {
+      const repo = '# 02 — Design\n\n## Design summary\n';
+      const product = '# 02 — Design\n\n## Design summary\n\n## Product-only drift probe\n';
+      expect(unexpectedHeadings(repo, product)).toEqual(['## Product-only drift probe']);
     });
 
     it('keeps the 01 assumptions/change-impact and 02 failure/security risk sections', () => {

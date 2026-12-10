@@ -288,18 +288,6 @@ backend/src/migrations/apply.js.
 ## Data flow
 trigger -> layer -> layer -> storage -> response
 
-## Failure handling & recovery
-| Failure | Detection | Behaviour | Operator action |
-|---|---|---|---|
-| {{...}} | | | |
-
-## Security
-- Authentication:
-- Authorization (permission names):
-- Input validation (Joi schema):
-- Sensitive data:
-- Rate limiting:
-
 ## Performance
 - Expected load:
 - Query/index risks:
@@ -420,40 +408,6 @@ keep editing this spec to match the code.
 03_ARCHITECT_IMPLEMENTATION.md
 **Target agent**: {{implementation agent / model}}
 **Requirement IDs covered**: {{FR1, FR2, NFR1}}
-
-## Assumptions
-| ID | Assumption | Impact if wrong | Validation / evidence |
-|---|---|---|---|
-| A1 | {{what must be true}} | {{what breaks if it is false}} | {{test or accepted risk}} |
-
-If none: *No material assumptions — {{one-line reason}}.*
-
-## Change impact
-| Area | Impact | Evidence / owner |
-|---|---|---|
-| API routes/contracts | {{...}} | {{test or owner}} |
-| Database / migrations | {{...}} | {{file or owner}} |
-| Frontend | {{...}} | {{test or owner}} |
-| Agent / harness | {{...}} | {{test or owner}} |
-| Permissions / auth | {{...}} | {{test or owner}} |
-| Background jobs / external calls | {{...}} | {{owner}} |
-| Downstream tickets | {{...}} | {{ticket ID}} |
-| Rollback | {{...}} | {{runbook}} |
-
-## Failure modes and recovery
-| Failure mode | Trigger | Detection | Mitigation / test | Operator action |
-|---|---|---|---|---|
-| {{...}} | {{...}} | {{signal}} | {{test or command}} | {{action}} |
-
-## Security considerations
-- Authentication: {{how callers authenticate}}
-- Authorization / permissions: {{permission codes}}
-- Project / tenant scoping: {{how rows are scoped}}
-- Secrets: {{names and storage, never values}}
-- Audit: {{event or log}}
-- Rate limiting: {{limit or n/a}}
-- Input validation: {{schema}}
-- Data exposure: {{fields never returned}}
 
 ## Test-first requirement
 Create the empty test stubs listed under Test expectations before any
