@@ -57,3 +57,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `b821930d` (Jenkins #3) | Backend 2987; frontend 720/74; targeted 25; typecheck; lint 0 errors | Regenerates the frontend API client for the policy route (CI Generated API gate); Jenkins PR-488 #3 SUCCESS. |
 | 2026-12-10 | `ef07d33e` (merge master) | Backend 2987; frontend 720/74; planning 9 suites / 8 templates | Merges master `eab90226` (fg-50 closeout) before the review fixes; no conflict, new checker passes. |
 | 2026-12-10 | `bc938469` | Backend 2987; targeted 87; frontend 720/74; typecheck; lint 0 errors | Review round 1: isolates the default force-limit test from caller env and corrects the wrapper name in `00`. |
+| 2026-12-10 | `a09ace9e` (Jenkins #6) | Backend 2987; frontend 720/74; planned 9 suites / 8 templates; lint 0 errors | Final reviewed head on the merged tree; Jenkins PR-488 #6 SUCCESS. |
