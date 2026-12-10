@@ -1,7 +1,7 @@
 ---
 id: "fg-127"
 title: "Merge Queue Status Filter"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -43,8 +43,8 @@ without backend changes.
 
 ## Change impact
 
-Adds a `status` ref and a select to `MergeQueuePanel.vue`; `load()` passes the
-query to the existing wrapper. No API, backend or routing change.
+Adds a `statusFilter` ref and a select to `MergeQueuePanel.vue`; `load()` passes
+the query to the existing wrapper. No API, backend or routing change.
 
 Failure modes and security:
 
@@ -67,9 +67,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #493; feature `333df60c` | ☑ |
-| Verification results | `03` → Results (frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors); Jenkins PR-493 #1 (`504fa458`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #493; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #493; feature `333df60c`; merge head `23219bc3` | ☑ |
+| Verification results | `03` → Results (frontend 722/74; targeted 27; backend 2987; typecheck; lint 0 errors); Jenkins PR-493 #3 (`3958daab`) SUCCESS; merged as `23219bc3` | ☑ |
+| Merge | #493 merged `23219bc3`; fg-125 D4 closed; fg-127 D1-D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -77,6 +77,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Persist the filter in the URL query | self | UX | follow-up; no route coupling today | open |
 | D2 | Show per-status counts in the filter | self | UX | follow-up; needs an aggregate read | open |
+| D3 | Clear or revert the table when a filtered read fails | reviewer | UX | follow-up; a failed filter change currently keeps the previous filter's rows under the new selection | open |
 
 ## Decisions needed from the user
 
@@ -84,10 +85,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
