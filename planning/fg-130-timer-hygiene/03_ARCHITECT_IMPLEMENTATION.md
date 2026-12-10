@@ -40,3 +40,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `d69f9248` | Frontend 726/74; targeted 20 default + shuffled; backend 3025; typecheck; lint 0 errors | Restores real timers after every cooldown test and asserts it; closes fg-129 D2. |

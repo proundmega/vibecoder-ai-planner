@@ -80,7 +80,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Treat the whole force handler as cancelled after unmount, not just the cooldown | self | Robustness | follow-up; the other post-unmount writes are harmless ref writes today | open |
-| D2 | Restore real timers in `afterEach` for the fake-timer tests | reviewer | Testing | in progress in `fg-130` | in progress (fg-130) |
+| D2 | Restore real timers in `afterEach` for the fake-timer tests | reviewer | Testing | in review in `fg-130` | in review (fg-130) |
 
 ## Decisions needed from the user
 
