@@ -113,19 +113,6 @@ class MergeQueueBusyError extends ConflictError {
  * verdict (rate limit, 5xx, timeout). 502 so it is not misreported as a
  * conflict; `retryable` tells the caller whether another attempt is useful.
  */
-/**
- * fg-51: requirement traceability has non-waived missing/partial rows or a
- * stale snapshot. 409 because the reviewed evidence no longer matches the
- * transition/merge request.
- */
-class TraceabilityGateError extends ConflictError {
-  constructor(message = 'Requirement traceability has unresolved gaps', details = {}) {
-    super(message);
-    this.code = 'TRACEABILITY_GATE_BLOCKED';
-    this.details = details;
-  }
-}
-
 class MergeError extends AppError {
   constructor(message = 'The review could not be merged', {
     retryable = false,
@@ -139,6 +126,19 @@ class MergeError extends AppError {
       providerStatus,
       ...(checks ? { checks } : {}),
     };
+  }
+}
+
+/**
+ * fg-51: requirement traceability has non-waived missing/partial rows or a
+ * stale snapshot. 409 because the reviewed evidence no longer matches the
+ * transition/merge request.
+ */
+class TraceabilityGateError extends ConflictError {
+  constructor(message = 'Requirement traceability has unresolved gaps', details = {}) {
+    super(message);
+    this.code = 'TRACEABILITY_GATE_BLOCKED';
+    this.details = details;
   }
 }
 

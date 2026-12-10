@@ -3,9 +3,10 @@ jest.mock('../db', () => ({
   transaction: jest.fn(),
 }));
 
-const { transaction } = require('../db');
+const { pool, transaction } = require('../db');
 const { FixEscalationService } = require('../services/FixEscalationService');
-const { NotFoundError, ConflictError } = require('../errors/HttpError');
+const RequirementTraceService = require('../services/RequirementTraceService');
+const { NotFoundError, ConflictError, TraceabilityGateError } = require('../errors/HttpError');
 
 const TICKET_ID = 42;
 const REQUEST_ID = '22222222-2222-4222-8222-222222222222';
@@ -39,11 +40,18 @@ function fakeClient({
   ticket = ticketRow(),
   request = null,
   activeRequest = null,
+  traceRows = [],
 } = {}) {
   const calls = [];
   const client = {
     query: jest.fn(async (sql, params) => {
       calls.push({ sql, params });
+      if (sql.includes('FROM ticket_requirement_trace')) {
+        return { rows: traceRows };
+      }
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return { rows: [] };
+      }
       if (sql.includes('FROM ticket_fix_requests') && sql.includes('WHERE id =')) {
         return { rows: request ? [request] : [] };
       }
@@ -73,6 +81,10 @@ function history(calls) {
 describe('FixEscalationService (fg-32d1)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('escalates review -> human_approval and writes the history row', async () => {
@@ -264,6 +276,65 @@ describe('FixEscalationService (fg-32d1)', () => {
     expect(calls.some((call) =>
       call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'")))
       .toBe(true);
+  });
+
+  it('enforce blocks escalation at human_approval and leaves the phase unchanged', async () => {
+    const { client, calls } = fakeClient();
+    useClient(client);
+    const blocked = new TraceabilityGateError('gaps', { gaps: 1 });
+    const spy = jest.spyOn(RequirementTraceService, 'assertGate').mockRejectedValueOnce(blocked);
+
+    await expect(new FixEscalationService().escalate(TICKET_ID, {
+      reason: 'rounds exhausted',
+      actorType: 'agent',
+      actorId: '3',
+    })).rejects.toBe(blocked);
+
+    expect(spy).toHaveBeenCalledWith(TICKET_ID, expect.objectContaining({
+      sha: SHA,
+      actor: expect.objectContaining({ type: 'agent', agentId: '3' }),
+    }));
+    expect(history(calls)).toHaveLength(0);
+    expect(calls.some((call) => call.sql.includes('UPDATE tickets SET phase'))).toBe(false);
+    expect(calls.some((call) =>
+      call.sql.includes('UPDATE tickets') && call.sql.includes("review_state = 'escalated'")))
+      .toBe(false);
+  });
+
+  it('warn records a durable gate_blocked event and still escalates', async () => {
+    const original = process.env.TRACEABILITY_GATE_MODE;
+    process.env.TRACEABILITY_GATE_MODE = 'warn';
+    const traceRows = [{
+      requirement_id: 'FR1',
+      status: 'partial',
+      code_refs: ['a.js'],
+      test_refs: [],
+      verification_refs: [],
+      evidence_sha: SHA,
+      computed_at: '2026-12-10T00:00:00Z',
+      waiver_reason: null,
+      waiver_expires_at: null,
+      waiver_by: null,
+    }];
+    const { client } = fakeClient({ traceRows });
+    useClient(client);
+    let result;
+    try {
+      result = await new FixEscalationService().escalate(TICKET_ID, {
+        reason: 'rounds exhausted',
+        actorType: 'agent',
+        actorId: '3',
+      });
+    } finally {
+      if (original === undefined) delete process.env.TRACEABILITY_GATE_MODE;
+      else process.env.TRACEABILITY_GATE_MODE = original;
+    }
+
+    expect(result).toMatchObject({ escalated: true });
+    const event = pool.query.mock.calls.find((call) =>
+      call[1] && call[1][1] === 'gate_blocked');
+    expect(event).toBeTruthy();
+    expect(event[0]).toContain('INSERT INTO ticket_requirement_trace_events');
   });
 
   it('fails closed before writing from an unexpected phase', async () => {

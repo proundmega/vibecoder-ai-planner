@@ -2,14 +2,20 @@ jest.mock('../services/ProjectAccessService', () => ({
   assertProjectMember: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../db', () => ({
-  pool: {
+jest.mock('../db', () => {
+  const pool = {
     query: jest.fn().mockResolvedValue({ rows: [] }),
     connect: jest.fn(),
-  },
-}));
+  };
+  return {
+    pool,
+    transaction: jest.fn(async (fn) => fn({
+      query: (...args) => pool.query(...args),
+    })),
+  };
+});
 
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const ProjectAccessService = require('../services/ProjectAccessService');
 const RequirementTraceService = require('../services/RequirementTraceService');
 
@@ -495,9 +501,26 @@ describe('FR8 waivers', () => {
       { type: 'user', userId: 7 }
     );
 
+    expect(transaction).toHaveBeenCalledTimes(1);
     expect(ProjectAccessService.assertProjectMember).toHaveBeenCalledWith(7, '7', {}, expect.anything());
     expect(report.requirements[0].status).toBe('waived');
     expect(report.counts.waived).toBe(1);
+  });
+
+  test('a waiver audit failure rejects instead of returning an unaudited result', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ project_id: '7' }] })
+      .mockResolvedValueOnce({ rows: latestRows() })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error('event insert failed'));
+
+    await expect(RequirementTraceService.waive(
+      '42',
+      ['FR1'],
+      { reason: 'tracked elsewhere' },
+      { type: 'user', userId: 7 }
+    )).rejects.toThrow('event insert failed');
+    expect(transaction).toHaveBeenCalledTimes(1);
   });
 
   test('an expired waiver is not effective', async () => {
@@ -579,6 +602,26 @@ describe('FR7 gate', () => {
     process.env.TRACEABILITY_GATE_MODE = 'enforce';
     pool.query.mockResolvedValueOnce({ rows: [] });
     expect(await RequirementTraceService.assertGate('42', {})).toMatchObject({ allowed: true, reason: 'no_snapshot' });
+  });
+
+  test('an enforced block writes the event on the pool so a rollback keeps the audit row', async () => {
+    process.env.TRACEABILITY_GATE_MODE = 'enforce';
+    const transactionClient = {
+      query: jest.fn().mockResolvedValue({ rows: latestRows() }),
+    };
+
+    await expect(RequirementTraceService.assertGate('42', {
+      sha: 'abc123',
+      db: transactionClient,
+    })).rejects.toMatchObject({ code: 'TRACEABILITY_GATE_BLOCKED' });
+
+    // The snapshot read uses the caller's transaction, but the audit row must
+    // not be rolled back with the transition.
+    expect(transactionClient.query).toHaveBeenCalledTimes(1);
+    const event = pool.query.mock.calls.find(call =>
+      call[1] && call[1][1] === 'gate_blocked');
+    expect(event).toBeTruthy();
+    expect(event[0]).toContain('INSERT INTO ticket_requirement_trace_events');
   });
 
   test('enforce fails closed when the trace store is unavailable; warn stays advisory', async () => {

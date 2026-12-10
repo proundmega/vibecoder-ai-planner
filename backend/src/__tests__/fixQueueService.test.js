@@ -353,6 +353,12 @@ describe('FixQueueService.fail (fg-32d2b)', () => {
         if (sql.includes('FROM tickets')) {
           return { rows: ticket ? [ticket] : [] };
         }
+        if (sql.includes('FROM ticket_review_attempts')) {
+          return { rows: [] };
+        }
+        if (sql.includes('FROM ticket_requirement_trace')) {
+          return { rows: [] };
+        }
         if (sql.includes('UPDATE ticket_fix_requests')) {
           return { rows: [{ ...request, ...(params && params.length ? {} : {}) }] };
         }

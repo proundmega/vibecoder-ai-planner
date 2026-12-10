@@ -517,6 +517,11 @@ describe('PhaseService', () => {
 
 describe('fg-51 requirement trace gate', () => {
   const tracePool = require('../db').pool;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   test('review -> human_approval checks the snapshot at the reviewed SHA', async () => {
     const mockClient = {
       query: jest.fn()
@@ -531,10 +536,49 @@ describe('fg-51 requirement trace gate', () => {
 
     await phaseService.transition('ticket-1', 'human_approval', 'human', 'user-1');
 
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledTimes(1);
     expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
       sha: 'abc123',
       actor: expect.objectContaining({ type: 'user', userId: 'user-1' }),
       db: mockClient,
+    }));
+  });
+
+  test('applyTransition gates human_approval for callers outside transition()', async () => {
+    const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+
+    await phaseService.applyTransition(
+      client,
+      { id: 'ticket-1', phase: 'review', reviewed_sha: 'abc123' },
+      'human_approval',
+      { actorType: 'agent', actorId: '3' }
+    );
+
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledTimes(1);
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
+      sha: 'abc123',
+      actor: expect.objectContaining({ type: 'agent', agentId: '3' }),
+      db: client,
+    }));
+  });
+
+  test('a first review falls back to the latest completed attempt SHA', async () => {
+    const client = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{ reviewed_sha: 'def4567' }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] }),
+    };
+
+    await phaseService.applyTransition(
+      client,
+      { id: 'ticket-1', phase: 'review', reviewed_sha: null },
+      'human_approval',
+      { actorType: 'human', actorId: 'user-1' }
+    );
+
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
+      sha: 'def4567',
     }));
   });
 

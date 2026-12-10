@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const logger = require('../utils/logger');
 const ProjectAccessService = require('./ProjectAccessService');
 const {
@@ -613,70 +613,78 @@ class RequirementTraceService {
   }
 
   /** FR8: scoped waiver for named requirement IDs at the latest evidence SHA. */
-  async waive(ticketId, requirementIds, { reason, expiresAt = null } = {}, actor = {}, db = pool) {
+  async waive(ticketId, requirementIds, { reason, expiresAt = null } = {}, actor = {}, db = null) {
     const ids = [...new Set((Array.isArray(requirementIds) ? requirementIds : []).map(String))];
     if (!ids.length) throw new ValidationError('at least one requirement id is required');
     if (!String(reason || '').trim()) throw new ValidationError('a waiver reason is required');
     const expires = expiresAt ? new Date(expiresAt) : null;
     if (expires && Number.isNaN(expires.getTime())) throw new ValidationError('expiresAt must be a valid date');
     if (expires && expires.getTime() <= Date.now()) throw new ValidationError('expiresAt must be in the future');
-    await this.assertCanWaive(ticketId, actor, db);
+    // The waiver update and its audit event run in one transaction so an
+    // event-insert failure cannot leave a waiver without an audit row.
+    const run = async (client) => {
+      await this.assertCanWaive(ticketId, actor, client);
 
-    const report = await this.getLatest(ticketId, db);
-    if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to waive');
-    const known = new Set(report.requirements.map(row => row.id));
-    const unknown = ids.filter(id => !known.has(id));
-    if (unknown.length) throw new ValidationError('unknown requirement id in waiver', unknown);
+      const report = await this.getLatest(ticketId, client);
+      if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to waive');
+      const known = new Set(report.requirements.map(row => row.id));
+      const unknown = ids.filter(id => !known.has(id));
+      if (unknown.length) throw new ValidationError('unknown requirement id in waiver', unknown);
 
-    await db.query(
-      `UPDATE ticket_requirement_trace
-          SET waiver_reason = $1,
-              waiver_expires_at = $2,
-              waiver_by = $3
-        WHERE ticket_id = $4
-          AND evidence_sha = $5
-          AND requirement_id = ANY($6::text[])`,
-      [
-        String(reason).trim(),
-        expires ? expires.toISOString() : null,
-        actor.userId,
-        ticketId,
-        report.evidenceSha,
-        ids,
-      ]
-    );
-    await this.recordEvent(ticketId, 'waived', {
-      sha: report.evidenceSha,
-      actor,
-      detail: { requirementIds: ids, reason: String(reason).trim(), expiresAt: expires ? expires.toISOString() : null },
-    }, db);
-    return this.getLatest(ticketId, db);
+      await client.query(
+        `UPDATE ticket_requirement_trace
+            SET waiver_reason = $1,
+                waiver_expires_at = $2,
+                waiver_by = $3
+          WHERE ticket_id = $4
+            AND evidence_sha = $5
+            AND requirement_id = ANY($6::text[])`,
+        [
+          String(reason).trim(),
+          expires ? expires.toISOString() : null,
+          actor.userId,
+          ticketId,
+          report.evidenceSha,
+          ids,
+        ]
+      );
+      await this.recordEvent(ticketId, 'waived', {
+        sha: report.evidenceSha,
+        actor,
+        detail: { requirementIds: ids, reason: String(reason).trim(), expiresAt: expires ? expires.toISOString() : null },
+      }, client);
+      return this.getLatest(ticketId, client);
+    };
+    return db ? run(db) : transaction(run);
   }
 
   /** FR8: revoking clears the waiver; the computed status becomes visible again. */
-  async revokeWaiver(ticketId, requirementId, actor = {}, db = pool) {
-    await this.assertCanWaive(ticketId, actor, db);
-    const report = await this.getLatest(ticketId, db);
-    if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to revoke');
-    const result = await db.query(
-      `UPDATE ticket_requirement_trace
-          SET waiver_reason = NULL,
-              waiver_expires_at = NULL,
-              waiver_by = NULL
-        WHERE ticket_id = $1
-          AND evidence_sha = $2
-          AND requirement_id = $3
-          AND waiver_reason IS NOT NULL
-        RETURNING requirement_id`,
-      [ticketId, report.evidenceSha, requirementId]
-    );
-    if (!result.rows.length) throw new NotFoundError('Waiver not found');
-    await this.recordEvent(ticketId, 'waiver_revoked', {
-      sha: report.evidenceSha,
-      actor,
-      detail: { requirementId },
-    }, db);
-    return this.getLatest(ticketId, db);
+  async revokeWaiver(ticketId, requirementId, actor = {}, db = null) {
+    const run = async (client) => {
+      await this.assertCanWaive(ticketId, actor, client);
+      const report = await this.getLatest(ticketId, client);
+      if (!report.evidenceSha) throw new ValidationError('no traceability snapshot to revoke');
+      const result = await client.query(
+        `UPDATE ticket_requirement_trace
+            SET waiver_reason = NULL,
+                waiver_expires_at = NULL,
+                waiver_by = NULL
+          WHERE ticket_id = $1
+            AND evidence_sha = $2
+            AND requirement_id = $3
+            AND waiver_reason IS NOT NULL
+          RETURNING requirement_id`,
+        [ticketId, report.evidenceSha, requirementId]
+      );
+      if (!result.rows.length) throw new NotFoundError('Waiver not found');
+      await this.recordEvent(ticketId, 'waiver_revoked', {
+        sha: report.evidenceSha,
+        actor,
+        detail: { requirementId },
+      }, client);
+      return this.getLatest(ticketId, client);
+    };
+    return db ? run(db) : transaction(run);
   }
 
   /**
@@ -708,11 +716,14 @@ class RequirementTraceService {
     const gaps = report.counts.partial + report.counts.missing;
     const blocked = gaps > 0 || stale;
     if (blocked) {
+      // Write the audit row on the pool, not the caller's transaction: in
+      // `enforce` the caller rolls back after this throws, and the block event
+      // must survive so the 409 has an audit trail.
       await this.recordEvent(ticketId, 'gate_blocked', {
         sha: report.evidenceSha,
         actor,
         detail: { mode, gaps, stale, requestedSha: sha || null },
-      }, db);
+      });
     }
     if (blocked && mode === 'enforce') {
       throw new TraceabilityGateError('Requirement traceability has unresolved gaps', {
