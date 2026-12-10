@@ -1,0 +1,53 @@
+# 03 — Implementation (fg-126)
+
+> **Light suite:** use with the lightweight `00`; requirements live there.
+
+## Plan
+
+1. **Read route** — add `GET /:projectId/merge-queue-policy` with the queue
+   read authorization and `mergeForceRateLimitConfig()` — verify: route tests.
+2. **Panel line** — fetch the policy alongside the list and show the effective
+   limit; a policy failure is ignored — verify: component tests.
+3. **Type fix** — widen `MergeQueueForceResult.stale` to the array the backend
+   returns (fg-125 D6).
+4. **Spec + indexes** — regenerate `openapi-generated.json`, index the suite,
+   point fg-122 D1 and fg-125 D6 at it.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/controllers/gitController.js` | MODIFY | `getMergeQueuePolicy` action. |
+| `backend/src/api/git.js` | MODIFY | Additive policy route + JSDoc. |
+| `backend/src/api/openapi-generated.json` | MODIFY | Regenerated spec. |
+| `backend/src/__tests__/gitRoutes.test.js` | MODIFY | Defaults, env override and non-owner 403. |
+| `frontend/src/api/mergeQueue.ts` | MODIFY | Policy type/wrapper; `stale` array type. |
+| `frontend/src/components/MergeQueuePanel.vue` | MODIFY | Header limit line + policy refresh. |
+| `frontend/src/__tests__/mergeQueuePanel.test.ts` | MODIFY | Line shown, policy failure tolerated, refresh both. |
+| `frontend/src/__tests__/mergeQueueApi.test.ts` | MODIFY | Policy URL. |
+| `frontend/src/__tests__/projectDetailRouting.test.ts` | MODIFY | Mock the policy read. |
+| `planning/DONE/fg-122-force-limit-env/00_ARCHITECT_CHECKLIST.md` | MODIFY | D1 points at fg-126. |
+| `planning/DONE/fg-125-merge-queue-ui/00_ARCHITECT_CHECKLIST.md` | MODIFY | D6 points at fg-126. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index the suite as `In review`, then `Merged`. |
+| `planning/fg-126-force-limit-policy/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend route | `gitRoutes.test.js` | defaults, env override, non-owner 403 | `cd backend && npm test -- --runTestsByPath src/__tests__/gitRoutes.test.js` |
+| FR2 | Frontend unit | `mergeQueuePanel.test.ts` | limit line, policy failure tolerated, refresh updates both | `cd frontend && npm test -- --run mergeQueuePanel` |
+| NFR1 | Backend + Frontend | full suites, typecheck, lint | additive route, regenerated spec, no schema diff | `cd backend && npm test && npm run lint`; `cd frontend && npm run typecheck && npm test -- --run` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; self-check of the route authorization, the informational failure path and the spec regen. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|

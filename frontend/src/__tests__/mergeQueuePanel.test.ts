@@ -3,6 +3,7 @@ import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
   fetchMergeQueue: vi.fn(),
+  fetchMergeForceLimit: vi.fn(),
   forceMergeQueueEntry: vi.fn(),
 }))
 
@@ -51,6 +52,7 @@ async function forceConfirm(wrapper: VueWrapper) {
 describe('MergeQueuePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.fetchMergeForceLimit.mockResolvedValue({ maxRequests: 10, windowSeconds: 60 })
   })
 
   it('FG-125 FR1 lists entries and only offers force for queued rows', async () => {
@@ -203,6 +205,7 @@ describe('MergeQueuePanel', () => {
     await flushPromises()
 
     expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+    expect(api.fetchMergeForceLimit).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('No merge queue entries.')
   })
 
@@ -217,6 +220,28 @@ describe('MergeQueuePanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('refresh failed')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+  })
+
+  it('FG-126 FR2 shows the effective force limit', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.fetchMergeForceLimit.mockResolvedValue({ maxRequests: 25, windowSeconds: 120 })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(api.fetchMergeForceLimit).toHaveBeenCalledWith('1')
+    expect(wrapper.text()).toContain('Force limit: 25 per 120s')
+  })
+
+  it('FG-126 FR2 tolerates a policy read failure', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.fetchMergeForceLimit.mockRejectedValue(new Error('policy unavailable'))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Force limit:')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
   })
 

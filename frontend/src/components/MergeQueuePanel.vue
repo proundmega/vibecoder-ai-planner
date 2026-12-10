@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import {
+  fetchMergeForceLimit,
   fetchMergeQueue,
   forceMergeQueueEntry,
+  type MergeForceLimit,
   type MergeQueueEntry,
 } from '@/api/mergeQueue'
 
@@ -11,6 +13,7 @@ const props = defineProps<{
 }>()
 
 const entries = ref<MergeQueueEntry[]>([])
+const forceLimit = ref<MergeForceLimit | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -43,6 +46,19 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+async function loadPolicy(): Promise<void> {
+  try {
+    forceLimit.value = await fetchMergeForceLimit(props.projectId)
+  } catch {
+    // Informational only: a policy read failure must not hide the queue.
+    forceLimit.value = null
+  }
+}
+
+async function refresh(): Promise<void> {
+  await Promise.all([load(), loadPolicy()])
 }
 
 async function force(entry: MergeQueueEntry): Promise<void> {
@@ -85,14 +101,19 @@ function nextAttempt(entry: MergeQueueEntry): string {
   return formatTime(entry.nextAttemptAt)
 }
 
-onMounted(load)
+onMounted(refresh)
 </script>
 
 <template>
   <section class="merge-queue-panel">
     <header class="panel-header">
-      <h2>Merge Queue</h2>
-      <button class="btn-secondary" :disabled="loading" @click="load">
+      <div>
+        <h2>Merge Queue</h2>
+        <p v-if="forceLimit" class="policy">
+          Force limit: {{ forceLimit.maxRequests }} per {{ forceLimit.windowSeconds }}s
+        </p>
+      </div>
+      <button class="btn-secondary" :disabled="loading" @click="refresh">
         Refresh
       </button>
     </header>
@@ -101,7 +122,7 @@ onMounted(load)
     <p v-if="warning" class="warning" role="status">{{ warning }}</p>
     <p v-if="error" class="error" role="alert">
       {{ error }}
-      <button class="btn-small" :disabled="loading" @click="load">Retry</button>
+      <button class="btn-small" :disabled="loading" @click="refresh">Retry</button>
     </p>
     <p v-if="loading && entries.length === 0" class="loading">Loading merge queue...</p>
     <p v-else-if="!loading && !error && entries.length === 0" class="empty">No merge queue entries.</p>
@@ -181,6 +202,12 @@ onMounted(load)
 .panel-header h2 {
   margin: 0;
   font-size: 1.1rem;
+}
+
+.policy {
+  margin: 0.25rem 0 0;
+  color: #6b7280;
+  font-size: 0.85rem;
 }
 
 .notice {
