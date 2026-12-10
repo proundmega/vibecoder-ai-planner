@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import {
   fetchMergeForceLimit,
   fetchMergeQueue,
@@ -22,6 +22,35 @@ const notice = ref<string | null>(null)
 const warning = ref<string | null>(null)
 const confirming = ref<string | null>(null)
 const forcing = ref<string | null>(null)
+const cooldownLeft = ref(0)
+let cooldownUntil: number | null = null
+let cooldownTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearCooldown(): void {
+  if (cooldownTimer) {
+    clearTimeout(cooldownTimer)
+    cooldownTimer = null
+  }
+  cooldownUntil = null
+  cooldownLeft.value = 0
+}
+
+function tickCooldown(): void {
+  if (cooldownUntil == null) return
+  const remaining = Math.ceil((cooldownUntil - Date.now()) / 1000)
+  if (remaining <= 0) {
+    clearCooldown()
+    return
+  }
+  cooldownLeft.value = remaining
+  cooldownTimer = setTimeout(tickCooldown, 1000)
+}
+
+function startCooldown(seconds: number): void {
+  clearCooldown()
+  cooldownUntil = Date.now() + seconds * 1000
+  tickCooldown()
+}
 
 function messageOf(err: unknown): string {
   if (err instanceof Error && err.message) return err.message
@@ -85,7 +114,17 @@ async function force(entry: MergeQueueEntry): Promise<void> {
       notice.value = `Merge queue entry #${entry.ticketId} was forced.`
     }
   } catch (err) {
-    error.value = messageOf(err)
+    const status = (err as { status?: number }).status
+    if (status === 429) {
+      const retryAfter = (err as { rateLimitInfo?: { retryAfter?: number } })
+        .rateLimitInfo?.retryAfter
+      startCooldown(retryAfter && retryAfter > 0 ? retryAfter : 60)
+      // The live countdown replaces the static "try again in N seconds" text.
+      confirming.value = null
+      error.value = null
+    } else {
+      error.value = messageOf(err)
+    }
   } finally {
     forcing.value = null
   }
@@ -107,6 +146,7 @@ function nextAttempt(entry: MergeQueueEntry): string {
 }
 
 onMounted(refresh)
+onUnmounted(clearCooldown)
 </script>
 
 <template>
@@ -136,6 +176,9 @@ onMounted(refresh)
 
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <p v-if="warning" class="warning" role="status">{{ warning }}</p>
+    <p v-if="cooldownLeft > 0" class="warning" role="status">
+      Force limit reached; try again in {{ cooldownLeft }}s.
+    </p>
     <p v-if="error" class="error" role="alert">
       {{ error }}
       <button class="btn-small" :disabled="loading" @click="refresh">Retry</button>
@@ -171,7 +214,7 @@ onMounted(refresh)
               <template v-if="confirming === entry.id">
                 <button
                   class="btn-small danger"
-                  :disabled="forcing === entry.id"
+                  :disabled="forcing === entry.id || cooldownLeft > 0"
                   @click="force(entry)"
                 >
                   {{ forcing === entry.id ? 'Forcing...' : 'Confirm force' }}
@@ -187,7 +230,7 @@ onMounted(refresh)
               <button
                 v-else
                 class="btn-small"
-                :disabled="forcing !== null"
+                :disabled="forcing !== null || cooldownLeft > 0"
                 @click="confirming = entry.id"
               >
                 Force now

@@ -110,6 +110,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-125 | `DONE/fg-125-merge-queue-ui` | Merged (#484, `f94f0290`) | Project merge-queue panel with a two-step Force-now control; closes the `fg-118` D3 follow-up; D1-D6 remain deferred | fg-118 |
 | fg-126 | `DONE/fg-126-force-limit-policy` | Merged (#488, `b8d6d059`) | Merge-queue force-limit policy read route and panel display; closes the `fg-122` D1 and `fg-125` D6 follow-ups; D1-D3 remain deferred | fg-122, fg-125 |
 | fg-127 | `DONE/fg-127-queue-status-filter` | Merged (#493, `23219bc3`) | Status filter for the merge-queue panel using the existing list query; closes the `fg-125` D4 follow-up; D1-D3 remain deferred | fg-125 |
+| fg-128 | `fg-128-force-cooldown` | In progress | Live force cooldown countdown and disabled force controls from the 429 Retry-After; closes the `fg-121` D2 / `fg-125` D2 follow-up | fg-121, fg-125 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

@@ -111,10 +111,11 @@ describe('MergeQueuePanel', () => {
     expect(wrapper.text()).toContain(
       'Only the project owner or a super admin can force the merge queue',
     )
+    expect(wrapper.text()).not.toContain('Force limit reached')
     expect(api.fetchMergeQueue).toHaveBeenCalledTimes(1)
   })
 
-  it('FG-125 FR2 shows the rate-limit retry message on 429', async () => {
+  it('FG-125 FR2 shows the rate-limit cooldown on 429', async () => {
     api.fetchMergeQueue.mockResolvedValue([entry()])
     api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
       new Error('Too many requests. Please try again in 30 seconds.'),
@@ -128,7 +129,34 @@ describe('MergeQueuePanel', () => {
     await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Please try again in 30 seconds')
+    expect(wrapper.text()).toContain('Force limit reached; try again in 30s.')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    expect(
+      wrapper.findAll('button').find(b => b.text() === 'Force now')!.attributes('disabled'),
+    ).toBeDefined()
+  })
+
+  it('FG-128 FR1 counts down and re-enables force at zero', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
+      new Error('Too many requests. Please try again in 1 seconds.'),
+      { status: 429, rateLimitInfo: { retryAfter: 1, retryAt: '2026-12-10T00:00:01Z' } },
+    ))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await forceConfirm(wrapper)
+
+    const forceButton = () => wrapper.findAll('button').find(b => b.text() === 'Force now')
+    expect(wrapper.text()).toContain('Force limit reached; try again in 1s.')
+    expect(forceButton()!.attributes('disabled')).toBeDefined()
+    expect(api.forceMergeQueueEntry).toHaveBeenCalledWith('1', 'q1')
+
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Force limit reached')
+    expect(forceButton()!.attributes('disabled')).toBeUndefined()
   })
 
   it('FG-125 FR1 shows a load error and retries', async () => {
