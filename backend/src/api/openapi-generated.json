@@ -1156,6 +1156,130 @@
         }
       }
     },
+    "/tickets/{ticketId}/traceability": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Latest requirement traceability snapshot and gap report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Requirement rows and counts for the latest evidence SHA"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/traceability/events": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Traceability computation/waiver events, optionally filtered by run_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event rows newest first"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/traceability/recompute": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Recompute the requirement snapshot for the supplied PR head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sha"
+                ],
+                "properties": {
+                  "sha": {
+                    "type": "string",
+                    "description": "PR head SHA the evidence was produced at"
+                  },
+                  "runId": {
+                    "type": "string",
+                    "description": "Harness run that produced the evidence"
+                  },
+                  "manifest": {
+                    "type": "object",
+                    "description": "Optional traceability.json manifest (requirement -> code/test mappings)"
+                  },
+                  "annotations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "reports": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "verification": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recomputed report"
+          },
+          "403": {
+            "description": "Human recompute is disabled (TRACEABILITY_ALLOW_HUMAN_RECOMPUTE)"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/readiness/approve-plan": {
       "post": {
         "tags": [

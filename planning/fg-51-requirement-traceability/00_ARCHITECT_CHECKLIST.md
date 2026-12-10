@@ -1,14 +1,14 @@
 ---
 id: "fg-51"
 title: "Requirement Traceability and Merge Readiness"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-08"
-updated: "2026-11-09"
+updated: "2026-12-10"
 pr: null
-branch: null
+branch: feat/fg-51-trace-core
 depends_on: ["fg-31", "fg-32", "fg-36", "fg-45", "fg-48"]
 ---
 

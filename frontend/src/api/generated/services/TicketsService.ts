@@ -193,6 +193,85 @@ export class TicketsService {
         });
     }
     /**
+     * Latest requirement traceability snapshot and gap report
+     * @param ticketId
+     * @returns any Requirement rows and counts for the latest evidence SHA
+     * @throws ApiError
+     */
+    public static getTicketsTraceability(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/traceability',
+            path: {
+                'ticketId': ticketId,
+            },
+        });
+    }
+    /**
+     * Traceability computation/waiver events, optionally filtered by run_id
+     * @param ticketId
+     * @param runId
+     * @returns any Event rows newest first
+     * @throws ApiError
+     */
+    public static getTicketsTraceabilityEvents(
+        ticketId: NumericId,
+        runId?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/traceability/events',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'runId': runId,
+            },
+        });
+    }
+    /**
+     * Recompute the requirement snapshot for the supplied PR head
+     * @param ticketId
+     * @param requestBody
+     * @returns any Recomputed report
+     * @throws ApiError
+     */
+    public static postTicketsTraceabilityRecompute(
+        ticketId: NumericId,
+        requestBody: {
+            /**
+             * PR head SHA the evidence was produced at
+             */
+            sha: string;
+            /**
+             * Harness run that produced the evidence
+             */
+            runId?: string;
+            /**
+             * Optional traceability.json manifest (requirement -> code/test mappings)
+             */
+            manifest?: Record<string, any>;
+            annotations?: Array<string>;
+            reports?: Array<Record<string, any>>;
+            verification?: Array<Record<string, any>>;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/traceability/recompute',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `Human recompute is disabled (TRACEABILITY_ALLOW_HUMAN_RECOMPUTE)`,
+            },
+        });
+    }
+    /**
      * Approve the plan (content-bound readiness approval)
      * @param ticketId
      * @returns any Plan approved

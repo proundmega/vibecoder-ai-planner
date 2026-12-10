@@ -186,7 +186,7 @@ different lifecycles, waiver scopes and permissions.
 |---|---|---|---|
 | GET | `/tickets/:id/traceability` | Latest snapshot + gap report | `TICKET_READ` |
 | GET | `/tickets/:id/traceability/events?runId=` | Event rows for the ticket, filterable by `run_id` | `TICKET_READ` |
-| POST | `/tickets/:id/traceability/recompute` | Recompute for the current PR head | `TICKET_UPDATE` (agent or human) |
+| POST | `/tickets/:id/traceability/recompute` | Recompute for the current PR head | `TICKET_UPDATE`; agent `X-API-Key` by default, human JWT only with `TRACEABILITY_ALLOW_HUMAN_RECOMPUTE=true` |
 | POST | `/tickets/:id/traceability/waive` | Waive named requirement IDs with reason/expiry | `TICKET_TRACEABILITY_WAIVE` + project membership |
 | DELETE | `/tickets/:id/traceability/waive/:requirementId` | Revoke a waiver | `TICKET_TRACEABILITY_WAIVE` |
 
@@ -241,8 +241,12 @@ No `readiness: 87%` field. Counts and rows only.
 
 ## Security considerations
 
-- Authentication: user JWT or agent `X-API-Key` for recompute; read uses
-  `TICKET_READ`.
+- Authentication: recompute accepts an agent `X-API-Key` by default (the
+  supervisor/CI evidence path). A user JWT is a break-glass path and is
+  rejected unless `TRACEABILITY_ALLOW_HUMAN_RECOMPUTE=true`; when enabled the
+  event still records `actor_type='user'`. Read uses `TICKET_READ`. When an
+  agent key is used, the controller classifies the caller as the agent even
+  though `verifyTokenOrAgent` also sets a synthetic `req.user`.
 - Authorization: waivers require `TICKET_TRACEABILITY_WAIVE` and project
   membership; agents cannot waive their own gaps.
 - Input validation: JSON schema for manifest/report input; cap file size and
