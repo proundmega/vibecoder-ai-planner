@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('@/api/client', () => ({ get: vi.fn(), post: vi.fn() }))
 
 import { get, post } from '@/api/client'
-import { fetchMergeQueue, forceMergeQueueEntry } from '@/api/mergeQueue'
+import { fetchMergeForceLimit, fetchMergeQueue, forceMergeQueueEntry } from '@/api/mergeQueue'
 
 const mockGet = get as ReturnType<typeof vi.fn>
 const mockPost = post as ReturnType<typeof vi.fn>
@@ -29,6 +29,14 @@ describe('mergeQueue API', () => {
     expect(mockGet).toHaveBeenCalledWith(
       '/api/v1/git/7/merge-queue?status=queued&limit=5',
     )
+  })
+
+  it('FG-126 FR1 fetches the force-limit policy', async () => {
+    mockGet.mockResolvedValue({ maxRequests: 10, windowSeconds: 60 })
+
+    await fetchMergeForceLimit(7)
+
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/git/7/merge-queue-policy')
   })
 
   it('FG-125 FR2 propagates a client error from the force route', async () => {

@@ -14,6 +14,7 @@ const {
   mergeQueueQuerySchema,
   mergeVerifyProcessSchema,
 } = require('../validators/git');
+const { mergeForceRateLimitConfig } = require('../config/mergeForceRateLimit');
 const GitHubAppAuthService = require('../services/GitHubAppAuthService');
 const gitProviders = require('../providers/git');
 const {
@@ -652,6 +653,24 @@ async function listMergeQueue(req, res, next) {
   }
 }
 
+async function getMergeQueuePolicy(req, res, next) {
+  try {
+    await requireProjectAccess(
+      req,
+      req.params.projectId,
+      'Only the project owner or a super admin can read the merge queue',
+      { nodeGrant: true }
+    );
+    const { maxRequests, windowMs } = mergeForceRateLimitConfig();
+    send(res, {
+      maxRequests,
+      windowSeconds: Math.round(windowMs / 1000),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getMergeQueueEntry(req, res, next) {
   try {
     await requireProjectAccess(
@@ -754,6 +773,7 @@ module.exports = {
   getReviewChecks,
   mergeReview,
   listMergeQueue,
+  getMergeQueuePolicy,
   getMergeQueueEntry,
   processMergeQueue,
   forceMergeQueueEntry,

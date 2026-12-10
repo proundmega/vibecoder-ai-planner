@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Surface the effective force limit/window in the settings UI | self | UX | follow-up; no settings surface for the queue yet | open |
+| D1 | Surface the effective force limit/window in the settings UI | self | UX | in review in `fg-126` | in review (fg-126) |
 | D2 | Hot-reload the limit without a restart | self | Operations | follow-up; env is read per request but startup validation bounds it | open |
 
 ## Decisions needed from the user

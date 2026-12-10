@@ -489,6 +489,41 @@ router.get(
 
 /**
  * @openapi
+ * /git/{projectId}/merge-queue-policy:
+ *   get:
+ *     tags: [Git]
+ *     summary: Read the effective merge-queue force limit
+ *     description: >
+ *       fg-126 (fg-122 D1): returns the per-user force limit and window the
+ *       manual force route enforces, from the same bounded env helper
+ *       (`mergeForceRateLimitConfig`). Read access matches the merge-queue
+ *       list (owner/super-admin, node grant preserved).
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     security:
+ *       - ApiKeyAuth: []
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Effective force limit and window seconds
+ *       403:
+ *         description: Not the project owner or a granted node
+ */
+router.get(
+  '/:projectId/merge-queue-policy',
+  verifyTokenOrAgent,
+  validatePathParams({ projectId: idPathParam }),
+  requireRuntime('running'),
+  forProjectParam(),
+  requireProjectGrant('worker', 'reviewer'),
+  gitController.getMergeQueuePolicy
+);
+
+/**
+ * @openapi
  * /git/{projectId}/merge-queue/{queueId}:
  *   get:
  *     tags: [Git]

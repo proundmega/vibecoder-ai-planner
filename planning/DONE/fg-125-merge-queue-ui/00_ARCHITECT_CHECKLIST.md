@@ -88,7 +88,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
 | D4 | Filter the panel by status | self | UX | follow-up; the list route already accepts `status` | open |
 | D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
-| D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | follow-up; the backend returns an array, but the field is unused by the panel | open |
+| D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | in review in `fg-126` | in review (fg-126) |
 
 ## Decisions needed from the user
 

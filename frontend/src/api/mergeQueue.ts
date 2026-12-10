@@ -44,12 +44,18 @@ export interface MergeQueueForceError {
 export interface MergeQueueForceResult {
   processed: boolean
   reason?: string | null
-  stale?: boolean
+  stale?: unknown[] | null
   merged?: boolean
   retryScheduled?: boolean
   retryDelaySeconds?: number
   entry?: MergeQueueEntry | null
   error?: MergeQueueForceError | null
+}
+
+/** Effective per-user force limit returned by the policy route. */
+export interface MergeForceLimit {
+  maxRequests: number
+  windowSeconds: number
 }
 
 export function fetchMergeQueue(
@@ -72,4 +78,10 @@ export function forceMergeQueueEntry(
   return post<MergeQueueForceResult>(
     `/api/v1/git/${projectId}/merge-queue/${encodeURIComponent(queueId)}/force`,
   )
+}
+
+export function fetchMergeForceLimit(
+  projectId: string | number,
+): Promise<MergeForceLimit> {
+  return get<MergeForceLimit>(`/api/v1/git/${projectId}/merge-queue-policy`)
 }

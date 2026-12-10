@@ -62,6 +62,7 @@ vi.mock('@/composables/useMemory', async () => {
 
 vi.mock('@/api/mergeQueue', () => ({
   fetchMergeQueue: vi.fn().mockResolvedValue([]),
+  fetchMergeForceLimit: vi.fn().mockResolvedValue({ maxRequests: 10, windowSeconds: 60 }),
   forceMergeQueueEntry: vi.fn(),
 }))
 
