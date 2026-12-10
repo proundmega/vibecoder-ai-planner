@@ -891,11 +891,22 @@ describe('Generic Git routes', () => {
   });
 
   it('FG-126 FR1: returns the effective force limit for the owner', async () => {
-    const res = await auth(request(app)
-      .get('/api/v1/git/1/merge-queue-policy'));
+    const previousLimit = process.env.MERGE_FORCE_RATE_LIMIT;
+    const previousWindow = process.env.MERGE_FORCE_RATE_WINDOW_SECONDS;
+    delete process.env.MERGE_FORCE_RATE_LIMIT;
+    delete process.env.MERGE_FORCE_RATE_WINDOW_SECONDS;
+    try {
+      const res = await auth(request(app)
+        .get('/api/v1/git/1/merge-queue-policy'));
 
-    expect(res.statusCode).toBe(200);
-    expect(res.body.data).toEqual({ maxRequests: 10, windowSeconds: 60 });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data).toEqual({ maxRequests: 10, windowSeconds: 60 });
+    } finally {
+      if (previousLimit === undefined) delete process.env.MERGE_FORCE_RATE_LIMIT;
+      else process.env.MERGE_FORCE_RATE_LIMIT = previousLimit;
+      if (previousWindow === undefined) delete process.env.MERGE_FORCE_RATE_WINDOW_SECONDS;
+      else process.env.MERGE_FORCE_RATE_WINDOW_SECONDS = previousWindow;
+    }
   });
 
   it('FG-126 FR1: reflects env overrides for the force limit', async () => {
