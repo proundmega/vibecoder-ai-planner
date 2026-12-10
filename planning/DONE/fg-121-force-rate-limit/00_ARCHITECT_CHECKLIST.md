@@ -81,14 +81,14 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #470 implementation `c296a30a`, review fix `5a4dd418`; merge head `3a79b5f9` | ☑ |
 | Verification results | `03` → Results (backend full 2960; targeted 108; lint 0 errors); Jenkins PR-470 #4 (`7cab8862`) SUCCESS; merged as `3a79b5f9` | ☑ |
-| Suite closed | #470 merged `3a79b5f9`; `fg-118` D2 / `fg-120` D2 closed; fg-121 D1/D2 remain deferred | ☑ |
+| Suite closed | #470 merged `3a79b5f9`; `fg-118` D2 / `fg-120` D2 closed; D1 done in fg-122 (#473, `c5b5eb94`); D2 done in fg-128 (#495, `40f42c45`) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Make the force limit and window env-configurable | self | Operations | done in `fg-122` | done (#473, `c5b5eb94`) |
-| D2 | Per-entry force cooldown with a UI countdown | self | UX | in review in `fg-128` | in review (fg-128) |
+| D2 | Per-entry force cooldown with a UI countdown | self | UX | done in `fg-128` | done (#495, `40f42c45`) |
 
 ## Decisions needed from the user
 

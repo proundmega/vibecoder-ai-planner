@@ -77,14 +77,14 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9`; merge head `f94f0290` | ☑ |
 | Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #7 (`cf86725d`) SUCCESS; merged as `f94f0290` | ☑ |
-| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1-D3/D5 remain deferred; D4 done in fg-127 (#493, `23219bc3`); D6 done in fg-126 (#488, `b8d6d059`) | ☑ |
+| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1/D3/D5 remain deferred; D2 done in fg-128 (#495, `40f42c45`); D4 done in fg-127 (#493, `23219bc3`); D6 done in fg-126 (#488, `b8d6d059`) | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Show the force rate-limit window/effective limit in the panel | fg-122 D1 | UX | follow-up; needs a config read route | open |
-| D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | in review in `fg-128` | in review (fg-128) |
+| D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | done in `fg-128` | done (#495, `40f42c45`) |
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
 | D4 | Filter the panel by status | self | UX | done in `fg-127` | done (#493, `23219bc3`) |
 | D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |

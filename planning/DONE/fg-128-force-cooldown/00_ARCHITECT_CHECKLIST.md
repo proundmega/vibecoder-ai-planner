@@ -1,7 +1,7 @@
 ---
 id: "fg-128"
 title: "Merge Queue Force Cooldown Countdown"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -51,7 +51,7 @@ Failure modes and security:
 - The countdown is advisory pacing; the backend limiter remains the enforcement
   boundary and still returns 429 if a request slips through.
 - The timer is cleared on unmount and before a restart, so repeated 429s cannot
-  leave multiple intervals or update an unmounted component.
+  leave multiple intervals. A 429 that arrives after unmount is tracked as D4.
 - Non-429 failures (403/404/409/5xx) keep the existing error and no cooldown.
 
 ## Readiness gate (before implementation)
@@ -68,9 +68,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #495; feature `142ffc0d` | ☑ |
-| Verification results | `03` → Results (frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors); Jenkins PR-495 #1 (`4d646c51`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #495; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #495; feature `142ffc0d`; merge head `40f42c45` | ☑ |
+| Verification results | `03` → Results (frontend 723/74; targeted 17; backend 2987; typecheck; lint 0 errors); Jenkins PR-495 #3 (`4c4a458e`) SUCCESS; merged as `40f42c45` | ☑ |
+| Merge | #495 merged `40f42c45`; fg-121 D2 and fg-125 D2 closed; fg-128 D1-D4 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -79,6 +79,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Share one countdown with the global rate-limit store/banner | self | UX | follow-up; the panel timer is local | open |
 | D2 | Persist the cooldown across navigation | self | UX | follow-up; the store has localStorage | open |
 | D3 | Show the absolute retry timestamp next to the countdown | self | UX | follow-up; `retryAt` is already returned | open |
+| D4 | Guard a 429 that arrives after unmount and cover restart/cleanup with fake timers | reviewer | Testing | follow-up; `onUnmounted` only clears a timer that already started, and the countdown test uses a real 1.1s wait with no restart case | open |
 
 ## Decisions needed from the user
 
@@ -86,10 +87,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
