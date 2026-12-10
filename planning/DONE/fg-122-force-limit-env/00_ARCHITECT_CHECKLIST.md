@@ -76,13 +76,13 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #473; feature `64919744`, review fix `cba3cb41`; master merge `ed0f5022`; merge head `c5b5eb94` | ☑ |
 | Verification results | `03` → Results (backend full 2965; targeted 127; generated API current; lint 0 errors); Jenkins PR-473 #3 (`92c9ccfd`) SUCCESS; merged as `c5b5eb94` | ☑ |
-| Suite closed | #473 merged `c5b5eb94`; `fg-121` D1 closed; fg-122 D1/D2 remain deferred | ☑ |
+| Suite closed | #473 merged `c5b5eb94`; `fg-121` D1 closed; fg-122 D1 done in fg-126 (#488, `b8d6d059`); D2 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Surface the effective force limit/window in the settings UI | self | UX | in review in `fg-126` | in review (fg-126) |
+| D1 | Surface the effective force limit/window in the settings UI | self | UX | done in `fg-126` | done (#488, `b8d6d059`) |
 | D2 | Hot-reload the limit without a restart | self | Operations | follow-up; env is read per request but startup validation bounds it | open |
 
 ## Decisions needed from the user
