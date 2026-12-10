@@ -2,6 +2,7 @@
 import { onMounted, computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AIAssistant from './AIAssistant.vue'
+import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
 import RepoProfileEditor from '@/components/RepoProfileEditor.vue'
 import { useGit } from '@/composables/useGit'
 import { useUsage } from '@/composables/useUsage'
@@ -17,6 +18,7 @@ const isChildRoute = computed(() => route.name !== 'ProjectDetail')
 const tabs = [
   { id: 'tickets', label: 'Tickets' },
   { id: 'approvals', label: 'Approvals' },
+  { id: 'queue', label: 'Merge Queue' },
   { id: 'github', label: 'Git' },
   { id: 'repo-profile', label: 'Repository Profile' },
   { id: 'ai', label: 'AI Chat' },
@@ -185,6 +187,10 @@ async function handleTabSwitch(tabId) {
         <router-link :to="`/projects/${projectId}/approvals`" class="btn-primary">
           View Project Approvals
         </router-link>
+      </div>
+
+      <div v-if="activeTab === 'queue'" class="tab-panel">
+        <MergeQueuePanel :project-id="projectId" />
       </div>
 
       <div v-if="activeTab === 'ai'" class="tab-panel">
