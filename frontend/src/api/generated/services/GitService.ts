@@ -363,6 +363,28 @@ export class GitService {
         });
     }
     /**
+     * Read the effective merge-queue force limit
+     * fg-126 (fg-122 D1): returns the per-user force limit and window the manual force route enforces, from the same bounded env helper (`mergeForceRateLimitConfig`). Read access matches the merge-queue list (owner/super-admin, node grant preserved).
+     *
+     * @param projectId
+     * @returns any Effective force limit and window seconds
+     * @throws ApiError
+     */
+    public static getGitMergeQueuePolicy(
+        projectId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/git/{projectId}/merge-queue-policy',
+            path: {
+                'projectId': projectId,
+            },
+            errors: {
+                403: `Not the project owner or a granted node`,
+            },
+        });
+    }
+    /**
      * Read one merge queue entry
      * @param projectId
      * @param queueId
