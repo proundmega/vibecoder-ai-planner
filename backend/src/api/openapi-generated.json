@@ -1156,6 +1156,82 @@
         }
       }
     },
+    "/tickets/{ticketId}/traceability": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Latest requirement traceability snapshot and gap report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Requirement rows and counts for the latest evidence SHA"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/traceability/events": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Traceability computation/waiver events, optionally filtered by run_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event rows newest first"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/traceability/recompute": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Recompute the requirement snapshot for the supplied PR head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recomputed report"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/readiness/approve-plan": {
       "post": {
         "tags": [

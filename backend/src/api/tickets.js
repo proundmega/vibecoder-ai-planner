@@ -32,6 +32,7 @@ const ticketController = require('../controllers/ticketController');
 const phaseService = require('../services/PhaseService');
 const GitHubService = require('../services/GitHubService');
 const readinessController = require('../controllers/ticketReadinessController');
+const traceabilityController = require('../controllers/traceabilityController');
 
 /**
  * @openapi
@@ -239,6 +240,81 @@ router.post('/:ticketId/status', verifyTokenOrAgent, requireRuntime('running'), 
  *       200:
  *         description: Readiness result with issues
  */
+/**
+ * @openapi
+ * /tickets/{ticketId}/traceability:
+ *   get:
+ *     tags: [Tickets]
+ *     summary: Latest requirement traceability snapshot and gap report
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Requirement rows and counts for the latest evidence SHA
+ */
+router.get(
+  '/:ticketId/traceability',
+  verifyToken,
+  forTicketParam(),
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireAnyPermission('TICKET_READ'),
+  (req, res, next) => traceabilityController.get(req, res, next).catch(next)
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/traceability/events:
+ *   get:
+ *     tags: [Tickets]
+ *     summary: Traceability computation/waiver events, optionally filtered by run_id
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: runId
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Event rows newest first
+ */
+router.get(
+  '/:ticketId/traceability/events',
+  verifyToken,
+  forTicketParam(),
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireAnyPermission('TICKET_READ'),
+  (req, res, next) => traceabilityController.events(req, res, next).catch(next)
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/traceability/recompute:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Recompute the requirement snapshot for the supplied PR head
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Recomputed report
+ */
+router.post(
+  '/:ticketId/traceability/recompute',
+  verifyToken,
+  forTicketParam(),
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  requireAnyPermission('TICKET_UPDATE'),
+  (req, res, next) => traceabilityController.recompute(req, res, next).catch(next)
+);
+
 router.get(
   '/:ticketId/readiness',
   verifyTokenOrAgent,
