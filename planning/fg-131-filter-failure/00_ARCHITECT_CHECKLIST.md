@@ -1,7 +1,7 @@
 ---
 id: "fg-131"
 title: "Merge Queue Filter Failure Revert"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 504
 branch: "feat/fg-131-filter-failure"
 depends_on: ["fg-127"]
 ---
@@ -63,6 +63,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #504; feature `74661a67` | ☑ |
+| Verification results | `03` → Results (frontend 728/74; targeted 22; backend 3025; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #504; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
