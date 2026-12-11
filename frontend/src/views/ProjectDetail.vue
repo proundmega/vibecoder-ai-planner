@@ -12,6 +12,10 @@ import { useTabNavigation } from '@/composables/useTabNavigation'
 const route = useRoute()
 const router = useRouter()
 const projectId = route.params.id
+// fg-135: a param-only navigation (/projects/1 -> /projects/2) reuses this
+// component, so live consumers must read the current id rather than the one
+// captured at setup.
+const currentProjectId = computed(() => String(route.params.id))
 
 const isChildRoute = computed(() => route.name !== 'ProjectDetail')
 
@@ -190,7 +194,7 @@ async function handleTabSwitch(tabId) {
       </div>
 
       <div v-if="activeTab === 'queue'" class="tab-panel">
-        <MergeQueuePanel :project-id="projectId" />
+        <MergeQueuePanel :project-id="currentProjectId" />
       </div>
 
       <div v-if="activeTab === 'ai'" class="tab-panel">

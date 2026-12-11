@@ -87,7 +87,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | done in `fg-128` | done (#495, `40f42c45`) |
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | done in `fg-133` | done (#509, `17a6c53f`) |
 | D4 | Filter the panel by status | self | UX | done in `fg-127` | done (#493, `23219bc3`) |
-| D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
+| D5 | Re-load the tab when the route project id changes | reviewer | UX | in progress in `fg-135` | in progress (fg-135) |
 | D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | done in `fg-126` | done (#488, `b8d6d059`) |
 
 ## Decisions needed from the user
