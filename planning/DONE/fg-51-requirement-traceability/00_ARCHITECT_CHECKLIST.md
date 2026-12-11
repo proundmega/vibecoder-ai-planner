@@ -53,7 +53,7 @@ untested requirement can reach `human_approval` and merge.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | `03` Results, slices 1–3 | ☑ |
-| Implementation completed | PR #507 (`4c8feced`) | ☑ |
+| Implementation completed | PR #507 (`4c8feced`); merge-side gate PR #511 (`4c8b9f61`) | ☑ |
 | Verification results | 212 backend suites / 3056 tests; 75 frontend files / 734 tests; real-PG gate-lock and fix-queue tests | ☑ |
 
 Implementation merged in #490 (core), #502 (gate + waivers) and #507 (review,
@@ -76,7 +76,7 @@ fix and panel); `03` carries the dated Results rows.
 |---|---|---|---|---|
 | 1 | How authors declare the requirement → code/test mapping | annotations only / manifest only / both | Both: annotations preferred; a manifest covers generated and legacy code | Both |
 | 2 | Initial gate mode | `warn` first / `enforce` immediately | `warn` for one pilot suite, then `enforce` | `warn` default; `enforce` opt-in |
-| 3 | Where the gate runs | PR head only / merge queue only / both | PR head first; `fg-36` reuses the latest snapshot | PR head gate; merge keeps the reviewed-SHA check |
+| 3 | Where the gate runs | PR head only / merge queue only / both | PR head first; `fg-36` reuses the latest snapshot | PR head gate; the merge re-reads the trace snapshot at the approved head and rejects a stale one (gaps follow the mode) |
 | 4 | Authoritative test evidence | CI reports / supervisor verification / both | Both; the supervisor result for the reviewed SHA is authoritative | Both; verification must match the evidence SHA |
 
 ## Completion gate
