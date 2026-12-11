@@ -49,7 +49,7 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 - [x] Write `03_ARCHITECT_IMPLEMENTATION.md` — merged slices, results and remaining items
 - [ ] Write `04_SPECIFICATION.md` for reviewer Phase 1 — superseded by the merged slices (D2)
 - [x] Implement the reviewer components behind the rollout flag — fg-31b/c/d (#231, #235, #238)
-- [ ] Wire `ReviewTicketProcessor` + `ReviewMode` into the agent reviewer cycle and pass the backend mergeability state (D5) — in progress in `fg-138`
+- [x] Wire `ReviewTicketProcessor` + `ReviewMode` into the agent reviewer cycle and pass the backend mergeability state (D5) — fg-138 (#526-#531)
 - [x] Add contract tests with a fake OpenCode server and a fake GitHub review API — `agent/src/test/java/com/vibecode/agent/harness/Review*Test.java`, `GitHubReviewServiceTest`
 - [ ] Dogfood on a real PR, comparing legacy (shadow) and harness reviews (D3)
 - [ ] Deprecate the legacy `ReviewProcessor` only after parity and a human-approval gate (D4)
