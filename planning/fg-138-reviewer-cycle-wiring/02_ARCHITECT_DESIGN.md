@@ -48,6 +48,10 @@ POST /tickets/:id/review/attempts/:attemptId/fail { reason }
   -> 200 { attempt }              (retryable; status=failed)
 GET  /tickets/:id/review/attempts/:attemptId
   -> 200 { attempt, findings[] }
+
+GET /git/:id/review/mergeability now also returns `headRef` (the PR head
+branch) so the reviewer pins `cloneExistingBranch(repo, headRef, headSha)` at
+the exact reviewed commit.
 ```
 
 Authorisation mirrors the existing reviewer routes: reviewer runtime grant for
@@ -55,6 +59,13 @@ agents; human status permission for humans. Attempts are scoped to the ticket
 in the path so a runtime cannot complete another ticket's attempt. A completed
 attempt is unique per `(ticket_id, reviewed_sha, review_pass)` (migration 082),
 so a duplicate completion is an idempotent return or a 409, never a second row.
+
+### Approval route
+
+`POST /tickets/:id/review/approve` lets a reviewer runtime move `review →
+human_approval` (the generic transition route only grants `worker`). It checks
+`status=review`, then calls `PhaseService.transition`, so the fg-51
+traceability gate still applies. Agents can never request `done`.
 
 ## Slice 3 — agent cycle
 
@@ -80,6 +91,10 @@ ReviewWorker.pollOnce()
       else: stay review
 ```
 
+The worker uses the supervisor host verifier (`ReviewTicketProcessor`,
+fg-31's production seam) and never publishes the disposable workspace. Sandbox
+review verification and non-GitHub publishing are deferred (D5/D6).
+
 `AgentApp` selection:
 
 ```
@@ -91,7 +106,8 @@ opencode:
 ```
 
 Legacy shadow keeps comments but skips status writes; the harness is the only
-writer when `opencode` is selected.
+writer when `opencode` is selected. `opencode` plus `REVIEW_LEGACY_SHADOW=true`
+runs both for the bake comparison; only the harness writes.
 
 ## Failure modes
 

@@ -136,6 +136,7 @@ describe('MergeabilityService (fg-36a2)', () => {
       mergeableState: 'clean',
       baseBranch: 'main',
       baseSha: 'b'.repeat(40),
+      headRef: 'feat/x',
       headSha: 'a'.repeat(40),
     });
     expect(normalized.checkedAt).toEqual(expect.any(String));
@@ -143,6 +144,7 @@ describe('MergeabilityService (fg-36a2)', () => {
     expect(service.normalize(null)).toMatchObject({
       state: 'unsupported',
       mergeable: null,
+      headRef: null,
       ticketId: null,
     });
   });

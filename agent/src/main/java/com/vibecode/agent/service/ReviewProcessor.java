@@ -21,11 +21,27 @@ public class ReviewProcessor {
     private final ApiService apiService;
     private final AiProvider aiProvider;
     private final String agentId;
+    private final boolean writeStatus;
 
     public ReviewProcessor(ApiService apiService, AiProvider aiProvider, String agentId) {
+        this(apiService, aiProvider, agentId, true);
+    }
+
+    /**
+     * @param writeStatus false in legacy shadow mode (fg-31 D5): comment on the
+     *     review but never change the ticket status, so the harness reviewer is
+     *     the only writer during the bake.
+     */
+    public ReviewProcessor(
+        ApiService apiService,
+        AiProvider aiProvider,
+        String agentId,
+        boolean writeStatus
+    ) {
         this.apiService = apiService;
         this.aiProvider = aiProvider;
         this.agentId = agentId;
+        this.writeStatus = writeStatus;
     }
 
     /**
@@ -102,10 +118,17 @@ public class ReviewProcessor {
         // Update ticket status based on review
         boolean approved = isApproved(reviewJson);
         if (approved) {
-            log.warn("AI review approved ticket {} — marking as done. Per AGENTS.md, 'done' has no outgoing transitions. Consider requiring human confirmation.", ticket.getId());
-            apiService.updateTicketStatus(ticket.getId(), "done");
-            apiService.postMessage(ticket.getId(), "status",
-                "Review passed - ticket marked as done");
+            if (writeStatus) {
+                log.warn("AI review approved ticket {} — marking as done. Per AGENTS.md, 'done' has no outgoing transitions. Consider requiring human confirmation.", ticket.getId());
+                apiService.updateTicketStatus(ticket.getId(), "done");
+                apiService.postMessage(ticket.getId(), "status",
+                    "Review passed - ticket marked as done");
+            } else {
+                log.info("Legacy review shadow mode: approved ticket {} without a status write",
+                    ticket.getId());
+                apiService.postMessage(ticket.getId(), "status",
+                    "Review passed (legacy shadow mode - status unchanged)");
+            }
         } else {
             apiService.postMessage(ticket.getId(), "status",
                 "Review completed with issues - see comments");

@@ -3006,6 +3006,51 @@
         }
       }
     },
+    "/tickets/{ticketId}/review/approve": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Approve a reviewed ticket into human approval",
+        "description": "Moves a `status=review`, `phase=review` ticket to `human_approval` after the harness reviewer approved it. Agents can never transition to `done`; a human still approves and merges. The fg-51 traceability gate applies like any other entry to `human_approval`.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "attempt_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phase transitioned to human_approval"
+          },
+          "404": {
+            "description": "Ticket not found"
+          },
+          "409": {
+            "description": "The ticket status or phase is not review, or the traceability gate blocks"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/repo-profile": {
       "get": {
         "tags": [
@@ -6812,6 +6857,10 @@
                           "nullable": true
                         },
                         "baseSha": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "headRef": {
                           "type": "string",
                           "nullable": true
                         },

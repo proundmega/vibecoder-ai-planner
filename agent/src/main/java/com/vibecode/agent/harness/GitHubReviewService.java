@@ -24,15 +24,21 @@ public final class GitHubReviewService {
     private final GitHubService gitHub;
     private final String expectedAuthor;
 
+    /**
+     * @param expectedAuthor the reviewer's login. It may be {@code null} for a
+     *     GitHub App installation token, where {@code GET /user} is not
+     *     available; adoption then matches the marker, SHA and {@code COMMENTED}
+     *     state without the author check. The marker carries the random attempt
+     *     id, so a forged review can only suppress a comment, never approve.
+     */
     public GitHubReviewService(GitHubService gitHub, String expectedAuthor) {
         if (gitHub == null) {
             throw new IllegalArgumentException("GitHubService is required");
         }
-        if (expectedAuthor == null || expectedAuthor.isBlank()) {
-            throw new IllegalArgumentException("An expected reviewer login is required");
-        }
         this.gitHub = gitHub;
-        this.expectedAuthor = expectedAuthor.trim();
+        this.expectedAuthor = expectedAuthor == null || expectedAuthor.isBlank()
+            ? null
+            : expectedAuthor.trim();
     }
 
     /**
@@ -45,7 +51,14 @@ public final class GitHubReviewService {
      */
     public static GitHubReviewService forAuthenticatedUser(GitHubService gitHub)
         throws IOException {
-        return new GitHubReviewService(gitHub, gitHub.getAuthenticatedLogin());
+        String login = null;
+        try {
+            login = gitHub.getAuthenticatedLogin();
+        } catch (IOException error) {
+            // GitHub App installation tokens answer 403 here; posting still
+            // works and adoption falls back to the marker/SHA match.
+        }
+        return new GitHubReviewService(gitHub, login);
     }
 
     public PublishResult publish(
@@ -94,7 +107,7 @@ public final class GitHubReviewService {
     ) {
         return reviewedSha.equalsIgnoreCase(review.commitId())
             && "COMMENTED".equalsIgnoreCase(review.state())
-            && expectedAuthor.equalsIgnoreCase(review.author())
+            && (expectedAuthor == null || expectedAuthor.equalsIgnoreCase(review.author()))
             && review.body() != null
             && review.body().startsWith(marker);
     }

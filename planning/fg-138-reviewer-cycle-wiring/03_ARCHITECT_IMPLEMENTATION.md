@@ -38,10 +38,16 @@ independently verifiable PR on top.
 | `backend/src/__tests__/reviewAttemptRoutes.test.js` | CREATE (slice 2) | Attempt lifecycle, idempotency and ticket scoping. |
 | `backend/src/__tests__/reviewStores.test.js` | MODIFY (slice 2) | `findOpen` retry lookup. |
 | `backend/src/__tests__/integration/reviewStores.integration.test.js` | MODIFY (slice 2) | Real-PG open/completed lookup. |
-| `agent/src/main/java/.../ReviewWorker.java` | CREATE (slice 3) | Cycle wiring. |
-| `agent/src/main/java/.../service/ApiService.java` | MODIFY (slice 3) | Phase, mergeability and attempt calls. |
+| `agent/src/main/java/.../ReviewWorker.java` | CREATE (slice 3) | Cycle wiring: list, mergeability, reconcile, attempt, clone, review, publish, complete, phase decision. |
+| `agent/src/main/java/.../service/ApiService.java` | MODIFY (slice 3) | Phase, mergeability, approve, attempt and request-changes calls; phase-scoped list. |
+| `agent/src/main/java/.../service/ReviewProcessor.java` | MODIFY (slice 3) | Shadow mode suppresses the legacy status write. |
+| `agent/src/main/java/.../harness/GitHubReviewService.java` | MODIFY (slice 3) | Optional author for GitHub App tokens; marker/SHA adoption. |
+| `backend/src/services/MergeabilityService.js` | MODIFY (slice 3) | Return `headRef` for the exact review branch. |
+| `backend/src/api/review.js` | MODIFY (slice 3) | Reviewer-owned approve route. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY (slice 3) | Select legacy vs harness reviewer from `ReviewMode`. |
-| `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests. |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests (13). |
+| `agent/src/test/java/.../ReviewProcessorTest.java` | MODIFY (slice 3) | Legacy shadow suppresses the status write. |
+| `agent/src/test/java/.../AgentAppWiringTest.java` | MODIFY (slice 3) | Mode selection per `ReviewMode`. |
 | `planning/fg-138-reviewer-cycle-wiring/*` | CREATE | This suite (moved to `DONE/` on closeout). |
 
 ## Verification matrix (canonical)

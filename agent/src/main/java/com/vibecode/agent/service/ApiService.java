@@ -1435,10 +1435,13 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
-     * List tickets in review status for the project.
+     * List tickets that are actually waiting for a code review (fg-138). The
+     * phase filter keeps `human_approval` tickets out: they also map to
+     * `status=review` but a human owns them.
      */
     public List<Ticket> listReviewTickets() throws IOException {
-        String url = baseUrl + "/tickets/project/" + config.getProjectId() + "?status=review";
+        String url = baseUrl + "/tickets/project/" + config.getProjectId()
+            + "?status=review&phase=review";
         ApiResponse<List<Ticket>> response = executeGet(url, new TypeReference<ApiResponse<List<Ticket>>>() {});
         
         if (response.hasError()) {
@@ -1446,6 +1449,154 @@ public class ApiService implements QuestionBridge.Transport {
         }
         
         return response.getData() != null ? response.getData() : Collections.emptyList();
+    }
+
+    /**
+     * Read the normalized review mergeability state, including the exact head
+     * branch/SHA to clone (fg-138).
+     */
+    public Map<String, Object> getReviewMergeability(long ticketId) throws IOException {
+        String url = baseUrl + "/git/" + ticketId + "/review/mergeability";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to read review mergeability: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * Current ticket phase; the reviewer reconciles it to `review` before the
+     * run and re-checks it before an approval.
+     */
+    public String getReviewPhase(long ticketId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/phases/current";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to read ticket phase: " + response.getError());
+        }
+        Object phase = response.getData() == null ? null : response.getData().get("phase");
+        return phase == null ? null : String.valueOf(phase);
+    }
+
+    /**
+     * Reconcile a `status=review` ticket from a draft/in-progress phase to
+     * `review`. Idempotent; the backend rejects unsafe phases.
+     */
+    public Map<String, Object> reconcileReviewPhase(long ticketId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/phases/reconcile";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, null, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to reconcile ticket phase: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * Move an approved review to `human_approval`. Agents can never reach
+     * `done`; a human still approves and merges.
+     */
+    public Map<String, Object> approveReview(long ticketId, String attemptId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/approve";
+        Map<String, Object> body = new HashMap<>();
+        if (attemptId != null && !attemptId.isBlank()) {
+            body.put("attempt_id", attemptId);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to approve review: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * Start or reuse the harness review attempt for a reviewed SHA.
+     */
+    public Map<String, Object> startReviewAttempt(
+        long ticketId,
+        String reviewedSha,
+        String provider,
+        String model
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/attempts";
+        Map<String, Object> body = new HashMap<>();
+        body.put("reviewedSha", reviewedSha);
+        if (provider != null && !provider.isBlank()) {
+            body.put("provider", provider);
+        }
+        if (model != null && !model.isBlank()) {
+            body.put("model", model);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to start review attempt: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    public Map<String, Object> completeReviewAttempt(
+        long ticketId,
+        String attemptId,
+        Map<String, Object> completion
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/attempts/"
+            + attemptId + "/complete";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, completion, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to complete review attempt: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    public Map<String, Object> failReviewAttempt(
+        long ticketId,
+        String attemptId,
+        String reason
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/attempts/"
+            + attemptId + "/fail";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, Map.of("reason", reason == null ? "review failed" : reason),
+            new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to fail review attempt: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * fg-32 handoff after a completed request_changes attempt.
+     */
+    public Map<String, Object> requestReviewChanges(
+        long ticketId,
+        String attemptId,
+        String feedback
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/request-changes";
+        Map<String, Object> body = new HashMap<>();
+        body.put("attempt_id", attemptId);
+        if (feedback != null && !feedback.isBlank()) {
+            body.put("feedback", feedback);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to request changes: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
     /**

@@ -776,6 +776,7 @@ router.post(
  *                     mergeableState: { type: string, nullable: true }
  *                     baseBranch: { type: string, nullable: true }
  *                     baseSha: { type: string, nullable: true }
+ *                     headRef: { type: string, nullable: true }
  *                     headSha: { type: string, nullable: true }
  *                     checkedAt: { type: string }
  *       400:

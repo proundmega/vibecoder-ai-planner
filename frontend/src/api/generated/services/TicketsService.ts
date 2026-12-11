@@ -920,6 +920,35 @@ export class TicketsService {
         });
     }
     /**
+     * Approve a reviewed ticket into human approval
+     * Moves a `status=review`, `phase=review` ticket to `human_approval` after the harness reviewer approved it. Agents can never transition to `done`; a human still approves and merges. The fg-51 traceability gate applies like any other entry to `human_approval`.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Phase transitioned to human_approval
+     * @throws ApiError
+     */
+    public static postTicketsReviewApprove(
+        ticketId: NumericId,
+        requestBody?: {
+            attempt_id?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/approve',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                404: `Ticket not found`,
+                409: `The ticket status or phase is not review, or the traceability gate blocks`,
+            },
+        });
+    }
+    /**
      * Record a failed fix attempt
      * Requeues with backoff, or escalates at the attempt limit. FR10 no-progress failures (a moved remote, an empty publish or an identical verification failure twice) escalate immediately and set `noProgress`.
      *
