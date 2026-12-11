@@ -4,7 +4,12 @@ const TicketReadinessService = require('./TicketReadinessService');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const RequirementTraceService = require('./RequirementTraceService');
-const { NotFoundError, ValidationError, ReadinessError } = require('../errors/HttpError');
+const {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+  ReadinessError,
+} = require('../errors/HttpError');
 
 function traceActor(actorType, actorId) {
   return {
@@ -31,6 +36,17 @@ class PhaseService {
     };
 
     this.BACKLOG_COMPATIBLE_PHASES = ['draft', 'planning', 'plan_approved', 'assigned'];
+
+    // fg-138 / fg-31 D5: phases a reviewer may reconcile to `review` once the
+    // ticket already reports status=review. `blocked` and the approval/terminal
+    // phases are not safe to move without a human.
+    this.RECONCILABLE_TO_REVIEW = [
+      'draft',
+      'planning',
+      'plan_approved',
+      'assigned',
+      'in_progress',
+    ];
 
     this.PHASE_TO_STATUS = {
       draft: 'backlog',
@@ -161,6 +177,85 @@ class PhaseService {
     } catch (error) {
       if (!committed) await client.query('ROLLBACK');
       if (error instanceof ReadinessError) await TicketReadinessService.emitBlocked(error.result);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * fg-138 / fg-31 D5: align the phase with `status=review` before an automated
+   * review. The build path sets `status=review` without a phase transition, so
+   * a reviewer would otherwise see `phase=draft/in_progress` and could never
+   * approve. This only ever moves to `review`, only for a ticket whose status
+   * is already `review`, and is idempotent.
+   *
+   * @returns {{ticketId: number, fromPhase: string, toPhase: string,
+   *   status: string, idempotent: boolean}}
+   */
+  async reconcileToReview(ticketId, actorType = 'system', actorId = null) {
+    const client = await pool.connect();
+    let committed = false;
+    try {
+      await client.query('BEGIN');
+      const ticketResult = await client.query(
+        'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        [ticketId]
+      );
+      if (ticketResult.rows.length === 0) {
+        throw new NotFoundError('Ticket not found');
+      }
+      const ticket = ticketResult.rows[0];
+      if (ticket.status !== 'review') {
+        throw new ConflictError(
+          `Cannot reconcile phase to review: ticket status is '${ticket.status}'`
+        );
+      }
+      const currentPhase = ticket.phase || 'draft';
+      if (currentPhase === 'review') {
+        await client.query('COMMIT');
+        committed = true;
+        return {
+          ticketId,
+          fromPhase: currentPhase,
+          toPhase: 'review',
+          status: ticket.status,
+          idempotent: true,
+        };
+      }
+      if (!this.RECONCILABLE_TO_REVIEW.includes(currentPhase)) {
+        throw new ConflictError(
+          `Cannot reconcile phase '${currentPhase}' to review for ticket ${ticketId}`
+        );
+      }
+
+      await client.query(
+        'UPDATE tickets SET phase = $1, updated_at = NOW() WHERE id = $2',
+        ['review', ticketId]
+      );
+      await client.query(
+        `INSERT INTO ticket_phases
+           (ticket_id, from_phase, to_phase, actor_type, actor_id, metadata, created_at)
+         VALUES ($1, $2, 'review', $3, $4, $5, NOW())`,
+        [
+          ticketId,
+          currentPhase,
+          actorType,
+          actorId == null ? null : String(actorId),
+          JSON.stringify({ source: 'reviewer_reconcile' }),
+        ]
+      );
+      await client.query('COMMIT');
+      committed = true;
+      return {
+        ticketId,
+        fromPhase: currentPhase,
+        toPhase: 'review',
+        status: ticket.status,
+        idempotent: false,
+      };
+    } catch (error) {
+      if (!committed) await client.query('ROLLBACK');
       throw error;
     } finally {
       client.release();

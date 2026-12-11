@@ -884,6 +884,73 @@ router.post('/:ticketId/phases/transition', verifyTokenOrAgent, requireRuntime('
 
 /**
  * @openapi
+ * /tickets/{ticketId}/phases/reconcile:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Reconcile a review ticket's phase
+ *     description: >
+ *       Sets `phase=review` when the ticket already reports `status=review`
+ *       and its phase is `draft`, `planning`, `plan_approved`, `assigned` or
+ *       `in_progress`. Idempotent when the phase is already `review`; rejects
+ *       approval and terminal phases so a human gate is never skipped.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Phase reconciled (or already review)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     ticketId: { type: integer }
+ *                     fromPhase: { type: string }
+ *                     toPhase: { type: string }
+ *                     status: { type: string }
+ *                     idempotent: { type: boolean }
+ *       400:
+ *         description: Invalid ticket id
+ *       404:
+ *         description: Ticket not found
+ *       409:
+ *         description: Ticket status is not review or the phase is not safe to reconcile
+ */
+router.post(
+  '/:ticketId/phases/reconcile',
+  verifyTokenOrAgent,
+  requireRuntime(LIVE_RUNTIME),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  async (req, res, next) => {
+    try {
+      const actorType = req.agent ? 'agent' : 'human';
+      const actorId = req.agent
+        ? req.agent.id
+        : (req.user?.userId ?? req.user?.id ?? null);
+      const result = await phaseService.reconcileToReview(
+        req.params.ticketId,
+        actorType,
+        actorId
+      );
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
  * /tickets/{ticketId}/review/diff:
  *   get:
  *     tags: [Tickets]

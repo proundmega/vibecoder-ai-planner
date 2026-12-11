@@ -1,0 +1,127 @@
+# 02 — Design (fg-138)
+
+> **Owns:** current-state audit, chosen design, failure modes, security.
+> **Not here:** requirements (`01`), verification matrix (`03`), status (`00`).
+
+## Current-state audit (2026-12-11)
+
+| Area | State | Gap |
+|---|---|---|
+| Reviewer components | `ReviewTicketProcessor`, `ReviewPromptBuilder`, `ReviewResultParser`, `ReviewHarnessClient`, `GitHubReviewService`, `ReviewPhaseReconciler`, `ReviewMode` merged (fg-31a-d) | No runtime caller |
+| Agent cycle | `AgentApp` builds `ReviewProcessor` (legacy) only | `ReviewMode` is never read |
+| Ticket listing | `?status=review` only | `human_approval` also maps to `status=review`, so legacy can claim it (fg-31 D1) |
+| Phase sync | `markReview()` updates status only | No reconcile endpoint; `draft → review` is not an allowed transition |
+| Attempts/findings | Tables 062/082 + `ReviewAttemptStore`/`ReviewFindingStore` | No HTTP routes |
+| Publishing | `GitHubReviewService` (COMMENT-only, marker dedupe) | Not called |
+| Handoff | `POST /tickets/:id/review/request-changes` (fg-32) | Not called |
+
+## Slice 1 — phase safety
+
+```
+GET /tickets/project/:id?status=review&phase=review
+  model: WHERE project_id=$1 AND status=$2 AND deleted_at IS NULL
+           AND ($3::text IS NULL OR phase=$3)
+
+POST /tickets/:id/phases/reconcile
+  1. lock the ticket row
+  2. status must be review, else 409
+  3. phase=review -> idempotent return, no history row
+  4. phase in {draft, planning, plan_approved, assigned, in_progress}
+     -> UPDATE phase='review' (status unchanged) + ticket_phases row
+  5. any other phase (blocked, human_approval, done, deployed) -> 409
+```
+
+The endpoint derives the actor from the credential exactly like
+`phases/transition` (agent runtime id vs JWT user id); a body cannot claim the
+other actor. It never changes `status`, so it cannot bypass the status state
+machine or create a `done` ticket.
+
+## Slice 2 — attempt surface
+
+```
+POST /tickets/:id/review/attempts            { reviewedSha, round?, provider?, model? }
+  -> 200 { attempt, completed }   (reuse open started attempt; report completed)
+POST /tickets/:id/review/attempts/:attemptId/complete
+  { verdict, verification?, findings[], githubReviewId?, tokensIn?, tokensOut?, durationMs? }
+  -> 200 { attempt }              (findings replaced atomically; idempotent)
+POST /tickets/:id/review/attempts/:attemptId/fail { reason }
+  -> 200 { attempt }              (retryable; status=failed)
+GET  /tickets/:id/review/attempts/:attemptId
+  -> 200 { attempt, findings[] }
+```
+
+Authorisation mirrors the existing reviewer routes: reviewer runtime grant for
+agents; human status permission for humans. Attempts are scoped to the ticket
+in the path so a runtime cannot complete another ticket's attempt. A completed
+attempt is unique per `(ticket_id, reviewed_sha, review_pass)` (migration 082),
+so a duplicate completion is an idempotent return or a 409, never a second row.
+
+## Slice 3 — agent cycle
+
+```
+ReviewWorker.pollOnce()
+  tickets = api.listReviewTickets(phase=review)     // FR1
+  for ticket in tickets:
+    skip unless status=review, pr_url, 40/64-char head SHA
+    if completed attempt for head SHA: skip
+    reconciler.ensureReviewPhase(ticket)            // FR2
+    workspace = clone head SHA into temp dir        // disposable, never published
+    request = prompt request (ticket, planning, repo rules, PR metadata, diff)
+    outcome = processor.process(job)                // fg-31 + fg-137 gate
+    if outcome.failed/skipped: fail attempt, stay review
+    else:
+      attempt = start/reuse attempt
+      publish COMMENT review (marker = attempt id)  // GitHubReviewService
+      complete attempt with findings/usage/review id
+      if verdict=approve and verification passed:
+        reconciler.approve(ticket) -> human_approval
+      if verdict=request_changes:
+        api.requestChanges(ticket, attemptId)       // fg-32 handoff
+      else: stay review
+```
+
+`AgentApp` selection:
+
+```
+ReviewMode mode = ReviewMode.fromEnvironment()
+legacy:
+  reviewProcessor.processReviewCycle()              // writes unless shadow
+opencode:
+  reviewWorker.pollOnce()
+```
+
+Legacy shadow keeps comments but skips status writes; the harness is the only
+writer when `opencode` is selected.
+
+## Failure modes
+
+| Failure | Behaviour |
+|---|---|
+| Missing PR URL / invalid SHA | skip; no attempt completed; retry next cycle |
+| Mergeability `conflict`/`draft`/`unknown` | processor skip; retry next cycle (fg-137) |
+| Phase not reconcilable | fail attempt with reason; stay `review`; human intervenes |
+| Verification fails | verify still returns evidence; `approve` is downgraded to `comment`; attempt completed; stay `review` |
+| Head moved before publish | publish throws `HeadMovedException`; fail attempt; retry on the new head |
+| Publish success + DB write failure | retry adopts the marker review and completes the same attempt; no duplicate review |
+| Harness/provider unavailable | fail attempt; stay `review`; never auto-approve |
+| Attempt start fails | skip the ticket; no publish |
+
+## Security
+
+- The reviewer keeps fg-31's read-only session, denied edit/commit/push/merge
+  tools, and a disposable workspace it never publishes.
+- Publishing is COMMENT-only; a distinct reviewer identity is deferred (D1).
+- Reasons, findings and bodies pass through `SecretRedactor`; the prompt treats
+  ticket/PR/planning content as untrusted.
+- New routes are agent-scoped: `requireRuntime('running')`,
+  `requireTicketGrant(...)`, and a human status-permission check for humans.
+- Attempt sub-resources verify the attempt belongs to `:ticketId`.
+
+## Compatibility and rollout
+
+- Default mode stays `legacy`; no behaviour change until an operator sets
+  `REVIEW_HARNESS_MODE=opencode`.
+- The phase filter is additive; existing callers that omit `phase` keep the
+  previous result set.
+- The reconcile endpoint is additive and idempotent; it cannot move status.
+- New routes regenerate the OpenAPI document and the frontend client.

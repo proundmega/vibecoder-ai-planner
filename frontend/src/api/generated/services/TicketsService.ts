@@ -656,6 +656,39 @@ export class TicketsService {
         });
     }
     /**
+     * Reconcile a review ticket's phase
+     * Sets `phase=review` when the ticket already reports `status=review` and its phase is `draft`, `planning`, `plan_approved`, `assigned` or `in_progress`. Idempotent when the phase is already `review`; rejects approval and terminal phases so a human gate is never skipped.
+     *
+     * @param ticketId
+     * @returns any Phase reconciled (or already review)
+     * @throws ApiError
+     */
+    public static postTicketsPhasesReconcile(
+        ticketId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            ticketId?: number;
+            fromPhase?: string;
+            toPhase?: string;
+            status?: string;
+            idempotent?: boolean;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/phases/reconcile',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                400: `Invalid ticket id`,
+                404: `Ticket not found`,
+                409: `Ticket status is not review or the phase is not safe to reconcile`,
+            },
+        });
+    }
+    /**
      * Get PR diff for a ticket
      * @param ticketId
      * @returns any PR diff files
