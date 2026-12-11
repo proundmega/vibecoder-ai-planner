@@ -923,12 +923,12 @@ export class TicketsService {
         });
     }
     /**
-     * Decide the independent second review pass
-     * Applies `SECOND_REVIEW_*` to a completed primary attempt and returns the trigger decision plus the resolved second-pass identity. It does not start a run; the reviewer creates a `second` attempt with the returned pass. A configured different provider is reported as `independent`; an unavailable/not-configured identity returns a recorded fallback instead of silently reusing the primary.
+     * Decide whether a second review pass may run
+     * Evaluates the fg-47 trigger policy against the completed primary attempt's findings and the changed files, records the decision, and returns the configured pass identity and caps. The agent never re-implements the policy.
      *
      * @param ticketId
      * @param requestBody
-     * @returns any Second-pass decision and resolved pass
+     * @returns any Second-pass decision
      * @throws ApiError
      */
     public static postTicketsReviewSecondPass(
@@ -936,6 +936,7 @@ export class TicketsService {
         requestBody?: {
             parentAttemptId: string;
             files?: Array<string>;
+            disagreement?: boolean;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
@@ -948,8 +949,92 @@ export class TicketsService {
             mediaType: 'application/json',
             errors: {
                 400: `Validation error`,
-                404: `Ticket or parent attempt not found`,
-                409: `The parent attempt is not a completed primary attempt`,
+                404: `Ticket or attempt not found`,
+                409: `The attempt is not a completed primary attempt`,
+            },
+        });
+    }
+    /**
+     * Aggregate the primary and second review passes
+     * Deduplicates findings by stable key, keeps the highest severity and both evidence sets, and returns the blocking/escalation decision. The per-pass finding rows remain authoritative.
+     *
+     * @param ticketId
+     * @param primaryAttemptId
+     * @param secondAttemptId
+     * @returns any Aggregated findings and decision
+     * @throws ApiError
+     */
+    public static getTicketsReviewPassesAggregate(
+        ticketId: NumericId,
+        primaryAttemptId: string,
+        secondAttemptId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/review/passes/aggregate',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'primaryAttemptId': primaryAttemptId,
+                'secondAttemptId': secondAttemptId,
+            },
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or attempt not found`,
+                409: `The attempts are not a completed primary/second pair`,
+            },
+        });
+    }
+    /**
+     * Record a review pass lifecycle event
+     * Stores started/completed/failed/skipped/escalated events emitted by the reviewer agent. The attempt rows remain the authoritative evidence; these rows are the pass timeline.
+     *
+     * @param ticketId
+     * @returns any Event recorded
+     * @throws ApiError
+     */
+    public static postTicketsReviewPassEvents(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/pass-events',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or attempt not found`,
+            },
+        });
+    }
+    /**
+     * List review pass events
+     * Returns the newest pass decisions and lifecycle events for a ticket, optionally scoped to a SHA.
+     * @param ticketId
+     * @param sha
+     * @param limit
+     * @returns any Pass events
+     * @throws ApiError
+     */
+    public static getTicketsReviewPassEvents(
+        ticketId: NumericId,
+        sha?: string,
+        limit?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/review/pass-events',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'sha': sha,
+                'limit': limit,
+            },
+            errors: {
+                400: `Validation error`,
             },
         });
     }

@@ -276,6 +276,25 @@ class ReviewTicketProcessorTest {
     }
 
     @Test
+    void normalizesACommentWithCriticalFindingsToRequestChanges() {
+        String text = """
+            {"verdict": "comment", "summary": "needs a look", "findings": [
+              {"severity": "critical", "file": "backend/src/App.js", "line": 4,
+               "message": "This path drops the error."}]}
+            """;
+        ReviewTicketProcessor processor = processor(
+            new FakeHarness(text), new AtomicBoolean(),
+            ReviewTicketProcessor.AttemptGate.none(), passingVerification());
+
+        ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+        assertEquals("request_changes", outcome.result().verdict());
+        assertFalse(outcome.approved());
+        assertTrue(outcome.result().summary().contains("Critical findings require changes"));
+        assertEquals(1, outcome.result().findings().size());
+    }
+
+    @Test
     void redactsSecretsInTheParsedResult() {
         String secret = "sk-" + "a".repeat(24);
         String text = """

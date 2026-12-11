@@ -1,0 +1,406 @@
+const { pool } = require('../db');
+const { NotFoundError, ValidationError, ConflictError } = require('../errors/HttpError');
+const ReviewAttemptStore = require('./ReviewAttemptStore');
+const ReviewFindingStore = require('./ReviewFindingStore');
+const ReviewAggregator = require('./ReviewAggregator');
+const SecondReviewPolicy = require('./SecondReviewPolicy');
+
+/**
+ * fg-47 slice 2: second-review decisions, aggregation and pass events.
+ *
+ * The service is the single owner of the trigger decision and the aggregate
+ * policy. The agent supplies the changed-file list and runs the model; it never
+ * re-implements `SecondReviewPolicy` or `ReviewAggregator` in Java.
+ */
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+const EVENT_TYPES = Object.freeze([
+  'selected', 'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
+  'finalized',
+]);
+const MAX_FILES = 500;
+const MAX_FILE_CHARS = 1024;
+
+function positiveId(value, field) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ValidationError(`${field} must be a positive integer`);
+  }
+  return parsed;
+}
+
+function uuid(value, field) {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw new ValidationError(`${field} must be a UUID`);
+  }
+  return value;
+}
+
+function reviewedSha(value, field = 'reviewedSha') {
+  if (typeof value !== 'string' || !SHA_RE.test(value.trim())) {
+    throw new ValidationError(`${field} must be a 40- or 64-character hexadecimal SHA`);
+  }
+  return value.trim().toLowerCase();
+}
+
+function fileList(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw new ValidationError('files must be an array of paths');
+  }
+  if (value.length > MAX_FILES) {
+    throw new ValidationError(`files exceeds ${MAX_FILES} entries`);
+  }
+  return value.map((file, index) => {
+    if (typeof file !== 'string' || file.trim() === '') {
+      throw new ValidationError(`files[${index}] must be a non-empty path`);
+    }
+    const path = file.trim();
+    if (path.length > MAX_FILE_CHARS) {
+      throw new ValidationError(`files[${index}] exceeds ${MAX_FILE_CHARS} characters`);
+    }
+    return path;
+  });
+}
+
+function optionalText(value, field, max = 255) {
+  if (value == null || value === '') return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  if (text.length > max) {
+    throw new ValidationError(`${field} exceeds ${max} characters`);
+  }
+  return text;
+}
+
+function eventType(value) {
+  const event = String(value || '').trim().toLowerCase();
+  if (!EVENT_TYPES.includes(event)) {
+    throw new ValidationError(`event must be one of: ${EVENT_TYPES.join(', ')}`);
+  }
+  return event;
+}
+
+function reviewPass(value) {
+  const pass = value == null ? 'second' : String(value).trim().toLowerCase();
+  if (!ReviewAttemptStore.REVIEW_PASSES.includes(pass)) {
+    throw new ValidationError(
+      `reviewPass must be one of: ${ReviewAttemptStore.REVIEW_PASSES.join(', ')}`);
+  }
+  return pass;
+}
+
+function attemptForTicket(attempt, ticketId, field) {
+  if (!attempt || Number(attempt.ticket_id) !== Number(ticketId)) {
+    throw new NotFoundError(`${field} not found for this ticket`);
+  }
+  return attempt;
+}
+
+async function insertEvent({
+  ticketId,
+  attemptId = null,
+  parentAttemptId = null,
+  reviewedSha: sha,
+  reviewPass: pass = 'second',
+  event,
+  reason = null,
+  mode = null,
+  trigger = null,
+  provider = null,
+  model = null,
+  independent = null,
+  promptVersion = null,
+  detail = null,
+}) {
+  const { rows } = await pool.query(
+    `INSERT INTO ticket_review_pass_events
+       (ticket_id, attempt_id, parent_attempt_id, reviewed_sha, review_pass,
+        event, reason, mode, trigger, provider, model, independent,
+        prompt_version, detail)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)
+     RETURNING *`,
+    [
+      ticketId,
+      attemptId,
+      parentAttemptId,
+      reviewedSha(sha),
+      reviewPass(pass),
+      eventType(event),
+      optionalText(reason, 'reason'),
+      mode == null ? null : String(mode).toLowerCase(),
+      trigger == null ? null : String(trigger).toLowerCase(),
+      optionalText(provider, 'provider'),
+      optionalText(model, 'model'),
+      independent == null ? null : Boolean(independent),
+      optionalText(promptVersion, 'promptVersion', 64),
+      detail == null ? null : JSON.stringify(detail),
+    ]
+  );
+  return rows[0];
+}
+
+/**
+ * Decide whether a second pass may run for a completed primary attempt.
+ * Records the decision (selected/skipped) plus the configured pass identity.
+ */
+async function decide(ticketId, primaryAttemptId, options = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const attemptId = uuid(primaryAttemptId, 'primaryAttemptId');
+  const files = fileList(options.files);
+  const disagreement = options.disagreement === true;
+
+  const primary = attemptForTicket(
+    await ReviewAttemptStore.findById(attemptId), id, 'review attempt');
+  if (primary.review_pass !== 'primary') {
+    throw new ConflictError('SecondReview decisions require a primary attempt');
+  }
+  if (primary.status !== 'completed') {
+    throw new ConflictError('SecondReview decisions require a completed primary attempt');
+  }
+
+  const primaryFindings = await ReviewFindingStore.listForAttempt(attemptId);
+  const pass = SecondReviewPolicy.resolvePass({
+    primaryProvider: primary.provider,
+    primaryModel: primary.model,
+  });
+  const cfg = SecondReviewPolicy.config();
+
+  // A SHA that already applied its terminal side effect must not be
+  // re-decided or re-aggregated on every poll.
+  const finalized = await pool.query(
+    `SELECT id
+       FROM ticket_review_pass_events
+      WHERE ticket_id = $1 AND reviewed_sha = $2 AND event = 'finalized'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [id, primary.reviewed_sha]
+  );
+  if (finalized.rows[0]) {
+    return {
+      run: false,
+      finalized: true,
+      reason: 'already_finalized',
+      mode: cfg.mode,
+      trigger: cfg.trigger,
+      highRisk: false,
+      primaryBlocking: false,
+      independent: pass.independent,
+      fallback: pass.fallback,
+      provider: pass.provider,
+      model: pass.model,
+      promptVersion: pass.promptVersion,
+      maxTokens: cfg.maxTokens,
+      maxDurationMinutes: cfg.maxDurationMinutes,
+      primary: {
+        attemptId,
+        verdict: primary.verdict,
+        provider: primary.provider,
+        model: primary.model,
+        round: primary.round,
+      },
+      second: null,
+      eventId: null,
+    };
+  }
+
+  const decision = SecondReviewPolicy.decide({
+    files,
+    primaryFindings,
+    disagreement,
+  });
+
+  const existing = await pool.query(
+    `SELECT id, status, verdict
+       FROM ticket_review_attempts
+      WHERE ticket_id = $1 AND reviewed_sha = $2 AND review_pass = 'second'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [id, primary.reviewed_sha]
+  );
+  const second = existing.rows[0] || null;
+
+  const event = await insertEvent({
+    ticketId: id,
+    attemptId,
+    reviewedSha: primary.reviewed_sha,
+    reviewPass: 'second',
+    event: decision.run ? 'selected' : 'skipped',
+    reason: decision.reason,
+    mode: decision.mode,
+    trigger: decision.trigger,
+    provider: pass.provider,
+    model: pass.model,
+    independent: pass.independent,
+    promptVersion: pass.promptVersion,
+    detail: {
+      highRisk: decision.highRisk,
+      primaryBlocking: decision.primaryBlocking,
+      fallback: pass.fallback,
+      secondAttemptId: second ? second.id : null,
+      secondStatus: second ? second.status : null,
+    },
+  });
+
+  return {
+    run: decision.run,
+    reason: decision.reason,
+    mode: decision.mode,
+    trigger: decision.trigger,
+    highRisk: decision.highRisk,
+    primaryBlocking: decision.primaryBlocking,
+    independent: pass.independent,
+    fallback: pass.fallback,
+    provider: pass.provider,
+    model: pass.model,
+    promptVersion: pass.promptVersion,
+    maxTokens: cfg.maxTokens,
+    maxDurationMinutes: cfg.maxDurationMinutes,
+    primary: {
+      attemptId,
+      verdict: primary.verdict,
+      provider: primary.provider,
+      model: primary.model,
+      round: primary.round,
+    },
+    second: second ? {
+      attemptId: second.id,
+      status: second.status,
+      verdict: second.verdict,
+    } : null,
+    eventId: event.id,
+  };
+}
+
+/**
+ * Aggregate a completed primary and second attempt. The per-pass findings stay
+ * authoritative; the aggregate is a derived decision and is not persisted as
+ * findings.
+ */
+async function aggregate(ticketId, options = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const primaryAttemptId = uuid(options.primaryAttemptId, 'primaryAttemptId');
+  const secondAttemptId = uuid(options.secondAttemptId, 'secondAttemptId');
+
+  const primary = attemptForTicket(
+    await ReviewAttemptStore.findById(primaryAttemptId), id, 'primary review attempt');
+  const second = attemptForTicket(
+    await ReviewAttemptStore.findById(secondAttemptId), id, 'second review attempt');
+
+  if (primary.review_pass !== 'primary' || second.review_pass !== 'second') {
+    throw new ConflictError('aggregate requires one primary and one second attempt');
+  }
+  if (primary.status !== 'completed' || second.status !== 'completed') {
+    throw new ConflictError('aggregate requires completed review attempts');
+  }
+  if (String(primary.reviewed_sha).toLowerCase()
+      !== String(second.reviewed_sha).toLowerCase()) {
+    throw new ConflictError('review passes must target the same SHA');
+  }
+  if (second.parent_attempt_id == null
+      || String(second.parent_attempt_id) !== String(primary.id)) {
+    throw new ConflictError('the second attempt must link the primary attempt');
+  }
+
+  const primaryFindings = await ReviewFindingStore.listForAttempt(primaryAttemptId);
+  const secondFindings = await ReviewFindingStore.listForAttempt(secondAttemptId);
+  const mode = options.mode == null
+    ? SecondReviewPolicy.config().mode
+    : String(options.mode).toLowerCase();
+  const result = ReviewAggregator.aggregate(primaryFindings, secondFindings, {
+    primaryAttemptId,
+    secondAttemptId,
+    mode,
+  });
+
+  const reason = result.decision.escalate
+    ? 'disagreement'
+    : result.decision.block ? 'blocking' : 'advisory';
+  await insertEvent({
+    ticketId: id,
+    attemptId: secondAttemptId,
+    parentAttemptId: primaryAttemptId,
+    reviewedSha: primary.reviewed_sha,
+    reviewPass: 'second',
+    event: 'aggregated',
+    reason,
+    mode: result.decision.mode,
+    provider: second.provider,
+    model: second.model,
+    independent: true,
+    promptVersion: second.prompt_version,
+    detail: {
+      counts: result.counts,
+      block: result.decision.block,
+      escalate: result.decision.escalate,
+      primaryBlocking: result.decision.primaryBlocking,
+      secondBlocking: result.decision.secondBlocking,
+    },
+  });
+
+  return result;
+}
+
+/**
+ * Persist an agent lifecycle event (started/completed/failed/skipped/escalated).
+ * Attempt ownership is re-checked here; the route already scopes the runtime.
+ */
+async function recordEvent(ticketId, body = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const attemptId = body.attemptId == null
+    ? null
+    : uuid(body.attemptId, 'attemptId');
+  const sha = reviewedSha(body.reviewedSha);
+  if (attemptId != null) {
+    const attempt = attemptForTicket(
+      await ReviewAttemptStore.findById(attemptId), id, 'review attempt');
+    if (String(attempt.reviewed_sha).toLowerCase() !== sha) {
+      throw new ConflictError('review attempt does not target the supplied SHA');
+    }
+  }
+  return insertEvent({
+    ticketId: id,
+    attemptId,
+    parentAttemptId: body.parentAttemptId == null
+      ? null
+      : uuid(body.parentAttemptId, 'parentAttemptId'),
+    reviewedSha: sha,
+    reviewPass: body.reviewPass,
+    event: body.event,
+    reason: body.reason,
+    mode: body.mode,
+    trigger: body.trigger,
+    provider: body.provider,
+    model: body.model,
+    independent: body.independent,
+    promptVersion: body.promptVersion,
+    detail: body.detail,
+  });
+}
+
+async function listEvents(ticketId, options = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const sha = options.sha == null ? null : reviewedSha(options.sha, 'sha');
+  const limit = options.limit == null ? 50 : Number(options.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new ValidationError('limit must be an integer between 1 and 200');
+  }
+  const { rows } = await pool.query(
+    `SELECT * FROM ticket_review_pass_events
+      WHERE ticket_id = $1
+        AND ($2::text IS NULL OR reviewed_sha = $2)
+      ORDER BY created_at DESC
+      LIMIT $3`,
+    [id, sha, limit]
+  );
+  return rows;
+}
+
+module.exports = {
+  EVENT_TYPES,
+  decide,
+  aggregate,
+  recordEvent,
+  listEvents,
+};

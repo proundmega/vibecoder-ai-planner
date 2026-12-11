@@ -99,6 +99,28 @@ describe('fg-47 review pass schema (real DB)', () => {
     }
   });
 
+  test('a second pass inherits the primary attempt round', async () => {
+    const fixture = await createTicket();
+    try {
+      const primary = await global.db.query(
+        `INSERT INTO ticket_review_attempts
+           (ticket_id, reviewed_sha, status, round, verdict, review_pass)
+         VALUES ($1, $2, 'completed', 1, 'comment', 'primary')
+         RETURNING *`,
+        [fixture.ticketId, SHA]
+      );
+      const second = await ReviewAttemptStore.start({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+        reviewPass: 'second',
+        parentAttemptId: primary.rows[0].id,
+      });
+      expect(second.round).toBe(1);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
   test('a second pass without a parent is rejected at the database boundary', async () => {
     const fixture = await createTicket();
     try {

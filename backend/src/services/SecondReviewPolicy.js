@@ -159,18 +159,30 @@ function decide({
  */
 function resolvePass({ primaryProvider = null, primaryModel = null } = {}) {
   const cfg = config();
-  const independent = Boolean(
-    cfg.provider
-    && cfg.model
-    && (String(cfg.provider) !== String(primaryProvider || '')
-      || String(cfg.model) !== String(primaryModel || ''))
+  const unknownPrimary = !primaryProvider && !primaryModel;
+  const providerDiffers = Boolean(
+    cfg.provider && String(cfg.provider) !== String(primaryProvider || '')
   );
+  const modelDiffers = Boolean(
+    cfg.model && String(cfg.model) !== String(primaryModel || '')
+  );
+  // A different model on the same provider is an independent pass. The agent
+  // records `provider_unavailable` when a configured different provider has no
+  // credential; it never silently reuses the primary provider there. Without
+  // the primary identity the pass cannot claim independence.
+  const independent = Boolean(
+    !unknownPrimary && cfg.model && (providerDiffers || modelDiffers));
+  let fallback = null;
+  if (!independent) {
+    fallback = unknownPrimary ? 'unknown_primary'
+      : (cfg.model || cfg.provider ? 'same_family' : 'unconfigured');
+  }
   return {
     provider: cfg.provider,
     model: cfg.model,
     promptVersion: cfg.promptVersion,
     independent,
-    fallback: independent ? null : (cfg.provider || cfg.model ? 'same_family' : 'unconfigured'),
+    fallback,
   };
 }
 

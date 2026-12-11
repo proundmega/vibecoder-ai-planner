@@ -72,6 +72,29 @@ describe('fg-47 migration 082 review pass', () => {
     expect(rollback).toContain('(ticket_id, reviewed_sha)\n  WHERE status');
     expect(rollback).toContain('DROP COLUMN IF EXISTS review_pass');
   });
+
+  test('registers the pass-event migration after 082', () => {
+    const names = SQL_FILES.map(file => path.basename(file));
+    expect(names).toContain('083_review_pass_events.sql');
+    expect(names.indexOf('083_review_pass_events.sql')).toBeGreaterThan(
+      names.indexOf('082_review_pass.sql')
+    );
+
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../migrations/083_review_pass_events.sql'),
+      'utf8'
+    );
+    const rollback = fs.readFileSync(
+      path.join(__dirname, '../migrations/083_review_pass_events_rollback.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('ticket_review_pass_events');
+    expect(sql).toContain("'selected'");
+    expect(sql).toContain("'aggregated'");
+    expect(sql).toContain("'finalized'");
+    expect(sql).toContain('idx_review_pass_events_ticket');
+    expect(rollback).toContain('DROP TABLE IF EXISTS ticket_review_pass_events');
+  });
 });
 
 describe('SecondReviewPolicy config', () => {
@@ -216,6 +239,18 @@ describe('SecondReviewPolicy resolvePass and caps', () => {
         .toMatchObject({ independent: true, fallback: null });
       expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'provider-b', primaryModel: 'model/y' }))
         .toMatchObject({ independent: false, fallback: 'same_family' });
+    });
+
+    withEnv({ SECOND_REVIEW_MODEL: 'model/y' }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'provider-a', primaryModel: 'model/x' }))
+        .toMatchObject({ independent: true, fallback: null, model: 'model/y' });
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'provider-a', primaryModel: 'model/y' }))
+        .toMatchObject({ independent: false, fallback: 'same_family' });
+    });
+
+    withEnv({ SECOND_REVIEW_MODEL: 'model/y' }, () => {
+      expect(SecondReviewPolicy.resolvePass({}))
+        .toMatchObject({ independent: false, fallback: 'unknown_primary' });
     });
 
     withEnv({}, () => {

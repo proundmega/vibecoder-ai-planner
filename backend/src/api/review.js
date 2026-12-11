@@ -13,14 +13,15 @@ const {
   attemptStartSchema,
   attemptCompleteSchema,
   attemptFailSchema,
-  secondPassSchema,
+  secondReviewDecisionSchema,
+  passEventSchema,
 } = require('../validators/reviewAttempt');
 const { pool, transaction } = require('../db');
 const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const ReviewService = require('../services/ReviewService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const ReviewFindingStore = require('../services/ReviewFindingStore');
-const SecondReviewPolicy = require('../services/SecondReviewPolicy');
+const SecondReviewService = require('../services/SecondReviewService');
 const phaseService = require('../services/PhaseService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
@@ -580,14 +581,12 @@ router.get(
  * /tickets/{ticketId}/review/second-pass:
  *   post:
  *     tags: [Tickets]
- *     summary: Decide the independent second review pass
+ *     summary: Decide whether a second review pass may run
  *     description: >
- *       Applies `SECOND_REVIEW_*` to a completed primary attempt and returns
- *       the trigger decision plus the resolved second-pass identity. It does
- *       not start a run; the reviewer creates a `second` attempt with the
- *       returned pass. A configured different provider is reported as
- *       `independent`; an unavailable/not-configured identity returns a
- *       recorded fallback instead of silently reusing the primary.
+ *       Evaluates the fg-47 trigger policy against the completed primary
+ *       attempt's findings and the changed files, records the decision, and
+ *       returns the configured pass identity and caps. The agent never
+ *       re-implements the policy.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -604,15 +603,16 @@ router.get(
  *               files:
  *                 type: array
  *                 items: { type: string }
+ *               disagreement: { type: boolean }
  *     responses:
  *       200:
- *         description: Second-pass decision and resolved pass
+ *         description: Second-pass decision
  *       400:
  *         description: Validation error
  *       404:
- *         description: Ticket or parent attempt not found
+ *         description: Ticket or attempt not found
  *       409:
- *         description: The parent attempt is not a completed primary attempt
+ *         description: The attempt is not a completed primary attempt
  */
 router.post(
   '/:ticketId/review/second-pass',
@@ -623,41 +623,192 @@ router.post(
   requireHumanStatusPermission,
   requireHumanProjectMembership,
   validatePathParams({ ticketId: pathParams.ticketId }),
-  validate({ body: secondPassSchema }),
+  validate({ body: secondReviewDecisionSchema }),
   async (req, res, next) => {
     try {
-      const parent = await ReviewAttemptStore.findById(req.body.parentAttemptId);
-      if (!parent || String(parent.ticket_id) !== String(req.params.ticketId)) {
-        throw new NotFoundError('Review attempt not found for this ticket');
-      }
-      if (parent.status !== 'completed' || parent.review_pass !== 'primary') {
-        throw new ConflictError(
-          'A completed primary attempt is required for the second pass'
-        );
-      }
-      const findings = await ReviewFindingStore.listForAttempt(parent.id);
-      const decision = SecondReviewPolicy.decide({
-        files: req.body.files,
-        primaryFindings: findings,
-      });
-      const pass = SecondReviewPolicy.resolvePass({
-        primaryProvider: parent.provider,
-        primaryModel: parent.model,
-      });
-      const caps = SecondReviewPolicy.config();
+      const result = await SecondReviewService.decide(
+        req.params.ticketId,
+        req.body.parentAttemptId,
+        {
+          files: req.body.files,
+          disagreement: req.body.disagreement,
+        }
+      );
       return res.json({
         success: true,
         data: {
           ticketId: Number(req.params.ticketId),
-          parentAttemptId: parent.id,
-          decision,
-          pass,
-          caps: {
-            maxTokens: caps.maxTokens,
-            maxDurationMinutes: caps.maxDurationMinutes,
+          parentAttemptId: req.body.parentAttemptId,
+          decision: {
+            run: result.run,
+            finalized: result.finalized === true,
+            reason: result.reason,
+            mode: result.mode,
+            trigger: result.trigger,
+            highRisk: result.highRisk,
+            primaryBlocking: result.primaryBlocking,
           },
+          pass: {
+            provider: result.provider,
+            model: result.model,
+            promptVersion: result.promptVersion,
+            independent: result.independent,
+            fallback: result.fallback,
+          },
+          caps: {
+            maxTokens: result.maxTokens,
+            maxDurationMinutes: result.maxDurationMinutes,
+          },
+          primary: result.primary,
+          second: result.second,
+          eventId: result.eventId,
         },
       });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/passes/aggregate:
+ *   get:
+ *     tags: [Tickets]
+ *     summary: Aggregate the primary and second review passes
+ *     description: >
+ *       Deduplicates findings by stable key, keeps the highest severity and
+ *       both evidence sets, and returns the blocking/escalation decision. The
+ *       per-pass finding rows remain authoritative.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: primaryAttemptId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: secondAttemptId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Aggregated findings and decision
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or attempt not found
+ *       409:
+ *         description: The attempts are not a completed primary/second pair
+ */
+router.get(
+  '/:ticketId/review/passes/aggregate',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  async (req, res, next) => {
+    try {
+      const data = await SecondReviewService.aggregate(req.params.ticketId, {
+        primaryAttemptId: req.query.primaryAttemptId,
+        secondAttemptId: req.query.secondAttemptId,
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/pass-events:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Record a review pass lifecycle event
+ *     description: >
+ *       Stores started/completed/failed/skipped/escalated events emitted by the
+ *       reviewer agent. The attempt rows remain the authoritative evidence;
+ *       these rows are the pass timeline.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       201:
+ *         description: Event recorded
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or attempt not found
+ */
+router.post(
+  '/:ticketId/review/pass-events',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: passEventSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await SecondReviewService.recordEvent(
+        req.params.ticketId,
+        req.body
+      );
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/pass-events:
+ *   get:
+ *     tags: [Tickets]
+ *     summary: List review pass events
+ *     description: Returns the newest pass decisions and lifecycle events for a ticket, optionally scoped to a SHA.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: sha
+ *         schema: { type: string }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 200 }
+ *     responses:
+ *       200:
+ *         description: Pass events
+ *       400:
+ *         description: Validation error
+ */
+router.get(
+  '/:ticketId/review/pass-events',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  async (req, res, next) => {
+    try {
+      const data = await SecondReviewService.listEvents(req.params.ticketId, {
+        sha: req.query.sha,
+        limit: req.query.limit,
+      });
+      return res.json({ success: true, data });
     } catch (error) {
       return next(error);
     }

@@ -411,6 +411,30 @@ class ReviewPromptBuilderTest {
         assertTrue(prompt.contains("Round: 0"));
     }
 
+    @Test
+    void marksASecondPassWithADecorrelatedFocus() {
+        ReviewPromptBuilder.Request primary = request();
+        ReviewPromptBuilder.Request second = new ReviewPromptBuilder.Request(
+            primary.ticket(),
+            primary.phase(),
+            primary.acceptanceCriteria(),
+            primary.planningDocs(),
+            primary.repositoryInstructions(),
+            primary.pullRequest(),
+            primary.round(),
+            primary.previousFindings(),
+            "second"
+        );
+
+        String primaryPrompt = build(primary);
+        String secondPrompt = build(second);
+
+        assertFalse(primaryPrompt.contains("## Independent second pass"));
+        assertTrue(secondPrompt.contains("## Independent second pass"));
+        assertTrue(secondPrompt.contains("decorrelated second opinion"));
+        assertTrue(secondPrompt.contains("adversarial correctness"));
+    }
+
     private static Ticket ticketWithDescription(String description) {
         Ticket ticket = new Ticket();
         ticket.setId(42L);

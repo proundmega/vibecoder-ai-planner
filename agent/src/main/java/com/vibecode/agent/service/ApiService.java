@@ -1556,6 +1556,161 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
+    /**
+     * fg-47: start or reuse the second-pass attempt linked to the completed
+     * primary attempt for the same SHA.
+     */
+    public Map<String, Object> startSecondReviewAttempt(
+        long ticketId,
+        String reviewedSha,
+        String parentAttemptId,
+        String provider,
+        String model,
+        String triggerReason,
+        String promptVersion
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/attempts";
+        Map<String, Object> body = new HashMap<>();
+        body.put("reviewedSha", reviewedSha);
+        body.put("reviewPass", "second");
+        body.put("parentAttemptId", parentAttemptId);
+        if (provider != null && !provider.isBlank()) {
+            body.put("provider", provider);
+        }
+        if (model != null && !model.isBlank()) {
+            body.put("model", model);
+        }
+        if (triggerReason != null && !triggerReason.isBlank()) {
+            body.put("triggerReason", triggerReason);
+        }
+        if (promptVersion != null && !promptVersion.isBlank()) {
+            body.put("promptVersion", promptVersion);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to start second review attempt: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * fg-47: ask the backend whether a second pass may run. The backend owns
+     * the trigger policy and returns the configured provider/model/caps.
+     */
+    public Map<String, Object> secondReviewDecision(
+        long ticketId,
+        String primaryAttemptId,
+        List<String> files,
+        boolean disagreement
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/second-pass";
+        Map<String, Object> body = new HashMap<>();
+        body.put("parentAttemptId", primaryAttemptId);
+        body.put("files", files == null ? List.of() : files);
+        body.put("disagreement", disagreement);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to decide the second review pass: " + response.getError());
+        }
+        Map<String, Object> data = response.getData();
+        if (data == null) {
+            return Collections.emptyMap();
+        }
+        // #535 exposes { decision, pass, caps }; flatten it for the worker.
+        Map<String, Object> flat = new HashMap<>(asMap(data.get("decision")));
+        Map<String, Object> pass = asMap(data.get("pass"));
+        flat.put("provider", pass.get("provider"));
+        flat.put("model", pass.get("model"));
+        flat.put("promptVersion", pass.get("promptVersion"));
+        flat.put("independent", pass.get("independent"));
+        flat.put("fallback", pass.get("fallback"));
+        Map<String, Object> caps = asMap(data.get("caps"));
+        flat.put("maxTokens", caps.get("maxTokens"));
+        flat.put("maxDurationMinutes", caps.get("maxDurationMinutes"));
+        flat.put("primary", data.get("primary"));
+        flat.put("second", data.get("second"));
+        flat.put("eventId", data.get("eventId"));
+        return flat;
+    }
+
+    private static Map<String, Object> asMap(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new HashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                copy.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            return copy;
+        }
+        return Collections.emptyMap();
+    }
+
+    /**
+     * fg-47: aggregate the two completed passes and return the blocking /
+     * escalation decision.
+     */
+    public Map<String, Object> aggregateReviewPasses(
+        long ticketId,
+        String primaryAttemptId,
+        String secondAttemptId,
+        String mode
+    ) throws IOException {
+        StringBuilder url = new StringBuilder(baseUrl)
+            .append("/tickets/").append(ticketId)
+            .append("/review/passes/aggregate?primaryAttemptId=")
+            .append(java.net.URLEncoder.encode(primaryAttemptId, StandardCharsets.UTF_8))
+            .append("&secondAttemptId=")
+            .append(java.net.URLEncoder.encode(secondAttemptId, StandardCharsets.UTF_8));
+        if (mode != null && !mode.isBlank()) {
+            url.append("&mode=")
+                .append(java.net.URLEncoder.encode(mode, StandardCharsets.UTF_8));
+        }
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url.toString(), new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to aggregate review passes: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * fg-47: record a second-pass lifecycle event. Best-effort callers must not
+     * fail the review when the event write fails.
+     */
+    public Map<String, Object> recordReviewPassEvent(
+        long ticketId,
+        Map<String, Object> event
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/pass-events";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, event, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to record review pass event: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * fg-47: escalate a disagreement or exhausted second pass to a human.
+     */
+    public Map<String, Object> escalateFix(long ticketId, String reason) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/fix/escalate";
+        Map<String, Object> body = new HashMap<>();
+        body.put("reason", reason == null ? "second_review_escalation" : reason);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to escalate the review: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
     public Map<String, Object> completeReviewAttempt(
         long ticketId,
         String attemptId,

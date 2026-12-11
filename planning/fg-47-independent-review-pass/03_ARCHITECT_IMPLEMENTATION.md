@@ -29,22 +29,38 @@ Ordered slices. Each slice is independently verifiable.
 7. **Tests and docs** — unit/contract tests, a calibration fixture, README/env
    docs, and the rollout flags.
 
+**Slice 2 in this PR:** the read-only runner (item 2), aggregation/blocking
+(item 4), the fix-loop handoff and disagreement escalation (item 5), and basic
+pass events (item 6). The trigger decision is wired through
+`SecondReviewPolicy`; token/time cap enforcement (item 3) is deferred to
+**D7**, and carrying the second pass's prior findings into an incremental
+re-review (item 5) is deferred to **D8**. Cross-provider credentials are
+deferred to **D6**.
+
 ## Per-file changes
 
 | File | Action | Change |
 |---|---|---|
 | `backend/src/migrations/082_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
 | `backend/src/migrations/082_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
-| `backend/src/services/ReviewService.js` | MODIFY | Pass discriminator, trigger decision, aggregation, escalation. |
-| `backend/src/services/ReviewAggregator.js` | CREATE | Dedupe/merge findings; blocking policy. |
-| `backend/src/services/SecondReviewPolicy.js` | CREATE | `SECOND_REVIEW_*` config, trigger policy, pass identity, caps. |
-| `backend/src/api/review.js` | MODIFY | Slice 2a: `POST /tickets/:id/review/second-pass` decision endpoint. |
-| `backend/src/validators/reviewAttempt.js` | MODIFY | Slice 2a: `parentAttemptId`/`files` body schema. |
-| `backend/src/__tests__/secondPassRoute.test.js` | CREATE | Slice 2a: decision/pass/fallback and parent scoping. |
-| `agent/src/main/java/.../SecondReviewProcessor.java` | CREATE | Read-only second-pass runner. |
-| `agent/src/main/java/.../ReviewPrompt.java` | MODIFY | Second-pass rubric/version. |
-| `backend/src/__tests__/reviewPass.test.js` | CREATE | Schema, trigger, aggregation, blocking, caps. |
-| `backend/src/__tests__/integration/reviewPass.test.js` | CREATE | Real Postgres/HTTP pass lifecycle. |
+| `backend/src/migrations/083_review_pass_events.sql` | CREATE | Pass timeline: selected/skipped/started/completed/failed/aggregated/escalated events with mode, trigger, provider, model and detail. |
+| `backend/src/migrations/083_review_pass_events_rollback.sql` | CREATE | Drop the pass-event table and indexes. |
+| `backend/src/services/SecondReviewService.js` | CREATE | Decision/trigger, finalized marker, aggregate and event persistence; the single owner of the policy/aggregator wiring. |
+| `backend/src/services/ReviewAggregator.js` | CREATE (slice 1) | Dedupe/merge findings; blocking policy. |
+| `backend/src/services/SecondReviewPolicy.js` | CREATE (slice 1) / MODIFY | `SECOND_REVIEW_*` config, trigger policy, pass identity; model-only independence marks a different model on the same provider as independent. |
+| `backend/src/services/ReviewAttemptStore.js` | MODIFY | The second pass inherits the primary attempt round for fix-request accounting. |
+| `backend/src/api/review.js` | MODIFY | Slice 2a: `POST /tickets/:id/review/second-pass` decision route (merged #535); slice 2b: aggregate and event write/read routes. |
+| `backend/src/validators/reviewAttempt.js` | MODIFY | Slice 2a `parentAttemptId`/`files` decision schema; slice 2b pass-event schema (attempt id optional for skips). |
+| `agent/src/main/java/.../ReviewWorker.java` | MODIFY | Second-pass runner, completed-primary resume, aggregate/gating, fix handoff and disagreement escalation. |
+| `agent/src/main/java/.../ReviewPromptBuilder.java` | MODIFY | Carry `reviewPass` and add the decorrelated second-pass focus. |
+| `agent/src/main/java/.../ReviewTicketProcessor.java` | MODIFY | Normalize any critical `comment`/`approve` verdict to `request_changes` so fg-32 can accept the handoff. |
+| `agent/src/main/java/.../service/ApiService.java` | MODIFY | Second-pass start, decision, aggregate, event and escalation calls. |
+| `backend/src/__tests__/secondPassRoute.test.js` | CREATE (slice 2a) / MODIFY | Decision route, nested decision/pass/caps response and parent scoping. |
+| `backend/src/__tests__/reviewPass.test.js` | CREATE (slice 1) / MODIFY | Schema, policy, aggregation, caps, migration 083 and model-only independence. |
+| `backend/src/__tests__/secondReviewService.test.js` | CREATE | Decision, aggregate, event ownership and fallback unit tests. |
+| `backend/src/__tests__/secondReviewRoutes.test.js` | CREATE | Route validation and agent-auth tests. |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | MODIFY | Runner, blocking, escalation, skip/fallback, blocking-mode failure and resume tests. |
+| `agent/src/test/java/.../ReviewPromptBuilderTest.java` | MODIFY | Second-pass focus prompt test. |
 
 ## Dependencies
 
@@ -61,20 +77,20 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | backend unit | `backend/src/__tests__/reviewPass.test.js` | mode off/advisory/blocking | `npm test` |
-| FR2 | agent/contract | `agent/src/test/.../SecondReviewProcessorTest.java` | read-only, separate identity/context | `mvn test` |
-| FR3 | backend unit | `backend/src/__tests__/reviewPass.test.js` | different model/provider + fallback | `npm test` |
-| FR4 | backend integration | `backend/src/__tests__/integration/reviewPass.test.js` | pass/model/prompt/evidence persisted | `npm run test:integration` |
-| FR5 | backend unit | `backend/src/__tests__/reviewPass.test.js` | dedupe, max severity, both evidence sets | `npm test` |
-| FR6 | backend unit | `backend/src/__tests__/reviewPass.test.js` | blocking gates; advisory does not | `npm test` |
-| FR7 | backend integration | `backend/src/__tests__/integration/reviewPass.test.js` | fix -> new SHA -> both passes re-review | `npm run test:integration` |
-| FR8 | backend unit | `backend/src/__tests__/reviewPass.test.js` | trigger matrix + token/time caps | `npm test` |
-| FR9 | backend unit | `backend/src/__tests__/reviewPass.test.js` | per-pass events/metrics fields | `npm test` |
-| FR10 | backend unit | `backend/src/__tests__/reviewPass.test.js` | disagreement/security/cap escalation | `npm test` |
-| NFR1 | agent/contract | `agent/src/test/.../SecondReviewProcessorTest.java` | no write/merge/approve tools | `mvn test` |
-| NFR2 | backend unit | `backend/src/__tests__/reviewPass.test.js` | secret redaction on capture/storage | `npm test` |
-| NFR3 | backend unit | `backend/src/__tests__/reviewPass.test.js` | prompt/model/trigger version recorded | `npm test` |
-| NFR4 | backend unit | `backend/src/__tests__/reviewPass.test.js` | cap-exceeded terminates without retry | `npm test` |
+| FR1 | backend unit | `reviewPass.test.js` | mode off/advisory/blocking | `npm test` |
+| FR2 | agent unit | `ReviewWorkerTest`, `ReviewTicketProcessorTest` | second runner is a separate read-only processor/context; no write/merge | `mvn test` |
+| FR3 | backend unit + agent unit | `secondReviewService.test.js`, `ReviewWorkerTest` | model-only independence; unknown primary is `unknown_primary`; provider-unavailable fallback is recorded | `npm test`; `mvn test` |
+| FR4 | backend unit/route | `secondReviewService.test.js`, `secondReviewRoutes.test.js` | pass/model/prompt/evidence persisted and queryable | `npm test` |
+| FR5 | backend unit | `reviewPass.test.js`, `secondReviewService.test.js` | dedupe, max severity, both evidence sets | `npm test` |
+| FR6 | backend unit + agent unit | `reviewPass.test.js`, `ReviewWorkerTest`, `ReviewTicketProcessorTest` | blocking gates; advisory does not; critical comment/approve normalizes to request_changes; non-request_changes blocking escalates | `npm test`; `mvn test` |
+| FR7 | agent unit + backend integration | `ReviewWorkerTest`, `reviewPass.integration.test.js` | completed SHA resumes the second pass; both passes rerun on a new SHA; second round inherits the primary; prior-finding context deferred (D8) | `mvn test`; `npm run test:integration` |
+| FR8 | backend unit | `secondReviewService.test.js` | trigger matrix; caps parsed, enforcement deferred (D7) | `npm test` |
+| FR9 | backend unit | `secondReviewService.test.js` | selected/skipped/aggregated/lifecycle pass events | `npm test` |
+| FR10 | agent unit | `ReviewWorkerTest` | disagreement and blocking-without-fix escalate; decision failure fails closed; model fallback skips; cap/security escalation deferred (D7/D9) | `mvn test` |
+| NFR1 | agent unit | `ReviewWorkerTest`, `ReviewTicketProcessorTest` | second pass uses the read-only processor; no write/merge/approve | `mvn test` |
+| NFR2 | backend unit | `reviewPass.test.js`, existing redaction tests | secret redaction on capture/storage | `npm test` |
+| NFR3 | backend unit | `secondReviewService.test.js` | attempt/event record provider/model/prompt/trigger | `npm test` |
+| NFR4 | backend unit | `secondReviewService.test.js` | caps parsed and finite; enforcement deferred (D7) | `npm test` |
 
 ## Review record
 
@@ -83,6 +99,8 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 0 | primary / second | None; author self-check. | — | — |
 | 1 | independent reviewer | High-risk CamelCase service files were missed; a second pass accepted a parent from another ticket/SHA; the disagreement trigger ignored the primary's blocking findings. | Fixed in `fdfc00e5`: filename-aware high-risk patterns, parent ticket/SHA/pass/status verification plus a DB CHECK, primary-blocking-aware disagreement trigger, mode-aware aggregation and stricter caps. | pass (#517) |
 | 2 | independent reviewer | Advisory mode disabled the primary reviewer's blocking findings during aggregation. | Fixed in `0121642a`: the aggregate gate is `primaryBlocking || (mode === 'blocking' && secondBlocking)`; mode is validated; high-risk tokens also cover Authorization/Migration/Contract services. | pass (#517) |
+| 3 | independent reviewer | A decision failure fell through to the primary verdict (including approve) in blocking mode; a `comment` + critical second/primary attempt could not create an fg-32 fix request and looped; #535 already owned the decision API, so #536 duplicated it and conflicted. | Fixed in `118ecf42`/`6903c0a2`: a null decision returns `FAILED` with no terminal side effect; any critical `comment`/`approve` normalizes to `request_changes`, and a non-`request_changes` blocking handoff escalates; #536 now extends #535's `POST /tickets/:id/review/second-pass` route through `SecondReviewService` and the agent consumes the nested `{decision, pass, caps}` response. Also added the finalized marker, backend-owned aggregate mode, second-pass round inheritance, null-attempt skip events, a cached second runner and the `unknown_primary` identity fallback. | pass (#536) |
+| 4 | independent reviewer | The approve OpenAPI dropped the 400 again; an advisory second-pass failure never finalized (null SHA); a failed escalation was finalized anyway; a second-pass completion failure marked the attempt failed instead of leaving it open. | Fixed in `1ac75f65`: approve docs restored (spec 200/400/404/409); `secondFailure`/`secondAggregateFailed` carry the reviewed SHA; escalation failures return `FAILED` without `finalized`; a distinct `CompletionFailure` keeps the attempt open. Focused tests cover all three. | pass (#536) |
 
 ## Review checklist
 
@@ -101,5 +119,7 @@ One row per requirement from `01`. A requirement with no row is not done.
 |---|---|---|---|
 | 2026-12-11 | `dea0abca` | 213 backend suites / 3073 tests; real-PG schema test 2/2 | Slice 1: migration 082 adds `review_pass`, `parent_attempt_id`, `trigger_reason`, `prompt_version` and makes the completed index pass-aware; `ReviewAttemptStore` starts/links second passes and finds them independently. `SecondReviewPolicy` parses `SECOND_REVIEW_*`, applies `off|advisory|blocking` and `always|high_risk|disagreement|off`, skips docs-only changes, records pass independence and enforces token/duration caps. `ReviewAggregator` dedupes by stable key, keeps max severity and both evidence sets, separates blocking from advisory and flags blocking-class disagreement for escalation. Runner, fix-loop and observability wiring remain. |
 | 2026-12-11 | `fdfc00e5` | 213 backend suites / 3076 tests; real-PG review-pass test 4/4 | Review fix: high-risk matching now covers CamelCase services (`PermissionService`, `ProviderService`, `HarnessRunService`, `HarnessAuditService`, `BillingService`, `GitHubAppAuthService`) while rejecting `AuthorService`; the second pass verifies its parent is the completed primary for the same ticket and SHA (unit + real-PG cross-ticket/cross-SHA, plus a `CHECK` for second-pass parents); `disagreement` no longer duplicates `high_risk` when the primary already blocks. Aggregation takes the active mode (`advisory` records but does not gate), severity is a total order, explicit disagreement flags survive, and caps reject non-finite input. |
+| 2026-12-11 | `6903c0a2` | 219 backend suites / 3141 tests; agent 1411 tests; frontend 748/75; lint 0 errors; planning 7 migrated + claims 0/0 | Slice 2: migration 083 adds `ticket_review_pass_events`; `SecondReviewService` owns the trigger decision, aggregate and event timeline; the #535 `POST /tickets/:id/review/second-pass` route now calls it and returns `{decision, pass, caps}`; aggregate/event write/read routes follow. The agent runs the second pass through a separate read-only processor with a different model (or records `provider_unavailable` when a configured provider has no credential), resumes a completed primary/second attempt, applies one terminal side effect, escalates disagreement and hands the blocking pass to fg-32. A decision failure leaves the ticket in review, any critical comment/approve normalizes to `request_changes`, a non-`request_changes` blocking handoff escalates instead of looping, the second attempt inherits the primary round, skipped events carry no attempt id, and a finalized marker stops repeated decisions. Caps (D7), cross-provider credentials (D6), prior-finding context (D8) and security/cap escalation (D9) remain deferred. |
 | 2026-12-11 | `0121642a` | 213 backend suites / 3078 tests | Review fix: `ReviewAggregator` now derives `primaryBlocking`/`secondBlocking` from each pass's evidence. The primary gate always applies; `SECOND_REVIEW_MODE=advisory` only suppresses the second pass's blocking findings. Unknown modes throw, and high-risk matching also covers Authorization/Migration/Contract service files. Tests cover primary-only, second-only, both and blocking-mode combinations. |
 | 2026-12-11 | `cec25656` | `secondPassRoute.test.js` (5); OpenAPI/client generated | Slice 2a: the decision API loads a completed primary attempt and its findings, applies `SECOND_REVIEW_*`, and returns the trigger plus the resolved pass/fallback. The agent runner is next. |
+| 2026-12-11 | `1ac75f65` | Backend 3141/219; agent 1413; frontend 748/75; typecheck; planning 7 + claims 0/0 | Review blockers: approve OpenAPI 400 restored; advisory second-pass failure finalizes with the reviewed SHA; failed escalation is retried, not finalized; second completion failure keeps the attempt open. |

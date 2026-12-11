@@ -143,9 +143,9 @@ function normalizeStart({
 }
 
 async function assertParent(parent, ticket, reviewed, db) {
-  if (!parent) return;
+  if (!parent) return null;
   const parentResult = await db.query(
-    `SELECT id, ticket_id, reviewed_sha, review_pass, status
+    `SELECT id, ticket_id, reviewed_sha, review_pass, status, round
        FROM ticket_review_attempts
       WHERE id = $1`,
     [parent]
@@ -162,6 +162,13 @@ async function assertParent(parent, ticket, reviewed, db) {
       'parent attempt must be a completed primary attempt for the same ticket and SHA'
     );
   }
+  return parentRow;
+}
+
+/** The second pass mirrors the primary attempt's fix round for accounting. */
+function withParentRound(normalized, parentRow) {
+  if (normalized.pass !== 'second' || !parentRow) return normalized;
+  return { ...normalized, roundNumber: roundValue(parentRow.round) };
 }
 
 function insertAttempt(db, normalized) {
@@ -187,8 +194,9 @@ function insertAttempt(db, normalized) {
 
 async function start(input, db = pool) {
   const normalized = normalizeStart(input);
-  await assertParent(normalized.parent, normalized.ticket, normalized.reviewed, db);
-  const { rows } = await insertAttempt(db, normalized);
+  const parent = await assertParent(
+    normalized.parent, normalized.ticket, normalized.reviewed, db);
+  const { rows } = await insertAttempt(db, withParentRound(normalized, parent));
   return rows[0];
 }
 
@@ -254,8 +262,9 @@ async function begin(input) {
     if (open.rows[0]) {
       return { attempt: open.rows[0], completed: false, reused: true };
     }
-    await assertParent(normalized.parent, normalized.ticket, normalized.reviewed, client);
-    const { rows } = await insertAttempt(client, normalized);
+    const parent = await assertParent(
+      normalized.parent, normalized.ticket, normalized.reviewed, client);
+    const { rows } = await insertAttempt(client, withParentRound(normalized, parent));
     return { attempt: rows[0], completed: false, reused: false };
   });
 }

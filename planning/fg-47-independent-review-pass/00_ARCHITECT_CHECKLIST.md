@@ -7,7 +7,7 @@ effort: "Medium"
 scope: "Both"
 created: "2026-11-03"
 updated: "2026-12-11"
-pr: 517
+pr: 536
 branch: feat/fg-47-review-pass
 depends_on: ["fg-31", "fg-32", "fg-41"]
 ---
@@ -45,16 +45,17 @@ evidence and triage, not from adding another generic reviewer to every PR.
 |---|---|---|
 | Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | `planning/fg-47-independent-review-pass/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: reviewPass + real-PG schema; slice 2a: decision route) | ☑ |
-| Slice 2a implementation | `cec25656`; decision endpoint in review | ☑ |
+| Verification results | 03 Results — slice 1 + slice 2a decision route + slice 2b runner/aggregate/events | ☑ |
+| Slice 2a implementation | `cec25656`; decision endpoint merged (#535) | ☑ |
+| Slice 2b implementation | #536 in review: runner, blocking/fix handoff and pass events | ☐ |
 
 ## Readiness gate
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
-- [ ] `02` records the current-state audit and the chosen design
-- [ ] `03` has a verification-matrix row for every `FR*`/`NFR*`
-- [ ] Deferred register below is complete
-- [ ] Review policy is applied (`planning/README.md` §Review policy)
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement
+- [x] `02` records the current-state audit and the chosen design
+- [x] `03` has a verification-matrix row for every `FR*`/`NFR*`
+- [x] Deferred register below is complete
+- [x] Review policy is applied (`planning/README.md` §Review policy)
 
 ## Deferred register (canonical)
 
@@ -65,6 +66,10 @@ evidence and triage, not from adding another generic reviewer to every PR.
 | D3 | Per-project second-reviewer policy and overrides | fg-45 | Configuration | DONE/fg-45-ticket-quality-gates | open |
 | D4 | Cost accounting and hard budget for the second pass | fg-38 | Cost | DONE/fg-38-harness-budgets-routing | open |
 | D5 | Auto-tune trigger policy from escaped defects | fg-37, fg-41 | Evaluation | fg-37-agent-evaluation-harness / DONE/fg-41-harness-observability | open |
+| D6 | Cross-provider second-pass credentials (a provider family different from the primary) | self | Integration | fg-47 follow-up | open — core records `provider_unavailable` and falls back |
+| D7 | Per-pass token/time cap enforcement | self | Cost | fg-47 follow-up | open — slice 1 parses the caps; enforcement needs usage accounting |
+| D8 | Incremental re-review with the second pass's prior findings | self | Quality | fg-47 follow-up | open — both passes rerun on the new SHA, but prior-finding context is not carried |
+| D9 | Security-sensitive finding and cap-exhaustion escalation | self | Safety | fg-47 follow-up | open — disagreement escalates today; critical findings already block via the fix loop |
 
 ## Decisions needed from the user
 

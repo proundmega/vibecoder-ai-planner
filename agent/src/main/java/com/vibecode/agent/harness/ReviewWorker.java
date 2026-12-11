@@ -51,6 +51,7 @@ public final class ReviewWorker {
     private final ReviewPublisher publisher;
     private final ReviewPhaseReconciler reconciler;
     private final SecretRedactor redactor;
+    private final SecondRunnerFactory secondRunnerFactory;
     private final String providerName;
     private final String model;
 
@@ -77,6 +78,7 @@ public final class ReviewWorker {
             reviewPublisher(new DefaultGitHubServiceFactory(gitHubService)),
             phaseReconciler(apiService),
             new SecretRedactor(knownSecrets(config, provider, githubToken)),
+            secondRunnerFactory(config, apiService, provider, harnessConfig, githubToken),
             provider == null ? null : provider.type(),
             provider == null ? null : provider.model()
         );
@@ -84,7 +86,8 @@ public final class ReviewWorker {
 
     /**
      * Test seam: every collaborator is injected, so the cycle can be exercised
-     * without a model, a network or a real git clone.
+     * without a model, a network or a real git clone. The second-pass factory
+     * is optional; when absent the second pass is treated as unavailable.
      */
     ReviewWorker(
         ApiService apiService,
@@ -95,6 +98,23 @@ public final class ReviewWorker {
         ReviewPublisher publisher,
         ReviewPhaseReconciler reconciler,
         SecretRedactor redactor,
+        String providerName,
+        String model
+    ) {
+        this(apiService, gitService, planningDocs, runner, workspaces, publisher,
+            reconciler, redactor, null, providerName, model);
+    }
+
+    ReviewWorker(
+        ApiService apiService,
+        GitService gitService,
+        Function<Long, List<String>> planningDocs,
+        ReviewRunner runner,
+        WorkspaceProvider workspaces,
+        ReviewPublisher publisher,
+        ReviewPhaseReconciler reconciler,
+        SecretRedactor redactor,
+        SecondRunnerFactory secondRunnerFactory,
         String providerName,
         String model
     ) {
@@ -112,6 +132,7 @@ public final class ReviewWorker {
         this.publisher = publisher;
         this.reconciler = reconciler;
         this.redactor = redactor == null ? SecretRedactor.patternsOnly() : redactor;
+        this.secondRunnerFactory = secondRunnerFactory;
         this.providerName = providerName;
         this.model = model;
     }
@@ -176,8 +197,7 @@ public final class ReviewWorker {
         Map<String, Object> started = apiService.startReviewAttempt(
             ticketId, headSha, providerName, model);
         if (Boolean.TRUE.equals(started.get("completed"))) {
-            retryCompletedSideEffects(ticketId, started);
-            return new CycleOutcome(Status.SKIPPED, "review already completed for this SHA");
+            return resumeCompleted(ticket, headSha, headRef, baseRef, started);
         }
         String attemptId = attemptId(started);
         if (isBlank(attemptId)) {
@@ -187,24 +207,15 @@ public final class ReviewWorker {
         Map<String, Object> diff = apiService.getPRDiff(ticketId);
         int pullNumber = pullNumber(diff, ticket.getPrUrl());
         if (pullNumber <= 0) {
-            return failAttempt(ticketId, attemptId, "pull request number is unavailable");
+            return failAttempt(
+                ticketId, attemptId, "pull request number is unavailable");
         }
-        ReviewPromptBuilder.PullRequest pullRequest = pullRequest(
-            ticket, diff, pullNumber, baseRef, headRef, headSha);
-        ReviewPromptBuilder.Request request = new ReviewPromptBuilder.Request(
-            ticket,
-            "review",
-            List.of(),
-            planningDocs.apply(ticketId),
-            List.of(),
-            pullRequest,
-            0,
-            List.of()
-        );
+        ReviewPromptBuilder.Request primaryRequest = reviewRequest(
+            ticket, diff, pullNumber, baseRef, headRef, headSha, "primary");
 
         try (WorkspaceSession session = workspaces.open(ticketId, headRef, headSha)) {
             ReviewTicketProcessor.Outcome outcome = runner.run(
-                new ReviewTicketProcessor.Job(ticket, request, session.path(), headSha));
+                new ReviewTicketProcessor.Job(ticket, primaryRequest, session.path(), headSha));
             if (outcome == null || outcome.status() != ReviewTicketProcessor.Status.COMPLETED) {
                 return failAttempt(
                     ticketId,
@@ -212,12 +223,216 @@ public final class ReviewWorker {
                     outcome == null ? "review returned no outcome"
                         : outcome.reason() == null ? "review failed" : outcome.reason());
             }
-            return complete(
+            Completion completed = publishAndComplete(
                 ticketId, attemptId, headSha, pullNumber, outcome);
+            if (completed.failure() != null) {
+                return completed.failure();
+            }
+            return afterPrimary(
+                ticket, headSha, pullNumber, diff,
+                session.path(), primaryRequest, completed.pass());
         }
     }
 
-    private CycleOutcome complete(
+    /**
+     * A previously completed primary attempt is resumed. If a second pass was
+     * selected it is run (or its completed result is aggregated) before any
+     * approval or fix handoff; otherwise the primary side effects are retried.
+     */
+    private CycleOutcome resumeCompleted(
+        Ticket ticket,
+        String headSha,
+        String headRef,
+        String baseRef,
+        Map<String, Object> started
+    ) throws IOException {
+        Map<?, ?> attempt = map(started.get("attempt"));
+        String primaryId = attempt == null ? null : text(attempt.get("id"));
+        String verdict = attempt == null ? null : text(attempt.get("verdict"));
+        if (isBlank(primaryId)) {
+            return new CycleOutcome(Status.SKIPPED, "review already completed for this SHA");
+        }
+        PassOutcome primary = new PassOutcome(primaryId, verdict, null, null, null, null);
+
+        Map<String, Object> diff = apiService.getPRDiff(ticket.getId());
+        int pullNumber = pullNumber(diff, ticket.getPrUrl());
+        if (pullNumber <= 0) {
+            return new CycleOutcome(Status.SKIPPED, "pull request number is unavailable");
+        }
+        ReviewPromptBuilder.Request primaryRequest = reviewRequest(
+            ticket, diff, pullNumber, baseRef, headRef, headSha, "primary");
+
+        Map<String, Object> decision = decideSecond(ticket.getId(), primaryId, diff);
+        if (decision == null) {
+            return new CycleOutcome(
+                Status.FAILED, "second review decision unavailable");
+        }
+        if (Boolean.TRUE.equals(decision.get("finalized"))) {
+            return new CycleOutcome(Status.SKIPPED, "review already finalized");
+        }
+        if (!secondSelected(decision)) {
+            CycleOutcome finalized = finalizeReview(
+                ticket.getId(), headSha, primary, null, null, decision);
+            return new CycleOutcome(Status.SKIPPED, finalized.reason());
+        }
+        Map<?, ?> second = map(decision.get("second"));
+        if (second != null && "completed".equals(text(second.get("status")))) {
+            String secondId = text(second.get("attemptId"));
+            Map<String, Object> aggregate = aggregate(
+                ticket.getId(), primaryId, secondId, text(decision.get("mode")));
+            if (aggregate == null) {
+                return secondAggregateFailed(ticket.getId(), headSha, primary, decision);
+            }
+            PassOutcome secondPass = new PassOutcome(
+                secondId, text(second.get("verdict")), null, null, null, null);
+            return finalizeReview(ticket.getId(), headSha, primary, secondPass, aggregate, decision);
+        }
+
+        try (WorkspaceSession session = workspaces.open(
+            ticket.getId(), headRef, headSha)) {
+            return runSecondAndFinalize(
+                ticket, headSha, pullNumber, session.path(), primaryRequest,
+                primary, decision);
+        }
+    }
+
+    /** Runs after a fresh primary pass completed, before any side effect. */
+    private CycleOutcome afterPrimary(
+        Ticket ticket,
+        String headSha,
+        int pullNumber,
+        Map<String, Object> diff,
+        Path workspace,
+        ReviewPromptBuilder.Request primaryRequest,
+        PassOutcome primary
+    ) throws IOException {
+        Map<String, Object> decision = decideSecond(ticket.getId(), primary.attemptId(), diff);
+        if (decision == null) {
+            return new CycleOutcome(
+                Status.FAILED, "second review decision unavailable");
+        }
+        if (Boolean.TRUE.equals(decision.get("finalized"))) {
+            return new CycleOutcome(Status.SKIPPED, "review already finalized");
+        }
+        if (!secondSelected(decision)) {
+            return finalizeReview(ticket.getId(), headSha, primary, null, null, decision);
+        }
+        return runSecondAndFinalize(
+            ticket, headSha, pullNumber, workspace, primaryRequest, primary, decision);
+    }
+
+    private CycleOutcome runSecondAndFinalize(
+        Ticket ticket,
+        String headSha,
+        int pullNumber,
+        Path workspace,
+        ReviewPromptBuilder.Request primaryRequest,
+        PassOutcome primary,
+        Map<String, Object> decision
+    ) throws IOException {
+        long ticketId = ticket.getId();
+        String mode = text(decision.get("mode"));
+        if (!Boolean.TRUE.equals(decision.get("independent"))) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("fallback", decision.get("fallback"));
+            recordSecondEvent(ticketId, null, primary.attemptId(), headSha,
+                "skipped", "not_independent", decision, detail);
+            return finalizeReview(ticketId, headSha, primary, null, null, decision);
+        }
+
+        ReviewRunner secondRunner = secondRunnerFactory == null
+            ? null
+            : secondRunnerFactory.create(
+                text(decision.get("provider")), text(decision.get("model")));
+        if (secondRunner == null) {
+            recordSecondEvent(ticketId, null, primary.attemptId(), headSha,
+                "skipped", "provider_unavailable", decision, null);
+            return finalizeReview(ticketId, headSha, primary, null, null, decision);
+        }
+
+        Map<String, Object> started = apiService.startSecondReviewAttempt(
+            ticketId,
+            headSha,
+            primary.attemptId(),
+            text(decision.get("provider")),
+            text(decision.get("model")),
+            text(decision.get("reason")),
+            text(decision.get("promptVersion")));
+        if (Boolean.TRUE.equals(started.get("completed"))) {
+            Map<?, ?> attempt = map(started.get("attempt"));
+            String secondId = attempt == null ? null : text(attempt.get("id"));
+            Map<String, Object> aggregate = aggregate(
+                ticketId, primary.attemptId(), secondId, mode);
+            if (aggregate == null) {
+                return secondAggregateFailed(ticketId, headSha, primary, decision);
+            }
+            PassOutcome second = new PassOutcome(
+                secondId,
+                attempt == null ? null : text(attempt.get("verdict")),
+                null, null, null, null);
+            return finalizeReview(ticketId, headSha, primary, second, aggregate, decision);
+        }
+
+        String secondId = attemptId(started);
+        if (isBlank(secondId)) {
+            recordSecondEvent(ticketId, null, primary.attemptId(), headSha,
+                "failed", "second_attempt_missing", decision, null);
+            return finalizeReview(ticketId, headSha, primary, null, null, decision);
+        }
+        recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+            "started", text(decision.get("reason")), decision, null);
+
+        try {
+            ReviewPromptBuilder.Request secondRequest = withPass(primaryRequest, "second");
+            ReviewTicketProcessor.Outcome outcome = secondRunner.run(
+                new ReviewTicketProcessor.Job(ticket, secondRequest, workspace, headSha));
+            if (outcome == null || outcome.status() != ReviewTicketProcessor.Status.COMPLETED) {
+                String reason = outcome == null ? "second review returned no outcome"
+                    : outcome.reason() == null ? "second review failed" : outcome.reason();
+                failSecond(ticketId, secondId, reason);
+                recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                    "failed", redactor.redact(reason), decision, null);
+                return secondFailure(ticketId, headSha, primary, decision, reason);
+            }
+            Completion completed = publishAndComplete(
+                ticketId, secondId, headSha, pullNumber, outcome);
+            if (completed.failure() != null) {
+                return secondFailure(
+                    ticketId, headSha, primary, decision, completed.failure().reason());
+            }
+            PassOutcome second = completed.pass();
+            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                "completed", second.verdict(), decision, null);
+
+            Map<String, Object> aggregate = aggregate(
+                ticketId, primary.attemptId(), secondId, mode);
+            if (aggregate == null) {
+                return secondAggregateFailed(ticketId, headSha, primary, decision);
+            }
+            return finalizeReview(ticketId, headSha, primary, second, aggregate, decision);
+        } catch (CompletionFailure error) {
+            String reason = "second review completion failed: " + safe(error);
+            // The publish already happened; keep the attempt open so the retry
+            // adopts the marker review and completes the same row.
+            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                "failed", redactor.redact(reason), decision, null);
+            return secondFailure(ticketId, headSha, primary, decision, reason);
+        } catch (IOException | RuntimeException error) {
+            String reason = "second review failed: " + safe(error);
+            failSecond(ticketId, secondId, reason);
+            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                "failed", redactor.redact(reason), decision, null);
+            return secondFailure(ticketId, headSha, primary, decision, reason);
+        }
+    }
+
+    /**
+     * Publishes and completes one attempt. A publish failure is returned as a
+     * cycle failure so the caller can retry (the marker adoption keeps a lost
+     * publish idempotent). A completion failure throws because the publish
+     * already happened and the attempt must stay reusable.
+     */
+    private Completion publishAndComplete(
         long ticketId,
         String attemptId,
         String headSha,
@@ -231,16 +446,13 @@ public final class ReviewWorker {
                 pullNumber, headSha, attemptId, result);
             reviewId = published.reviewId();
         } catch (GitHubReviewService.HeadMovedException error) {
-            // The head check runs before the POST, so this attempt is safe to
-            // fail and the next cycle reviews the new SHA.
-            return failAttempt(ticketId, attemptId, "publish failed: " + safe(error));
+            return new Completion(null, failAttempt(
+                ticketId, attemptId, "publish failed: " + safe(error)));
         } catch (IOException | RuntimeException error) {
-            // The POST may have succeeded before the response failed. Keep the
-            // attempt open so the retry adopts the marker review instead of
-            // posting a second one.
             log.warn("Publish outcome for ticket {} is uncertain; keeping attempt open: {}",
                 ticketId, safe(error));
-            return new CycleOutcome(Status.FAILED, "publish failed: " + safe(error));
+            return new Completion(null, new CycleOutcome(
+                Status.FAILED, "publish failed: " + safe(error)));
         }
 
         Map<String, Object> completion = new LinkedHashMap<>();
@@ -253,61 +465,329 @@ public final class ReviewWorker {
         try {
             apiService.completeReviewAttempt(ticketId, attemptId, completion);
         } catch (IOException | RuntimeException error) {
-            // The publish already happened. Reusing the same attempt id lets the
-            // next cycle adopt the marker review instead of posting a second one.
-            throw new IOException("review completion failed: " + safe(error), error);
+            throw new CompletionFailure(
+                "review completion failed: " + safe(error), error);
+        }
+        return new Completion(new PassOutcome(
+            attemptId,
+            result.verdict(),
+            result.summary(),
+            result,
+            outcome.verification(),
+            outcome.durationMs()), null);
+    }
+
+    /**
+     * One terminal side effect for the ticket: escalate a disagreement, hand
+     * off the blocking pass to fg-32, or apply the primary verdict. A second
+     * pass never approves on its own.
+     */
+    private CycleOutcome finalizeReview(
+        long ticketId,
+        String headSha,
+        PassOutcome primary,
+        PassOutcome second,
+        Map<String, Object> aggregate,
+        Map<String, Object> decision
+    ) {
+        Map<?, ?> decisionMap = aggregate == null ? null : map(aggregate.get("decision"));
+        boolean escalate = decisionMap != null
+            && Boolean.TRUE.equals(decisionMap.get("escalate"));
+        boolean block = decisionMap != null
+            && Boolean.TRUE.equals(decisionMap.get("block"));
+
+        if (escalate) {
+            try {
+                apiService.escalateFix(ticketId, "second_review_disagreement");
+                recordSecondEvent(ticketId,
+                    second == null ? null : second.attemptId(),
+                    primary.attemptId(), headSha, "escalated",
+                    "disagreement", decision, null);
+            } catch (IOException | RuntimeException error) {
+                log.warn("Could not escalate the second-pass disagreement for ticket {}: {}",
+                    ticketId, safe(error));
+                // Do not finalize: the next cycle retries the escalation.
+                return new CycleOutcome(Status.FAILED, "second review escalation failed");
+            }
+            recordFinalized(ticketId, headSha, primary, second, decision,
+                "second_review_disagreement");
+            return new CycleOutcome(Status.COMPLETED, "second_review_disagreement");
         }
 
-        if (outcome.approved()) {
+        if (block) {
+            boolean secondBlocking = Boolean.TRUE.equals(decisionMap.get("secondBlocking"));
+            PassOutcome handoff = secondBlocking && second != null ? second : primary;
+            if (!"request_changes".equals(handoff.verdict())) {
+                // fg-32 only accepts a completed request_changes attempt; an
+                // aggregator-selected critical finding on a comment/approve
+                // attempt must go to a human instead of looping forever.
+                try {
+                    apiService.escalateFix(ticketId, "second_review_blocking_without_fix_request");
+                    recordSecondEvent(ticketId,
+                        second == null ? null : second.attemptId(),
+                        primary.attemptId(), headSha, "escalated",
+                        "blocking_without_fix_request", decision, null);
+                } catch (IOException | RuntimeException error) {
+                    log.warn("Could not escalate the blocking review for ticket {}: {}",
+                        ticketId, safe(error));
+                    // Do not finalize: the next cycle retries the escalation.
+                    return new CycleOutcome(Status.FAILED, "second review escalation failed");
+                }
+                recordFinalized(ticketId, headSha, primary, second, decision,
+                    "blocked_without_fix_request");
+                return new CycleOutcome(Status.COMPLETED, "blocked_without_fix_request");
+            }
+            String feedback = feedback(primary, second, aggregate);
             try {
-                boolean moved = reconciler.approve(ticketId, attemptId);
-                if (!moved) {
+                apiService.requestReviewChanges(ticketId, handoff.attemptId(), feedback);
+                recordFinalized(ticketId, headSha, primary, second, decision, "blocked");
+            } catch (IOException | RuntimeException error) {
+                // Do not finalize: the next cycle retries the idempotent handoff.
+                log.warn("Could not request changes for ticket {}: {}", ticketId, safe(error));
+            }
+            return new CycleOutcome(Status.COMPLETED, "blocked");
+        }
+
+        boolean terminal = true;
+        if ("approve".equals(primary.verdict())) {
+            try {
+                terminal = reconciler.approve(ticketId, primary.attemptId());
+                if (!terminal) {
                     log.warn("Ticket {} phase moved before approval; staying in review",
                         ticketId);
                 }
             } catch (IOException | RuntimeException error) {
+                terminal = false;
                 log.warn("Could not move ticket {} to human_approval: {}",
                     ticketId, safe(error));
             }
-        } else if ("request_changes".equals(result.verdict())) {
+        } else if ("request_changes".equals(primary.verdict())) {
             try {
-                apiService.requestReviewChanges(ticketId, attemptId, result.summary());
+                apiService.requestReviewChanges(
+                    ticketId, primary.attemptId(), primary.summary());
             } catch (IOException | RuntimeException error) {
                 // The review is published and the attempt completed; the fix
                 // handoff is retried by fg-32's idempotent request-changes route.
+                terminal = false;
                 log.warn("Could not request changes for ticket {}: {}",
                     ticketId, safe(error));
             }
         }
-        return new CycleOutcome(Status.COMPLETED, result.verdict());
+        if (terminal) {
+            recordFinalized(ticketId, headSha, primary, second, decision, primary.verdict());
+        }
+        return new CycleOutcome(Status.COMPLETED, primary.verdict());
     }
 
-    /**
-     * A completed attempt is idempotent, but its post-review side effects are
-     * not: a transient failure moving to human_approval or creating the fg-32
-     * fix request must be retried even though the review itself is done. Both
-     * operations are idempotent on the backend.
-     */
-    private void retryCompletedSideEffects(long ticketId, Map<String, Object> started) {
-        Object value = started == null ? null : started.get("attempt");
-        if (!(value instanceof Map<?, ?> attempt)) {
-            return;
+    private void recordFinalized(
+        long ticketId,
+        String headSha,
+        PassOutcome primary,
+        PassOutcome second,
+        Map<String, Object> decision,
+        String reason
+    ) {
+        if (headSha == null) return;
+        recordSecondEvent(ticketId,
+            second == null ? null : second.attemptId(),
+            primary.attemptId(), headSha, "finalized", reason, decision, null);
+    }
+
+    private static String feedback(
+        PassOutcome primary,
+        PassOutcome second,
+        Map<String, Object> aggregate
+    ) {
+        StringBuilder feedback = new StringBuilder();
+        if (!isBlank(primary.summary())) {
+            feedback.append("Primary review: ").append(primary.summary().trim());
         }
-        String attemptId = text(attempt.get("id"));
-        String verdict = text(attempt.get("verdict"));
-        if (isBlank(attemptId)) {
-            return;
+        if (second != null && !isBlank(second.summary())) {
+            if (feedback.length() > 0) feedback.append("\n\n");
+            feedback.append("Second-pass review: ").append(second.summary().trim());
         }
-        try {
-            if ("approve".equals(verdict)) {
-                reconciler.approve(ticketId, attemptId);
-            } else if ("request_changes".equals(verdict)) {
-                apiService.requestReviewChanges(ticketId, attemptId, null);
+        Object rawFindings = aggregate == null ? null : aggregate.get("findings");
+        if (rawFindings instanceof java.util.Collection<?> collection) {
+            for (Object item : collection) {
+                Map<?, ?> finding = map(item);
+                if (finding == null || !Boolean.TRUE.equals(finding.get("blocking"))) {
+                    continue;
+                }
+                if (feedback.length() > 0) feedback.append('\n');
+                feedback.append("- [").append(text(finding.get("severity"))).append("] ");
+                String file = text(finding.get("file"));
+                if (!isBlank(file)) feedback.append(file);
+                Object line = finding.get("line");
+                if (line != null) feedback.append(':').append(line);
+                feedback.append(' ').append(text(finding.get("message")));
             }
-        } catch (IOException | RuntimeException error) {
-            log.warn("Could not retry the {} side effect for ticket {}: {}",
-                verdict, ticketId, safe(error));
         }
+        if (feedback.length() == 0) {
+            return "Second review found a blocking issue.";
+        }
+        return feedback.length() > 8_000
+            ? feedback.substring(0, 8_000)
+            : feedback.toString();
+    }
+
+    private Map<String, Object> decideSecond(
+        long ticketId,
+        String primaryAttemptId,
+        Map<String, Object> diff
+    ) {
+        try {
+            return apiService.secondReviewDecision(
+                ticketId, primaryAttemptId, changedFiles(diff), false);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not decide the second review pass for ticket {}: {}",
+                ticketId, safe(error));
+            return null;
+        }
+    }
+
+    private Map<String, Object> aggregate(
+        long ticketId,
+        String primaryAttemptId,
+        String secondAttemptId,
+        String mode
+    ) {
+        if (isBlank(secondAttemptId)) return null;
+        try {
+            return apiService.aggregateReviewPasses(
+                ticketId, primaryAttemptId, secondAttemptId, mode);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not aggregate the review passes for ticket {}: {}",
+                ticketId, safe(error));
+            return null;
+        }
+    }
+
+    private static boolean secondSelected(Map<String, Object> decision) {
+        return decision != null && Boolean.TRUE.equals(decision.get("run"));
+    }
+
+    private CycleOutcome secondFailure(
+        long ticketId,
+        String headSha,
+        PassOutcome primary,
+        Map<String, Object> decision,
+        String reason
+    ) {
+        if ("blocking".equalsIgnoreCase(text(decision.get("mode")))) {
+            return new CycleOutcome(Status.FAILED, reason);
+        }
+        return finalizeReview(ticketId, headSha, primary, null, null, decision);
+    }
+
+    private CycleOutcome secondAggregateFailed(
+        long ticketId,
+        String headSha,
+        PassOutcome primary,
+        Map<String, Object> decision
+    ) {
+        return secondFailure(
+            ticketId, headSha, primary, decision, "second review aggregate failed");
+    }
+
+    private void recordSecondEvent(
+        long ticketId,
+        String attemptId,
+        String parentAttemptId,
+        String headSha,
+        String event,
+        String reason,
+        Map<String, Object> decision,
+        Map<String, Object> detail
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("attemptId", attemptId);
+        body.put("parentAttemptId", parentAttemptId);
+        body.put("reviewedSha", headSha);
+        body.put("reviewPass", "second");
+        body.put("event", event);
+        if (!isBlank(reason)) body.put("reason", reason);
+        if (decision != null) {
+            body.put("mode", decision.get("mode"));
+            body.put("trigger", decision.get("trigger"));
+            body.put("provider", decision.get("provider"));
+            body.put("model", decision.get("model"));
+            body.put("independent", decision.get("independent"));
+            body.put("promptVersion", decision.get("promptVersion"));
+        }
+        if (detail != null) body.put("detail", detail);
+        try {
+            apiService.recordReviewPassEvent(ticketId, body);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not record the {} second-pass event for ticket {}: {}",
+                event, ticketId, safe(error));
+        }
+    }
+
+    private void failSecond(long ticketId, String attemptId, String reason) {
+        String redacted = redactor.redact(reason);
+        try {
+            apiService.failReviewAttempt(ticketId, attemptId, redacted);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not record the failed second review for ticket {}: {}",
+                ticketId, safe(error));
+        }
+    }
+
+    private static ReviewPromptBuilder.Request withPass(
+        ReviewPromptBuilder.Request request,
+        String pass
+    ) {
+        return new ReviewPromptBuilder.Request(
+            request.ticket(),
+            request.phase(),
+            request.acceptanceCriteria(),
+            request.planningDocs(),
+            request.repositoryInstructions(),
+            request.pullRequest(),
+            request.round(),
+            request.previousFindings(),
+            pass);
+    }
+
+    private ReviewPromptBuilder.Request reviewRequest(
+        Ticket ticket,
+        Map<String, Object> diff,
+        int pullNumber,
+        String baseRef,
+        String headRef,
+        String headSha,
+        String pass
+    ) {
+        ReviewPromptBuilder.PullRequest pullRequest = pullRequest(
+            ticket, diff, pullNumber, baseRef, headRef, headSha);
+        return new ReviewPromptBuilder.Request(
+            ticket,
+            "review",
+            List.of(),
+            planningDocs.apply(ticket.getId()),
+            List.of(),
+            pullRequest,
+            0,
+            List.of(),
+            pass);
+    }
+
+    private static List<String> changedFiles(Map<String, Object> diff) {
+        List<String> files = new ArrayList<>();
+        Object rawFiles = diff == null ? null : diff.get("files");
+        if (rawFiles instanceof List<?> list) {
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> file)) continue;
+                String path = text(file.get("filename"));
+                if (isBlank(path)) path = text(file.get("path"));
+                if (!isBlank(path)) files.add(path);
+            }
+        }
+        return files;
+    }
+
+    private static Map<?, ?> map(Object value) {
+        return value instanceof Map<?, ?> map ? map : null;
     }
 
     private CycleOutcome failAttempt(long ticketId, String attemptId, String reason) {
@@ -321,7 +801,7 @@ public final class ReviewWorker {
         return new CycleOutcome(Status.FAILED, redacted);
     }
 
-    private ReviewPromptBuilder.PullRequest pullRequest(
+    private static ReviewPromptBuilder.PullRequest pullRequest(
         Ticket ticket,
         Map<String, Object> diff,
         int pullNumber,
@@ -433,6 +913,60 @@ public final class ReviewWorker {
             mapped.add(row);
         }
         return mapped;
+    }
+
+    /**
+     * Build the second-pass runner from the configured provider/model. A
+     * different provider is unavailable here: the runtime only holds the
+     * primary credential, so the agent records `provider_unavailable` and
+     * falls back instead of silently reusing the wrong provider.
+     */
+    private static SecondRunnerFactory secondRunnerFactory(
+        AgentConfig config,
+        ApiService apiService,
+        ProviderSettings primary,
+        HarnessConfig harnessConfig,
+        String githubToken
+    ) {
+        java.util.concurrent.ConcurrentHashMap<String, ReviewRunner> cache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+        return (provider, model) -> {
+            ProviderSettings second = secondProvider(primary, provider, model);
+            if (second == null) {
+                return null;
+            }
+            String key = second.normalizedType() + "|" + second.model();
+            return cache.computeIfAbsent(
+                key,
+                ignored -> reviewProcessor(
+                    config, apiService, second, harnessConfig, githubToken));
+        };
+    }
+
+    static ProviderSettings secondProvider(
+        ProviderSettings primary,
+        String provider,
+        String model
+    ) {
+        if (primary == null || model == null || model.isBlank()) {
+            return null;
+        }
+        if (model.equalsIgnoreCase(primary.model())) {
+            return null;
+        }
+        if (provider != null && !provider.isBlank()
+            && !provider.trim().toLowerCase(Locale.ROOT).replace('_', '-')
+                .equals(primary.normalizedType())) {
+            return null;
+        }
+        return new ProviderSettings(
+            primary.type(),
+            primary.apiKey(),
+            primary.baseUrl(),
+            model,
+            primary.maxTokens(),
+            primary.effort(),
+            primary.effortExplicit());
     }
 
     private static ReviewRunner reviewProcessor(
@@ -586,6 +1120,37 @@ public final class ReviewWorker {
     @FunctionalInterface
     interface ReviewRunner {
         ReviewTicketProcessor.Outcome run(ReviewTicketProcessor.Job job) throws IOException;
+    }
+
+    /**
+     * Builds a read-only second-pass runner for the configured provider/model.
+     * Returning null means the runtime cannot honour the requested provider
+     * (for example a different provider with no credential) and the caller
+     * records a fallback instead of running the wrong model.
+     */
+    @FunctionalInterface
+    interface SecondRunnerFactory {
+        ReviewRunner create(String provider, String model) throws IOException;
+    }
+
+    private record PassOutcome(
+        String attemptId,
+        String verdict,
+        String summary,
+        ReviewResultParser.Result result,
+        ReviewTicketProcessor.VerificationOutcome verification,
+        Long durationMs
+    ) {
+    }
+
+    private record Completion(PassOutcome pass, CycleOutcome failure) {
+    }
+
+    /** A publish succeeded but the attempt completion did not; keep it open. */
+    private static final class CompletionFailure extends IOException {
+        CompletionFailure(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     @FunctionalInterface
