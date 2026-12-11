@@ -1,6 +1,6 @@
 # 00_ARCHITECT_CHECKLIST.md - Automatic Review Harness (fg-31)
 
-**Status:** Implemented behind `REVIEW_HARNESS_MODE` (default `legacy`); fg-31a-d merged
+**Status:** Components merged (fg-31a-d); the reviewer cycle is **not** wired yet (D5), so `REVIEW_HARNESS_MODE` currently has no runtime caller
 **Date:** 2026-10-31
 **Revised:** 2026-12-10 (status reconciled with the merged slices; see `03`)
 **Depends on:** fg-30 Phase 1 (OpenCode harness supervisor), fg-30 Phase 2 (durable human loop), fg-32 (#104) for fix dispatch/rounds/findings consumption
@@ -48,7 +48,8 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 - [x] Decide rollout flag (`REVIEW_HARNESS_MODE=legacy|opencode`) — `ReviewMode`
 - [x] Write `03_ARCHITECT_IMPLEMENTATION.md` — merged slices, results and remaining items
 - [ ] Write `04_SPECIFICATION.md` for reviewer Phase 1 — superseded by the merged slices (D2)
-- [x] Implement behind the rollout flag — fg-31b/c/d (#231, #235, #238)
+- [x] Implement the reviewer components behind the rollout flag — fg-31b/c/d (#231, #235, #238)
+- [ ] Wire `ReviewTicketProcessor` + `ReviewMode` into the agent reviewer cycle and pass the backend mergeability state (D5)
 - [x] Add contract tests with a fake OpenCode server and a fake GitHub review API — `agent/src/test/java/com/vibecode/agent/harness/Review*Test.java`, `GitHubReviewServiceTest`
 - [ ] Dogfood on a real PR, comparing legacy (shadow) and harness reviews (D3)
 - [ ] Deprecate the legacy `ReviewProcessor` only after parity and a human-approval gate (D4)
@@ -71,6 +72,7 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 | D2 | Write `04_SPECIFICATION.md` for the reviewer Phase 1 | self | Documentation | follow-up; the merged slices are the de facto spec | open |
 | D3 | Dogfood a real PR with legacy shadow vs the harness reviewer | self | Validation | follow-up; needs a live run and a review-capable model | open |
 | D4 | Deprecate the legacy `ReviewProcessor` after parity | self | Cleanup | follow-up; blocks on D3 | open |
+| D5 | Wire the fg-31 reviewer into the agent review cycle | self | Integration | follow-up; `AgentApp` still runs the legacy `ReviewProcessor`, and `ReviewMode`/`REVIEW_HARNESS_MODE` has no runtime caller yet | open |
 
 ## Decisions needed from the user
 
