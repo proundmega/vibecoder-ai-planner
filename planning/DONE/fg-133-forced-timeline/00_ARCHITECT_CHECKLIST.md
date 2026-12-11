@@ -1,7 +1,7 @@
 ---
 id: "fg-133"
 title: "Merge Queue Forced-Event Timeline"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -71,9 +71,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #509; feature `441f2514` | ☑ |
-| Verification results | `03` → Results (frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors); Jenkins PR-509 #1/#2 (`df4cc379`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #509; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #509; feature `441f2514`; merge head `17a6c53f` | ☑ |
+| Verification results | `03` → Results (frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors); Jenkins PR-509 #3 (`d567d58c`) SUCCESS; merged as `17a6c53f` | ☑ |
+| Merge | #509 merged `17a6c53f`; fg-125 D3 closed; fg-133 D1-D4 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -82,6 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Link each timeline row to its ticket and PR | self | UX | follow-up; the panel has no router link today | open |
 | D2 | Page the timeline instead of a fixed limit of 10 | self | UX | follow-up; the events route already supports `offset` | open |
 | D3 | Show the actor's display name instead of the raw id | self | UX | follow-up; needs a users lookup | open |
+| D4 | Assert the timeline reload on Refresh explicitly | reviewer | Testing | follow-up; `refresh()` includes `loadForced`, but the existing refresh test does not assert the timeline read | open |
 
 ## Decisions needed from the user
 
@@ -89,10 +90,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
