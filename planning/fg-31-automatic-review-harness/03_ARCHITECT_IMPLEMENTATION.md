@@ -1,9 +1,9 @@
 # 03 — Implementation (fg-31)
 
-> **Status:** the reviewer harness shipped in four slices and runs behind
-> `REVIEW_HARNESS_MODE` (default `legacy`). This file records what merged, the
-> verification evidence and the remaining items; the suite's `00` owns the
-> checklist and the deferred register.
+> **Status:** the reviewer components shipped in four slices; the agent cycle is
+> not wired yet (D5), so `REVIEW_HARNESS_MODE` has no runtime caller. This file
+> records what merged, the verification evidence and the remaining items; the
+> suite's `00` owns the checklist and the deferred register.
 
 ## Slices
 
@@ -26,8 +26,9 @@
 - **Phase safety.** The reviewer reconciles the ticket phase before checkout and
   re-checks the head before posting; it posts COMMENT reviews only (no
   self-approval) and hands the decision to the human-approval phase.
-- **Rollout.** `REVIEW_HARNESS_MODE=legacy` (default) or `opencode`;
-  `REVIEW_LEGACY_SHADOW=true` keeps the legacy reviewer in shadow.
+- **Rollout.** `ReviewMode` parses `REVIEW_HARNESS_MODE=legacy` (default) or
+  `opencode` and `REVIEW_LEGACY_SHADOW=true`; the agent cycle does not call it
+  yet (D5).
 
 ## Verification matrix (canonical)
 
@@ -48,5 +49,5 @@
 | 2026-11-25 | `f54863b0` | Agent unit | fg-31d GitHub publishing, phase reconciler and review mode merged (#238). |
 
 Dates are the commit dates from `git log --grep=fg-31`; the remaining items
-(legacy phase filter, dogfood, legacy deprecation, `04` spec) are in the `00`
-deferred register.
+(legacy phase filter, dogfood, legacy deprecation, `04` spec, cycle wiring) are
+in the `00` deferred register.
