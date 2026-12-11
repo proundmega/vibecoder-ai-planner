@@ -600,6 +600,31 @@ describe('MergeQueuePanel', () => {
     expect(rows[1].text()).toContain('ticket #7')
   })
 
+  it('FG-134 FR1 reloads the timeline on Refresh', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    harnessApi.getHarnessProjectEvents
+      .mockResolvedValueOnce([forcedEvent({ event_id: 'evt-old', ticket_id: 7 })])
+      .mockResolvedValueOnce([
+        forcedEvent({ event_id: 'evt-new', ticket_id: 42 }),
+        forcedEvent({ event_id: 'evt-old', ticket_id: 7 }),
+      ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.findAll('.forced-timeline li')).toHaveLength(1)
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(1)
+
+    await wrapper.findAll('button').find(b => b.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+    expect(harnessApi.getHarnessProjectEvents).toHaveBeenCalledTimes(2)
+    const rows = wrapper.findAll('.forced-timeline li')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('ticket #42')
+    expect(rows[1].text()).toContain('ticket #7')
+  })
+
   it('FG-125 FR1 renders the empty state', async () => {
     api.fetchMergeQueue.mockResolvedValue([])
 

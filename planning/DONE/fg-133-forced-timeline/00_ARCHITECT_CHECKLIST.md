@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Link each timeline row to its ticket and PR | self | UX | follow-up; the panel has no router link today | open |
 | D2 | Page the timeline instead of a fixed limit of 10 | self | UX | follow-up; the events route already supports `offset` | open |
 | D3 | Show the actor's display name instead of the raw id | self | UX | follow-up; needs a users lookup | open |
-| D4 | Assert the timeline reload on Refresh explicitly | reviewer | Testing | follow-up; `refresh()` includes `loadForced`, but the existing refresh test does not assert the timeline read | open |
+| D4 | Assert the timeline reload on Refresh explicitly | reviewer | Testing | in review in `fg-134` | in review (fg-134) |
 
 ## Decisions needed from the user
 
