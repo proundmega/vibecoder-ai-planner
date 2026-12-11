@@ -346,6 +346,27 @@ describe('NFRs', () => {
     }
   });
 
+  test('legacy string verification refs are normalized to the object shape', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        requirement_id: 'FR1',
+        status: 'verified',
+        code_refs: ['a.js'],
+        test_refs: ['a.test.js'],
+        verification_refs: ['npm test (exit 0)'],
+        evidence_sha: 'abc123',
+        computed_at: '2026-12-10T00:00:00.000Z',
+        waiver_reason: null,
+        waiver_expires_at: null,
+      }],
+    });
+
+    const report = await RequirementTraceService.getLatest('42');
+    expect(report.requirements[0].verificationRefs).toEqual([
+      { ref: 'npm test (exit 0)', sha: null, passed: false },
+    ]);
+  });
+
   test('NFR5 a ticket without a snapshot returns an empty report instead of blocking', async () => {
     pool.query.mockResolvedValueOnce({ rows: [] });
     const report = await RequirementTraceService.getLatest('99');

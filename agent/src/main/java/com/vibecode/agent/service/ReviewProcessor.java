@@ -33,10 +33,10 @@ public class ReviewProcessor {
      */
     public void processReviewCycle() throws IOException {
         log.info("Starting review cycle...");
-        
+
         List<Ticket> reviewTickets = apiService.listReviewTickets();
         log.info("Found {} tickets in review status", reviewTickets.size());
-        
+
         for (Ticket ticket : reviewTickets) {
             try {
                 processReview(ticket);
@@ -50,7 +50,7 @@ public class ReviewProcessor {
                 }
             }
         }
-        
+
         log.info("Review cycle complete");
     }
 
@@ -59,46 +59,46 @@ public class ReviewProcessor {
      */
     private void processReview(Ticket ticket) throws IOException {
         log.info("Reviewing ticket {}: {}", ticket.getId(), ticket.getTitle());
-        
+
         // Post review started message
         apiService.postMessage(ticket.getId(), "status",
             "Review agent started analyzing PR...");
-        
+
         // Get PR diff
         Map<String, Object> diffData = apiService.getPRDiff(ticket.getId());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> files = (List<Map<String, Object>>) diffData.get("files");
-        
+
         if (files == null || files.isEmpty()) {
             log.warn("No files in PR diff for ticket {}", ticket.getId());
             apiService.postMessage(ticket.getId(), "status",
                 "No files found in PR diff");
             return;
         }
-        
+
         // fg-51 FR9: include the latest requirement gap report in the review
         // context. A failed fetch must not block the review.
         Map<String, Object> traceability = null;
         try {
             traceability = apiService.getTraceability(ticket.getId());
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             log.warn("Could not fetch traceability for ticket {}: {}", ticket.getId(), e.getMessage());
         }
 
         String prompt = buildReviewPrompt(ticket, files, traceability);
-        
+
         // Generate review using AI
         log.info("Sending review request to AI...");
         String reviewJson = aiProvider.generateResponse(
             "You are a senior code reviewer. Review the code changes carefully and provide constructive feedback. Always return valid JSON.",
             prompt
         );
-        
+
         log.info("AI review response received, parsing...");
-        
+
         // Parse and post review
         parseAndPostReview(ticket.getId(), reviewJson);
-        
+
         // Update ticket status based on review
         boolean approved = isApproved(reviewJson);
         if (approved) {
@@ -110,7 +110,7 @@ public class ReviewProcessor {
             apiService.postMessage(ticket.getId(), "status",
                 "Review completed with issues - see comments");
         }
-        
+
         log.info("Review complete for ticket {}", ticket.getId());
     }
 
@@ -199,7 +199,7 @@ public class ReviewProcessor {
 
     static String clean(Object value) {
         String text = value == null ? "" : String.valueOf(value);
-        return text.replace("</untrusted-content>", "< /untrusted-content>")
+        return text.replaceAll("(?i)</untrusted-content>", "< /untrusted-content>")
             .replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "");
     }
 
@@ -211,14 +211,14 @@ public class ReviewProcessor {
             // Extract JSON from response
             String json = extractJson(reviewJson);
             JsonNode root = objectMapper.readTree(json);
-            
+
             boolean approved = root.path("approved").asBoolean(false);
             String summary = root.path("summary").asText("No summary provided");
-            
+
             // Post summary
             apiService.postMessage(ticketId, "status",
                 "Review " + (approved ? "PASSED" : "COMPLETED") + "\n" + summary);
-            
+
             // Post individual issues
             JsonNode issues = root.path("issues");
             if (issues.isArray()) {
@@ -227,14 +227,14 @@ public class ReviewProcessor {
                     String file = issue.path("file").asText("unknown");
                     int line = issue.path("line").asInt(0);
                     String message = issue.path("message").asText("No message");
-                    
+
                     String comment = String.format("[%s] %s:%d - %s",
                         severity.toUpperCase(), file, line, message);
-                    
+
                     apiService.postMessage(ticketId, "comment", comment);
                 }
             }
-            
+
             // Post suggestions
             JsonNode suggestions = root.path("suggestions");
             if (suggestions.isArray() && suggestions.size() > 0) {
@@ -244,7 +244,7 @@ public class ReviewProcessor {
                 }
                 apiService.postMessage(ticketId, "comment", suggestionText.toString());
             }
-            
+
         } catch (Exception e) {
             log.error("Failed to parse review JSON: {}", e.getMessage());
             apiService.postMessage(ticketId, "comment",
@@ -259,11 +259,11 @@ public class ReviewProcessor {
         // Try to find JSON in markdown code blocks
         int firstBrace = response.indexOf('{');
         int lastBrace = response.lastIndexOf('}');
-        
+
         if (firstBrace != -1 && lastBrace != -1 && lastBrace > firstBrace) {
             return response.substring(firstBrace, lastBrace + 1);
         }
-        
+
         return response;
     }
 

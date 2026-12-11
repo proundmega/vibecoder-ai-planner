@@ -295,6 +295,13 @@ class FixQueueService {
                  WHERE rt.ticket_id = fr.ticket_id
                    AND rt.evidence_sha = fr.reviewed_sha
                    AND rt.status IN ('missing', 'partial')
+                   -- Mirror RequirementTraceService.activeWaiver: an active
+                   -- waiver is already excluded by the gate, so do not ask the
+                   -- fixer to address it again.
+                   AND NOT (
+                     COALESCE(rt.waiver_reason, '') <> ''
+                     AND (rt.waiver_expires_at IS NULL OR rt.waiver_expires_at > NOW())
+                   )
               ), '[]'::json) AS requirement_ids,
               a.verification AS attempt_verification,
               COALESCE((

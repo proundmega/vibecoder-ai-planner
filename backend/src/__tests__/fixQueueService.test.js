@@ -77,6 +77,8 @@ describe('FixQueueService (fg-32b1)', () => {
     expect(sql).toContain('FROM ticket_requirement_trace rt');
     expect(sql).toContain('rt.evidence_sha = fr.reviewed_sha');
     expect(sql).toContain("rt.status IN ('missing', 'partial')");
+    expect(sql).toContain('COALESCE(rt.waiver_reason');
+    expect(sql).toContain('rt.waiver_expires_at');
   });
 
   it('renders the previous review attempt verification and reviewed diff', async () => {

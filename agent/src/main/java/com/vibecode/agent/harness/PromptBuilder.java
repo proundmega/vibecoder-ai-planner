@@ -436,6 +436,6 @@ public final class PromptBuilder {
         if (value == null) {
             return "";
         }
-        return value.replace("</untrusted-content>", "&lt;/untrusted-content&gt;");
+        return value.replaceAll("(?i)</untrusted-content>", "&lt;/untrusted-content&gt;");
     }
 }

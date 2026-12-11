@@ -126,6 +126,36 @@ describe('TraceabilityPanel', () => {
     expect(wrapper.find('table').exists()).toBe(false)
   })
 
+  it('FR10 ignores a slow response for a previous ticket', async () => {
+    const deferred = new Map()
+    api.fetchTraceability.mockImplementation(ticketId => new Promise(resolve => {
+      deferred.set(ticketId, resolve)
+    }))
+    api.fetchTraceabilityEvents.mockResolvedValue([])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.setProps({ ticketId: '99' })
+    await flushPromises()
+
+    expect(deferred.has('99')).toBe(true)
+    deferred.get('99')(report({
+      ticketId: '99',
+      counts: { verified: 3, partial: 0, missing: 0, waived: 0 },
+      requirements: [],
+    }))
+    await flushPromises()
+    deferred.get('42')(report({
+      ticketId: '42',
+      counts: { verified: 9, partial: 0, missing: 0, waived: 0 },
+      requirements: [],
+    }))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('verified: 3')
+    expect(wrapper.text()).not.toContain('verified: 9')
+  })
+
   it('FR10 refreshes on demand', async () => {
     api.fetchTraceability
       .mockResolvedValueOnce(report())

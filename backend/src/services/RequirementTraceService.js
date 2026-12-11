@@ -401,7 +401,10 @@ function mapRow(row, now = new Date()) {
     status: activeWaiver(row, now) ? 'waived' : row.status,
     codeRefs: row.code_refs || [],
     testRefs: row.test_refs || [],
-    verificationRefs: row.verification_refs || [],
+    // Slice 1 stored verification refs as strings; normalize older snapshots
+    // so the API/panel always receive the {ref, sha, passed} shape.
+    verificationRefs: (row.verification_refs || []).map(ref =>
+      typeof ref === 'string' ? { ref, sha: null, passed: false } : ref),
     waiverReason: row.waiver_reason || null,
     waiverExpiresAt: row.waiver_expires_at || null,
   };

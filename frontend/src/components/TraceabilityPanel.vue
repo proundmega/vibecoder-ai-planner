@@ -15,6 +15,8 @@ const report = ref<TraceabilityReport | null>(null)
 const events = ref<TraceabilityEvent[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
+// Ignore a slower response for a previous ticket after the prop changes.
+let loadToken = 0
 
 function errorMessage(value: unknown): string {
   return (value as Error)?.message || 'Could not load traceability'
@@ -25,6 +27,7 @@ function shortSha(sha: string | null): string {
 }
 
 async function load() {
+  const token = ++loadToken
   loading.value = true
   error.value = null
   try {
@@ -32,16 +35,18 @@ async function load() {
       fetchTraceability(props.ticketId),
       fetchTraceabilityEvents(props.ticketId),
     ])
+    if (token !== loadToken) return
     if (reportResult.status === 'rejected') throw reportResult.reason
     report.value = reportResult.value
     // The report is the useful part; a failed event read must not hide it.
     events.value = eventsResult.status === 'fulfilled' ? eventsResult.value : []
   } catch (cause) {
+    if (token !== loadToken) return
     error.value = errorMessage(cause)
     report.value = null
     events.value = []
   } finally {
-    loading.value = false
+    if (token === loadToken) loading.value = false
   }
 }
 
