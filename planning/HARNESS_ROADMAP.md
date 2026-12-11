@@ -11,9 +11,9 @@ This index groups the autonomous coding harness work. It links the execution pla
 
 Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are the only exception.
 
-- **fg-31** components are merged (fg-31a-d #227/#231/#235/#238), but the
-  reviewer cycle is **not wired**: D5 (`AgentApp` runs the legacy processor, so
-  `REVIEW_HARNESS_MODE` has no runtime caller) lands first. D3 real-PR dogfood
+- **fg-31** components are merged (fg-31a-d #227/#231/#235/#238) and the
+  reviewer cycle is wired via fg-138 (#526-#531, `8331217d`): `AgentApp`
+  selects it with `REVIEW_HARNESS_MODE` (default `legacy`). D3 real-PR dogfood
   and D4 legacy deprecation follow; D1/D2 are not required.
 - **fg-47** is in progress (slice 1 merged #517); the runner/blocking
   integration follows and consumes the fg-31 cycle.
@@ -29,7 +29,7 @@ and deferred D-items outside the three suites.
 | ID | Directory | Status | Focus | Depends on |
 |---|---|---|---|---|
 | fg-30 | `fg-30-autonomous-coding-harness` | Phase 1 merged (#102); Phase 2 merged (#195); Phases 3-4 planned | OpenCode build harness, human loop, autonomy, hardening | bp-120/bp-121 |
-| fg-31 | `fg-31-automatic-review-harness` | Components merged (fg-31a-d; #227, #231, #235, #238); cycle wiring pending (D5) | Read-only reviewer harness, structured findings, COMMENT-only GitHub reviews, `ReviewMode` flag parser; `AgentApp` still runs the legacy processor, so the flag has no runtime caller. D1-D5 deferred (legacy phase filter, `04` spec, dogfood, legacy deprecation, wiring) | fg-30 Phase 1 + Phase 2, fg-32 |
+| fg-31 | `fg-31-automatic-review-harness` | Merged (fg-31a-d; #227, #231, #235, #238) and cycle wired via fg-138 (#526-#531, `8331217d`) | Read-only reviewer harness, structured findings, COMMENT-only GitHub reviews, `ReviewMode` selection; `AgentApp` selects the reviewer (default `legacy`). D1-D4 deferred (legacy phase filter, `04` spec, dogfood, legacy deprecation); D5 closed by fg-138 | fg-30 Phase 1 + Phase 2, fg-32 |
 | fg-32 | `DONE/fg-32-review-feedback-loop` | Done — merged (#104; slice PRs #241-#311); dogfooded 2026-12-01; D18/D19 await fg-31 | Reviewer -> fixer loop, same branch, rounds, escalation | fg-31 |
 | fg-33 | `DONE/fg-33-durable-harness-execution` | Merged (#110) | Run/checkpoint/lease model, crash recovery, idempotent publish | fg-30 Phase 1 |
 | bt-60 | `DONE/bt-60-durable-harness-e2e-tests` | Done — Phase A #198; Phase B #207; master staging rerun (PR #24); cleanup verified 2026-11-24 (integration-test reset; GTD staging project 2 (outside bt-60) collateral); D15 credential revocation open | Full harness e2e: real backend HTTP + Postgres, node runtime contract, disposable staging run | fg-33 (merged) |
@@ -47,7 +47,7 @@ and deferred D-items outside the three suites.
 | fg-51 | `DONE/fg-51-requirement-traceability` | Merged (#507, `4c8feced`; merge gate #511, `4c8b9f61`) | Requirement → code → test → verification evidence, per-requirement gap report, gate before human approval/merge, scoped waivers; consumed by `fg-32` fix requests and the `fg-36` stale-SHA merge gate | fg-31, fg-32, fg-36, fg-45, fg-48 |
 | fg-52 | `fg-52-spec-review-auto-merge` | Plan merged (#136); implementation pending | Spec review, effort/risk/confidence scoring, per-project autonomy tiers, deterministic gates and policy-gated auto-approve/auto-merge (single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge) | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51; fg-37 soft (calibration postponed) |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
-| fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 remains open; D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |
+| fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 closed by fg-137 (#523) and fg-138 (`8331217d`); D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |
 | fg-37 | `fg-37-agent-evaluation-harness` | Planned | Golden corpus, grading, metrics, A/B, reviewer calibration | fg-30/31/32 |
 | fg-38 | `DONE/fg-38-harness-budgets-routing` | Merged (#164) | Live budgets, hard stops, quotas, model routing/fallback | fg-30 Phase 1 |
 | fg-39 | `DONE/fg-39-repo-environment-profiles` | Merged (#161, #167, #225, #232, #237) | Slice 1 merged (#161); services/health checks and the Project Settings profile editor merged (#167); slice 3 adds flaky-test retries and test-data hooks (`e2b94f1`, #225); slice 4a adds prebuilt per-stack images and stack-image detection (#232, `8a38cb8`); slice 4b adds per-project dependency caches (`607ebf1`, #237); remaining follow-ups (D1-D4, D11, D15 and D18) are in the suite register | fg-34 |
@@ -136,8 +136,8 @@ and deferred D-items outside the three suites.
 | fg-134 | `DONE/fg-134-refresh-timeline` | Merged (#512, `bd31037d`) | Pin the Refresh path of the forced-event timeline with an explicit test; closes the `fg-133` D4 follow-up; D1 remains deferred | fg-133 |
 | fg-135 | `DONE/fg-135-project-switch` | Merged (#514, `817333ef`) | Reload the merge-queue panel on a route project switch and ignore late reads/force results; closes the `fg-125` D5 follow-up; D1-D3 remain deferred | fg-125 |
 | fg-136 | `DONE/fg-136-force-notice-guard` | Merged (#520, `de717bea`) | Re-check the project after the force reloads before writing the notice/error; closes the `fg-135` D3 follow-up; D1 remains deferred | fg-135 |
-| fg-137 | `DONE/fg-137-review-mergeability` | Merged (#523, `5d154acf`) | Reviewer mergeability gate (conflict/draft/unknown skip before verification); closes the `fg-36` D1 follow-up at the processor level; runtime wiring is `fg-31` D5; D1-D2 remain deferred | fg-31, fg-36 |
-| fg-138 | `fg-138-reviewer-cycle-wiring` | In review (#528) | Wire the fg-31 reviewer into the agent cycle: phase-filtered queue, phase reconcile, attempt routes, `REVIEW_HARNESS_MODE` selection, publish and phase decisions; closes `fg-31` D5 | fg-31, fg-32, fg-36, fg-137 |
+| fg-137 | `DONE/fg-137-review-mergeability` | Merged (#523, `5d154acf`) | Reviewer mergeability gate (conflict/draft/unknown skip before verification); closes the `fg-36` D1 follow-up; the wired loop supplies the state via fg-138 (#528); D1 closed, D2 remains deferred | fg-31, fg-36 |
+| fg-138 | `DONE/fg-138-reviewer-cycle-wiring` | Merged (#526-#531, `8331217d`) | Wire the fg-31 reviewer into the agent cycle: phase-filtered queue, phase reconcile, atomic attempt routes, `REVIEW_HARNESS_MODE` selection, publish and phase decisions; closes `fg-31` D5 and `fg-137` D1; D1-D8 deferred | fg-31, fg-32, fg-36, fg-137 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not

@@ -46,3 +46,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `869882a0` (Jenkins #1, #2) | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Docs head with the suite and results; Jenkins PR-523 #1 and #2 SUCCESS. |
 | 2026-12-10 | `078b397d` (final docs head; Jenkins #3) | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Final docs head; Jenkins PR-523 #3 SUCCESS. |
 | 2026-12-10 | `5d154acf` (merged tree, on fg-47 `743e571e`) | Agent `mvn -o test` (1377); processor 21; planning 8/8, 0 warnings; generated API current | Merged as #523 on the advanced master; merged-tree verification; closes fg-36 D1 at the processor level (runtime wiring is fg-31 D5); fg-137 D1-D2 remain deferred. |
+| 2026-12-11 | `8331217d` | fg-138 merge | fg-137 D1 closed: the wired `ReviewWorker` supplies `getReviewMergeability` to the processor gate; D2 remains deferred. |

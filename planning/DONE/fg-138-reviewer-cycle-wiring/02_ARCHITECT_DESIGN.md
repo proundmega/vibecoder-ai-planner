@@ -56,6 +56,10 @@ branch) so the reviewer pins `cloneExistingBranch(repo, headRef, headSha)` at
 the exact reviewed commit.
 ```
 
+The completion route takes the same ticket/SHA/pass advisory lock before the
+row lock, then replaces findings and completes the attempt in one transaction,
+so a concurrent completion cannot overwrite the winner's findings.
+
 Authorisation mirrors the existing reviewer routes: reviewer runtime grant for
 agents; human status permission for humans. Attempts are scoped to the ticket
 in the path so a runtime cannot complete another ticket's attempt. A completed

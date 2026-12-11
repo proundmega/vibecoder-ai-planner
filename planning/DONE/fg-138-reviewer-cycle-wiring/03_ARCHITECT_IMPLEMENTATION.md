@@ -57,10 +57,10 @@ independently verifiable PR on top.
 |---|---|---|---|---|
 | FR1 | Backend unit | `backend/src/__tests__/reviewPhaseReconcile.test.js` | forwards status+phase; rejects an unknown phase; model emits `phase = $3` | `cd backend && npm test` |
 | FR2 | Backend unit | `backend/src/__tests__/phaseService.test.js`, `reviewPhaseReconcile.test.js` | draft→review, idempotent, non-review status, approval/terminal phase, agent/human actor | `cd backend && npm test` |
-| FR3 | Backend unit | `backend/src/__tests__/reviewAttemptRoutes.test.js` | start/reuse, completed lookup, complete+findings, fail, ticket scoping | `cd backend && npm test` |
+| FR3 | Backend unit | `backend/src/__tests__/reviewAttemptRoutes.test.js`, `integration/reviewStores.integration.test.js` | atomic start/reuse, completed lookup, one-transaction complete+findings, fail, ticket scoping, real-PG begin/complete race | `cd backend && npm test`; `npm run test:integration` |
 | FR4 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java`, `ReviewModeTest.java` | legacy/opencode selection, legacy shadow suppresses writes | `cd agent && mvn -o test` |
 | FR5 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java` | phase-scoped list, clone at head, verify then publish, marker body | `cd agent && mvn -o test` |
-| FR6 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java` | approve→human_approval, request_changes handoff, comment/failure stays review, never done | `cd agent && mvn -o test` |
+| FR6 | Agent + backend unit | `agent/src/test/java/.../ReviewWorkerTest.java`, `backend/src/__tests__/reviewApproveRoute.test.js` | approve→human_approval with the completing attempt, request_changes handoff, comment/failure stays review, never done, agent approval without an attempt rejected | `cd agent && mvn -o test`; `cd backend && npm test` |
 | FR7 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java`, `ReviewTicketProcessorTest.java` | missing PR/head, mergeability skip, head moved, publish failure write no completion | `cd agent && mvn -o test` |
 | NFR1 | Agent | full agent suite | legacy tests unchanged; harness not constructed in legacy mode | `cd agent && mvn -o test` |
 | NFR2 | Agent unit | `ReviewWorkerTest.java` | redacted reasons and bodies | `cd agent && mvn -o test` |
@@ -72,6 +72,8 @@ independently verifiable PR on top.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; slice 1 self-check of the status/phase guards and actor derivation. | — | — |
+| 1 | reviewer | Attempt start/completion races could create two open attempts or overwrite the winner's findings; an agent could approve without binding the review attempt. | Fixed in #530 (advisory-locked `begin`/`complete`, one-transaction findings+completion, real-PG two-connection race test) and #531 (agent approvals require the completing attempt; the worker threads it). Removing either lock or binding fails the new tests. | approved; final heads `d3076962` (PR-530 #3) and `6c9b05d8` (PR-531 #3); merged `cf145afb`/`8331217d` |
+| 2 | reviewer | None blocking. Non-blocking: the approve route's OpenAPI JSDoc omits the new agent-only 400. | Recorded as D8. | approved; merged tree `8331217d` (backend 3117, agent 1400, planning 0 warnings) |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -87,3 +89,6 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-11 | `85180f46` | Backend route/service tests; generated spec/client | `phase` is documented in OpenAPI, requires `status`, and validation shares the canonical `TICKET_PHASES` with `PhaseService`. |
 | 2026-12-11 | attempt-atomicity follow-up | Backend unit + real-PG store test | Atomic `begin` and completion on the same advisory lock (advisory→row order), one-transaction findings+completion, two-connection real-PG race test; read/mutation permission and failed→completed recovery documented. |
 | 2026-12-11 | approve-binding follow-up | Backend route tests; agent processor tests | Agent approvals require an attempt bound to the ticket; the worker passes the completing attempt id through the reconciler. |
+| 2026-12-11 | `d3076962` (PR-530 #3) | Backend unit + real-PG store test | Final PR-530 head; Jenkins #3 SUCCESS; atomic begin/completion, one-transaction findings; the race test fails without the begin advisory lock. |
+| 2026-12-11 | `6c9b05d8` (PR-531 #3) | Backend route tests; agent 1400 | Final PR-531 head rebased on `cf145afb`; Jenkins #3 SUCCESS; agent approvals bound to the completed attempt. |
+| 2026-12-11 | `8331217d` (merged tree) | Backend 3117/216; agent 1400; frontend 748/75; planning 8/8, 0 claims; generated current | Merged #530 (`cf145afb`) and #531 (`8331217d`); closes fg-31 D5 and fg-137 D1; D1-D8 deferred. |
