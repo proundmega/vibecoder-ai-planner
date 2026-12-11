@@ -72,7 +72,7 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 | D2 | Write `04_SPECIFICATION.md` for the reviewer Phase 1 | self | Documentation | follow-up; the merged slices are the de facto spec | open |
 | D3 | Dogfood a real PR with legacy shadow vs the harness reviewer | self | Validation | follow-up; needs a live run and a review-capable model | open |
 | D4 | Deprecate the legacy `ReviewProcessor` after parity | self | Cleanup | follow-up; blocks on D3 | open |
-| D5 | Wire the fg-31 reviewer into the agent review cycle | self | Integration | in progress in `fg-138-reviewer-cycle-wiring` (phase filter/reconcile, attempt routes, agent cycle); closes when all three slices merge | in progress (fg-138) |
+| D5 | Wire the fg-31 reviewer into the agent review cycle | self | Integration | in review in `fg-138-reviewer-cycle-wiring` slice 1 (#526); attempt routes and the agent cycle follow | in review (fg-138) |
 
 ## Decisions needed from the user
 

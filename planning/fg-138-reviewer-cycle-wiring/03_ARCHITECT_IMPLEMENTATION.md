@@ -68,4 +68,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-11 | slice 1 | Backend unit suite; planning checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |
+| 2026-12-11 | `379be890` | Backend 3089/214; frontend 748/75; typecheck; planning + claim checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |

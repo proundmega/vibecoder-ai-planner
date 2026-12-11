@@ -1,14 +1,14 @@
 ---
 id: "fg-138"
 title: "Reviewer Cycle Wiring"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Large"
 scope: "Both"
 risk: "medium"
 created: "2026-12-11"
 updated: "2026-12-11"
-pr: null
+pr: 526
 branch: "feat/fg-138-reviewer-cycle-wiring"
 depends_on: ["fg-31", "fg-32", "fg-36", "fg-137"]
 ---
@@ -52,8 +52,8 @@ The wiring is one flow change with three independently shippable slices:
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan | `planning/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
-| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (backend unit suite; slice 1) | ☑ |
-| Slice 1 merged | pending | ☐ |
+| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (backend 3089, frontend 748/75, slice 1) | ☑ |
+| Slice 1 implementation | PR #526 | ☑ |
 | Implementation merged | pending | ☐ |
 
 ## Readiness gate
