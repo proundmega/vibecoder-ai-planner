@@ -383,7 +383,8 @@ public final class ReviewWorker {
             "started", text(decision.get("reason")), decision, null);
 
         try {
-            ReviewPromptBuilder.Request secondRequest = withPass(primaryRequest, "second");
+            ReviewPromptBuilder.Request secondRequest = withPass(
+                primaryRequest, "second", previousFindings(decision));
             ReviewTicketProcessor.Outcome outcome = secondRunner.run(
                 new ReviewTicketProcessor.Job(ticket, secondRequest, workspace, headSha));
             if (outcome == null || outcome.status() != ReviewTicketProcessor.Status.COMPLETED) {
@@ -735,7 +736,8 @@ public final class ReviewWorker {
 
     private static ReviewPromptBuilder.Request withPass(
         ReviewPromptBuilder.Request request,
-        String pass
+        String pass,
+        List<ReviewPromptBuilder.PreviousFinding> previousFindings
     ) {
         return new ReviewPromptBuilder.Request(
             request.ticket(),
@@ -745,8 +747,36 @@ public final class ReviewWorker {
             request.repositoryInstructions(),
             request.pullRequest(),
             request.round(),
-            request.previousFindings(),
+            previousFindings,
             pass);
+    }
+
+    /**
+     * fg-47 D8: the backend returns the last completed second-pass findings for
+     * an earlier SHA; feed them to the re-review so it can check they were
+     * addressed instead of repeating context-free findings.
+     */
+    private static List<ReviewPromptBuilder.PreviousFinding> previousFindings(
+        Map<String, Object> decision
+    ) {
+        Object raw = decision == null ? null : decision.get("previousFindings");
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        List<ReviewPromptBuilder.PreviousFinding> mapped = new java.util.ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> finding)) {
+                continue;
+            }
+            Object line = finding.get("line");
+            Integer lineNumber = line instanceof Number number ? number.intValue() : null;
+            mapped.add(new ReviewPromptBuilder.PreviousFinding(
+                text(finding.get("severity")),
+                text(finding.get("file")),
+                lineNumber,
+                text(finding.get("message"))));
+        }
+        return mapped;
     }
 
     private ReviewPromptBuilder.Request reviewRequest(

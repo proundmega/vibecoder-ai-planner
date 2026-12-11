@@ -134,6 +134,35 @@ describe('fg-47 SecondReviewService.decide', () => {
     expect(decision.second).toBeNull();
   }));
 
+  test('returns prior second-pass findings for an earlier SHA', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes("review_pass = 'second'") && sql.includes('reviewed_sha <>')) {
+        return Promise.resolve({ rows: [{ id: SECOND_ID }] });
+      }
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return Promise.resolve({ rows: [] });
+      }
+      return Promise.resolve({ rows: [eventRow()] });
+    });
+    ReviewFindingStore.listForAttempt.mockImplementation((attemptId) =>
+      (Promise.resolve(attemptId === SECOND_ID
+        ? [{ severity: 'warning', file: 'src/a.js', line: 10, message: 'Drops the error' }]
+        : [])));
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision.previousFindings).toEqual([
+      { severity: 'warning', file: 'src/a.js', line: 10, message: 'Drops the error' },
+    ]);
+  }));
+
   test('returns the existing second attempt so a retry can resume it', () => withEnv({
     SECOND_REVIEW_MODE: 'blocking',
     SECOND_REVIEW_MODEL: 'other-model',

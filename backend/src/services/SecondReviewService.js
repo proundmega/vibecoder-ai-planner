@@ -145,6 +145,33 @@ async function insertEvent({
  * Decide whether a second pass may run for a completed primary attempt.
  * Records the decision (selected/skipped) plus the configured pass identity.
  */
+/**
+ * fg-47 D8: the last completed second-pass findings for this ticket on an
+ * earlier SHA, so a re-review can carry prior context. Bounded to 20 rows;
+ * the primary's review of the same SHA is not "previous".
+ */
+async function previousSecondFindings(ticketId, currentSha) {
+  const previous = await pool.query(
+    `SELECT id
+       FROM ticket_review_attempts
+      WHERE ticket_id = $1
+        AND review_pass = 'second'
+        AND status = 'completed'
+        AND reviewed_sha <> $2
+      ORDER BY completed_at DESC NULLS LAST, created_at DESC
+      LIMIT 1`,
+    [ticketId, currentSha]
+  );
+  if (!previous.rows[0]) return [];
+  const findings = await ReviewFindingStore.listForAttempt(previous.rows[0].id);
+  return findings.slice(0, 20).map((finding) => ({
+    severity: finding.severity,
+    file: finding.file,
+    line: finding.line,
+    message: finding.message,
+  }));
+}
+
 async function decide(ticketId, primaryAttemptId, options = {}) {
   const id = positiveId(ticketId, 'ticketId');
   const attemptId = uuid(primaryAttemptId, 'primaryAttemptId');
@@ -161,6 +188,7 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
   }
 
   const primaryFindings = await ReviewFindingStore.listForAttempt(attemptId);
+  const previousFindings = await previousSecondFindings(id, primary.reviewed_sha);
   const pass = SecondReviewPolicy.resolvePass({
     primaryProvider: primary.provider,
     primaryModel: primary.model,
@@ -193,6 +221,7 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
       promptVersion: pass.promptVersion,
       maxTokens: cfg.maxTokens,
       maxDurationMinutes: cfg.maxDurationMinutes,
+      previousFindings: [],
       primary: {
         attemptId,
         verdict: primary.verdict,
@@ -257,6 +286,7 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
     promptVersion: pass.promptVersion,
     maxTokens: cfg.maxTokens,
     maxDurationMinutes: cfg.maxDurationMinutes,
+    previousFindings,
     primary: {
       attemptId,
       verdict: primary.verdict,
