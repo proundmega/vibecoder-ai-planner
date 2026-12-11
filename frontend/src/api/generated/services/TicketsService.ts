@@ -946,8 +946,9 @@ export class TicketsService {
             body: requestBody,
             mediaType: 'application/json',
             errors: {
+                400: `The agent caller omitted \`attempt_id\``,
                 404: `Ticket not found`,
-                409: `The ticket status or phase is not review, or the traceability gate blocks`,
+                409: `The ticket status or phase is not review, the attempt is not a completed approve, or the traceability gate blocks`,
             },
         });
     }

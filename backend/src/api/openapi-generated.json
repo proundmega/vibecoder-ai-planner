@@ -3062,11 +3062,14 @@
           "200": {
             "description": "Phase transitioned to human_approval"
           },
+          "400": {
+            "description": "The agent caller omitted `attempt_id`"
+          },
           "404": {
             "description": "Ticket not found"
           },
           "409": {
-            "description": "The ticket status or phase is not review, or the traceability gate blocks"
+            "description": "The ticket status or phase is not review, the attempt is not a completed approve, or the traceability gate blocks"
           }
         }
       }
