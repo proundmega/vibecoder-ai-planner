@@ -24,7 +24,7 @@ the primary reviewer (`fg-31`) or the fixer loop (`fg-32`); it plugs into both.
 **Delivery scope (2026-12-11).** `fg-37` is postponed. The runner, aggregation
 and blocking policy do not need the evaluation harness; calibration and
 false-positive tuning stay deferred with `fg-37`. This suite is in the current
-three-suite delivery scope (`fg-47`, `fg-31`, `fg-52`).
+three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 
 ## Why this ticket exists
 
