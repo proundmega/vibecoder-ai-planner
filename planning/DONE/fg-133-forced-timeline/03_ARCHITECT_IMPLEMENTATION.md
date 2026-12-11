@@ -48,4 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-10 | `441f2514` | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Adds the forced-event timeline (best-effort read, defensive payload); closes fg-125 D3. |
 | 2026-12-10 | `df4cc379` (Jenkins #1, #2) | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-509 #1 and #2 SUCCESS. |
 | 2026-12-10 | `d567d58c` (final docs head; Jenkins #3) | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Final docs head; Jenkins PR-509 #3 SUCCESS. |
-| 2026-12-10 | merged `17a6c53f` | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Merged as #509; closes fg-125 D3. fg-133 D1-D4 remain deferred. |
+| 2026-12-10 | merged `17a6c53f` | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Merged as #509; closes fg-125 D3; D4 done in fg-134 (#512, `bd31037d`). fg-133 D1-D3 remain deferred. |

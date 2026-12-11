@@ -73,7 +73,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #509; feature `441f2514`; merge head `17a6c53f` | ☑ |
 | Verification results | `03` → Results (frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors); Jenkins PR-509 #3 (`d567d58c`) SUCCESS; merged as `17a6c53f` | ☑ |
-| Merge | #509 merged `17a6c53f`; fg-125 D3 closed; fg-133 D1-D4 remain deferred | ☑ |
+| Merge | #509 merged `17a6c53f`; fg-125 D3 closed; fg-133 D1-D3 remain deferred; D4 done in fg-134 (#512, `bd31037d`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Link each timeline row to its ticket and PR | self | UX | follow-up; the panel has no router link today | open |
 | D2 | Page the timeline instead of a fixed limit of 10 | self | UX | follow-up; the events route already supports `offset` | open |
 | D3 | Show the actor's display name instead of the raw id | self | UX | follow-up; needs a users lookup | open |
-| D4 | Assert the timeline reload on Refresh explicitly | reviewer | Testing | in review in `fg-134` | in review (fg-134) |
+| D4 | Assert the timeline reload on Refresh explicitly | reviewer | Testing | done in `fg-134` | done (#512, `bd31037d`) |
 
 ## Decisions needed from the user
 
