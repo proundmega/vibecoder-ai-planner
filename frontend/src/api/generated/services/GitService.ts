@@ -562,6 +562,7 @@ export class GitService {
             mergeableState?: string | null;
             baseBranch?: string | null;
             baseSha?: string | null;
+            headRef?: string | null;
             headSha?: string | null;
             checkedAt?: string;
         };

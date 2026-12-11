@@ -9,6 +9,8 @@ import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
+import com.vibecode.agent.harness.ReviewMode;
+import com.vibecode.agent.harness.ReviewWorker;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.*;
 import org.slf4j.Logger;
@@ -54,6 +56,9 @@ public class AgentApp {
     private final GitHubTokenProvider githubTokenProvider;
     private volatile TicketWorker ticketWorker;
     private volatile ReviewProcessor reviewProcessor;
+    /** fg-138: harness reviewer; null in legacy mode or without a harness worker. */
+    private volatile ReviewWorker reviewWorker;
+    private final ReviewMode reviewMode;
     private volatile long lastProviderRefreshAt = 0;
     /** Minimum interval between provider-config reads (audit volume). */
     private static final long MIN_PROVIDER_REFRESH_MS = 60_000L;
@@ -80,6 +85,19 @@ public class AgentApp {
     }
 
     AgentApp(AgentConfig config, AgentAuthManager authManager, ApiService apiService) {
+        this(config, authManager, apiService, ReviewMode.fromEnvironment());
+    }
+
+    /**
+     * @param reviewMode explicit mode for tests; production reads the
+     *     environment through the delegating constructor.
+     */
+    AgentApp(
+        AgentConfig config,
+        AgentAuthManager authManager,
+        ApiService apiService,
+        ReviewMode reviewMode
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.authManager = authManager;
@@ -137,13 +155,68 @@ public class AgentApp {
                 ? harnessConfig.modelOverride()
                 : providerSettings.model());
 
-        if (supportsLegacyProvider(providerSettings)) {
-            this.reviewProcessor = new ReviewProcessor(apiService, aiProvider, config.getRuntimeId());
+        this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
+        configureReviewers(providerSettings, aiProvider, wiring);
+        if (this.reviewMode.legacyShadow()) {
+            log.info("Legacy reviewer shadow mode: comments only, no status writes");
+        }
+    }
+
+    /**
+     * Build both reviewer paths from the current provider and wiring. Called by
+     * the constructor and by a provider refresh (fg-138 FR4): rebuilding only
+     * the legacy processor would re-enable status writes in shadow mode and
+     * leave the harness on a stale key/model.
+     */
+    private void configureReviewers(
+        ProviderSettings settings,
+        AiProvider aiProvider,
+        GitHubWiring wiring
+    ) {
+        if (supportsLegacyProvider(settings)) {
+            this.reviewProcessor = new ReviewProcessor(
+                apiService, aiProvider, config.getRuntimeId(),
+                reviewMode.legacyWritesAllowed(), reviewMode.harnessEnabled());
         } else {
             this.reviewProcessor = null;
             log.warn("Review processing disabled: provider '{}' is only supported by the OpenCode harness",
-                providerSettings.normalizedType());
+                settings.normalizedType());
         }
+
+        if (shouldRunHarnessReviewer(reviewMode) && ticketWorker instanceof HarnessTicketProcessor) {
+            this.reviewWorker = new ReviewWorker(
+                config, apiService, settings, wiring.gitHubService(),
+                githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
+                wiring.gitService());
+            log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
+        } else {
+            this.reviewWorker = null;
+            if (shouldRunHarnessReviewer(reviewMode)) {
+                log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
+            }
+        }
+    }
+
+    /** The harness reviewer runs only in `opencode` mode (fg-138 FR4). */
+    static boolean shouldRunHarnessReviewer(ReviewMode mode) {
+        return mode != null && mode.harnessEnabled();
+    }
+
+    /**
+     * Legacy keeps commenting in `legacy` mode and, during the bake, alongside
+     * the harness when `REVIEW_LEGACY_SHADOW=true`. Its status writes stay off
+     * outside plain legacy mode.
+     */
+    static boolean shouldRunLegacyReviewer(ReviewMode mode) {
+        return mode != null
+            && (mode.mode() == ReviewMode.Mode.LEGACY || mode.legacyShadow());
+    }
+
+    record GitHubWiring(
+        GitHubService gitHubService,
+        TicketWorker ticketWorker,
+        GitService gitService
+    ) {
     }
 
     /**
@@ -151,9 +224,6 @@ public class AgentApp {
      * type is GitHubTokenProvider (not GitHubTokenSource) so a method reference
      * cannot silently drop the provider's refresh() override.
      */
-    record GitHubWiring(GitHubService gitHubService, TicketWorker ticketWorker) {
-    }
-
     static GitHubWiring createGitHubWiring(
         AgentConfig config,
         ApiService apiService,
@@ -181,7 +251,7 @@ public class AgentApp {
         TicketWorker ticketWorker = new HarnessTicketProcessor(
             config, apiService, providerSettings, gitHubService,
             tokenProvider, githubToken, harnessConfig, gitService);
-        return new GitHubWiring(gitHubService, ticketWorker);
+        return new GitHubWiring(gitHubService, ticketWorker, gitService);
     }
 
     private static boolean supportsLegacyProvider(ProviderSettings settings) {
@@ -452,11 +522,7 @@ public class AgentApp {
         this.gitHubService = wiring.gitHubService();
         this.ticketWorker = wiring.ticketWorker();
         this.fixWorker = createFixWorker(next);
-        if (supportsLegacyProvider(next)) {
-            this.reviewProcessor = new ReviewProcessor(apiService, aiProvider, config.getRuntimeId());
-        } else {
-            this.reviewProcessor = null;
-        }
+        configureReviewers(next, aiProvider, wiring);
         startupRecoveryComplete = false;
     }
 
@@ -751,12 +817,20 @@ public class AgentApp {
         }
         if (config.isReviewer()) {
             log.info("Reviewer runtime {}: build ticket processing is disabled", config.getRuntimeId());
-            if (reviewProcessor == null) {
-                log.warn("Review cycle skipped: the configured provider is not usable by the legacy review path");
-                pollProfileValidation();
-                return;
+            boolean ran = false;
+            if (reviewWorker != null) {
+                reviewWorker.pollOnce();
+                ran = true;
             }
-            reviewProcessor.processReviewCycle();
+            // A shadow comparison keeps the legacy comments while the harness
+            // proves parity; neither can write status in shadow mode.
+            if (reviewProcessor != null && shouldRunLegacyReviewer(reviewMode)) {
+                reviewProcessor.processReviewCycle();
+                ran = true;
+            }
+            if (!ran) {
+                log.warn("Review cycle skipped: no reviewer is enabled for this runtime");
+            }
             pollProfileValidation();
             return;
         }

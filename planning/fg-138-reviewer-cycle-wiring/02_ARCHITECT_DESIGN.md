@@ -48,6 +48,10 @@ POST /tickets/:id/review/attempts/:attemptId/fail { reason }
   -> 200 { attempt }              (retryable; status=failed)
 GET  /tickets/:id/review/attempts/:attemptId
   -> 200 { attempt, findings[] }
+
+GET /git/:id/review/mergeability now also returns `headRef` (the PR head
+branch) so the reviewer pins `cloneExistingBranch(repo, headRef, headSha)` at
+the exact reviewed commit.
 ```
 
 Authorisation mirrors the existing reviewer routes: reviewer runtime grant for
@@ -55,6 +59,15 @@ agents; human status permission for humans. Attempts are scoped to the ticket
 in the path so a runtime cannot complete another ticket's attempt. A completed
 attempt is unique per `(ticket_id, reviewed_sha, review_pass)` (migration 082),
 so a duplicate completion is an idempotent return or a 409, never a second row.
+
+### Approval route
+
+`POST /tickets/:id/review/approve` lets a reviewer runtime move `review →
+human_approval` (the generic transition route only grants `worker`). It checks
+`status=review`, then calls `PhaseService.transition`, so the fg-51
+traceability gate still applies. When the caller supplies `attempt_id`, the
+attempt must be completed, verdict `approve`, and belong to the ticket. Agents
+can never request `done`.
 
 ## Slice 3 — agent cycle
 
@@ -80,6 +93,10 @@ ReviewWorker.pollOnce()
       else: stay review
 ```
 
+The worker uses the supervisor host verifier (`ReviewTicketProcessor`,
+fg-31's production seam) and never publishes the disposable workspace. Sandbox
+review verification and non-GitHub publishing are deferred (D5/D6).
+
 `AgentApp` selection:
 
 ```
@@ -91,7 +108,11 @@ opencode:
 ```
 
 Legacy shadow keeps comments but skips status writes; the harness is the only
-writer when `opencode` is selected.
+writer when `opencode` is selected. `opencode` plus `REVIEW_LEGACY_SHADOW=true`
+runs both for the bake comparison; only the harness writes. A provider refresh
+rebuilds both paths through the same helper: rebuilding only the legacy
+processor would re-enable its status writes in shadow mode and leave the
+harness on the rotated-away key/model.
 
 ## Failure modes
 
@@ -101,8 +122,10 @@ writer when `opencode` is selected.
 | Mergeability `conflict`/`draft`/`unknown` | processor skip; retry next cycle (fg-137) |
 | Phase not reconcilable | fail attempt with reason; stay `review`; human intervenes |
 | Verification fails | verify still returns evidence; `approve` is downgraded to `comment`; attempt completed; stay `review` |
-| Head moved before publish | publish throws `HeadMovedException`; fail attempt; retry on the new head |
+| Head moved before publish | publish throws `HeadMovedException` before the POST; fail attempt; retry on the new head |
+| Publish response lost after a possible POST | keep the attempt open; the retry reuses the attempt id and adopts the marker review |
 | Publish success + DB write failure | retry adopts the marker review and completes the same attempt; no duplicate review |
+| Completed attempt, failed phase/fix side effect | the next cycle retries the idempotent approve or request-changes call |
 | Harness/provider unavailable | fail attempt; stay `review`; never auto-approve |
 | Attempt start fails | skip the ticket; no publish |
 
@@ -122,6 +145,9 @@ writer when `opencode` is selected.
 - Default mode stays `legacy`; no behaviour change until an operator sets
   `REVIEW_HARNESS_MODE=opencode`.
 - The phase filter is additive; existing callers that omit `phase` keep the
-  previous result set.
+  previous result set. The harness uses `listPhaseReviewTickets()`; plain
+  legacy keeps `listReviewTickets()` (status only) because build tickets are
+  not phase-reconciled. Only the shadow comparison beside the harness uses the
+  phase-scoped list.
 - The reconcile endpoint is additive and idempotent; it cannot move status.
 - New routes regenerate the OpenAPI document and the frontend client.

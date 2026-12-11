@@ -132,6 +132,9 @@ function normalize(review) {
       mergeableState: null,
       baseBranch: null,
       baseSha: null,
+      // fg-138: the exact PR head branch lets the reviewer clone and pin the
+      // reviewed SHA instead of guessing from the ticket branch.
+      headRef: null,
       headSha: null,
       checkedAt: new Date().toISOString(),
     };
@@ -146,6 +149,7 @@ function normalize(review) {
     mergeableState: rawState(review),
     baseBranch: review.baseBranch || null,
     baseSha: review.baseSha || null,
+    headRef: review.branch || null,
     headSha: review.headSha || null,
     checkedAt: new Date().toISOString(),
   };

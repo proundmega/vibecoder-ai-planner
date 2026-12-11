@@ -3,6 +3,7 @@ package com.vibecode.agent;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
+import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.GitHubService;
@@ -12,10 +13,12 @@ import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +41,26 @@ class AgentAppWiringTest {
         Function<String, WorkspaceManager> factory =
             (Function<String, WorkspaceManager>) field(worker, "workspaceFactory");
         return factory.apply("wiring-test");
+    }
+
+    @Test
+    void selectsTheReviewerForEachMode() {
+        ReviewMode legacy = ReviewMode.from(name -> null);
+        assertTrue(AgentApp.shouldRunLegacyReviewer(legacy));
+        assertFalse(AgentApp.shouldRunHarnessReviewer(legacy));
+
+        ReviewMode harness = ReviewMode.from(
+            Map.of("REVIEW_HARNESS_MODE", "opencode")::get);
+        assertFalse(AgentApp.shouldRunLegacyReviewer(harness));
+        assertTrue(AgentApp.shouldRunHarnessReviewer(harness));
+
+        Map<String, String> shadowEnv = new HashMap<>();
+        shadowEnv.put("REVIEW_HARNESS_MODE", "opencode");
+        shadowEnv.put("REVIEW_LEGACY_SHADOW", "true");
+        ReviewMode shadowed = ReviewMode.from(shadowEnv::get);
+        assertTrue(AgentApp.shouldRunHarnessReviewer(shadowed));
+        assertTrue(AgentApp.shouldRunLegacyReviewer(shadowed));
+        assertFalse(shadowed.legacyWritesAllowed());
     }
 
     @Test

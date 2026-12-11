@@ -22,7 +22,7 @@ public record ReviewMode(Mode mode, boolean legacyShadow) {
         return from(System::getenv);
     }
 
-    static ReviewMode from(Function<String, String> env) {
+    public static ReviewMode from(Function<String, String> env) {
         String raw = env.apply("REVIEW_HARNESS_MODE");
         Mode mode;
         if (raw == null || raw.isBlank() || "legacy".equalsIgnoreCase(raw.trim())) {

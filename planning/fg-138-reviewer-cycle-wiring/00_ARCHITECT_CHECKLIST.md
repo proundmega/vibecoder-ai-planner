@@ -45,16 +45,17 @@ The wiring is one flow change with three independently shippable slices:
 |---|---|---|---|
 | 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | in review (#526) |
 | 2 | Review attempt/finding endpoints | FR3 | in review (#527) |
-| 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | pending |
+| 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | in review (#528) |
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan | `planning/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
-| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: backend 3089; slice 2: backend 3103; frontend 748/75); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
+| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: backend 3089; slice 2: backend 3103; slice 3: backend 3111, agent 1400; frontend 748/75); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
 | Slice 1 implementation | PR #526 | ☑ |
 | Slice 2 implementation | PR #527 | ☑ |
+| Slice 3 implementation | PR #528 | ☑ |
 | Implementation merged | pending | ☐ |
 
 ## Readiness gate
@@ -75,6 +76,9 @@ The wiring is one flow change with three independently shippable slices:
 | D2 | Inline review comments for commentable diff lines | fg-31 | UX | follow-up; findings stay in the summary body | open |
 | D3 | Legacy `ReviewProcessor` removal after dogfood parity | fg-31 D3/D4 | Cleanup | follow-up; blocks on real-PR dogfood | open |
 | D4 | Reviewer cost dashboards and per-project budgets | fg-38 | Observability | follow-up; attempt usage is recorded per review | open |
+| D5 | Sandbox-owned review verification | fg-31 design | Security | follow-up; slice 3 uses the supervisor host verifier, so enable the harness only for trusted repositories until sandbox verification lands | open |
+| D6 | Provider-neutral review publishing | self | Integration | follow-up; slice 3 publishes COMMENT reviews through GitHub, so self-hosted providers keep the ticket in review | open |
+| D7 | Feed previous findings and the round into a re-review | fg-32 | Quality | follow-up; the prompt accepts them but the worker passes an empty list | open |
 
 ## Decisions needed from the user
 

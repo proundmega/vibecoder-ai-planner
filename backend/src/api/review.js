@@ -19,6 +19,7 @@ const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const ReviewService = require('../services/ReviewService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const ReviewFindingStore = require('../services/ReviewFindingStore');
+const phaseService = require('../services/PhaseService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const FixEscalationService = require('../services/FixEscalationService');
@@ -577,6 +578,88 @@ router.get(
       );
       const findings = await ReviewFindingStore.listForAttempt(attempt.id);
       return res.json({ success: true, data: { attempt, findings } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/approve:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Approve a reviewed ticket into human approval
+ *     description: >
+ *       Moves a `status=review`, `phase=review` ticket to `human_approval`
+ *       after the harness reviewer approved it. Agents can never transition to
+ *       `done`; a human still approves and merges. The fg-51 traceability gate
+ *       applies like any other entry to `human_approval`.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               attempt_id: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Phase transitioned to human_approval
+ *       404:
+ *         description: Ticket not found
+ *       409:
+ *         description: The ticket status or phase is not review, or the traceability gate blocks
+ */
+router.post(
+  '/:ticketId/review/approve',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  async (req, res, next) => {
+    try {
+      const ticket = await pool.query(
+        'SELECT status FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.ticketId]
+      );
+      if (ticket.rows.length === 0) throw new NotFoundError('Ticket not found');
+      if (ticket.rows[0].status !== 'review') {
+        throw new ConflictError(
+          `Cannot approve a ticket with status '${ticket.rows[0].status}'`
+        );
+      }
+      const actorType = req.agent ? 'agent' : 'human';
+      const actorId = req.agent
+        ? req.agent.id
+        : (req.user?.userId ?? req.user?.id ?? null);
+      const attemptId = req.body?.attempt_id ?? req.body?.attemptId ?? null;
+      if (attemptId) {
+        const attempt = await ReviewAttemptStore.findById(attemptId);
+        if (!attempt || String(attempt.ticket_id) !== String(req.params.ticketId)) {
+          throw new NotFoundError('Review attempt not found for this ticket');
+        }
+        if (attempt.status !== 'completed' || attempt.verdict !== 'approve') {
+          throw new ConflictError(
+            'Only a completed approve attempt can be used for approval'
+          );
+        }
+      }
+      const result = await phaseService.transition(
+        req.params.ticketId,
+        'human_approval',
+        actorType,
+        actorId,
+        { source: 'review_harness', attemptId }
+      );
+      return res.json({ success: true, data: result });
     } catch (error) {
       return next(error);
     }
