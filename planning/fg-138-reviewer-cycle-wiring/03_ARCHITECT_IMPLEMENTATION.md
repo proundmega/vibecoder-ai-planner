@@ -45,7 +45,7 @@ independently verifiable PR on top.
 | `backend/src/services/MergeabilityService.js` | MODIFY (slice 3) | Return `headRef` for the exact review branch. |
 | `backend/src/api/review.js` | MODIFY (slice 3) | Reviewer-owned approve route. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY (slice 3) | Select legacy vs harness reviewer from `ReviewMode`. |
-| `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests (14). |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests (17). |
 | `agent/src/test/java/.../ReviewProcessorTest.java` | MODIFY (slice 3) | Legacy shadow suppresses the status write; phase-scoped listing. |
 | `agent/src/test/java/.../AgentAppWiringTest.java` | MODIFY (slice 3) | Mode selection per `ReviewMode`. |
 | `planning/fg-138-reviewer-cycle-wiring/*` | CREATE | This suite (moved to `DONE/` on closeout). |
@@ -81,4 +81,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-11 | `379be890` | Backend 3089/214; frontend 748/75; typecheck; planning + claim checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |
 | 2026-12-11 | `7cffc2b3` (Jenkins #1, #2) | Jenkins PR-526 both SUCCESS | Slice 1 pipeline evidence at the final code head; later heads are docs-only. |
 | 2026-12-11 | slice 2 | Backend 3103/215; frontend 748/75; typecheck; planning + claim checks | Attempt start/reuse, complete with findings, fail and read; ticket-scoped and idempotent; `findOpen` retry lookup. |
-| 2026-12-11 | slice 3 | Backend 3108/216; agent 1395; frontend 748/75; typecheck; planning + claim checks | `ReviewWorker` cycle, `ReviewMode` selection, legacy shadow, reviewer approve route, `headRef`, GitHub App author fallback. |
+| 2026-12-11 | slice 3 | Backend 3108/216; agent 1398; frontend 748/75; typecheck; planning + claim checks | `ReviewWorker` cycle, `ReviewMode` selection, legacy shadow, reviewer approve route, `headRef`, GitHub App author fallback. |

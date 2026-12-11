@@ -117,8 +117,10 @@ runs both for the bake comparison; only the harness writes.
 | Mergeability `conflict`/`draft`/`unknown` | processor skip; retry next cycle (fg-137) |
 | Phase not reconcilable | fail attempt with reason; stay `review`; human intervenes |
 | Verification fails | verify still returns evidence; `approve` is downgraded to `comment`; attempt completed; stay `review` |
-| Head moved before publish | publish throws `HeadMovedException`; fail attempt; retry on the new head |
+| Head moved before publish | publish throws `HeadMovedException` before the POST; fail attempt; retry on the new head |
+| Publish response lost after a possible POST | keep the attempt open; the retry reuses the attempt id and adopts the marker review |
 | Publish success + DB write failure | retry adopts the marker review and completes the same attempt; no duplicate review |
+| Completed attempt, failed phase/fix side effect | the next cycle retries the idempotent approve or request-changes call |
 | Harness/provider unavailable | fail attempt; stay `review`; never auto-approve |
 | Attempt start fails | skip the ticket; no publish |
 

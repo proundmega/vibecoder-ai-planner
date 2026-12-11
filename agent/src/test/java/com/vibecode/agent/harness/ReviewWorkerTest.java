@@ -286,7 +286,7 @@ class ReviewWorkerTest {
     void aPublishFailureFailsTheAttemptAndStaysInReview() throws IOException {
         stubReview();
         ReviewWorker.ReviewPublisher failing = (pull, sha, attemptId, result) -> {
-            throw new IOException("head moved");
+            throw new GitHubReviewService.HeadMovedException("head moved");
         };
 
         ReviewWorker.CycleOutcome outcome = worker(
@@ -297,6 +297,54 @@ class ReviewWorkerTest {
         verify(api).failReviewAttempt(42L, ATTEMPT_ID, "publish failed: head moved");
         verify(api, never()).completeReviewAttempt(anyLong(), anyString(), anyMap());
         assertEquals(0, phases.approveCalls);
+    }
+
+    @Test
+    void anUncertainPublishFailureKeepsTheAttemptOpen() throws IOException {
+        stubReview();
+        ReviewWorker.ReviewPublisher failing = (pull, sha, attemptId, result) -> {
+            throw new IOException("response lost");
+        };
+
+        ReviewWorker.CycleOutcome outcome = worker(
+            completedRunner("approve"), failing, SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.FAILED, outcome.status());
+        verify(api, never()).failReviewAttempt(anyLong(), anyString(), anyString());
+        verify(api, never()).completeReviewAttempt(anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    void aCompletedRequestChangesReviewRetriesTheFixHandoff() throws IOException {
+        when(api.getReviewMergeability(42L)).thenReturn(Map.of(
+            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+        when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
+            "completed", true,
+            "attempt", Map.of("id", ATTEMPT_ID, "verdict", "request_changes")));
+
+        ReviewWorker.CycleOutcome outcome = worker(
+            completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.SKIPPED, outcome.status());
+        verify(api).requestReviewChanges(42L, ATTEMPT_ID, null);
+    }
+
+    @Test
+    void aCompletedApprovalRetriesThePhaseMove() throws IOException {
+        when(api.getReviewMergeability(42L)).thenReturn(Map.of(
+            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+        when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
+            "completed", true,
+            "attempt", Map.of("id", ATTEMPT_ID, "verdict", "approve")));
+
+        ReviewWorker.CycleOutcome outcome = worker(
+            completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.SKIPPED, outcome.status());
+        assertEquals(1, phases.approveCalls);
     }
 
     @Test

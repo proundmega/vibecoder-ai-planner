@@ -175,6 +175,7 @@ public final class ReviewWorker {
         Map<String, Object> started = apiService.startReviewAttempt(
             ticketId, headSha, providerName, model);
         if (Boolean.TRUE.equals(started.get("completed"))) {
+            retryCompletedSideEffects(ticketId, started);
             return new CycleOutcome(Status.SKIPPED, "review already completed for this SHA");
         }
         String attemptId = attemptId(started);
@@ -228,8 +229,17 @@ public final class ReviewWorker {
             GitHubReviewService.PublishResult published = publisher.publish(
                 pullNumber, headSha, attemptId, result);
             reviewId = published.reviewId();
-        } catch (IOException | RuntimeException error) {
+        } catch (GitHubReviewService.HeadMovedException error) {
+            // The head check runs before the POST, so this attempt is safe to
+            // fail and the next cycle reviews the new SHA.
             return failAttempt(ticketId, attemptId, "publish failed: " + safe(error));
+        } catch (IOException | RuntimeException error) {
+            // The POST may have succeeded before the response failed. Keep the
+            // attempt open so the retry adopts the marker review instead of
+            // posting a second one.
+            log.warn("Publish outcome for ticket {} is uncertain; keeping attempt open: {}",
+                ticketId, safe(error));
+            return new CycleOutcome(Status.FAILED, "publish failed: " + safe(error));
         }
 
         Map<String, Object> completion = new LinkedHashMap<>();
@@ -269,6 +279,34 @@ public final class ReviewWorker {
             }
         }
         return new CycleOutcome(Status.COMPLETED, result.verdict());
+    }
+
+    /**
+     * A completed attempt is idempotent, but its post-review side effects are
+     * not: a transient failure moving to human_approval or creating the fg-32
+     * fix request must be retried even though the review itself is done. Both
+     * operations are idempotent on the backend.
+     */
+    private void retryCompletedSideEffects(long ticketId, Map<String, Object> started) {
+        Object value = started == null ? null : started.get("attempt");
+        if (!(value instanceof Map<?, ?> attempt)) {
+            return;
+        }
+        String attemptId = text(attempt.get("id"));
+        String verdict = text(attempt.get("verdict"));
+        if (isBlank(attemptId)) {
+            return;
+        }
+        try {
+            if ("approve".equals(verdict)) {
+                reconciler.approve(ticketId);
+            } else if ("request_changes".equals(verdict)) {
+                apiService.requestReviewChanges(ticketId, attemptId, null);
+            }
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not retry the {} side effect for ticket {}: {}",
+                verdict, ticketId, safe(error));
+        }
     }
 
     private CycleOutcome failAttempt(long ticketId, String attemptId, String reason) {
