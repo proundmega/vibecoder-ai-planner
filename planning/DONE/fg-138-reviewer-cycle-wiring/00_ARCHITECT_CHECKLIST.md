@@ -78,7 +78,7 @@ The wiring is one flow change with three independently shippable slices:
 | D5 | Sandbox-owned review verification | fg-31 design | Security | follow-up; slice 3 uses the supervisor host verifier, so enable the harness only for trusted repositories until sandbox verification lands | open |
 | D6 | Provider-neutral review publishing | self | Integration | follow-up; slice 3 publishes COMMENT reviews through GitHub, so self-hosted providers keep the ticket in review | open |
 | D7 | Feed previous findings and the round into a re-review | fg-32 | Quality | follow-up; the prompt accepts them but the worker passes an empty list | open |
-| D8 | Document the agent-only 400 on the approve route in OpenAPI | self | API docs | follow-up; the route returns 400 without `attempt_id`, but the JSDoc lists only 200/404/409 | open |
+| D8 | Document the agent-only 400 on the approve route in OpenAPI | self | API docs | in review #534: 400 and the attempt-binding 409 documented; generated spec/client | in review (#534) |
 
 ## Decisions needed from the user
 
