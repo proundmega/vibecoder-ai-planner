@@ -92,8 +92,8 @@ class TicketService {
     return DependencyService.enrich(await Ticket.findByProject(projectId, userId));
   }
 
-  async findByStatus(projectId, status, _userId) {
-    return DependencyService.enrich(await Ticket.findByStatus(projectId, status));
+  async findByStatus(projectId, status, phase = null) {
+    return DependencyService.enrich(await Ticket.findByStatus(projectId, status, phase));
   }
 
   /**

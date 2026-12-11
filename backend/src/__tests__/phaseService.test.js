@@ -35,7 +35,12 @@ const TicketReadinessService = require('../services/TicketReadinessService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const RequirementTraceService = require('../services/RequirementTraceService');
-const { NotFoundError, ValidationError, TraceabilityGateError } = require('../errors/HttpError');
+const {
+  NotFoundError,
+  ValidationError,
+  ConflictError,
+  TraceabilityGateError,
+} = require('../errors/HttpError');
 
 describe('PhaseService', () => {
   const mockPool = require('../db').pool;
@@ -151,6 +156,102 @@ describe('PhaseService', () => {
 
       const history = await phaseService.getPhaseHistory('ticket-999');
       expect(history).toEqual([]);
+    });
+  });
+
+  describe('reconcileToReview', () => {
+    test('moves a status=review ticket from draft to review and records the actor', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'review', phase: 'draft' }] })
+          .mockResolvedValueOnce({}) // UPDATE
+          .mockResolvedValueOnce({}) // INSERT
+          .mockResolvedValueOnce({}), // COMMIT
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      const result = await phaseService.reconcileToReview('ticket-1', 'agent', 3);
+
+      expect(result).toEqual({
+        ticketId: 'ticket-1',
+        fromPhase: 'draft',
+        toPhase: 'review',
+        status: 'review',
+        idempotent: false,
+      });
+      const updateCall = mockClient.query.mock.calls.find(call =>
+        call[0].includes('UPDATE tickets SET phase'));
+      expect(updateCall[1]).toEqual(['review', 'ticket-1']);
+      const insertCall = mockClient.query.mock.calls.find(call =>
+        call[0].includes('INSERT INTO ticket_phases'));
+      expect(insertCall[1].slice(0, 4)).toEqual(['ticket-1', 'draft', 'agent', '3']);
+      expect(JSON.parse(insertCall[1][4])).toEqual({ source: 'reviewer_reconcile' });
+      expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+    });
+
+    test('is idempotent when the phase is already review', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'review', phase: 'review' }] })
+          .mockResolvedValueOnce({}), // COMMIT
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      const result = await phaseService.reconcileToReview('ticket-1');
+
+      expect(result).toMatchObject({
+        fromPhase: 'review',
+        toPhase: 'review',
+        idempotent: true,
+      });
+      expect(mockClient.query.mock.calls.some(call =>
+        String(call[0]).includes('INSERT INTO ticket_phases'))).toBe(false);
+    });
+
+    test('refuses a ticket whose status is not review', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'in_progress', phase: 'draft' }] }),
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      await expect(phaseService.reconcileToReview('ticket-1'))
+        .rejects.toThrow(ConflictError);
+      expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    test('refuses approval and terminal phases', async () => {
+      for (const phase of ['human_approval', 'done', 'deployed', 'blocked']) {
+        const mockClient = {
+          query: jest.fn()
+            .mockResolvedValueOnce({}) // BEGIN
+            .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'review', phase }] }),
+          release: jest.fn(),
+        };
+        mockPool.connect.mockReturnValue(mockClient);
+
+        await expect(phaseService.reconcileToReview('ticket-1'))
+          .rejects.toThrow(ConflictError);
+      }
+    });
+
+    test('throws NotFoundError for a missing ticket', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [] }),
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      await expect(phaseService.reconcileToReview('missing'))
+        .rejects.toThrow(NotFoundError);
     });
   });
 

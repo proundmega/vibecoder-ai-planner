@@ -113,7 +113,7 @@ describe('Persistence Layer - Soft Delete', () => {
       
       expect(pool.query).toHaveBeenCalledWith(
         expect.stringContaining('AND deleted_at IS NULL'),
-        ['proj-1', 'backlog']
+        ['proj-1', 'backlog', null]
       );
     });
 

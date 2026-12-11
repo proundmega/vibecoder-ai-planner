@@ -58,10 +58,18 @@ class Ticket {
     return result.rows.map(r => this.fromRow(r));
   }
 
-  static async findByStatus(projectId, status) {
+  static async findByStatus(projectId, status, phase = null) {
+    // fg-138: the reviewer lists `status=review&phase=review` so a ticket
+    // waiting in human_approval (which also maps to status=review) is never
+    // claimed by an automated review cycle.
     const result = await pool.query(
-      'SELECT * FROM tickets WHERE project_id = $1 AND status = $2 AND deleted_at IS NULL ORDER BY created_at',
-      [projectId, status]
+      `SELECT * FROM tickets
+        WHERE project_id = $1
+          AND status = $2
+          AND deleted_at IS NULL
+          AND ($3::text IS NULL OR phase = $3)
+        ORDER BY created_at`,
+      [projectId, status, phase || null]
     );
     return result.rows.map(r => this.fromRow(r));
   }

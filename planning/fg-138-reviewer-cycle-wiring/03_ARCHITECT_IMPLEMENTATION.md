@@ -1,0 +1,71 @@
+# 03 — Implementation (fg-138)
+
+> **Owns:** work order, per-file changes, verification matrix, results.
+> **Not here:** design rationale (`02`), requirements (`01`), status (`00`).
+
+## Plan
+
+Ordered slices. Slice 1 ships in the first PR; each later slice is an
+independently verifiable PR on top.
+
+1. **Phase safety** — phase filter on the ticket list, `PhaseService.reconcileToReview`
+   and `POST /tickets/:id/phases/reconcile`. Verify: service and route tests.
+2. **Attempt surface** — start/reuse, complete, fail and read review attempts
+   with findings. Verify: route/service tests and the real-PG store test.
+3. **Agent cycle** — `ReviewWorker`, API client methods, mode selection in
+   `AgentApp`, workspace/publish/phase wiring. Verify: worker tests with a fake
+   API and fake harness.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/models/ticket.js` | MODIFY | `findByStatus` accepts an optional phase and filters in SQL. |
+| `backend/src/services/TicketService.js` | MODIFY | Forward the phase parameter. |
+| `backend/src/controllers/ticketController.js` | MODIFY | Read `req.query.phase` for status listings. |
+| `backend/src/validators/statusFilter.js` | MODIFY | Accept and validate the `phase` query. |
+| `backend/src/services/PhaseService.js` | MODIFY | `RECONCILABLE_TO_REVIEW` and transactional `reconcileToReview`. |
+| `backend/src/api/tickets.js` | MODIFY | `POST /:ticketId/phases/reconcile` with actor derivation and OpenAPI. |
+| `backend/src/__tests__/reviewPhaseReconcile.test.js` | CREATE | Route tests for reconcile and the phase filter. |
+| `backend/src/__tests__/phaseService.test.js` | MODIFY | Service tests for `reconcileToReview`. |
+| `backend/src/__tests__/persistence-layer.test.js` | MODIFY | New phase parameter in the `findByStatus` expectation. |
+| `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
+| `frontend/src/api/generated/services/TicketsService.ts` | MODIFY | Regenerated client for the reconcile operation. |
+| `backend/src/api/review.js` | MODIFY (slice 2) | Attempt start/complete/fail/read routes. |
+| `backend/src/services/ReviewAttemptStore.js` | MODIFY (slice 2) | Reuse an open started attempt for the same ticket/SHA. |
+| `backend/src/__tests__/reviewAttemptRoutes.test.js` | CREATE (slice 2) | Attempt lifecycle and ticket scoping. |
+| `agent/src/main/java/.../ReviewWorker.java` | CREATE (slice 3) | Cycle wiring. |
+| `agent/src/main/java/.../service/ApiService.java` | MODIFY (slice 3) | Phase, mergeability and attempt calls. |
+| `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY (slice 3) | Select legacy vs harness reviewer from `ReviewMode`. |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests. |
+| `planning/fg-138-reviewer-cycle-wiring/*` | CREATE | This suite (moved to `DONE/` on closeout). |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/reviewPhaseReconcile.test.js` | forwards status+phase; rejects an unknown phase; model emits `phase = $3` | `cd backend && npm test` |
+| FR2 | Backend unit | `backend/src/__tests__/phaseService.test.js`, `reviewPhaseReconcile.test.js` | draft→review, idempotent, non-review status, approval/terminal phase, agent/human actor | `cd backend && npm test` |
+| FR3 | Backend unit | `backend/src/__tests__/reviewAttemptRoutes.test.js` | start/reuse, completed lookup, complete+findings, fail, ticket scoping | `cd backend && npm test` |
+| FR4 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java`, `ReviewModeTest.java` | legacy/opencode selection, legacy shadow suppresses writes | `cd agent && mvn -o test` |
+| FR5 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java` | phase-scoped list, clone at head, verify then publish, marker body | `cd agent && mvn -o test` |
+| FR6 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java` | approve→human_approval, request_changes handoff, comment/failure stays review, never done | `cd agent && mvn -o test` |
+| FR7 | Agent unit | `agent/src/test/java/.../ReviewWorkerTest.java`, `ReviewTicketProcessorTest.java` | missing PR/head, mergeability skip, head moved, publish failure write no completion | `cd agent && mvn -o test` |
+| NFR1 | Agent | full agent suite | legacy tests unchanged; harness not constructed in legacy mode | `cd agent && mvn -o test` |
+| NFR2 | Agent unit | `ReviewWorkerTest.java` | redacted reasons and bodies | `cd agent && mvn -o test` |
+| NFR3 | Agent unit | `ReviewWorkerTest.java` | no commit/push/merge/publish after a review | `cd agent && mvn -o test` |
+| NFR4 | Contract | `frontend/src/__tests__/api-contract.test.ts` | generated spec and client match the route | `cd frontend && npm test -- --run api-contract` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author | None; slice 1 self-check of the status/phase guards and actor derivation. | — | — |
+
+Only blocking findings gate; non-blocking items go to `00` → Deferred register.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-11 | slice 1 | Backend unit suite; planning checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |

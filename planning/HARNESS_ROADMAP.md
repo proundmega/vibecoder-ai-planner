@@ -137,6 +137,7 @@ and deferred D-items outside the three suites.
 | fg-135 | `DONE/fg-135-project-switch` | Merged (#514, `817333ef`) | Reload the merge-queue panel on a route project switch and ignore late reads/force results; closes the `fg-125` D5 follow-up; D1-D3 remain deferred | fg-125 |
 | fg-136 | `DONE/fg-136-force-notice-guard` | Merged (#520, `de717bea`) | Re-check the project after the force reloads before writing the notice/error; closes the `fg-135` D3 follow-up; D1 remains deferred | fg-135 |
 | fg-137 | `DONE/fg-137-review-mergeability` | Merged (#523, `5d154acf`) | Reviewer mergeability gate (conflict/draft/unknown skip before verification); closes the `fg-36` D1 follow-up at the processor level; runtime wiring is `fg-31` D5; D1-D2 remain deferred | fg-31, fg-36 |
+| fg-138 | `fg-138-reviewer-cycle-wiring` | In progress | Wire the fg-31 reviewer into the agent cycle: phase-filtered queue, phase reconcile, attempt routes, `REVIEW_HARNESS_MODE` selection, publish and phase decisions; closes `fg-31` D5 | fg-31, fg-32, fg-36, fg-137 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
