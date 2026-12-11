@@ -160,6 +160,7 @@ public final class ReviewWorker {
         }
         String headSha = text(mergeability.get("headSha"));
         String headRef = text(mergeability.get("headRef"));
+        String baseRef = text(mergeability.get("baseBranch"));
         if (isBlank(headSha) || isBlank(headRef)) {
             return new CycleOutcome(
                 Status.SKIPPED, "review head SHA or branch is unavailable");
@@ -189,7 +190,7 @@ public final class ReviewWorker {
             return failAttempt(ticketId, attemptId, "pull request number is unavailable");
         }
         ReviewPromptBuilder.PullRequest pullRequest = pullRequest(
-            ticket, diff, pullNumber, headRef, headSha);
+            ticket, diff, pullNumber, baseRef, headRef, headSha);
         ReviewPromptBuilder.Request request = new ReviewPromptBuilder.Request(
             ticket,
             "review",
@@ -324,6 +325,7 @@ public final class ReviewWorker {
         Ticket ticket,
         Map<String, Object> diff,
         int pullNumber,
+        String baseRef,
         String headRef,
         String headSha
     ) {
@@ -358,7 +360,7 @@ public final class ReviewWorker {
         return new ReviewPromptBuilder.PullRequest(
             String.valueOf(pullNumber),
             ticket.getPrUrl(),
-            text(diff == null ? null : diff.get("baseBranch")),
+            baseRef,
             headRef,
             headSha,
             files,

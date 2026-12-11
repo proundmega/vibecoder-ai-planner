@@ -120,7 +120,7 @@ class ReviewWorkerTest {
 
     private void stubReview() throws IOException {
         when(api.getReviewMergeability(42L)).thenReturn(Map.of(
-            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
         when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
             "completed", false,
             "attempt", Map.of("id", ATTEMPT_ID)));
@@ -186,7 +186,7 @@ class ReviewWorkerTest {
     @Test
     void skipsWhenTheShaIsAlreadyReviewed() throws IOException {
         when(api.getReviewMergeability(42L)).thenReturn(Map.of(
-            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
         when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
             "completed", true,
             "attempt", Map.of("id", ATTEMPT_ID)));
@@ -251,6 +251,7 @@ class ReviewWorkerTest {
         assertEquals(workspace, job.workspace());
         assertEquals(SHA, job.headSha());
         assertEquals("feat/x", job.prompt().pullRequest().headRef());
+        assertEquals("main", job.prompt().pullRequest().baseRef());
         assertEquals("src/a.js", job.prompt().pullRequest().files().get(0).path());
         assertTrue(job.prompt().pullRequest().diff().contains("+new"));
         assertEquals(1, job.prompt().planningDocs().size());
@@ -318,7 +319,7 @@ class ReviewWorkerTest {
     @Test
     void aCompletedRequestChangesReviewRetriesTheFixHandoff() throws IOException {
         when(api.getReviewMergeability(42L)).thenReturn(Map.of(
-            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
         when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
             "completed", true,
             "attempt", Map.of("id", ATTEMPT_ID, "verdict", "request_changes")));
@@ -334,7 +335,7 @@ class ReviewWorkerTest {
     @Test
     void aCompletedApprovalRetriesThePhaseMove() throws IOException {
         when(api.getReviewMergeability(42L)).thenReturn(Map.of(
-            "state", "clean", "headSha", SHA, "headRef", "feat/x"));
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
         when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
             "completed", true,
             "attempt", Map.of("id", ATTEMPT_ID, "verdict", "approve")));
