@@ -52,7 +52,7 @@ The wiring is one flow change with three independently shippable slices:
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan | `planning/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
-| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (backend 3089, frontend 748/75, slice 1) | ☑ |
+| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (backend 3089, frontend 748/75, slice 1); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
 | Slice 1 implementation | PR #526 | ☑ |
 | Implementation merged | pending | ☐ |
 
