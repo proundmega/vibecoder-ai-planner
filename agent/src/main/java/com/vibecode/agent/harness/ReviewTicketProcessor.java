@@ -29,6 +29,7 @@ public final class ReviewTicketProcessor {
     private final ReviewPromptBuilder promptBuilder;
     private final ResultParser resultParser;
     private final AttemptGate attemptGate;
+    private final MergeabilityGate mergeabilityGate;
     private final Verification verification;
     private final HarnessFactory harnessFactory;
     private final SecretRedactor redactor;
@@ -44,6 +45,30 @@ public final class ReviewTicketProcessor {
             promptBuilder,
             resultParser,
             attemptGate,
+            MergeabilityGate.none(),
+            verification,
+            harnessFactory,
+            SecretRedactor.patternsOnly()
+        );
+    }
+
+    /**
+     * fg-137: the caller supplies the provider-normalized mergeability state so
+     * a conflicted, draft or not-yet-computed branch is not reviewed.
+     */
+    public ReviewTicketProcessor(
+        ReviewPromptBuilder promptBuilder,
+        ReviewResultParser resultParser,
+        AttemptGate attemptGate,
+        MergeabilityGate mergeabilityGate,
+        Verification verification,
+        HarnessFactory harnessFactory
+    ) {
+        this(
+            promptBuilder,
+            resultParser,
+            attemptGate,
+            mergeabilityGate,
             verification,
             harnessFactory,
             SecretRedactor.patternsOnly()
@@ -65,8 +90,29 @@ public final class ReviewTicketProcessor {
     ) {
         this(
             promptBuilder,
+            resultParser,
+            attemptGate,
+            MergeabilityGate.none(),
+            verification,
+            harnessFactory,
+            redactor
+        );
+    }
+
+    public ReviewTicketProcessor(
+        ReviewPromptBuilder promptBuilder,
+        ReviewResultParser resultParser,
+        AttemptGate attemptGate,
+        MergeabilityGate mergeabilityGate,
+        Verification verification,
+        HarnessFactory harnessFactory,
+        SecretRedactor redactor
+    ) {
+        this(
+            promptBuilder,
             resultParser == null ? null : resultParser::parse,
             attemptGate,
+            mergeabilityGate,
             verification,
             harnessFactory,
             redactor
@@ -84,6 +130,7 @@ public final class ReviewTicketProcessor {
             promptBuilder,
             resultParser,
             attemptGate,
+            MergeabilityGate.none(),
             verification,
             harnessFactory,
             SecretRedactor.patternsOnly()
@@ -94,6 +141,7 @@ public final class ReviewTicketProcessor {
         ReviewPromptBuilder promptBuilder,
         ResultParser resultParser,
         AttemptGate attemptGate,
+        MergeabilityGate mergeabilityGate,
         Verification verification,
         HarnessFactory harnessFactory,
         SecretRedactor redactor
@@ -101,6 +149,8 @@ public final class ReviewTicketProcessor {
         this.promptBuilder = promptBuilder == null ? new ReviewPromptBuilder() : promptBuilder;
         this.resultParser = resultParser == null ? new ReviewResultParser()::parse : resultParser;
         this.attemptGate = attemptGate == null ? AttemptGate.none() : attemptGate;
+        this.mergeabilityGate =
+            mergeabilityGate == null ? MergeabilityGate.none() : mergeabilityGate;
         this.verification = verification;
         this.harnessFactory = harnessFactory;
         this.redactor = redactor == null ? SecretRedactor.patternsOnly() : redactor;
@@ -145,6 +195,17 @@ public final class ReviewTicketProcessor {
             }
         } catch (IOException | RuntimeException error) {
             return Outcome.failed("idempotency check failed: " + safe(error), startedAt);
+        }
+
+        try {
+            String state = mergeabilityGate.state(ticket.getId());
+            if (MergeabilityGate.blocksReview(state)) {
+                return Outcome.skipped(
+                    "branch is not reviewable: " + state.trim().toLowerCase(Locale.ROOT),
+                    startedAt);
+            }
+        } catch (IOException | RuntimeException error) {
+            return Outcome.failed("mergeability check failed: " + safe(error), startedAt);
         }
 
         VerificationOutcome verificationOutcome;
@@ -413,6 +474,37 @@ public final class ReviewTicketProcessor {
 
         private static long elapsed(long startedAt) {
             return Math.max(0, System.currentTimeMillis() - startedAt);
+        }
+    }
+
+    /**
+     * fg-137 / fg-36 D1: the provider-normalized mergeability state
+     * ({@code clean}, {@code conflict}, {@code behind}, {@code blocked},
+     * {@code unstable}, {@code draft}, {@code unknown}, {@code unsupported}).
+     * A {@code null} or blank state means "no check configured".
+     */
+    @FunctionalInterface
+    public interface MergeabilityGate {
+        String state(Long ticketId) throws IOException;
+
+        static MergeabilityGate none() {
+            return ticketId -> null;
+        }
+
+        /**
+         * A conflicted branch has a misleading diff, a draft is not ready and
+         * {@code unknown} is GitHub still computing mergeability, so all three
+         * wait for the next cycle. CI states ({@code blocked}/{@code unstable})
+         * do not block a code review; the verification gate owns CI evidence.
+         */
+        static boolean blocksReview(String state) {
+            if (state == null || state.isBlank()) {
+                return false;
+            }
+            String normalized = state.trim().toLowerCase(Locale.ROOT);
+            return "conflict".equals(normalized)
+                || "draft".equals(normalized)
+                || "unknown".equals(normalized);
         }
     }
 

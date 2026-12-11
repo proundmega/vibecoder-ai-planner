@@ -432,6 +432,111 @@ class ReviewTicketProcessorTest {
         }
     }
 
+    @Test
+    void skipsAConflictedBranchBeforeVerificationOrTheModel() {
+        AtomicBoolean opened = new AtomicBoolean();
+        AtomicBoolean verified = new AtomicBoolean();
+        ReviewTicketProcessor processor = processor(
+            new FakeHarness(approveJson()), opened,
+            ReviewTicketProcessor.AttemptGate.none(),
+            workspace -> {
+                verified.set(true);
+                return passingVerification().run(workspace);
+            },
+            ticketId -> "conflict");
+
+        ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+        assertEquals(ReviewTicketProcessor.Status.SKIPPED, outcome.status());
+        assertTrue(outcome.reason().contains("not reviewable"));
+        assertTrue(outcome.reason().contains("conflict"));
+        assertFalse(verified.get());
+        assertFalse(opened.get());
+    }
+
+    @Test
+    void skipsDraftAndUnknownMergeability() {
+        for (String state : List.of("draft", "unknown")) {
+            AtomicBoolean opened = new AtomicBoolean();
+            ReviewTicketProcessor processor = processor(
+                new FakeHarness(approveJson()), opened,
+                ReviewTicketProcessor.AttemptGate.none(), passingVerification(),
+                ticketId -> state);
+
+            ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+            assertEquals(ReviewTicketProcessor.Status.SKIPPED, outcome.status(), state);
+            assertTrue(outcome.reason().contains(state), state);
+            assertFalse(opened.get(), state);
+        }
+    }
+
+    @Test
+    void reviewsWhenMergeabilityDoesNotBlock() {
+        for (String state : List.of("clean", "behind", "blocked", "unstable", "unsupported", "")) {
+            AtomicBoolean opened = new AtomicBoolean();
+            ReviewTicketProcessor processor = processor(
+                new FakeHarness(approveJson()), opened,
+                ReviewTicketProcessor.AttemptGate.none(), passingVerification(),
+                ticketId -> state);
+
+            ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+            assertEquals(ReviewTicketProcessor.Status.COMPLETED, outcome.status(), state);
+            assertTrue(opened.get(), state);
+        }
+    }
+
+    @Test
+    void failsClosedWhenTheMergeabilityCheckFails() {
+        AtomicBoolean opened = new AtomicBoolean();
+        ReviewTicketProcessor processor = processor(
+            new FakeHarness(approveJson()), opened,
+            ReviewTicketProcessor.AttemptGate.none(), passingVerification(),
+            ticketId -> {
+                throw new IOException("mergeability read failed");
+            });
+
+        ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+        assertEquals(ReviewTicketProcessor.Status.FAILED, outcome.status());
+        assertTrue(outcome.reason().contains("mergeability check failed"));
+        assertFalse(opened.get());
+    }
+
+    @Test
+    void classifiesBlockingMergeabilityStates() {
+        for (String state : List.of("conflict", " CONFLICT ", "draft", "unknown")) {
+            assertTrue(ReviewTicketProcessor.MergeabilityGate.blocksReview(state), state);
+        }
+        for (String state : List.of("clean", "behind", "blocked", "unstable", "unsupported", "", "  ")) {
+            assertFalse(
+                ReviewTicketProcessor.MergeabilityGate.blocksReview(state),
+                String.valueOf(state));
+        }
+        assertFalse(ReviewTicketProcessor.MergeabilityGate.blocksReview(null));
+    }
+
+    private ReviewTicketProcessor processor(
+        FakeHarness harness,
+        AtomicBoolean opened,
+        ReviewTicketProcessor.AttemptGate gate,
+        ReviewTicketProcessor.Verification verification,
+        ReviewTicketProcessor.MergeabilityGate mergeability
+    ) {
+        return new ReviewTicketProcessor(
+            new ReviewPromptBuilder(),
+            new ReviewResultParser(),
+            gate,
+            mergeability,
+            verification,
+            () -> {
+                opened.set(true);
+                return new ReviewHarnessClient(harness);
+            }
+        );
+    }
+
     private static final class FakeHarness implements HarnessClient {
 
         private final String text;
