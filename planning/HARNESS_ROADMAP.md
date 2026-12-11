@@ -1,11 +1,28 @@
 # Harness Roadmap
 
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-11
 **Status:** planning index - no production code
 
 This index groups the autonomous coding harness work. It links the execution plans, the review loop, and the cross-cutting hardening tickets.
 
 **Status vocabulary:** `Planned` = docs complete, not started; `Plan merged (#N); implementation pending` = the planning PR merged; `Merged (#N)` = the implementation merged. A planning-only PR is never `Merged`.
+
+## Current delivery scope (2026-12-11)
+
+Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are the only exception.
+
+- **fg-31** components are merged (fg-31a-d #227/#231/#235/#238), but the
+  reviewer cycle is **not wired**: D5 (`AgentApp` runs the legacy processor, so
+  `REVIEW_HARNESS_MODE` has no runtime caller) lands first. D3 real-PR dogfood
+  and D4 legacy deprecation follow; D1/D2 are not required.
+- **fg-47** is in progress (slice 1 merged #517); the runner/blocking
+  integration follows and consumes the fg-31 cycle.
+- **fg-52** is plan merged; deliver spec review/scoring + the `off`/`shadow` tiers first.
+
+`fg-37` is postponed and is a **soft** dependency only: fg-47/fg-52 core excludes
+calibration and estimated-vs-actual tuning. Postponed otherwise: `fg-34`
+(D12/D24–D26), `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4
+and deferred D-items outside the three suites.
 
 ## Suites
 
@@ -23,12 +40,12 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-59 | `fg-59-storage-hardening` | In review (#217) | Host-mode prune default, runtime-cache/inode budget, pickup marker (shared-runtime skip, D4), legacy budget fallback | fg-44, fg-58 |
 | fg-45 | `DONE/fg-45-ticket-quality-gates` | Merged (#199) | Definition of Ready, pre-implementation risk review (assumptions, failure modes, security, impact), acceptance criteria, readiness gates on every execution path | fg-30 (fg-31 integration deferred, D2) |
 | fg-46 | `fg-46-flow-observability` | Deferred | Flow stages, queue age, harness/provider/review metrics, `run_id` correlation | fg-30, fg-31/32, fg-33, fg-36, fg-41, fg-44, fg-45 |
-| fg-47 | `fg-47-independent-review-pass` | In progress (slice 1) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-37, fg-41 |
+| fg-47 | `fg-47-independent-review-pass` | In progress (slice 1 merged #517) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
 | fg-48 | `DONE/fg-48-planning-claim-checks` | Merged (#471, `5fef9c05`) | Deterministic `check-claims` script: structured evidence, index labels, matrix coverage, deferred counts, `--strict`/`--json`/`--resolve-remote`, CI wiring | fg-47, fg-31 |
 | fg-49 | `DONE/fg-49-planning-placeholder-check` | Merged (#475, `dd5606c1`) | Migrated started suites (`in_progress`/`in_review`/`done`) fail on unresolved `{{...}}`; report suite/file/line/token; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported | fg-48 |
 | fg-50 | `DONE/fg-50-planning-template-hygiene` | Merged (#482, #485) | Move completed suites to `DONE/`, `00`–`04` repo/product template drift test (risk sections + lightweight `00`), retired-wording checks for migrated active suites/root templates (legacy reported), index validation, execution-only `04` | fg-48, fg-49 |
 | fg-51 | `DONE/fg-51-requirement-traceability` | Merged (#507, `4c8feced`; merge gate #511, `4c8b9f61`) | Requirement → code → test → verification evidence, per-requirement gap report, gate before human approval/merge, scoped waivers; consumed by `fg-32` fix requests and the `fg-36` stale-SHA merge gate | fg-31, fg-32, fg-36, fg-45, fg-48 |
-| fg-52 | `fg-52-spec-review-auto-merge` | Plan merged (#136); implementation pending | Spec review, effort/risk/confidence scoring, per-project autonomy tiers, deterministic gates and policy-gated auto-approve/auto-merge (single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge) | bp-134, fg-31, fg-32, fg-36, fg-37, fg-41, fg-45, fg-51 |
+| fg-52 | `fg-52-spec-review-auto-merge` | Plan merged (#136); implementation pending | Spec review, effort/risk/confidence scoring, per-project autonomy tiers, deterministic gates and policy-gated auto-approve/auto-merge (single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge) | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51; fg-37 soft (calibration postponed) |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
 | fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 remains open; D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |
 | fg-37 | `fg-37-agent-evaluation-harness` | Planned | Golden corpus, grading, metrics, A/B, reviewer calibration | fg-30/31/32 |

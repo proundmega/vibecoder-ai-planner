@@ -9,7 +9,7 @@ created: "2026-11-03"
 updated: "2026-12-11"
 pr: 517
 branch: feat/fg-47-review-pass
-depends_on: ["fg-31", "fg-32", "fg-37", "fg-41"]
+depends_on: ["fg-31", "fg-32", "fg-41"]
 ---
 
 # 00 — Independent Second Reviewer Pass (fg-47)
@@ -20,6 +20,11 @@ depends_on: ["fg-31", "fg-32", "fg-37", "fg-41"]
 
 **Flow change.** This ticket adds a second reviewer pass. It does not change
 the primary reviewer (`fg-31`) or the fixer loop (`fg-32`); it plugs into both.
+
+**Delivery scope (2026-12-11).** `fg-37` is postponed. The runner, aggregation
+and blocking policy do not need the evaluation harness; calibration and
+false-positive tuning stay deferred with `fg-37`. This suite is in the current
+three-suite delivery scope (`fg-47`, `fg-31`, `fg-52`).
 
 ## Why this ticket exists
 
