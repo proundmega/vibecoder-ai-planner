@@ -157,6 +157,9 @@ async function force(entry: MergeQueueEntry): Promise<void> {
     // The route answers 200 with processed:false (busy/empty) or an error when
     // the merge gate blocks, so the body decides the outcome, not the status.
     await Promise.all([load(), loadForced()])
+    // The reloads are another await boundary: a project switch (or unmount)
+    // here must not paint project A's outcome on project B.
+    if (disposed || props.projectId !== projectId) return
     if (result.error) {
       error.value = result.error.message || 'The merge gate failed'
     } else if (result.processed === false) {
