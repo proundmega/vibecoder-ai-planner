@@ -1,7 +1,7 @@
 ---
 id: "fg-134"
 title: "Refresh Reloads the Forced Timeline"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -23,7 +23,7 @@ depends_on: ["fg-133"]
 
 fg-133's FR3 says the timeline reloads on Refresh as well as after a force.
 `refresh()` does call `loadForced()`, but the only timeline tests cover mounting
-and the force path; the existing Refresh test (fg-127) asserts the queue read
+and the force path; the existing Refresh test (fg-125) asserts the queue read
 only. The reviewer recorded this as fg-133 D4. This slice pins the Refresh path
 with its own assertion.
 
@@ -64,9 +64,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #512; feature `9932be0c` | ☑ |
-| Verification results | `03` → Results (frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors); Jenkins PR-512 #1/#2 (`7d643833`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #512; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #512; feature `9932be0c`; merge head `bd31037d` | ☑ |
+| Verification results | `03` → Results (frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors); Jenkins PR-512 #3 (`c09412d8`) SUCCESS; merged as `bd31037d` | ☑ |
+| Merge | #512 merged `bd31037d`; fg-133 D4 closed; fg-134 D1 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -80,10 +80,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

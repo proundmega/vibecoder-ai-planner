@@ -116,7 +116,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-131 | `DONE/fg-131-filter-failure` | Merged (#504, `783893fa`) | Revert the status selection to the filter that produced the visible rows when a filtered read fails; closes the `fg-127` D3 follow-up; D1-D2 remain deferred | fg-127 |
 | fg-132 | `DONE/fg-132-load-sequence` | Merged (#506, `2f28df0d`) | Ignore superseded merge-queue reads with a request sequence token; closes the `fg-131` D1 follow-up; D1-D2 remain deferred | fg-131 |
 | fg-133 | `DONE/fg-133-forced-timeline` | Merged (#509, `17a6c53f`) | Read-only timeline of recent `merge_queue.forced` events in the merge-queue panel; closes the `fg-125` D3 follow-up; D1-D4 remain deferred | fg-120, fg-125 |
-| fg-134 | `fg-134-refresh-timeline` | In review (#512) | Pin the Refresh path of the forced-event timeline with an explicit test; closes the `fg-133` D4 follow-up | fg-133 |
+| fg-134 | `DONE/fg-134-refresh-timeline` | Merged (#512, `bd31037d`) | Pin the Refresh path of the forced-event timeline with an explicit test; closes the `fg-133` D4 follow-up; D1 remains deferred | fg-133 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
