@@ -1,7 +1,7 @@
 ---
 id: "fg-133"
 title: "Merge Queue Forced-Event Timeline"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 509
 branch: "feat/fg-133-forced-timeline"
 depends_on: ["fg-120", "fg-125"]
 ---
@@ -66,6 +66,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #509; feature `441f2514` | ☑ |
+| Verification results | `03` → Results (frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #509; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
