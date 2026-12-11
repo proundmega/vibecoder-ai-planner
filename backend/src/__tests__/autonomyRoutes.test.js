@@ -1,0 +1,212 @@
+const request = require('supertest');
+
+jest.mock('jsonwebtoken', () => ({
+  verify: jest.fn(() => ({ userId: 1, id: 1, role: 'super_admin', email: 'admin@test.com' })),
+}));
+
+jest.mock('../db', () => ({
+  pool: {
+    query: jest.fn().mockResolvedValue({ rows: [] }),
+    connect: jest.fn(),
+    stats: jest.fn(() => ({ idleCount: 1 })),
+  },
+}));
+
+jest.mock('../services/PermissionService', () => ({
+  hasAnyPermission: jest.fn().mockResolvedValue(true),
+  hasAllPermissions: jest.fn().mockResolvedValue(true),
+  hasPermission: jest.fn().mockResolvedValue(true),
+}));
+
+jest.mock('../services/AgentNodeService', () => ({
+  authenticateAccessToken: jest.fn(),
+  getRuntimeForNode: jest.fn(),
+}));
+
+jest.mock('../services/AutonomyPolicyService', () => ({
+  getProjectPolicy: jest.fn(),
+  updateProjectPolicy: jest.fn(),
+  getGlobalControl: jest.fn(),
+  updateGlobalControl: jest.fn(),
+}));
+
+jest.mock('../services/SpecReviewService', () => ({
+  currentRevision: jest.fn(),
+  latestReview: jest.fn(),
+  recordReview: jest.fn(),
+}));
+
+jest.mock('../services/AssessmentService', () => ({
+  latestAssessment: jest.fn(),
+  recordAssessment: jest.fn(),
+}));
+
+jest.mock('../services/AutonomyGateService', () => ({
+  decide: jest.fn(),
+  listDecisions: jest.fn(),
+  veto: jest.fn(),
+}));
+
+const app = require('../index');
+const { pool } = require('../db');
+const AgentNodeService = require('../services/AgentNodeService');
+const AutonomyPolicyService = require('../services/AutonomyPolicyService');
+const SpecReviewService = require('../services/SpecReviewService');
+const AssessmentService = require('../services/AssessmentService');
+const AutonomyGateService = require('../services/AutonomyGateService');
+
+const TICKET_ID = '42';
+const PROJECT_ID = '5';
+const SHA = 'a'.repeat(64);
+
+function jwt() {
+  return { Authorization: 'Bearer mock-token' };
+}
+
+function mockReviewerRuntime() {
+  AgentNodeService.authenticateAccessToken.mockResolvedValue({
+    status: 'ok',
+    node: { id: 12, owner_id: 7 },
+  });
+  AgentNodeService.getRuntimeForNode.mockResolvedValue({
+    id: 3,
+    role: 'reviewer',
+    status: 'running',
+    current_project_id: 5,
+  });
+  pool.query.mockImplementation((sql) => {
+    if (sql.includes('SELECT project_id FROM tickets')
+        || sql.includes('SELECT t.project_id FROM tickets')) {
+      return Promise.resolve({ rows: [{ project_id: 5 }] });
+    }
+    if (sql.includes('FROM tickets') && sql.includes('WHERE id = $1')) {
+      return Promise.resolve({ rows: [{
+        id: 42, project_id: 5, title: 'T', status: 'review', phase: 'review',
+      }] });
+    }
+    if (sql.includes('SELECT id FROM tickets')) {
+      return Promise.resolve({ rows: [{ id: 42 }] });
+    }
+    if (sql.includes('FROM agent_node_grants')) {
+      return Promise.resolve({ rows: [{ id: 1 }] });
+    }
+    if (sql.includes('SELECT p.owner_id')) {
+      return Promise.resolve({ rows: [{ owner_id: 1, is_member: false }] });
+    }
+    if (sql.includes('SELECT id, name FROM projects')) {
+      return Promise.resolve({ rows: [{ id: 5, name: 'Project' }] });
+    }
+    return Promise.resolve({ rows: [] });
+  });
+}
+
+function agentRequest(path) {
+  return request(app)
+    .post(`/api/v1${path}`)
+    .set('X-API-Key', 'at_valid')
+    .set('X-Agent-Runtime', '3');
+}
+
+describe('fg-52 autonomy routes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockReviewerRuntime();
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue({ mode: 'shadow' });
+    AutonomyPolicyService.updateProjectPolicy.mockResolvedValue({ mode: 'shadow' });
+    AutonomyPolicyService.getGlobalControl.mockResolvedValue({ killSwitch: false });
+    AutonomyPolicyService.updateGlobalControl.mockResolvedValue({ killSwitch: true });
+    SpecReviewService.recordReview.mockResolvedValue({ id: 'review-1', verdict: 'approve' });
+    AssessmentService.recordAssessment.mockResolvedValue({ id: 'assessment-1', effort: 10 });
+    AutonomyGateService.decide.mockResolvedValue({ decision: 'would_merge', reasons: [] });
+    AutonomyGateService.listDecisions.mockResolvedValue([]);
+    AutonomyGateService.veto.mockResolvedValue({ id: 'decision-1', decision: 'vetoed' });
+  });
+
+  test('reads and updates the project policy', async () => {
+    const read = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
+      .set(jwt());
+    expect(read.statusCode).toBe(200);
+    expect(AutonomyPolicyService.getProjectPolicy).toHaveBeenCalledWith(PROJECT_ID);
+
+    const write = await request(app)
+      .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
+      .set(jwt())
+      .send({ mode: 'shadow', maxEffort: 20 });
+    expect(write.statusCode).toBe(200);
+    expect(AutonomyPolicyService.updateProjectPolicy).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({ mode: 'shadow', maxEffort: 20 }),
+      expect.objectContaining({ actorType: 'human' })
+    );
+  });
+
+  test('super_admin can read and update the global control', async () => {
+    const read = await request(app)
+      .get('/api/v1/autonomy/global-control')
+      .set(jwt());
+    expect(read.statusCode).toBe(200);
+
+    const write = await request(app)
+      .put('/api/v1/autonomy/global-control')
+      .set(jwt())
+      .send({ killSwitch: true, reason: 'incident' });
+    expect(write.statusCode).toBe(200);
+    expect(AutonomyPolicyService.updateGlobalControl).toHaveBeenCalledWith(
+      { killSwitch: true },
+      expect.objectContaining({ reason: 'incident' })
+    );
+  });
+
+  test('records a spec review from a reviewer runtime', async () => {
+    const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/spec-reviews`)
+      .send({ verdict: 'approve', findings: [] });
+    expect(response.statusCode).toBe(201);
+    expect(SpecReviewService.recordReview).toHaveBeenCalledWith(
+      TICKET_ID, expect.objectContaining({ verdict: 'approve' }));
+  });
+
+  test('records an assessment from a reviewer runtime', async () => {
+    const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/assessments`)
+      .send({ effort: 10, risk: 10, confidence: 0.9, rationale: 'small' });
+    expect(response.statusCode).toBe(201);
+    expect(AssessmentService.recordAssessment).toHaveBeenCalledWith(
+      TICKET_ID, expect.objectContaining({ effort: 10 }));
+  });
+
+  test('records a shadow decision', async () => {
+    const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/decide`)
+      .send({ paths: ['backend/src/services/a.js'], changedFiles: 1 });
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyGateService.decide).toHaveBeenCalledWith(
+      TICKET_ID,
+      expect.objectContaining({ paths: ['backend/src/services/a.js'] }),
+      expect.objectContaining({ actorType: 'agent' })
+    );
+  });
+
+  test('reads the autonomy state', async () => {
+    SpecReviewService.currentRevision.mockResolvedValue(SHA);
+    SpecReviewService.latestReview.mockResolvedValue({ verdict: 'approve' });
+    AssessmentService.latestAssessment.mockResolvedValue({ effort: 10 });
+    const response = await request(app)
+      .get(`/api/v1/tickets/${TICKET_ID}/autonomy`)
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.specRevision).toBe(SHA);
+  });
+
+  test('a human can veto autonomy', async () => {
+    const response = await request(app)
+      .post(`/api/v1/tickets/${TICKET_ID}/autonomy/veto`)
+      .set(jwt())
+      .send({ reason: 'review it myself' });
+    expect(response.statusCode).toBe(201);
+    expect(AutonomyGateService.veto).toHaveBeenCalledWith(
+      TICKET_ID,
+      expect.objectContaining({ reason: 'review it myself' }),
+      expect.objectContaining({ actorType: 'human' })
+    );
+  });
+});

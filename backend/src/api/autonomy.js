@@ -1,0 +1,351 @@
+const express = require('express');
+const router = express.Router();
+const { pool } = require('../db');
+const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
+const { requireAnyPermission } = require('../middleware/permissions');
+const { requireRuntime, requireTicketGrant } = require('../middleware/agentRole');
+const { forTicketParam } = require('../middleware/agentProjectScope');
+const {
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+} = require('../middleware/humanActor');
+const { validate, validatePathParams } = require('../middleware/validate');
+const { pathParams } = require('../validators/pathParams');
+const {
+  policySchema,
+  globalControlSchema,
+  specReviewSchema,
+  assessmentSchema,
+  decisionSchema,
+  vetoSchema,
+} = require('../validators/autonomy');
+const AutonomyPolicyService = require('../services/AutonomyPolicyService');
+const SpecReviewService = require('../services/SpecReviewService');
+const AssessmentService = require('../services/AssessmentService');
+const AutonomyGateService = require('../services/AutonomyGateService');
+const { ForbiddenError, NotFoundError } = require('../errors/HttpError');
+
+/**
+ * fg-52 core: autonomy policy, spec review, assessment and shadow decisions.
+ */
+
+function actor(req) {
+  return {
+    actorType: req.agent ? 'agent' : 'human',
+    actorId: req.runtime?.id ?? req.agent?.id ?? req.user?.userId ?? req.user?.id ?? null,
+  };
+}
+
+async function requireProjectPolicyAccess(req, res, next) {
+  try {
+    const projectId = Number(req.params.projectId);
+    if (!Number.isInteger(projectId) || projectId <= 0) {
+      throw new NotFoundError('Project not found');
+    }
+    if (req.user?.role === 'super_admin') return next();
+    const result = await pool.query(
+      `SELECT p.owner_id,
+              EXISTS (
+                SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = p.id AND pm.user_id = $2
+              ) AS is_member
+         FROM projects p
+        WHERE p.id = $1`,
+      [projectId, req.user?.userId ?? req.user?.id]
+    );
+    const row = result.rows[0];
+    if (!row) throw new NotFoundError('Project not found');
+    if (Number(row.owner_id) !== Number(req.user?.userId ?? req.user?.id) && !row.is_member) {
+      throw new ForbiddenError('Project membership required');
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+function requireSuperAdmin(req, res, next) {
+  if (req.user?.role !== 'super_admin') {
+    return next(new ForbiddenError('super_admin is required'));
+  }
+  return next();
+}
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy-policy:
+ *   get:
+ *     tags: [Projects]
+ *     summary: Read the project autonomy policy
+ *     responses:
+ *       200: { description: Policy }
+ */
+router.get(
+  '/projects/:projectId/autonomy-policy',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.getProjectPolicy(req.params.projectId);
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy-policy:
+ *   put:
+ *     tags: [Projects]
+ *     summary: Update the project autonomy policy (audited)
+ *     responses:
+ *       200: { description: Updated policy }
+ */
+router.put(
+  '/projects/:projectId/autonomy-policy',
+  verifyToken,
+  requireAnyPermission('PROJECT_UPDATE'),
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  validate({ body: policySchema }),
+  async (req, res, next) => {
+    try {
+      const { reason, ...patch } = req.body;
+      const data = await AutonomyPolicyService.updateProjectPolicy(
+        req.params.projectId,
+        patch,
+        { ...actor(req), reason: reason || null }
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/global-control:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Read the platform-global autonomy kill switch
+ *     responses:
+ *       200: { description: Global control }
+ */
+router.get(
+  '/autonomy/global-control',
+  verifyToken,
+  requireSuperAdmin,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.getGlobalControl();
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/global-control:
+ *   put:
+ *     tags: [Autonomy]
+ *     summary: Update the platform-global kill switch (super_admin only)
+ *     responses:
+ *       200: { description: Updated global control }
+ */
+router.put(
+  '/autonomy/global-control',
+  verifyToken,
+  requireSuperAdmin,
+  validate({ body: globalControlSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.updateGlobalControl(
+        { killSwitch: req.body.killSwitch },
+        { ...actor(req), reason: req.body.reason || null }
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/autonomy:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Read the current spec review, assessment and decisions
+ *     responses:
+ *       200: { description: Autonomy state }
+ */
+router.get(
+  '/tickets/:ticketId/autonomy',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  async (req, res, next) => {
+    try {
+      const ticketId = req.params.ticketId;
+      const [policy, decisions] = await Promise.all([
+        pool.query(
+          `SELECT t.project_id FROM tickets t WHERE t.id = $1 AND t.deleted_at IS NULL`,
+          [ticketId]
+        ),
+        AutonomyGateService.listDecisions(ticketId, { limit: 20 }),
+      ]);
+      if (!policy.rows[0]) throw new NotFoundError('Ticket not found');
+      const projectPolicy = await AutonomyPolicyService.getProjectPolicy(
+        policy.rows[0].project_id);
+      let revision = null;
+      let review = null;
+      let assessment = null;
+      try {
+        revision = await SpecReviewService.currentRevision(ticketId);
+        review = await SpecReviewService.latestReview(ticketId, revision);
+        assessment = await AssessmentService.latestAssessment(ticketId, revision);
+      } catch (error) {
+        if (!/no planning spec/.test(error.message)) throw error;
+      }
+      return res.json({
+        success: true,
+        data: {
+          specRevision: revision,
+          review,
+          assessment,
+          policy: projectPolicy,
+          decisions,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/autonomy/spec-reviews:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Record a structured spec review for the current revision
+ *     responses:
+ *       201: { description: Review recorded }
+ */
+router.post(
+  '/tickets/:ticketId/autonomy/spec-reviews',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('planner', 'reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: specReviewSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await SpecReviewService.recordReview(req.params.ticketId, req.body);
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/autonomy/assessments:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Record an effort/risk/confidence assessment for the current spec
+ *     responses:
+ *       201: { description: Assessment recorded }
+ */
+router.post(
+  '/tickets/:ticketId/autonomy/assessments',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('planner', 'reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: assessmentSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AssessmentService.recordAssessment(
+        req.params.ticketId, req.body);
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/autonomy/decide:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Evaluate the deterministic gates and record a shadow decision
+ *     responses:
+ *       200: { description: Decision }
+ */
+router.post(
+  '/tickets/:ticketId/autonomy/decide',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: decisionSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyGateService.decide(
+        req.params.ticketId, req.body, actor(req));
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/autonomy/veto:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Veto autonomy for a ticket (human)
+ *     responses:
+ *       201: { description: Veto recorded }
+ */
+router.post(
+  '/tickets/:ticketId/autonomy/veto',
+  verifyToken,
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: vetoSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyGateService.veto(
+        req.params.ticketId, req.body, actor(req));
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+module.exports = router;

@@ -19,6 +19,7 @@ const usageRouter = require('../usage');
 const billingRouter = require('../billing');
 const memoryRouter = require('../memory');
 const reviewRouter = require('../review');
+const autonomyRouter = require('../autonomy');
 const fixRouter = require('../fix');
 const ticketPlanningController = require('../../controllers/ticketPlanningController');
 const ticketAttachmentController = require('../../controllers/ticketAttachmentController');
@@ -223,6 +224,7 @@ router.use('/usage', usageRouter);
 router.use('/billing', billingRouter);
 router.use('/memory', memoryRouter);
 router.use('/tickets', reviewRouter);
+router.use(autonomyRouter);
 // Fix queue/claim/renew routes (fg-32b1) are absolute-path routes.
 router.use(fixRouter);
 router.use('/harness', harnessObservabilityRouter);

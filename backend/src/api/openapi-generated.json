@@ -8244,6 +8244,119 @@
         }
       }
     },
+    "/projects/{projectId}/autonomy-policy": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Read the project autonomy policy",
+        "responses": {
+          "200": {
+            "description": "Policy"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Update the project autonomy policy (audited)",
+        "responses": {
+          "200": {
+            "description": "Updated policy"
+          }
+        }
+      }
+    },
+    "/autonomy/global-control": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Read the platform-global autonomy kill switch",
+        "responses": {
+          "200": {
+            "description": "Global control"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Update the platform-global kill switch (super_admin only)",
+        "responses": {
+          "200": {
+            "description": "Updated global control"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/autonomy": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Read the current spec review, assessment and decisions",
+        "responses": {
+          "200": {
+            "description": "Autonomy state"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/autonomy/spec-reviews": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Record a structured spec review for the current revision",
+        "responses": {
+          "201": {
+            "description": "Review recorded"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/autonomy/assessments": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Record an effort/risk/confidence assessment for the current spec",
+        "responses": {
+          "201": {
+            "description": "Assessment recorded"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/autonomy/decide": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Evaluate the deterministic gates and record a shadow decision",
+        "responses": {
+          "200": {
+            "description": "Decision"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/autonomy/veto": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Veto autonomy for a ticket (human)",
+        "responses": {
+          "201": {
+            "description": "Veto recorded"
+          }
+        }
+      }
+    },
     "/approvals": {
       "post": {
         "tags": [

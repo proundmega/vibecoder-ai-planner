@@ -23,6 +23,7 @@ export { User } from './models/User';
 export { ApprovalsService } from './services/ApprovalsService';
 export { AttachmentsService } from './services/AttachmentsService';
 export { AuthService } from './services/AuthService';
+export { AutonomyService } from './services/AutonomyService';
 export { BillingService } from './services/BillingService';
 export { CredentialsService } from './services/CredentialsService';
 export { CspService } from './services/CspService';
