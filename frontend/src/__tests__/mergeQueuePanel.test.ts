@@ -705,6 +705,42 @@ describe('MergeQueuePanel', () => {
     expect(wrapper.text()).not.toContain('Force limit reached')
   })
 
+  it('FG-136 FR1 drops the force notice when the project changes during its reload', async () => {
+    const forceGate = deferred<{ processed: boolean }>()
+    const forceRead = deferred<ReturnType<typeof entry>[]>()
+
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockReturnValueOnce(forceRead.promise)
+      .mockResolvedValueOnce([entry({ ticketId: 99 })])
+    api.forceMergeQueueEntry.mockReturnValue(forceGate.promise)
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    forceGate.resolve({ processed: true })
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(2)
+
+    // Switch while the force's own reload is still in flight.
+    await wrapper.setProps({ projectId: '2' })
+    await flushPromises()
+    expect(api.fetchMergeQueue).toHaveBeenCalledTimes(3)
+
+    forceRead.resolve([entry({ ticketId: 7 })])
+    await flushPromises()
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('#99')
+    expect(wrapper.text()).not.toContain('was forced')
+    expect(wrapper.find('.error').exists()).toBe(false)
+  })
+
   it('FG-134 FR1 reloads the timeline on Refresh', async () => {
     api.fetchMergeQueue.mockResolvedValue([entry()])
     harnessApi.getHarnessProjectEvents

@@ -324,6 +324,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-133** | `DONE/fg-133-forced-timeline` | P3 | fg-120, fg-125 | **Merged (#509, `17a6c53f`)** — surface recent `merge_queue.forced` events as a read-only timeline in the merge-queue panel; closes `fg-125` D3. fg-133 D1-D4 remain deferred. |
 | **fg-134** | `DONE/fg-134-refresh-timeline` | P3 | fg-133 | **Merged (#512, `bd31037d`)** — assert that Refresh reloads the forced-event timeline, closing `fg-133` D4. fg-134 D1 remains deferred. |
 | **fg-135** | `DONE/fg-135-project-switch` | P3 | fg-125 | **Merged (#514, `817333ef`)** — reload the merge-queue panel and drop late reads/force results when the route project id changes; closes `fg-125` D5. fg-135 D1-D3 remain deferred. |
+| **fg-136** | `fg-136-force-notice-guard` | P3 | fg-135 | **In progress** — re-check the project after the force's post-result reloads so project A's notice/error cannot land on project B; closes `fg-135` D3. |
 
 ## Other (pa-*)
 

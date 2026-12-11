@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Apply the same live-route-id fix to the Git, usage and memory tabs | self | UX | follow-up; their composables capture the id at setup | open |
 | D2 | Key the tab subtree by project id so every tab remounts on a switch | self | Architecture | follow-up; a remount would also reset local component state | open |
-| D3 | Re-check the project after the force's post-result reloads before applying the notice/error | reviewer | Robustness | follow-up; a switch during those reloads can still show project A's force notice/error on project B | open |
+| D3 | Re-check the project after the force's post-result reloads before applying the notice/error | reviewer | Robustness | in progress in `fg-136` | in progress (fg-136) |
 
 ## Decisions needed from the user
 
