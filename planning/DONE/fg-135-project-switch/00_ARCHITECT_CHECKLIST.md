@@ -1,7 +1,7 @@
 ---
 id: "fg-135"
 title: "Merge Queue Reload on Project Switch"
-status: in_review
+status: done
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -55,7 +55,8 @@ Failure modes and security:
 
 - The switch clears rows before loading, so project A's entries can never sit
   under project B's heading; the sequence tokens drop any late project-A read.
-- A force from project A cannot leave a notice, cooldown or error on project B.
+- A force that settles after the switch cannot leave a notice, cooldown or error
+  on project B; a switch during the force's post-result reloads is tracked as D3.
 
 ## Readiness gate (before implementation)
 
@@ -71,9 +72,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation | PR #514; feature `e1e7764f` | ☑ |
-| Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors); Jenkins PR-514 #1/#2 (`320699a2`) SUCCESS; later heads are docs-only | ☑ |
-| Merge | PR #514; the closeout PR adds the merge commit | ☐ |
+| Plan + implementation | PR #514; feature `e1e7764f`; merge head `817333ef` (on top of fg-51 `ad8a8fe0`) | ☑ |
+| Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053 on the PR base; typecheck; lint 0 errors); Jenkins PR-514 #4 (`e18c0e08`) SUCCESS; merged-tree rerun backend 3056/212; merged as `817333ef` | ☑ |
+| Merge | #514 merged `817333ef`; fg-125 D5 closed; fg-135 D1-D3 remain deferred | ☑ |
 
 ## Deferred register (canonical)
 
@@ -81,6 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Apply the same live-route-id fix to the Git, usage and memory tabs | self | UX | follow-up; their composables capture the id at setup | open |
 | D2 | Key the tab subtree by project id so every tab remounts on a switch | self | Architecture | follow-up; a remount would also reset local component state | open |
+| D3 | Re-check the project after the force's post-result reloads before applying the notice/error | reviewer | Robustness | follow-up; a switch during those reloads can still show project A's force notice/error on project B | open |
 
 ## Decisions needed from the user
 
@@ -88,10 +90,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

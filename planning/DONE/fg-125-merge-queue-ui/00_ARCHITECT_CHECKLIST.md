@@ -77,7 +77,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #484; feature `f47850f7`, review fix `93263921`; master merge `664946f9`; merge head `f94f0290` | ☑ |
 | Verification results | `03` → Results (frontend 717/74; targeted 22; backend 2978; typecheck; lint 0 errors); Jenkins PR-484 #7 (`cf86725d`) SUCCESS; merged as `f94f0290` | ☑ |
-| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1/D5 remain deferred; D2 done in fg-128 (#495, `40f42c45`); D3 done in fg-133 (#509, `17a6c53f`); D4 done in fg-127 (#493, `23219bc3`); D6 done in fg-126 (#488, `b8d6d059`) | ☑ |
+| Merge | #484 merged `f94f0290`; `fg-118` D3 closed; fg-125 D1 remains deferred; D2 done in fg-128 (#495, `40f42c45`); D3 done in fg-133 (#509, `17a6c53f`); D4 done in fg-127 (#493, `23219bc3`); D5 done in fg-135 (#514, `817333ef`); D6 done in fg-126 (#488, `b8d6d059`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -87,7 +87,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | done in `fg-128` | done (#495, `40f42c45`) |
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | done in `fg-133` | done (#509, `17a6c53f`) |
 | D4 | Filter the panel by status | self | UX | done in `fg-127` | done (#493, `23219bc3`) |
-| D5 | Re-load the tab when the route project id changes | reviewer | UX | in review in `fg-135` | in review (fg-135) |
+| D5 | Re-load the tab when the route project id changes | reviewer | UX | done in `fg-135` | done (#514, `817333ef`) |
 | D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | done in `fg-126` | done (#488, `b8d6d059`) |
 
 ## Decisions needed from the user

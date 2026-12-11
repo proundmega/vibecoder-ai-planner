@@ -41,6 +41,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the reset ordering and the force guard. | — | — |
+| 1 | reviewer | None blocking. Non-blocking: a project switch during the force's post-result reloads can still apply project A's notice/error to project B (confirmed: the #42 notice appears over project B's #99 rows). | Added D3 for a post-reload project re-check and corrected the failure-mode wording; the watcher, late-read, late-force and routing guards are otherwise correct and each fails when removed. | approved; final head `e18c0e08` (Jenkins #4); merged `817333ef` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -50,3 +51,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-10 | `e1e7764f` | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Reloads the panel on a project switch and drops late reads/force results; closes fg-125 D5. |
 | 2026-12-10 | `320699a2` (Jenkins #1, #2) | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-514 #1 and #2 SUCCESS. |
+| 2026-12-10 | `e18c0e08` (final docs head; Jenkins #4) | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Final docs head; Jenkins PR-514 #4 SUCCESS. |
+| 2026-12-10 | `817333ef` (merged tree, on fg-51 `ad8a8fe0`) | Frontend 747/75; targeted 34 + 7; backend 3056/212; typecheck; lint 0 errors; planning 0 warnings | Merged as #514 on the advanced master; merged-tree rerun after the fg-51 closeout; closes fg-125 D5; fg-135 D1-D3 remain deferred. |
