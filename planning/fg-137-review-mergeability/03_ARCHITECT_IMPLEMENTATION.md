@@ -42,3 +42,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `9f335141` | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Mergeability gate (conflict/draft/unknown skip, fail-closed read); closes fg-36 D1. |
+| 2026-12-10 | `869882a0` (Jenkins #1, #2) | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Docs head with the suite and results; Jenkins PR-523 #1 and #2 SUCCESS. |

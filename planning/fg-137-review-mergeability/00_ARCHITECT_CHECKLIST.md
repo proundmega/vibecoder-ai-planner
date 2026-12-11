@@ -71,7 +71,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan + implementation | PR #523; feature `9f335141` | ☑ |
-| Verification results | `03` → Results (agent `mvn -o test`; processor 21; backend 3056; frontend 748/75) | ☑ |
+| Verification results | `03` → Results (agent `mvn -o test`; processor 21; backend 3056; frontend 748/75); Jenkins PR-523 #1/#2 (`869882a0`) SUCCESS; later heads are docs-only | ☑ |
 | Merge | PR #523; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
