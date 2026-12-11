@@ -14,7 +14,7 @@ const {
   attemptCompleteSchema,
   attemptFailSchema,
 } = require('../validators/reviewAttempt');
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const ReviewService = require('../services/ReviewService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
@@ -316,42 +316,20 @@ router.post(
       );
       if (ticket.rows.length === 0) throw new NotFoundError('Ticket not found');
 
-      const reviewPass = req.body.reviewPass || 'primary';
-      const completed = await ReviewAttemptStore.findCompleted(
-        req.params.ticketId,
-        req.body.reviewedSha,
-        reviewPass
-      );
-      if (completed) {
-        return res.json({
-          success: true,
-          data: { attempt: completed, completed: true, reused: true },
-        });
-      }
-
-      let attempt = await ReviewAttemptStore.findOpen(
-        req.params.ticketId,
-        req.body.reviewedSha,
-        reviewPass
-      );
-      const reused = Boolean(attempt);
-      if (!attempt) {
-        attempt = await ReviewAttemptStore.start({
-          ticketId: req.params.ticketId,
-          reviewedSha: req.body.reviewedSha,
-          round: req.body.round,
-          provider: req.body.provider,
-          model: req.body.model,
-          reviewPass,
-          parentAttemptId: req.body.parentAttemptId,
-          triggerReason: req.body.triggerReason,
-          promptVersion: req.body.promptVersion,
-        });
-      }
-      return res.json({
-        success: true,
-        data: { attempt, completed: false, reused },
+      // One advisory-locked transaction: a concurrent start cannot create a
+      // second open attempt for the same ticket/SHA/pass.
+      const result = await ReviewAttemptStore.begin({
+        ticketId: req.params.ticketId,
+        reviewedSha: req.body.reviewedSha,
+        round: req.body.round,
+        provider: req.body.provider,
+        model: req.body.model,
+        reviewPass: req.body.reviewPass || 'primary',
+        parentAttemptId: req.body.parentAttemptId,
+        triggerReason: req.body.triggerReason,
+        promptVersion: req.body.promptVersion,
       });
+      return res.json({ success: true, data: result });
     } catch (error) {
       return next(error);
     }
@@ -426,41 +404,52 @@ router.post(
   validate({ body: attemptCompleteSchema }),
   async (req, res, next) => {
     try {
-      const attempt = await attemptForTicket(
-        req.params.ticketId,
-        req.params.attemptId
-      );
-      if (attempt.status === 'completed') {
-        return res.json({
-          success: true,
-          data: {
-            attempt,
-            findings: await ReviewFindingStore.listForAttempt(attempt.id),
-            idempotent: true,
-          },
-        });
-      }
-
-      if (req.body.findings !== undefined) {
-        await ReviewFindingStore.replaceForAttempt(attempt.id, req.body.findings);
-      }
-      const completed = await ReviewAttemptStore.complete(attempt.id, {
-        verdict: req.body.verdict,
-        verification: req.body.verification,
-        githubReviewId: req.body.githubReviewId,
-        tokensIn: req.body.tokensIn,
-        tokensOut: req.body.tokensOut,
-        durationMs: req.body.durationMs,
+      // Findings and completion commit together: a concurrent completion can
+      // no longer overwrite the winner's findings before the idempotent return.
+      const outcome = await transaction(async (client) => {
+        // Advisory -> row lock order. `begin` takes the same advisory lock, so
+        // an in-flight completion cannot let a concurrent begin insert a second
+        // started attempt after the completed row is visible.
+        const current = await ReviewAttemptStore.findById(
+          req.params.attemptId, client);
+        if (!current || String(current.ticket_id) !== String(req.params.ticketId)) {
+          throw new NotFoundError('Review attempt not found for this ticket');
+        }
+        if (current.status === 'completed') {
+          return { attempt: current, idempotent: true };
+        }
+        await ReviewAttemptStore.lockAttempt(
+          current.ticket_id, current.reviewed_sha, current.review_pass, client);
+        const locked = await ReviewAttemptStore.findById(
+          req.params.attemptId, client, { forUpdate: true });
+        if (!locked || String(locked.ticket_id) !== String(req.params.ticketId)) {
+          throw new NotFoundError('Review attempt not found for this ticket');
+        }
+        if (locked.status === 'completed') {
+          return { attempt: locked, idempotent: true };
+        }
+        if (req.body.findings !== undefined) {
+          await ReviewFindingStore.replaceForAttempt(
+            locked.id, req.body.findings, client);
+        }
+        const completed = await ReviewAttemptStore.complete(locked.id, {
+          verdict: req.body.verdict,
+          verification: req.body.verification,
+          githubReviewId: req.body.githubReviewId,
+          tokensIn: req.body.tokensIn,
+          tokensOut: req.body.tokensOut,
+          durationMs: req.body.durationMs,
+        }, client);
+        if (!completed) {
+          throw new ConflictError('Review attempt can no longer be completed');
+        }
+        return { attempt: completed, idempotent: false };
       });
-      if (!completed) {
-        throw new ConflictError('Review attempt can no longer be completed');
-      }
       return res.json({
         success: true,
         data: {
-          attempt: completed,
-          findings: await ReviewFindingStore.listForAttempt(completed.id),
-          idempotent: false,
+          ...outcome,
+          findings: await ReviewFindingStore.listForAttempt(outcome.attempt.id),
         },
       });
     } catch (error) {

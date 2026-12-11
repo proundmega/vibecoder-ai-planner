@@ -1,4 +1,4 @@
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const { ValidationError, ConflictError } = require('../errors/HttpError');
 
 /**
@@ -110,7 +110,7 @@ function listOptions({ limit = DEFAULT_LIMIT, offset = 0, status = null } = {}) 
   };
 }
 
-async function start({
+function normalizeStart({
   ticketId,
   reviewedSha: sha,
   round = 0,
@@ -136,55 +136,176 @@ async function start({
   if (pass !== 'second' && parent) {
     throw new ValidationError('only a second review pass may link a parent attempt');
   }
-  if (pass === 'second') {
-    const parentResult = await pool.query(
-      `SELECT id, ticket_id, reviewed_sha, review_pass, status
-         FROM ticket_review_attempts
-        WHERE id = $1`,
-      [parent]
-    );
-    const parentRow = parentResult.rows[0];
-    if (!parentRow) {
-      throw new ValidationError('parent attempt not found');
-    }
-    if (String(parentRow.ticket_id) !== String(ticket)
-        || String(parentRow.reviewed_sha).toLowerCase() !== reviewed
-        || parentRow.review_pass !== 'primary'
-        || parentRow.status !== 'completed') {
-      throw new ValidationError(
-        'parent attempt must be a completed primary attempt for the same ticket and SHA'
-      );
-    }
-  }
+  return {
+    ticket, reviewed, roundNumber, providerName, modelName,
+    pass, parent, trigger, prompt,
+  };
+}
 
-  const { rows } = await pool.query(
+async function assertParent(parent, ticket, reviewed, db) {
+  if (!parent) return;
+  const parentResult = await db.query(
+    `SELECT id, ticket_id, reviewed_sha, review_pass, status
+       FROM ticket_review_attempts
+      WHERE id = $1`,
+    [parent]
+  );
+  const parentRow = parentResult.rows[0];
+  if (!parentRow) {
+    throw new ValidationError('parent attempt not found');
+  }
+  if (String(parentRow.ticket_id) !== String(ticket)
+      || String(parentRow.reviewed_sha).toLowerCase() !== reviewed
+      || parentRow.review_pass !== 'primary'
+      || parentRow.status !== 'completed') {
+    throw new ValidationError(
+      'parent attempt must be a completed primary attempt for the same ticket and SHA'
+    );
+  }
+}
+
+function insertAttempt(db, normalized) {
+  return db.query(
     `INSERT INTO ticket_review_attempts
        (ticket_id, reviewed_sha, status, round, provider, model,
         review_pass, parent_attempt_id, trigger_reason, prompt_version)
      VALUES ($1, $2, 'started', $3, $4, $5, $6, $7, $8, $9)
      RETURNING *`,
-    [ticket, reviewed, roundNumber, providerName, modelName, pass, parent, trigger, prompt]
+    [
+      normalized.ticket,
+      normalized.reviewed,
+      normalized.roundNumber,
+      normalized.providerName,
+      normalized.modelName,
+      normalized.pass,
+      normalized.parent,
+      normalized.trigger,
+      normalized.prompt,
+    ]
   );
+}
+
+async function start(input, db = pool) {
+  const normalized = normalizeStart(input);
+  await assertParent(normalized.parent, normalized.ticket, normalized.reviewed, db);
+  const { rows } = await insertAttempt(db, normalized);
   return rows[0];
 }
 
-async function complete(id, {
-  verdict,
-  verification = null,
-  githubReviewId = null,
-  tokensIn = null,
-  tokensOut = null,
-  durationMs = null,
-} = {}) {
+/**
+ * fg-138: atomically begin one review for a ticket/SHA/pass.
+ *
+ * A select-then-insert let two concurrent starts create two open attempts (the
+ * completed index only protects the final row). The advisory lock serialises
+ * the check and insert per ticket/SHA/pass; the open row is also locked.
+ *
+ * @returns {{attempt: object, completed: boolean, reused: boolean}}
+ */
+function advisoryKey(ticket, reviewedSha, reviewPass) {
+  return `review-attempt:${ticket}:${reviewedSha}:${reviewPass}`;
+}
+
+/**
+ * Take the per-(ticket, SHA, pass) advisory lock. Every operation that can
+ * create or complete an attempt must call this before locking the row, so the
+ * lock order is always advisory -> row. A completion that skips it can race a
+ * begin into inserting a second started attempt after the completed row is
+ * visible (fg-138 follow-up).
+ */
+async function lockAttempt(ticketId, reviewedShaValue, reviewPass = 'primary', db = pool) {
+  const ticket = positiveId(ticketId, 'ticketId');
+  const sha = reviewedSha(reviewedShaValue);
+  const pass = reviewPassValue(reviewPass);
+  await db.query(
+    'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+    [advisoryKey(ticket, sha, pass)]
+  );
+}
+
+async function begin(input) {
+  const normalized = normalizeStart(input);
+  return transaction(async (client) => {
+    await lockAttempt(
+      normalized.ticket, normalized.reviewed, normalized.pass, client);
+    const completed = await client.query(
+      `SELECT * FROM ticket_review_attempts
+        WHERE ticket_id = $1
+          AND reviewed_sha = $2
+          AND review_pass = $3
+          AND status = 'completed'
+        ORDER BY completed_at DESC
+        LIMIT 1`,
+      [normalized.ticket, normalized.reviewed, normalized.pass]
+    );
+    if (completed.rows[0]) {
+      return { attempt: completed.rows[0], completed: true, reused: true };
+    }
+    const open = await client.query(
+      `SELECT * FROM ticket_review_attempts
+        WHERE ticket_id = $1
+          AND reviewed_sha = $2
+          AND review_pass = $3
+          AND status = 'started'
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [normalized.ticket, normalized.reviewed, normalized.pass]
+    );
+    if (open.rows[0]) {
+      return { attempt: open.rows[0], completed: false, reused: true };
+    }
+    await assertParent(normalized.parent, normalized.ticket, normalized.reviewed, client);
+    const { rows } = await insertAttempt(client, normalized);
+    return { attempt: rows[0], completed: false, reused: false };
+  });
+}
+
+async function complete(id, completion = {}, db = null) {
+  const {
+    verdict,
+    verification = null,
+    githubReviewId = null,
+    tokensIn = null,
+    tokensOut = null,
+    durationMs = null,
+  } = completion;
   const attemptId = uuid(id, 'id');
   const result = verdictValue(verdict);
   const reviewId = githubReviewId == null ? null : positiveId(githubReviewId, 'githubReviewId');
   const input = optionalNonNegativeInt(tokensIn, 'tokensIn');
   const output = optionalNonNegativeInt(tokensOut, 'tokensOut');
   const duration = optionalNonNegativeInt(durationMs, 'durationMs');
+  const values = [attemptId, result, verification, reviewId, input, output, duration];
+
+  // A supplied client means the caller already holds the advisory lock and is
+  // responsible for the transaction (the completion route).
+  if (db) return completeWithClient(db, values, { recoverable: false });
 
   try {
-    const { rows } = await pool.query(
+    return await transaction(async (client) => {
+      const current = await findById(attemptId, client);
+      if (!current) return null;
+      await lockAttempt(
+        current.ticket_id, current.reviewed_sha, current.review_pass, client);
+      return completeWithClient(client, values, { recoverable: true });
+    });
+  } catch (error) {
+    if (error.code !== '23505') throw error;
+    const duplicate = await findById(attemptId);
+    if (!duplicate) {
+      throw new ConflictError('A completed review already exists for this ticket and SHA');
+    }
+    await fail(attemptId, 'duplicate completed review');
+    const existing = await findCompleted(
+      duplicate.ticket_id, duplicate.reviewed_sha, duplicate.review_pass);
+    if (existing) return existing;
+    throw new ConflictError('A completed review already exists for this ticket and SHA');
+  }
+}
+
+async function completeWithClient(db, values, { recoverable }) {
+  try {
+    const { rows } = await db.query(
       `UPDATE ticket_review_attempts
           SET status = 'completed',
               verdict = $2,
@@ -197,22 +318,15 @@ async function complete(id, {
               completed_at = NOW()
         WHERE id = $1 AND status IN ('started', 'failed')
         RETURNING *`,
-      [attemptId, result, verification, reviewId, input, output, duration]
+      values
     );
     if (rows[0]) return rows[0];
     // Already completed (or concurrently completed) is an idempotent success.
-    const current = await findById(attemptId);
+    const current = await findById(values[0], db);
     return current && current.status === 'completed' ? current : null;
   } catch (error) {
     if (error.code !== '23505') throw error;
-    const duplicate = await findById(attemptId);
-    if (!duplicate) {
-      throw new ConflictError('A completed review already exists for this ticket and SHA');
-    }
-    await fail(attemptId, 'duplicate completed review');
-    const existing = await findCompleted(
-      duplicate.ticket_id, duplicate.reviewed_sha, duplicate.review_pass);
-    if (existing) return existing;
+    if (recoverable) throw error;
     throw new ConflictError('A completed review already exists for this ticket and SHA');
   }
 }
@@ -235,10 +349,10 @@ async function fail(id, reason) {
   return rows[0] || null;
 }
 
-async function findById(id) {
+async function findById(id, db = pool, { forUpdate = false } = {}) {
   const attemptId = uuid(id, 'id');
-  const { rows } = await pool.query(
-    'SELECT * FROM ticket_review_attempts WHERE id = $1',
+  const { rows } = await db.query(
+    'SELECT * FROM ticket_review_attempts WHERE id = $1' + (forUpdate ? ' FOR UPDATE' : ''),
     [attemptId]
   );
   return rows[0] || null;
@@ -302,6 +416,8 @@ module.exports = {
   REVIEW_PASSES,
   VERDICTS,
   start,
+  begin,
+  lockAttempt,
   complete,
   fail,
   findById,

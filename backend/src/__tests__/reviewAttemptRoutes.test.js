@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../index');
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const ReviewFindingStore = require('../services/ReviewFindingStore');
@@ -15,12 +15,11 @@ jest.mock('../db', () => ({
 }));
 
 jest.mock('../services/ReviewAttemptStore', () => ({
-  findCompleted: jest.fn(),
-  findOpen: jest.fn(),
-  start: jest.fn(),
+  begin: jest.fn(),
   complete: jest.fn(),
   fail: jest.fn(),
   findById: jest.fn(),
+  lockAttempt: jest.fn(),
 }));
 
 jest.mock('../services/ReviewFindingStore', () => ({
@@ -86,54 +85,55 @@ function completeRequest(body) {
 }
 
 describe('reviewer attempt routes', () => {
+  const client = { query: jest.fn() };
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockReviewerRuntime();
     ReviewFindingStore.listForAttempt.mockResolvedValue([]);
+    transaction.mockImplementation((fn) => fn(client));
   });
 
   describe('POST /tickets/:id/review/attempts', () => {
     test('reuses the open attempt for the same SHA', async () => {
       const open = attempt();
-      ReviewAttemptStore.findCompleted.mockResolvedValue(null);
-      ReviewAttemptStore.findOpen.mockResolvedValue(open);
+      ReviewAttemptStore.begin.mockResolvedValue({
+        attempt: open, completed: false, reused: true,
+      });
 
       const response = await startRequest({ reviewedSha: SHA });
 
       expect(response.statusCode).toBe(200);
       expect(response.body.data).toMatchObject({ reused: true, completed: false });
-      expect(ReviewAttemptStore.start).not.toHaveBeenCalled();
+      expect(ReviewAttemptStore.begin).toHaveBeenCalledWith(
+        expect.objectContaining({ ticketId: TICKET_ID, reviewedSha: SHA, reviewPass: 'primary' })
+      );
     });
 
     test('reports a completed attempt instead of starting a new review', async () => {
       const completed = attempt({ status: 'completed', verdict: 'approve' });
-      ReviewAttemptStore.findCompleted.mockResolvedValue(completed);
+      ReviewAttemptStore.begin.mockResolvedValue({
+        attempt: completed, completed: true, reused: true,
+      });
 
       const response = await startRequest({ reviewedSha: SHA });
 
       expect(response.statusCode).toBe(200);
       expect(response.body.data).toMatchObject({ completed: true });
       expect(response.body.data.attempt.id).toBe(ATTEMPT_ID);
-      expect(ReviewAttemptStore.findOpen).not.toHaveBeenCalled();
-      expect(ReviewAttemptStore.start).not.toHaveBeenCalled();
     });
 
     test('starts an attempt when none is open', async () => {
       const started = attempt();
-      ReviewAttemptStore.findCompleted.mockResolvedValue(null);
-      ReviewAttemptStore.findOpen.mockResolvedValue(null);
-      ReviewAttemptStore.start.mockResolvedValue(started);
+      ReviewAttemptStore.begin.mockResolvedValue({
+        attempt: started, completed: false, reused: false,
+      });
 
       const response = await startRequest({ reviewedSha: SHA, model: 'beam-free' });
 
       expect(response.statusCode).toBe(200);
-      expect(ReviewAttemptStore.start).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ticketId: TICKET_ID,
-          reviewedSha: SHA,
-          model: 'beam-free',
-          reviewPass: 'primary',
-        })
+      expect(ReviewAttemptStore.begin).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'beam-free', reviewedSha: SHA })
       );
       expect(response.body.data).toMatchObject({ completed: false, reused: false });
     });
@@ -142,7 +142,7 @@ describe('reviewer attempt routes', () => {
       const response = await startRequest({ reviewedSha: 'nope' });
 
       expect(response.statusCode).toBe(400);
-      expect(ReviewAttemptStore.start).not.toHaveBeenCalled();
+      expect(ReviewAttemptStore.begin).not.toHaveBeenCalled();
     });
 
     test('returns 404 when the ticket does not exist', async () => {
@@ -162,7 +162,7 @@ describe('reviewer attempt routes', () => {
       const response = await startRequest({ reviewedSha: SHA });
 
       expect(response.statusCode).toBe(404);
-      expect(ReviewAttemptStore.findCompleted).not.toHaveBeenCalled();
+      expect(ReviewAttemptStore.begin).not.toHaveBeenCalled();
     });
   });
 
@@ -191,11 +191,16 @@ describe('reviewer attempt routes', () => {
       });
 
       expect(response.statusCode).toBe(200);
-      expect(ReviewFindingStore.replaceForAttempt).toHaveBeenCalledWith(ATTEMPT_ID, findings);
+      expect(ReviewFindingStore.replaceForAttempt).toHaveBeenCalledWith(ATTEMPT_ID, findings, client);
       expect(ReviewAttemptStore.complete).toHaveBeenCalledWith(
         ATTEMPT_ID,
-        expect.objectContaining({ verdict: 'request_changes', githubReviewId: 99 })
+        expect.objectContaining({ verdict: 'request_changes', githubReviewId: 99 }),
+        client
       );
+      expect(ReviewAttemptStore.lockAttempt).toHaveBeenCalledWith(
+        42, SHA, 'primary', client);
+      expect(ReviewAttemptStore.findById).toHaveBeenCalledWith(
+        ATTEMPT_ID, client, { forUpdate: true });
       expect(response.body.data.idempotent).toBe(false);
     });
 

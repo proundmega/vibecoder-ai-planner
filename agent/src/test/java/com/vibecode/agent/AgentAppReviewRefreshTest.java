@@ -109,7 +109,7 @@ class AgentAppReviewRefreshTest {
     }
 
     @Test
-    void providerRefreshClearsTheHarnessWhenItIsNoLongerSelected() throws Exception {
+    void plainLegacyKeepsStatusWritesAfterRefresh() throws Exception {
         ModeConfig config = new ModeConfig();
         config.setRuntimeId("77");
         config.setProjectId("5");
@@ -125,7 +125,8 @@ class AgentAppReviewRefreshTest {
 
         app.refreshProviderSettingsIfDue();
 
-        assertEquals(null, field(app, "reviewWorker"));
+        assertEquals(null, field(app, "reviewWorker"),
+            "plain legacy never builds a harness reviewer");
         ReviewProcessor after = (ReviewProcessor) field(app, "reviewProcessor");
         assertTrue((Boolean) field(after, "writeStatus"),
             "plain legacy keeps its status writes after a refresh");
