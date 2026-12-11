@@ -1,5 +1,7 @@
 const { MergeService } = require('../services/MergeService');
 const HarnessAuditService = require('../services/HarnessAuditService');
+const RequirementTraceService = require('../services/RequirementTraceService');
+const { TraceabilityGateError } = require('../errors/HttpError');
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -95,6 +97,43 @@ function setup({
 describe('MergeService (fg-36c1)', () => {
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('re-checks the requirement trace gate at the approved head', async () => {
+    const spy = jest.spyOn(RequirementTraceService, 'assertGate')
+      .mockResolvedValue({ allowed: true, blocked: false, mode: 'warn' });
+    const { service, client } = setup();
+
+    await service.merge(PROJECT_ID, TICKET_ID, { actorId: 'user-1' });
+
+    expect(spy).toHaveBeenCalledWith(TICKET_ID, expect.objectContaining({
+      sha: HEAD,
+      actor: expect.objectContaining({ type: 'user', userId: 'user-1' }),
+      db: client,
+    }));
+  });
+
+  it('an enforced trace gap blocks the merge before the provider call', async () => {
+    jest.spyOn(RequirementTraceService, 'assertGate')
+      .mockRejectedValue(new TraceabilityGateError('gaps', { gaps: 1 }));
+    const { service, git, client } = setup();
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID, { actorId: 'user-1' }))
+      .rejects.toMatchObject({ code: 'TRACEABILITY_GATE_BLOCKED' });
+
+    expect(git.mergeReview).not.toHaveBeenCalled();
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  it('rejects a stale trace snapshot at the merge head even in warn mode', async () => {
+    jest.spyOn(RequirementTraceService, 'assertGate')
+      .mockResolvedValue({ allowed: true, blocked: true, stale: true, evidenceSha: 'd'.repeat(40) });
+    const { service, git } = setup();
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID, { actorId: 'user-1' }))
+      .rejects.toMatchObject({ details: { reason: 'trace_stale' } });
+
+    expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
   it('records through the real HarnessAuditService by default', async () => {

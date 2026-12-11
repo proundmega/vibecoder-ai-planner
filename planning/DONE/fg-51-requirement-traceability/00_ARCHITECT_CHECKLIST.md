@@ -1,12 +1,12 @@
 ---
 id: "fg-51"
 title: "Requirement Traceability and Merge Readiness"
-status: in_progress
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-08"
-updated: "2026-12-10"
+updated: "2026-12-11"
 pr: 507
 branch: feat/fg-51-trace-integration
 depends_on: ["fg-31", "fg-32", "fg-36", "fg-45", "fg-48"]
@@ -52,12 +52,12 @@ untested requirement can reach `human_approval` and merge.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | `03` Results, slices 1–3 | ☑ |
+| Implementation completed | PR #507 (`4c8feced`) | ☑ |
+| Verification results | 212 backend suites / 3056 tests; 75 frontend files / 734 tests; real-PG gate-lock and fix-queue tests | ☑ |
 
-A merged planning PR is **plan merged**, not `done`. Set `status: done` only
-after the implementation PR is merged and `03` has a dated Results row.
+Implementation merged in #490 (core), #502 (gate + waivers) and #507 (review,
+fix and panel); `03` carries the dated Results rows.
 
 ## Deferred register (canonical)
 
@@ -74,19 +74,19 @@ after the implementation PR is merged and `03` has a dated Results row.
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | How authors declare the requirement → code/test mapping | annotations only / manifest only / both | Both: annotations preferred; a manifest covers generated and legacy code | |
-| 2 | Initial gate mode | `warn` first / `enforce` immediately | `warn` for one pilot suite, then `enforce` | |
-| 3 | Where the gate runs | PR head only / merge queue only / both | PR head first; `fg-36` reuses the latest snapshot | |
-| 4 | Authoritative test evidence | CI reports / supervisor verification / both | Both; the supervisor result for the reviewed SHA is authoritative | |
+| 1 | How authors declare the requirement → code/test mapping | annotations only / manifest only / both | Both: annotations preferred; a manifest covers generated and legacy code | Both |
+| 2 | Initial gate mode | `warn` first / `enforce` immediately | `warn` for one pilot suite, then `enforce` | `warn` default; `enforce` opt-in |
+| 3 | Where the gate runs | PR head only / merge queue only / both | PR head first; `fg-36` reuses the latest snapshot | PR head gate; merge keeps the reviewed-SHA check |
+| 4 | Authoritative test evidence | CI reports / supervisor verification / both | Both; the supervisor result for the reviewed SHA is authoritative | Both; verification must match the evidence SHA |
 
 ## Completion gate
 
-- [ ] Every requirement is met
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
-- [ ] `fg-32` fix requests and `fg-36` merge gate consume the trace API and reject a stale SHA
-- [ ] The trace event carries `run_id`, and the query path is covered by a test
+- [x] Every requirement is met
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
+- [x] `fg-32` fix requests and the `fg-36` merge gate consume the trace API and reject a stale SHA
+- [x] The trace event carries `run_id`, and the query path is covered by a test
 
 ## Notes
 

@@ -62,13 +62,14 @@ The layers are independent: a change can pass one and fail another.
 | 3. Independent reviewer | reviewer agent (`fg-31`) | requirements/design/code against evidence | blocking findings |
 | 4. Second reviewer | `fg-47` (planned) | different model/provider/context; adversarial pass | blocking findings |
 | 5. Fixer | separate fixer (`fg-32`) | resolve blocking findings, hand back the new SHA | bounded rounds |
-| 6. Traceability | `fg-51` (planned) | every `FR*`/`NFR*` maps to code, a test and passing verification at the reviewed SHA; gap report | policy target: blocking once `fg-51` lands |
+| 6. Traceability | `fg-51` (merged; `planning/DONE/fg-51-requirement-traceability/`) | every `FR*`/`NFR*` maps to code, a test and passing verification at the reviewed SHA; gap report | blocking; gate available (`TRACEABILITY_GATE_MODE=off\|warn\|enforce`, default `warn`, `enforce` opt-in) |
 | 7. Human | human | final approval, security, architecture, product intent | blocking |
 
 Layer 2 is implemented by `fg-45` (merged); the readiness gate is available with
-`READINESS_GATE_MODE=warn` by default and `enforce` opt-in. Layer 6 remains a
-**policy target** until `fg-51` lands, so the author/reviewer apply traceability
-manually; the deterministic checks in `check-planning.js` and
+`READINESS_GATE_MODE=warn` by default and `enforce` opt-in. Layer 6 is
+implemented by `fg-51` (merged): the trace gate runs before
+`review -> human_approval` with `TRACEABILITY_GATE_MODE=warn` by default and
+`enforce` opt-in. The deterministic checks in `check-planning.js` and
 `check-templates.js` cover layers 0–1 only.
 
 Rules:
@@ -96,10 +97,13 @@ Rules:
   considerations are present and approved. This is a readiness check, not a
   new phase. (`fg-45` merged; `READINESS_GATE_MODE=warn` by default, `enforce`
   opt-in.)
-- **Traceability before merge.** No ticket reaches `human_approval` or merge
-  with an unresolved `missing`/`partial` requirement unless a scoped,
-  reason-bearing, expiring waiver is recorded. Code coverage is not
-  requirement coverage. (Policy target until `fg-51` lands.)
+- **Traceability before merge.** In `enforce`, no ticket reaches
+  `human_approval` or merge with an unresolved non-waived `missing`/`partial`
+  requirement unless a scoped, reason-bearing, expiring waiver is recorded.
+  The merge path re-reads the snapshot at the approved head and rejects a
+  stale snapshot; a missing snapshot is grandfathered. Code coverage is not
+  requirement coverage. (`fg-51` merged; `TRACEABILITY_GATE_MODE=warn` default,
+  `enforce` opt-in.)
 - **AI drafts, humans ratify.** An agent may draft risk sections or propose
   mappings, but it cannot mark an assumption validated, waive a gap or approve
   the plan.
