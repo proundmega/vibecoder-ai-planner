@@ -281,7 +281,7 @@ public final class ReviewWorker {
             Map<String, Object> aggregate = aggregate(
                 ticket.getId(), primaryId, secondId, text(decision.get("mode")));
             if (aggregate == null) {
-                return secondAggregateFailed(ticket.getId(), primary, decision);
+                return secondAggregateFailed(ticket.getId(), headSha, primary, decision);
             }
             PassOutcome secondPass = new PassOutcome(
                 secondId, text(second.get("verdict")), null, null, null, null);
@@ -364,7 +364,7 @@ public final class ReviewWorker {
             Map<String, Object> aggregate = aggregate(
                 ticketId, primary.attemptId(), secondId, mode);
             if (aggregate == null) {
-                return secondAggregateFailed(ticketId, primary, decision);
+                return secondAggregateFailed(ticketId, headSha, primary, decision);
             }
             PassOutcome second = new PassOutcome(
                 secondId,
@@ -392,13 +392,13 @@ public final class ReviewWorker {
                 failSecond(ticketId, secondId, reason);
                 recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
                     "failed", redactor.redact(reason), decision, null);
-                return secondFailure(ticketId, primary, decision, reason);
+                return secondFailure(ticketId, headSha, primary, decision, reason);
             }
             Completion completed = publishAndComplete(
                 ticketId, secondId, headSha, pullNumber, outcome);
             if (completed.failure() != null) {
                 return secondFailure(
-                    ticketId, primary, decision, completed.failure().reason());
+                    ticketId, headSha, primary, decision, completed.failure().reason());
             }
             PassOutcome second = completed.pass();
             recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
@@ -407,15 +407,22 @@ public final class ReviewWorker {
             Map<String, Object> aggregate = aggregate(
                 ticketId, primary.attemptId(), secondId, mode);
             if (aggregate == null) {
-                return secondAggregateFailed(ticketId, primary, decision);
+                return secondAggregateFailed(ticketId, headSha, primary, decision);
             }
             return finalizeReview(ticketId, headSha, primary, second, aggregate, decision);
+        } catch (CompletionFailure error) {
+            String reason = "second review completion failed: " + safe(error);
+            // The publish already happened; keep the attempt open so the retry
+            // adopts the marker review and completes the same row.
+            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                "failed", redactor.redact(reason), decision, null);
+            return secondFailure(ticketId, headSha, primary, decision, reason);
         } catch (IOException | RuntimeException error) {
             String reason = "second review failed: " + safe(error);
             failSecond(ticketId, secondId, reason);
             recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
                 "failed", redactor.redact(reason), decision, null);
-            return secondFailure(ticketId, primary, decision, reason);
+            return secondFailure(ticketId, headSha, primary, decision, reason);
         }
     }
 
@@ -458,7 +465,8 @@ public final class ReviewWorker {
         try {
             apiService.completeReviewAttempt(ticketId, attemptId, completion);
         } catch (IOException | RuntimeException error) {
-            throw new IOException("review completion failed: " + safe(error), error);
+            throw new CompletionFailure(
+                "review completion failed: " + safe(error), error);
         }
         return new Completion(new PassOutcome(
             attemptId,
@@ -498,6 +506,8 @@ public final class ReviewWorker {
             } catch (IOException | RuntimeException error) {
                 log.warn("Could not escalate the second-pass disagreement for ticket {}: {}",
                     ticketId, safe(error));
+                // Do not finalize: the next cycle retries the escalation.
+                return new CycleOutcome(Status.FAILED, "second review escalation failed");
             }
             recordFinalized(ticketId, headSha, primary, second, decision,
                 "second_review_disagreement");
@@ -520,6 +530,8 @@ public final class ReviewWorker {
                 } catch (IOException | RuntimeException error) {
                     log.warn("Could not escalate the blocking review for ticket {}: {}",
                         ticketId, safe(error));
+                    // Do not finalize: the next cycle retries the escalation.
+                    return new CycleOutcome(Status.FAILED, "second review escalation failed");
                 }
                 recordFinalized(ticketId, headSha, primary, second, decision,
                     "blocked_without_fix_request");
@@ -656,6 +668,7 @@ public final class ReviewWorker {
 
     private CycleOutcome secondFailure(
         long ticketId,
+        String headSha,
         PassOutcome primary,
         Map<String, Object> decision,
         String reason
@@ -663,15 +676,17 @@ public final class ReviewWorker {
         if ("blocking".equalsIgnoreCase(text(decision.get("mode")))) {
             return new CycleOutcome(Status.FAILED, reason);
         }
-        return finalizeReview(ticketId, null, primary, null, null, decision);
+        return finalizeReview(ticketId, headSha, primary, null, null, decision);
     }
 
     private CycleOutcome secondAggregateFailed(
         long ticketId,
+        String headSha,
         PassOutcome primary,
         Map<String, Object> decision
     ) {
-        return secondFailure(ticketId, primary, decision, "second review aggregate failed");
+        return secondFailure(
+            ticketId, headSha, primary, decision, "second review aggregate failed");
     }
 
     private void recordSecondEvent(
@@ -1129,6 +1144,13 @@ public final class ReviewWorker {
     }
 
     private record Completion(PassOutcome pass, CycleOutcome failure) {
+    }
+
+    /** A publish succeeded but the attempt completion did not; keep it open. */
+    private static final class CompletionFailure extends IOException {
+        CompletionFailure(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     @FunctionalInterface

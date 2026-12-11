@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -567,6 +568,49 @@ class ReviewWorkerTest {
         assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
         assertEquals(1, phases.approveCalls);
         verify(api).failReviewAttempt(42L, SECOND_ATTEMPT_ID, "second model failed");
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "finalized".equals(body.get("event")) && SHA.equals(body.get("reviewedSha"))));
+    }
+
+    @Test
+    void aFailedEscalationIsNotFinalized() throws IOException {
+        stubSecondReview();
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(aggregate(true, true));
+        doThrow(new IOException("escalation down"))
+            .when(api).escalateFix(42L, "second_review_disagreement");
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.FAILED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api, never()).recordReviewPassEvent(eq(42L), argThat(body ->
+            "finalized".equals(body.get("event"))));
+    }
+
+    @Test
+    void aSecondCompletionFailureKeepsTheAttemptOpen() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("advisory", true));
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+        when(api.completeReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID), anyMap()))
+            .thenThrow(new IOException("completion down"));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        verify(api, never()).failReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID), anyString());
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "failed".equals(body.get("event"))
+                && String.valueOf(body.get("reason")).contains("completion failed")));
     }
 
     @Test
@@ -705,6 +749,7 @@ class ReviewWorkerTest {
         public void transitionToHumanApproval(long ticketId, String attemptId) {
             approveCalls++;
             approvedAttempt = attemptId;
+            phase = "human_approval";
         }
     }
 }
