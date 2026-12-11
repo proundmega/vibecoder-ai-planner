@@ -38,7 +38,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Reviewer should check mergeability before review | fg-31 | Review | in review in `fg-137` (processor gate; the wired loop supplies the state) | in review (fg-137) |
+| D1 | Reviewer should check mergeability before review | fg-31 | Review | done in `fg-137` (processor gate; runtime wiring is `fg-31` D5) | done (#523, `5d154acf`) |
 | D2 | Fixer round for conflicts | fg-32 | Agent | `fg-36b2`: a source conflict creates a fix request through the completed review attempt (round cap, no-progress, lease and idempotency apply); a lockfile-only conflict returns regenerate; verified by `conflictHandoffService.test.js` (15), `conflictClassifier.test.js` (6), `fixRequestService.test.js` (36; attempt validation, round cap and `no_progress`), `fixQueueService.test.js` (35; live/expired lease) and `gitRoutes.test.js` (80) | done (#416) |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | `fg-102`: Prometheus merge/rollback/verification outcome counters and a merge-duration histogram, ready for the fg-37 evaluation harness | done (#428, `059f8699`; dashboards tracked by fg-102 D1) |
 | D4 | Merge queue audit events | fg-41 | Observability | `fg-94`: queued merges carry the `merge_queue` id in `audit.merge`; the rollback producer is verified | done (#409, `99df1f21`) |

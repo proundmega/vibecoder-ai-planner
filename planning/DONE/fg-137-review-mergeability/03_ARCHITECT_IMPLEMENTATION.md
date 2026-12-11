@@ -34,6 +34,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; self-check of the blocking-state rationale and the fail-closed read. | — | — |
+| 1 | reviewer | None blocking. Non-blocking: the fg-31 `01`/`03` status lines still claimed the harness ran behind `REVIEW_HARNESS_MODE`, and the PENDING top row listed D1-D4 without D5; both contradict the corrected `00`. | Corrected the fg-31 `01`/`03` status copies and added D5 (cycle wiring) to the PENDING top row. The gate classification, fail-closed read and default no-gate path are correct; removing the gate fails the three skip/fail tests, and the full agent suite is 1377. | approved; final head `078b397d` (Jenkins #3); merged `5d154acf` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -43,3 +44,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-10 | `9f335141` | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Mergeability gate (conflict/draft/unknown skip, fail-closed read); closes fg-36 D1. |
 | 2026-12-10 | `869882a0` (Jenkins #1, #2) | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Docs head with the suite and results; Jenkins PR-523 #1 and #2 SUCCESS. |
+| 2026-12-10 | `078b397d` (final docs head; Jenkins #3) | Agent `mvn -o test`; processor 21; backend 3056; frontend 748/75 | Final docs head; Jenkins PR-523 #3 SUCCESS. |
+| 2026-12-10 | `5d154acf` (merged tree, on fg-47 `743e571e`) | Agent `mvn -o test` (1377); processor 21; planning 8/8, 0 warnings; generated API current | Merged as #523 on the advanced master; merged-tree verification; closes fg-36 D1 at the processor level (runtime wiring is fg-31 D5); fg-137 D1-D2 remain deferred. |
