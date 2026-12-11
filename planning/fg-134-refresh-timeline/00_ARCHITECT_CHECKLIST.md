@@ -1,7 +1,7 @@
 ---
 id: "fg-134"
 title: "Refresh Reloads the Forced Timeline"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 512
 branch: "feat/fg-134-refresh-timeline"
 depends_on: ["fg-133"]
 ---
@@ -59,6 +59,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #512; feature `9932be0c` | ☑ |
+| Verification results | `03` → Results (frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #512; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 

@@ -36,3 +36,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `9932be0c` | Frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors | Pins the Refresh timeline reload; closes fg-133 D4. |
