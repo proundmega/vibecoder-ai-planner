@@ -45,7 +45,8 @@ evidence and triage, not from adding another generic reviewer to every PR.
 |---|---|---|
 | Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | slice 1: `reviewPass.test.js` + real-PG schema test | ☐ |
+| Verification results | `planning/fg-47-independent-review-pass/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: reviewPass + real-PG schema; slice 2a: decision route) | ☑ |
+| Slice 2a implementation | `cec25656`; decision endpoint in review | ☑ |
 
 ## Readiness gate
 

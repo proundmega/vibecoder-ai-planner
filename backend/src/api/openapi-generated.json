@@ -3026,6 +3026,63 @@
         }
       }
     },
+    "/tickets/{ticketId}/review/second-pass": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Decide the independent second review pass",
+        "description": "Applies `SECOND_REVIEW_*` to a completed primary attempt and returns the trigger decision plus the resolved second-pass identity. It does not start a run; the reviewer creates a `second` attempt with the returned pass. A configured different provider is reported as `independent`; an unavailable/not-configured identity returns a recorded fallback instead of silently reusing the primary.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "parentAttemptId"
+                ],
+                "properties": {
+                  "parentAttemptId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Second-pass decision and resolved pass"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "404": {
+            "description": "Ticket or parent attempt not found"
+          },
+          "409": {
+            "description": "The parent attempt is not a completed primary attempt"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/review/approve": {
       "post": {
         "tags": [

@@ -13,12 +13,14 @@ const {
   attemptStartSchema,
   attemptCompleteSchema,
   attemptFailSchema,
+  secondPassSchema,
 } = require('../validators/reviewAttempt');
 const { pool, transaction } = require('../db');
 const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const ReviewService = require('../services/ReviewService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const ReviewFindingStore = require('../services/ReviewFindingStore');
+const SecondReviewPolicy = require('../services/SecondReviewPolicy');
 const phaseService = require('../services/PhaseService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
@@ -567,6 +569,95 @@ router.get(
       );
       const findings = await ReviewFindingStore.listForAttempt(attempt.id);
       return res.json({ success: true, data: { attempt, findings } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/second-pass:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Decide the independent second review pass
+ *     description: >
+ *       Applies `SECOND_REVIEW_*` to a completed primary attempt and returns
+ *       the trigger decision plus the resolved second-pass identity. It does
+ *       not start a run; the reviewer creates a `second` attempt with the
+ *       returned pass. A configured different provider is reported as
+ *       `independent`; an unavailable/not-configured identity returns a
+ *       recorded fallback instead of silently reusing the primary.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [parentAttemptId]
+ *             properties:
+ *               parentAttemptId: { type: string, format: uuid }
+ *               files:
+ *                 type: array
+ *                 items: { type: string }
+ *     responses:
+ *       200:
+ *         description: Second-pass decision and resolved pass
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or parent attempt not found
+ *       409:
+ *         description: The parent attempt is not a completed primary attempt
+ */
+router.post(
+  '/:ticketId/review/second-pass',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: secondPassSchema }),
+  async (req, res, next) => {
+    try {
+      const parent = await ReviewAttemptStore.findById(req.body.parentAttemptId);
+      if (!parent || String(parent.ticket_id) !== String(req.params.ticketId)) {
+        throw new NotFoundError('Review attempt not found for this ticket');
+      }
+      if (parent.status !== 'completed' || parent.review_pass !== 'primary') {
+        throw new ConflictError(
+          'A completed primary attempt is required for the second pass'
+        );
+      }
+      const findings = await ReviewFindingStore.listForAttempt(parent.id);
+      const decision = SecondReviewPolicy.decide({
+        files: req.body.files,
+        primaryFindings: findings,
+      });
+      const pass = SecondReviewPolicy.resolvePass({
+        primaryProvider: parent.provider,
+        primaryModel: parent.model,
+      });
+      const caps = SecondReviewPolicy.config();
+      return res.json({
+        success: true,
+        data: {
+          ticketId: Number(req.params.ticketId),
+          parentAttemptId: parent.id,
+          decision,
+          pass,
+          caps: {
+            maxTokens: caps.maxTokens,
+            maxDurationMinutes: caps.maxDurationMinutes,
+          },
+        },
+      });
     } catch (error) {
       return next(error);
     }
