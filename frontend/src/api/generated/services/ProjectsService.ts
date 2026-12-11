@@ -284,4 +284,26 @@ export class ProjectsService {
             mediaType: 'application/json',
         });
     }
+    /**
+     * Read the project autonomy policy
+     * @returns any Policy
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyPolicy(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy-policy',
+        });
+    }
+    /**
+     * Update the project autonomy policy (audited)
+     * @returns any Updated policy
+     * @throws ApiError
+     */
+    public static putProjectsAutonomyPolicy(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/projects/{projectId}/autonomy-policy',
+        });
+    }
 }

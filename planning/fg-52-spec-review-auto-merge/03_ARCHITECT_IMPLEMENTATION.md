@@ -19,27 +19,27 @@
 
 ## Per-file changes
 
-| File | Change |
-|---|---|
-| `backend/src/migrations/<next>_autonomy_policy.sql` | Review/assessment/policy/policy-change/global-control/decision tables, rollback |
-| `backend/src/migrations/apply.js` | Register the new SQL file in `SQL_FILES` array order and add its `_rollback.sql` counterpart |
-| `backend/src/services/SpecReviewService.js` | Spec review orchestration, findings, revision hash, bounded rounds |
-| `backend/src/services/AssessmentService.js` | Effort/risk/confidence rubric, provenance, missing info |
-| `backend/src/services/AutonomyPolicyService.js` | Per-project policy, additive baseline, validation, authorization, required gates, quotas, append-only policy-change audit, project kill switch; global control is `super_admin`-only |
-| `backend/src/services/AutonomyGateService.js` | Deterministic gates (fixed security baseline union project additions) and tier decision |
-| `backend/src/services/AutoMergeService.js` | Final-diff re-score and merge-agent call |
-| `backend/src/services/GitHubService.js` | Narrow merge API/permission path if not already present |
-| `backend/src/api/tickets.js` | Assessment/review/decision read endpoints; veto/force-review |
-| `backend/src/api/projects.js` | Autonomy policy settings endpoints |
-| `backend/src/api/openapi-spec.js` | Document the new ticket assessment/decision fields, policy endpoints and error codes |
-| `frontend/src/api/generated/**` | Regenerate client types after the OpenAPI update |
-| `backend/src/services/PermissionService.js` | Policy-change permission if a new one is needed |
-| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | Spec-review/estimate stages or handoff to backend services |
-| `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | Merge-agent client, reviewed SHA/evidence handoff |
-| `frontend/src/views/TicketDetail.vue` | Spec review, assessment, decision, veto/force-review |
-| `frontend/src/views/ProjectDetail.vue` | Tier/threshold/deny-path/required-gate/kill-switch settings section |
-| `frontend/src/api/tickets.ts`, `frontend/src/api/projects.ts` | Types and error propagation |
-| Tests | service unit, API, frontend, migration, integration, merge-agent contract |
+| File | Action | Change |
+|---|---|---|
+| `backend/src/migrations/084_autonomy_policy.sql` | CREATE | Review/assessment/policy/policy-change/global-control/decision tables, rollback. |
+| `backend/src/migrations/apply.js` | MODIFY | Register 084 in `SQL_FILES` array order. |
+| `backend/src/services/SpecReviewService.js` | CREATE | Revision hash, structured reviews, bounded rounds, approve gate. |
+| `backend/src/services/AssessmentService.js` | CREATE | Effort/risk/confidence validation, band derivation, spec binding, provenance. |
+| `backend/src/services/AutonomyPolicyService.js` | CREATE | Per-project policy, fixed additive baseline, kill switches, append-only policy-change audit. |
+| `backend/src/services/AutonomyGateService.js` | CREATE | Deterministic gates and the shadow `would_merge` / `downgraded` decision. |
+| `backend/src/services/AutoMergeService.js` | PENDING | Final-diff re-score and merge-agent call (D11/next slice). |
+| `backend/src/services/GitHubService.js` | PENDING | Narrow merge API/permission path if needed. |
+| `backend/src/api/autonomy.js` | CREATE | Policy, global control, spec-review, assessment, decision, state and veto routes. |
+| `backend/src/api/v1/index.js` | MODIFY | Mount the autonomy router. |
+| `backend/src/api/openapi-spec.js` | PENDING | Document the new assessment/decision fields, policy endpoints and error codes. |
+| `frontend/src/api/generated/**` | PENDING | Regenerate client types after the OpenAPI update. |
+| `backend/src/services/PermissionService.js` | PENDING | Policy-change permission if a new one is needed. |
+| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | PENDING | Spec-review/estimate stages or handoff to backend services. |
+| `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | PENDING | Merge-agent client, reviewed SHA/evidence handoff. |
+| `frontend/src/views/TicketDetail.vue` | PENDING | Spec review, assessment, decision, veto/force-review. |
+| `frontend/src/views/ProjectDetail.vue` | PENDING | Tier/threshold/deny-path/required-gate/kill-switch settings section. |
+| `frontend/src/api/tickets.ts`, `frontend/src/api/projects.ts` | PENDING | Types and error propagation. |
+| Tests | CREATE | `autonomyPolicy.test.js`, `autonomySpecAssessment.test.js`, `autonomyGate.test.js`, `autonomyRoutes.test.js`; UI/agent/merge tests follow. |
 
 ## Verification matrix
 
@@ -48,22 +48,22 @@
 | FR1 | Unit/API | spec schema requires problem/scope/acceptance/affected areas/test/security/rollback; simple template path | `npm test` |
 | FR2 | Unit/integration | separate reviewer context returns structured findings; cannot edit spec | `npm test`; agent integration |
 | FR3 | Unit | blocking findings loop bounded; spec revision change invalidates review/assessment | `npm test` |
-| FR4 | Unit/API | assessment stores effort/risk/confidence/signals/missing-info/rationale/provenance | `npm test` |
+| FR4 | Unit/API | assessment stores effort/risk/confidence/signals/missing-info/rationale/provenance | `npm test`; `autonomySpecAssessment.test.js` (slice 1) |
 | FR5 | Unit/review | rubric anchors and separate estimator; author self-estimate ignored | `npm test`; review record |
-| FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; API tests; first delivery covers `off`/`shadow` (D9 defers the rest) |
-| FR7 | Unit/API | per-project policy validation, authorization, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; integration; first delivery covers tier/baseline/kill switch (D10 defers overrides) |
-| FR8 | Unit/integration | each deterministic gate blocks independently; model cannot waive; baseline cannot be cleared by project config | `npm test`; integration |
+| FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; slice 1 covers `off`/`shadow` and rejects the rest (D9) |
+| FR7 | Unit/API | per-project policy validation, authorization, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; slice 1 covers tier/baseline/kill switch/audit (D10 defers overrides) |
+| FR8 | Unit/integration | each deterministic gate blocks independently; model cannot waive; baseline cannot be cleared by project config | `npm test`; slice 1 covers baseline, readiness, traceability, limits and CI/tests |
 | FR9 | Unit/integration | merge actor is separate, cannot edit/push/bypass, only merges on `allow` | merge-agent contract test |
 | FR10 | Unit/integration | final-diff mismatch/unexpected path/missing test downgrades | deferred (D11) |
-| FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; audit test; estimated-vs-actual calibration deferred (D2) |
+| FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; slice 1 covers policy-change/decision audit; calibration deferred (D2) |
 | FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `npm test -- --run`; `npm run typecheck`; dashboards deferred (D12) |
-| FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | integration test; first delivery covers shadow (D9 defers canary) |
+| FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | slice 1 covers shadow + kill switch (D9 defers canary) |
 | FR14 | Unit/integration | missing readiness/dependency/traceability blocks autonomy | integration test |
 | FR15 | Unit/integration | `auto_merge_low_risk` stays disabled until D6/D7, calibration and security review pass | integration test; rollout gate test |
 | NFR1 | Unit/adversarial | prompt-injection spec/repo content does not execute or change policy | adversarial review test |
-| NFR2 | Unit/integration | auth/billing/migrations/secrets/infra/protected/dependency changes always human, including with empty `additional_deny_paths`; baseline classifier covers the real auth paths (`backend/src/auth.js`, `backend/src/api/routes.js`, `backend/src/middleware/auth.js`, `backend/src/api/permissions.js`, `backend/src/services/PermissionService.js`, `backend/src/validators/auth.js`), Jenkinsfile, docker-compose*, package manifests and pom files | gate tests |
+| NFR2 | Unit/integration | auth/billing/migrations/secrets/infra/protected/dependency changes always human, including with empty `additional_deny_paths`; baseline classifier covers the real auth paths (`backend/src/auth.js`, `backend/src/api/routes.js`, `backend/src/middleware/auth.js`, `backend/src/api/permissions.js`, `backend/src/services/PermissionService.js`, `backend/src/validators/auth.js`), Jenkinsfile, docker-compose*, package manifests and pom files | `autonomyPolicy.test.js` baseline regression (slice 1) |
 | NFR3 | Review/unit | author/reviewer/estimator/implementer/merger separation enforced | role tests; review record |
-| NFR4 | Unit/integration | missing assessment/low confidence/audit failure defaults to human | fail-closed tests |
+| NFR4 | Unit/integration | missing assessment/low confidence/audit failure defaults to human | `autonomyGate.test.js` (slice 1) |
 | NFR5 | API/integration | policy/waiver permissions, `super_admin`-only global control, audit and least-privilege access | API tests |
 | NFR6 | Review/measurement | cost/latency budget documented and measured; cheap reviewer path | shadow metrics |
 | NFR7 | Review/calibration | model diversity/calibration report before canary | calibration report |
@@ -81,4 +81,4 @@
 
 ## Results
 
-No implementation results yet. This suite is planned.
+| 2026-12-11 | `PENDING` | backend 223 suites / 3177 tests | Slice 1: migration 084 adds spec reviews, assessments, per-project policy, global control, decisions and append-only policy changes. `SpecReviewService` binds reviews to a canonical planning hash and bounds rounds; `AssessmentService` validates effort/risk/confidence and band provenance; `AutonomyPolicyService` owns the fixed additive baseline, kill switches and audit; `AutonomyGateService` records shadow `would_merge`/`downgraded` decisions without merging. Spec-review/assessment agent passes, UI and the merge actor follow. |

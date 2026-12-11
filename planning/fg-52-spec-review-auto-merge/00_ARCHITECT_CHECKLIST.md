@@ -1,14 +1,14 @@
 ---
 id: "fg-52"
 title: "Spec Review, Effort/Risk Scoring, and Policy-Gated Auto-Merge"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-11"
 pr: null
-branch: null
+branch: "feat/fg-52-core"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -27,6 +27,14 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
 
 **Related code:** `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java`, `backend/src/services/TicketService.js`, `backend/src/services/HarnessRunService.js`, `backend/src/services/GitHubService.js`, `backend/src/api/tickets.js`, `backend/src/services/PermissionService.js`, `frontend/src/views/TicketDetail.vue`, `frontend/src/views/ProjectDetail.vue`
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | planning suite merged before implementation | ☑ |
+| Implementation merged | pending | ☐ |
+| Slice 1 | policy, assessment, spec-review storage and shadow decision backend in review | ☐ |
 
 ## Why this ticket exists
 
