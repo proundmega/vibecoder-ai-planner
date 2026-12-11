@@ -1,7 +1,7 @@
 ---
 id: "fg-137"
 title: "Reviewer Mergeability Gate"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 523
 branch: "feat/fg-137-review-mergeability"
 depends_on: ["fg-31", "fg-36"]
 ---
@@ -65,6 +65,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #523; feature `9f335141` | ☑ |
+| Verification results | `03` → Results (agent `mvn -o test`; processor 21; backend 3056; frontend 748/75) | ☑ |
+| Merge | PR #523; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 
