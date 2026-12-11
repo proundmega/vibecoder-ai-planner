@@ -45,3 +45,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `441f2514` | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Adds the forced-event timeline (best-effort read, defensive payload); closes fg-125 D3. |
+| 2026-12-10 | `df4cc379` (Jenkins #1, #2) | Frontend 735/74; targeted 29; backend 3049; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-509 #1 and #2 SUCCESS. |
