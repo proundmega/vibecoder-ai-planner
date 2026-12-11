@@ -146,7 +146,7 @@ public class AgentApp {
         if (supportsLegacyProvider(providerSettings)) {
             this.reviewProcessor = new ReviewProcessor(
                 apiService, aiProvider, config.getRuntimeId(),
-                reviewMode.legacyWritesAllowed());
+                reviewMode.legacyWritesAllowed(), reviewMode.harnessEnabled());
         } else {
             this.reviewProcessor = null;
             log.warn("Review processing disabled: provider '{}' is only supported by the OpenCode harness",

@@ -122,7 +122,7 @@ public final class ReviewWorker {
     public void pollOnce() {
         List<Ticket> tickets;
         try {
-            tickets = apiService.listReviewTickets();
+            tickets = apiService.listPhaseReviewTickets();
         } catch (IOException | RuntimeException error) {
             log.warn("Could not list review tickets: {}", safe(error));
             return;

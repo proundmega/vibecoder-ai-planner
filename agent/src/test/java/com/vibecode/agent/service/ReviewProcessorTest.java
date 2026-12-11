@@ -55,6 +55,18 @@ class ReviewProcessorTest {
     }
 
     @Test
+    void phaseScopedReviewListsOnlyTheReviewPhase() throws IOException {
+        ApiService api = mock(ApiService.class);
+        AiProvider ai = mock(AiProvider.class);
+        when(api.listPhaseReviewTickets()).thenReturn(List.of());
+
+        new ReviewProcessor(api, ai, "agent-1", true, true).processReviewCycle();
+
+        verify(api).listPhaseReviewTickets();
+        verify(api, never()).listReviewTickets();
+    }
+
+    @Test
     void shadowApprovalCommentsWithoutWritingStatus() throws IOException {
         ApiService api = mock(ApiService.class);
         AiProvider ai = mock(AiProvider.class);

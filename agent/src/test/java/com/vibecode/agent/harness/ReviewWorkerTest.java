@@ -134,6 +134,17 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void pollsThePhaseScopedQueue() throws IOException {
+        when(api.listPhaseReviewTickets()).thenReturn(List.of());
+
+        worker(completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .pollOnce();
+
+        verify(api).listPhaseReviewTickets();
+        verify(api, never()).listReviewTickets();
+    }
+
+    @Test
     void skipsTicketsWithoutAReviewablePr() throws IOException {
         Ticket noPr = ticket();
         noPr.setPrUrl(null);

@@ -22,9 +22,10 @@ public class ReviewProcessor {
     private final AiProvider aiProvider;
     private final String agentId;
     private final boolean writeStatus;
+    private final boolean phaseScoped;
 
     public ReviewProcessor(ApiService apiService, AiProvider aiProvider, String agentId) {
-        this(apiService, aiProvider, agentId, true);
+        this(apiService, aiProvider, agentId, true, false);
     }
 
     /**
@@ -38,10 +39,26 @@ public class ReviewProcessor {
         String agentId,
         boolean writeStatus
     ) {
+        this(apiService, aiProvider, agentId, writeStatus, false);
+    }
+
+    /**
+     * @param phaseScoped list only `phase=review` tickets. Only the harness
+     *     (and the shadow comparison beside it) reconciles the phase, so plain
+     *     legacy mode keeps the status-only list and does not regress.
+     */
+    public ReviewProcessor(
+        ApiService apiService,
+        AiProvider aiProvider,
+        String agentId,
+        boolean writeStatus,
+        boolean phaseScoped
+    ) {
         this.apiService = apiService;
         this.aiProvider = aiProvider;
         this.agentId = agentId;
         this.writeStatus = writeStatus;
+        this.phaseScoped = phaseScoped;
     }
 
     /**
@@ -50,7 +67,9 @@ public class ReviewProcessor {
     public void processReviewCycle() throws IOException {
         log.info("Starting review cycle...");
 
-        List<Ticket> reviewTickets = apiService.listReviewTickets();
+        List<Ticket> reviewTickets = phaseScoped
+            ? apiService.listPhaseReviewTickets()
+            : apiService.listReviewTickets();
         log.info("Found {} tickets in review status", reviewTickets.size());
 
         for (Ticket ticket : reviewTickets) {

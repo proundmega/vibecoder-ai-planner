@@ -138,6 +138,9 @@ runs both for the bake comparison; only the harness writes.
 - Default mode stays `legacy`; no behaviour change until an operator sets
   `REVIEW_HARNESS_MODE=opencode`.
 - The phase filter is additive; existing callers that omit `phase` keep the
-  previous result set.
+  previous result set. The harness uses `listPhaseReviewTickets()`; plain
+  legacy keeps `listReviewTickets()` (status only) because build tickets are
+  not phase-reconciled. Only the shadow comparison beside the harness uses the
+  phase-scoped list.
 - The reconcile endpoint is additive and idempotent; it cannot move status.
 - New routes regenerate the OpenAPI document and the frontend client.

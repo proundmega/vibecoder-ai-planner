@@ -1435,19 +1435,32 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
-     * List tickets that are actually waiting for a code review (fg-138). The
-     * phase filter keeps `human_approval` tickets out: they also map to
-     * `status=review` but a human owns them.
+     * List tickets in review status (legacy behaviour). The legacy reviewer
+     * keeps using this because build tickets reach `status=review` with a
+     * draft/in-progress phase and never reconcile.
      */
     public List<Ticket> listReviewTickets() throws IOException {
-        String url = baseUrl + "/tickets/project/" + config.getProjectId()
-            + "?status=review&phase=review";
+        return listTickets("?status=review");
+    }
+
+    /**
+     * List tickets that are actually waiting for a code review (fg-138). The
+     * phase filter keeps `human_approval` tickets out: they also map to
+     * `status=review` but a human owns them. Only the harness reviewer, which
+     * reconciles the phase first, uses this.
+     */
+    public List<Ticket> listPhaseReviewTickets() throws IOException {
+        return listTickets("?status=review&phase=review");
+    }
+
+    private List<Ticket> listTickets(String query) throws IOException {
+        String url = baseUrl + "/tickets/project/" + config.getProjectId() + query;
         ApiResponse<List<Ticket>> response = executeGet(url, new TypeReference<ApiResponse<List<Ticket>>>() {});
-        
+
         if (response.hasError()) {
             throw new IOException("Failed to list review tickets: " + response.getError());
         }
-        
+
         return response.getData() != null ? response.getData() : Collections.emptyList();
     }
 
