@@ -83,7 +83,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Show the force rate-limit window/effective limit in the panel | fg-122 D1 | UX | follow-up; needs a config read route | open |
+| D1 | Show the force rate-limit window/effective limit in the panel | fg-122 D1 | UX | done in `fg-126` | done (#488, `b8d6d059`) |
 | D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | done in `fg-128` | done (#495, `40f42c45`) |
 | D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | done in `fg-133` | done (#509, `17a6c53f`) |
 | D4 | Filter the panel by status | self | UX | done in `fg-127` | done (#493, `23219bc3`) |
