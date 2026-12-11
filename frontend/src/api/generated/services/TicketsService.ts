@@ -923,6 +923,37 @@ export class TicketsService {
         });
     }
     /**
+     * Decide the independent second review pass
+     * Applies `SECOND_REVIEW_*` to a completed primary attempt and returns the trigger decision plus the resolved second-pass identity. It does not start a run; the reviewer creates a `second` attempt with the returned pass. A configured different provider is reported as `independent`; an unavailable/not-configured identity returns a recorded fallback instead of silently reusing the primary.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Second-pass decision and resolved pass
+     * @throws ApiError
+     */
+    public static postTicketsReviewSecondPass(
+        ticketId: NumericId,
+        requestBody?: {
+            parentAttemptId: string;
+            files?: Array<string>;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/second-pass',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or parent attempt not found`,
+                409: `The parent attempt is not a completed primary attempt`,
+            },
+        });
+    }
+    /**
      * Approve a reviewed ticket into human approval
      * Moves a `status=review`, `phase=review` ticket to `human_approval` after the harness reviewer approved it. Agents can never transition to `done`; a human still approves and merges. The fg-51 traceability gate applies like any other entry to `human_approval`.
      *
