@@ -72,13 +72,13 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #523; feature `9f335141`; merge head `5d154acf` (on top of fg-47 `743e571e`) | ☑ |
 | Verification results | `03` → Results (agent `mvn -o test` 1377, processor 21; backend 3056; frontend 748/75); Jenkins PR-523 #3 (`078b397d`) SUCCESS; merged as `5d154acf`; merged-tree agent 21, planning 0 warnings | ☑ |
-| Merge | #523 merged `5d154acf`; fg-36 D1 closed (processor gate; runtime wiring is fg-31 D5); fg-137 D1-D2 remain deferred | ☑ |
+| Merge | #523 merged `5d154acf`; fg-36 D1 closed (processor gate; state wired by `fg-138` #528); fg-137 D1 closed by fg-138, D2 remains deferred | ☑ |
 
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Supply the backend mergeability state from the wired review loop | self | Integration | follow-up; the fg-31 review cycle is not wired yet (fg-31 D5) | open |
+| D1 | Supply the backend mergeability state from the wired review loop | self | Integration | done in `fg-138` (#528, `7736077b`): `ReviewWorker` passes `getReviewMergeability` to the processor gate | done (fg-138, `8331217d`) |
 | D2 | Add bounded retry/backoff for `unknown` instead of waiting a full poll | self | Performance | follow-up; `unknown` resolves in seconds on GitHub | open |
 
 ## Decisions needed from the user

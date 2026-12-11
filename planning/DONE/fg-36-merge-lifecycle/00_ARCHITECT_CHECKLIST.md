@@ -29,7 +29,7 @@ The harness opens a PR and stops. It does not handle a moving base branch, merge
 |---|---|---|
 | Implementation completed | Slices #302, #305, #308, #313, #315, #318, #319, #326 and #331, merged as `27944bfa` (reviewed head `f2edbe0f`) | ☑ |
 | Verification results | `03` → Results: backend 2669; full real-PG integration 268 (1 skipped); frontend 635; agent 1319 (10 skipped) | ☑ |
-| Suite closed | #331 merged; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 remains open; D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
+| Suite closed | #331 merged; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 closed by fg-137 (#523) and fg-138 (`8331217d`); D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343); D15 closed by fg-69 (#349); D16 closed by fg-67 (#338) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -38,7 +38,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Reviewer should check mergeability before review | fg-31 | Review | done in `fg-137` (processor gate; runtime wiring is `fg-31` D5) | done (#523, `5d154acf`) |
+| D1 | Reviewer should check mergeability before review | fg-31 | Review | done in `fg-137` and wired in `fg-138` | done (#523, `5d154acf`; wiring `8331217d`) |
 | D2 | Fixer round for conflicts | fg-32 | Agent | `fg-36b2`: a source conflict creates a fix request through the completed review attempt (round cap, no-progress, lease and idempotency apply); a lockfile-only conflict returns regenerate; verified by `conflictHandoffService.test.js` (15), `conflictClassifier.test.js` (6), `fixRequestService.test.js` (36; attempt validation, round cap and `no_progress`), `fixQueueService.test.js` (35; live/expired lease) and `gitRoutes.test.js` (80) | done (#416) |
 | D3 | Measure merge/rollback outcomes | fg-37 | Evaluation | `fg-102`: Prometheus merge/rollback/verification outcome counters and a merge-duration histogram, ready for the fg-37 evaluation harness | done (#428, `059f8699`; dashboards tracked by fg-102 D1) |
 | D4 | Merge queue audit events | fg-41 | Observability | `fg-94`: queued merges carry the `merge_queue` id in `audit.merge`; the rollback producer is verified | done (#409, `99df1f21`) |

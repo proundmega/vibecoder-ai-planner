@@ -1,8 +1,8 @@
 # 01_ARCHITECT_REQUIREMENT.md - Automatic Review Harness (fg-31)
 
-**Status:** Components merged (fg-31a-d); the reviewer cycle is not wired yet (D5); see `00` and `03`
+**Status:** Components merged (fg-31a-d) and the reviewer cycle wired via `fg-138`; D1-D4 remain deferred; see `00` and `03`
 **Date:** 2026-10-31
-**Revised:** 2026-11-01 (addresses PR #103 design review)
+**Revised:** 2026-12-11 (D5 closed by `fg-138`; see `00`)
 **Depends on:** fg-30 Phase 1 (OpenCode harness supervisor), fg-30 Phase 2 (human question loop), fg-32 (#104) for fix dispatch, rounds and findings consumption
 **Related code:** legacy `ReviewProcessor`, `HarnessTicketProcessor.markReview()`, `PhaseService`, `GET /tickets/:id/review/diff`, `CodeReview.vue`
 

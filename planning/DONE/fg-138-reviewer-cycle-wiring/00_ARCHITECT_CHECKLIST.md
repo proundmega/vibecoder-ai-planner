@@ -1,7 +1,7 @@
 ---
 id: "fg-138"
 title: "Reviewer Cycle Wiring"
-status: in_review
+status: done
 priority: "P2"
 effort: "Large"
 scope: "Both"
@@ -21,11 +21,12 @@ depends_on: ["fg-31", "fg-32", "fg-36", "fg-137"]
 
 ## Why this ticket exists
 
-fg-31 shipped the reviewer components in four slices, but nothing calls them:
-`AgentApp` still constructs the legacy `ReviewProcessor`, `ReviewMode` has no
-runtime caller, and the backend exposes no review-attempt routes or phase
-reconciliation endpoint. Setting `REVIEW_HARNESS_MODE=opencode` therefore does
-nothing. `fg-31` D5 is the last step that makes the "I don't check" flow real.
+fg-31 shipped the reviewer components in four slices, but when this ticket was
+written nothing called them: `AgentApp` still constructed the legacy
+`ReviewProcessor`, `ReviewMode` had no runtime caller, and the backend exposed
+no review-attempt routes or phase reconciliation endpoint. Setting
+`REVIEW_HARNESS_MODE=opencode` therefore did nothing. This suite wires them and
+closes `fg-31` D5, making the "I don't check" flow real.
 
 The wiring is one flow change with three independently shippable slices:
 
@@ -43,20 +44,18 @@ The wiring is one flow change with three independently shippable slices:
 
 | Slice | Scope | Requirement(s) | Status |
 |---|---|---|---|
-| 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | in review (#526) |
-| 2 | Review attempt/finding endpoints | FR3 | in review (#527) |
-| 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | in review (#528) |
+| 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | merged (#526 `b405efb9`; contract #529 `33e18726`) |
+| 2 | Review attempt/finding endpoints | FR3 | merged (#527 `33c9c5b5`; atomicity #530 `cf145afb`) |
+| 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | merged (#528 `7736077b`; approve binding #531 `8331217d`) |
 
 ## Status evidence
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan | `planning/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
-| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: backend 3089; slice 2: backend 3103; slice 3: backend 3117, agent 1400; frontend 748/75); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
-| Slice 1 implementation | PR #526 | ☑ |
-| Slice 2 implementation | PR #527 | ☑ |
-| Slice 3 implementation | PR #528 | ☑ |
-| Implementation merged | pending | ☐ |
+| Plan | `planning/DONE/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
+| Implementation | #526 `b405efb9`, #527 `33c9c5b5`, #528 `7736077b`, #529 `33e18726`, #530 `cf145afb`, #531 `8331217d` | ☑ |
+| Verification results | `planning/DONE/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (merged tree `8331217d`: backend 3117/216, agent 1400, frontend 748/75; planning 8/8, 0 claims; generated current); Jenkins PR-530 #3 (`d3076962`) and PR-531 #3 (`6c9b05d8`) SUCCESS | ☑ |
+| Merge | #526-#531 merged; final `8331217d`; fg-31 D5 and fg-137 D1 closed; fg-138 D1-D8 deferred | ☑ |
 
 ## Readiness gate
 
@@ -79,22 +78,23 @@ The wiring is one flow change with three independently shippable slices:
 | D5 | Sandbox-owned review verification | fg-31 design | Security | follow-up; slice 3 uses the supervisor host verifier, so enable the harness only for trusted repositories until sandbox verification lands | open |
 | D6 | Provider-neutral review publishing | self | Integration | follow-up; slice 3 publishes COMMENT reviews through GitHub, so self-hosted providers keep the ticket in review | open |
 | D7 | Feed previous findings and the round into a re-review | fg-32 | Quality | follow-up; the prompt accepts them but the worker passes an empty list | open |
+| D8 | Document the agent-only 400 on the approve route in OpenAPI | self | API docs | follow-up; the route returns 400 without `attempt_id`, but the JSDoc lists only 200/404/409 | open |
 
 ## Decisions needed from the user
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Default mode | legacy / opencode | `legacy`; enable `opencode` per project | pending |
-| 2 | Legacy during bake | shadow / disabled / both writing | shadow while the harness proves parity | pending |
+| 1 | Default mode | legacy / opencode | `legacy`; enable `opencode` per project | `legacy` is the merged default; `opencode` is per-project opt-in |
+| 2 | Legacy during bake | shadow / disabled / both writing | shadow while the harness proves parity | `REVIEW_LEGACY_SHADOW=true` is available; the operator chooses |
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met.
-- [ ] The `03` verification matrix is green and maps every requirement.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] `status: done` only after all three slice PRs merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] fg-31 D5 is closed with a dated reference to this suite.
-- [ ] Review record in `03` shows all blocking findings resolved.
+- [x] Every `FR*`/`NFR*` acceptance statement in `01` is met.
+- [x] The `03` verification matrix is green and maps every requirement.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] `status: done` only after all slice PRs (#526-#531) merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] fg-31 D5 is closed with a dated reference to this suite.
+- [x] Review record in `03` shows all blocking findings resolved.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
