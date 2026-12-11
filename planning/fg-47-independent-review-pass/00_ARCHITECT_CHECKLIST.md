@@ -7,7 +7,7 @@ effort: "Medium"
 scope: "Both"
 created: "2026-11-03"
 updated: "2026-12-11"
-pr: null
+pr: 517
 branch: feat/fg-47-review-pass
 depends_on: ["fg-31", "fg-32", "fg-37", "fg-41"]
 ---
