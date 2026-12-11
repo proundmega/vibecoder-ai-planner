@@ -1,7 +1,7 @@
 ---
 id: "fg-136"
 title: "Force Notice Guard Across Project Reloads"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 520
 branch: "feat/fg-136-force-notice-guard"
 depends_on: ["fg-135"]
 ---
@@ -60,6 +60,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #520; feature `7de529ae` | ☑ |
+| Verification results | `03` → Results (frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #520; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 

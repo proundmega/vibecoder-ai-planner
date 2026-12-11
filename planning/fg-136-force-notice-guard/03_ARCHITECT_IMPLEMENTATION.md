@@ -38,3 +38,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `7de529ae` | Frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors | Guards the force notice across the post-result reloads; closes fg-135 D3. |

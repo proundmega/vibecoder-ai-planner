@@ -118,7 +118,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 | fg-133 | `DONE/fg-133-forced-timeline` | Merged (#509, `17a6c53f`) | Read-only timeline of recent `merge_queue.forced` events in the merge-queue panel; closes the `fg-125` D3 follow-up; D1-D4 remain deferred | fg-120, fg-125 |
 | fg-134 | `DONE/fg-134-refresh-timeline` | Merged (#512, `bd31037d`) | Pin the Refresh path of the forced-event timeline with an explicit test; closes the `fg-133` D4 follow-up; D1 remains deferred | fg-133 |
 | fg-135 | `DONE/fg-135-project-switch` | Merged (#514, `817333ef`) | Reload the merge-queue panel on a route project switch and ignore late reads/force results; closes the `fg-125` D5 follow-up; D1-D3 remain deferred | fg-125 |
-| fg-136 | `fg-136-force-notice-guard` | In progress | Re-check the project after the force reloads before writing the notice/error; closes the `fg-135` D3 follow-up | fg-135 |
+| fg-136 | `fg-136-force-notice-guard` | In review (#520) | Re-check the project after the force reloads before writing the notice/error; closes the `fg-135` D3 follow-up | fg-135 |
 
 fg-55 implements fg-30 Phase 2 (human loop); Phases 3-4 (autonomy, hardening)
 remain unticketed. The cross-cutting tickets above fill the gaps that were not
