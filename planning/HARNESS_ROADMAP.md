@@ -15,7 +15,7 @@ Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are th
   reviewer cycle is wired via fg-138 (#526-#531, `8331217d`): `AgentApp`
   selects it with `REVIEW_HARNESS_MODE` (default `legacy`). D3 real-PR dogfood
   and D4 legacy deprecation follow; D1/D2 are not required.
-- **fg-47** is in progress (slice 1 merged #517); the runner/blocking
+- **fg-47** is in progress (slice 1 merged #517; slice 2a decision API in review); the runner/blocking
   integration follows and consumes the fg-31 cycle.
 - **fg-52** is plan merged; deliver spec review/scoring + the `off`/`shadow` tiers first.
 
