@@ -65,7 +65,9 @@ so a duplicate completion is an idempotent return or a 409, never a second row.
 `POST /tickets/:id/review/approve` lets a reviewer runtime move `review →
 human_approval` (the generic transition route only grants `worker`). It checks
 `status=review`, then calls `PhaseService.transition`, so the fg-51
-traceability gate still applies. Agents can never request `done`.
+traceability gate still applies. When the caller supplies `attempt_id`, the
+attempt must be completed, verdict `approve`, and belong to the ticket. Agents
+can never request `done`.
 
 ## Slice 3 — agent cycle
 
@@ -107,7 +109,10 @@ opencode:
 
 Legacy shadow keeps comments but skips status writes; the harness is the only
 writer when `opencode` is selected. `opencode` plus `REVIEW_LEGACY_SHADOW=true`
-runs both for the bake comparison; only the harness writes.
+runs both for the bake comparison; only the harness writes. A provider refresh
+rebuilds both paths through the same helper: rebuilding only the legacy
+processor would re-enable its status writes in shadow mode and leave the
+harness on the rotated-away key/model.
 
 ## Failure modes
 

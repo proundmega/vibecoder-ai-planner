@@ -641,6 +641,17 @@ router.post(
         ? req.agent.id
         : (req.user?.userId ?? req.user?.id ?? null);
       const attemptId = req.body?.attempt_id ?? req.body?.attemptId ?? null;
+      if (attemptId) {
+        const attempt = await ReviewAttemptStore.findById(attemptId);
+        if (!attempt || String(attempt.ticket_id) !== String(req.params.ticketId)) {
+          throw new NotFoundError('Review attempt not found for this ticket');
+        }
+        if (attempt.status !== 'completed' || attempt.verdict !== 'approve') {
+          throw new ConflictError(
+            'Only a completed approve attempt can be used for approval'
+          );
+        }
+      }
       const result = await phaseService.transition(
         req.params.ticketId,
         'human_approval',

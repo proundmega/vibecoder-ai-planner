@@ -442,13 +442,21 @@ public final class ReviewWorker {
         HarnessConfig harnessConfig,
         String githubToken
     ) {
+        // One HOME per worker: a fresh directory per review accumulated until
+        // JVM exit, which is unbounded for a long-lived reviewer.
+        Path[] home = new Path[1];
         ReviewTicketProcessor processor = new ReviewTicketProcessor(
             new ReviewPromptBuilder(),
             new ReviewResultParser(),
             ReviewTicketProcessor.AttemptGate.none(),
             ticketId -> text(apiService.getReviewMergeability(ticketId).get("state")),
             ReviewTicketProcessor.hostVerification(harnessConfig, VERIFICATION_TIMEOUT),
-            () -> ReviewHarnessClient.open(harnessConfig, provider, harnessHome()),
+            () -> {
+                if (home[0] == null) {
+                    home[0] = harnessHome();
+                }
+                return ReviewHarnessClient.open(harnessConfig, provider, home[0]);
+            },
             new SecretRedactor(knownSecrets(config, provider, githubToken))
         );
         return processor::process;

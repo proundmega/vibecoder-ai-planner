@@ -85,6 +85,19 @@ public class AgentApp {
     }
 
     AgentApp(AgentConfig config, AgentAuthManager authManager, ApiService apiService) {
+        this(config, authManager, apiService, ReviewMode.fromEnvironment());
+    }
+
+    /**
+     * @param reviewMode explicit mode for tests; production reads the
+     *     environment through the delegating constructor.
+     */
+    AgentApp(
+        AgentConfig config,
+        AgentAuthManager authManager,
+        ApiService apiService,
+        ReviewMode reviewMode
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.authManager = authManager;
@@ -142,41 +155,48 @@ public class AgentApp {
                 ? harnessConfig.modelOverride()
                 : providerSettings.model());
 
-        this.reviewMode = ReviewMode.fromEnvironment();
-        if (supportsLegacyProvider(providerSettings)) {
+        this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
+        configureReviewers(providerSettings, aiProvider, wiring);
+        if (this.reviewMode.legacyShadow()) {
+            log.info("Legacy reviewer shadow mode: comments only, no status writes");
+        }
+    }
+
+    /**
+     * Build both reviewer paths from the current provider and wiring. Called by
+     * the constructor and by a provider refresh (fg-138 FR4): rebuilding only
+     * the legacy processor would re-enable status writes in shadow mode and
+     * leave the harness on a stale key/model.
+     */
+    private void configureReviewers(
+        ProviderSettings settings,
+        AiProvider aiProvider,
+        GitHubWiring wiring
+    ) {
+        if (supportsLegacyProvider(settings)) {
             this.reviewProcessor = new ReviewProcessor(
                 apiService, aiProvider, config.getRuntimeId(),
                 reviewMode.legacyWritesAllowed(), reviewMode.harnessEnabled());
         } else {
             this.reviewProcessor = null;
             log.warn("Review processing disabled: provider '{}' is only supported by the OpenCode harness",
-                providerSettings.normalizedType());
+                settings.normalizedType());
         }
 
-        if (shouldRunHarnessReviewer(reviewMode)) {
-            if (ticketWorker instanceof HarnessTicketProcessor) {
-                this.reviewWorker = new ReviewWorker(
-                    config, apiService, providerSettings, gitHubService,
-                    githubTokenProvider, githubAccessToken, harnessConfig,
-                    wiring.gitService());
-                log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
-            } else {
-                this.reviewWorker = null;
-                log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
-            }
+        if (shouldRunHarnessReviewer(reviewMode) && ticketWorker instanceof HarnessTicketProcessor) {
+            this.reviewWorker = new ReviewWorker(
+                config, apiService, settings, wiring.gitHubService(),
+                githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
+                wiring.gitService());
+            log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
         } else {
             this.reviewWorker = null;
-        }
-        if (reviewMode.legacyShadow()) {
-            log.info("Legacy reviewer shadow mode: comments only, no status writes");
+            if (shouldRunHarnessReviewer(reviewMode)) {
+                log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
+            }
         }
     }
 
-    /**
-     * Builds the GitHub clients from the provider object itself. The parameter
-     * type is GitHubTokenProvider (not GitHubTokenSource) so a method reference
-     * cannot silently drop the provider's refresh() override.
-     */
     /** The harness reviewer runs only in `opencode` mode (fg-138 FR4). */
     static boolean shouldRunHarnessReviewer(ReviewMode mode) {
         return mode != null && mode.harnessEnabled();
@@ -199,6 +219,11 @@ public class AgentApp {
     ) {
     }
 
+    /**
+     * Builds the GitHub clients from the provider object itself. The parameter
+     * type is GitHubTokenProvider (not GitHubTokenSource) so a method reference
+     * cannot silently drop the provider's refresh() override.
+     */
     static GitHubWiring createGitHubWiring(
         AgentConfig config,
         ApiService apiService,
@@ -497,11 +522,7 @@ public class AgentApp {
         this.gitHubService = wiring.gitHubService();
         this.ticketWorker = wiring.ticketWorker();
         this.fixWorker = createFixWorker(next);
-        if (supportsLegacyProvider(next)) {
-            this.reviewProcessor = new ReviewProcessor(apiService, aiProvider, config.getRuntimeId());
-        } else {
-            this.reviewProcessor = null;
-        }
+        configureReviewers(next, aiProvider, wiring);
         startupRecoveryComplete = false;
     }
 

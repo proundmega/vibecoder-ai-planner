@@ -7,7 +7,12 @@ const Ticket = require('../models/ticket');
 const TicketService = require('../services/TicketService');
 const PermissionService = require('../services/PermissionService');
 const phaseService = require('../services/PhaseService');
+const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const { ConflictError, TraceabilityGateError } = require('../errors/HttpError');
+
+jest.mock('../services/ReviewAttemptStore', () => ({
+  findById: jest.fn(),
+}));
 
 jest.mock('../db', () => ({
   pool: {
@@ -67,6 +72,12 @@ describe('POST /tickets/:id/review/approve', () => {
 
   test('moves the ticket to human_approval as the reviewer agent', async () => {
     const attemptId = '11111111-1111-4111-8111-111111111111';
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
 
     const response = await approveRequest({ attempt_id: attemptId })
       .set('X-API-Key', 'at_valid')
@@ -127,6 +138,60 @@ describe('POST /tickets/:id/review/approve', () => {
     const response = await approveRequest().set('Authorization', 'Bearer mock-token');
 
     expect(response.statusCode).toBe(404);
+  });
+
+  test('accepts a completed approve attempt for this ticket', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('Authorization', 'Bearer mock-token');
+
+    expect(response.statusCode).toBe(200);
+    expect(phaseService.transition).toHaveBeenCalledWith(
+      '42', 'human_approval', 'human', 7,
+      { source: 'review_harness', attemptId }
+    );
+  });
+
+  test('rejects an attempt from another ticket', async () => {
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: '11111111-1111-4111-8111-111111111111',
+      ticket_id: 99,
+      status: 'completed',
+      verdict: 'approve',
+    });
+
+    const response = await approveRequest({
+      attempt_id: '11111111-1111-4111-8111-111111111111',
+    }).set('Authorization', 'Bearer mock-token');
+
+    expect(response.statusCode).toBe(404);
+    expect(phaseService.transition).not.toHaveBeenCalled();
+  });
+
+  test('rejects a non-approve or incomplete attempt', async () => {
+    for (const attempt of [
+      { ticket_id: 42, status: 'completed', verdict: 'request_changes' },
+      { ticket_id: 42, status: 'started', verdict: null },
+    ]) {
+      ReviewAttemptStore.findById.mockResolvedValueOnce({
+        id: '11111111-1111-4111-8111-111111111111',
+        ...attempt,
+      });
+
+      const response = await approveRequest({
+        attempt_id: '11111111-1111-4111-8111-111111111111',
+      }).set('Authorization', 'Bearer mock-token');
+
+      expect(response.statusCode).toBe(409);
+    }
+    expect(phaseService.transition).not.toHaveBeenCalled();
   });
 
   test('surfaces the traceability gate as 409', async () => {
