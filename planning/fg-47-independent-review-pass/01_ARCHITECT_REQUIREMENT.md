@@ -81,7 +81,9 @@ Summarise only. The authoritative list is `00` → Deferred register.
 ## Dependencies
 
 - Depends on: `fg-31` (primary reviewer + findings schema), `fg-32` (fix loop
-  and bounded rounds), `fg-37` (calibration corpus), `fg-41` (observability).
+  and bounded rounds), `fg-41` (observability). `fg-37` is a **soft** dependency
+  only for reviewer calibration and false-positive tuning; it is postponed and
+  those parts are deferred, so the core second pass does not wait for it.
 - Consumes: `fg-34` (sandbox) for running the reviewer safely; `fg-38` for
   cost caps when implemented.
 - Blocks: no other ticket; improves review confidence for all harness work.

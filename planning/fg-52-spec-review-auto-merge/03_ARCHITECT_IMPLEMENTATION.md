@@ -11,10 +11,10 @@
 4. Add the estimator pass and rubric; bind the assessment to the spec revision.
 5. Add the per-project policy model, fixed security baseline, validation, authorization, required gates, quotas and append-only policy-change audit.
 6. Add the deterministic gate engine and policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`).
-7. Add the independent merge agent and final-diff re-score.
+7. Add the independent merge agent; the final-diff re-score is deferred (D11).
 8. Add ticket/project API and UI: assessment panel, policy settings, veto/force-review.
-9. Add shadow/canary rollout controls plus the project and platform-global kill switches.
-10. Add calibration metrics and rollback hooks.
+9. Add shadow rollout plus the project and platform-global kill switches; canary enablement is deferred (D9).
+10. Add decision metrics and rollback hooks; estimated-vs-actual calibration is deferred (D2).
 11. Run unit, API, frontend and integration tests.
 
 ## Per-file changes
@@ -50,14 +50,14 @@
 | FR3 | Unit | blocking findings loop bounded; spec revision change invalidates review/assessment | `npm test` |
 | FR4 | Unit/API | assessment stores effort/risk/confidence/signals/missing-info/rationale/provenance | `npm test` |
 | FR5 | Unit/review | rubric anchors and separate estimator; author self-estimate ignored | `npm test`; review record |
-| FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; API tests |
-| FR7 | Unit/API | per-project policy validation, authorization, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; integration |
+| FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; API tests; first delivery covers `off`/`shadow` (D9 defers the rest) |
+| FR7 | Unit/API | per-project policy validation, authorization, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; integration; first delivery covers tier/baseline/kill switch (D10 defers overrides) |
 | FR8 | Unit/integration | each deterministic gate blocks independently; model cannot waive; baseline cannot be cleared by project config | `npm test`; integration |
 | FR9 | Unit/integration | merge actor is separate, cannot edit/push/bypass, only merges on `allow` | merge-agent contract test |
-| FR10 | Unit/integration | final-diff mismatch/unexpected path/missing test downgrades | integration test |
-| FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; audit test |
-| FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `npm test -- --run`; `npm run typecheck` |
-| FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | integration test |
+| FR10 | Unit/integration | final-diff mismatch/unexpected path/missing test downgrades | deferred (D11) |
+| FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; audit test; estimated-vs-actual calibration deferred (D2) |
+| FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `npm test -- --run`; `npm run typecheck`; dashboards deferred (D12) |
+| FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | integration test; first delivery covers shadow (D9 defers canary) |
 | FR14 | Unit/integration | missing readiness/dependency/traceability blocks autonomy | integration test |
 | FR15 | Unit/integration | `auto_merge_low_risk` stays disabled until D6/D7, calibration and security review pass | integration test; rollout gate test |
 | NFR1 | Unit/adversarial | prompt-injection spec/repo content does not execute or change policy | adversarial review test |

@@ -13,53 +13,44 @@ Tickets that have planning docs in `planning/` but have NOT been implemented yet
 > tickets were merged while their docs still said "planned" (bp-120, bp-121, bp-123, fg-14);
 > all four are reconciled below as of 2026-11-03.
 
-## Current focus (as of 2026-11-22)
+## Current delivery scope (as of 2026-12-11)
 
-**Pilot goal:** define a ticket in a disposable project, wait, and get either a
-PR-ready notification or a question. Work this order; it is the canonical queue.
+Deliver these, in order, and postpone everything else except bugfixes:
 
-| Order | Ticket | State | Exit / why |
-|-------|--------|-------|------------|
-| 1 | **fg-55** — human question loop and notifications | Merged (#195) | Question tool → ticket question → bell/inbox → answer → resume; doom-loop escalation/cap. Exit: a run asks, you answer, it resumes; PR/failure alerts appear. |
-| 2 | **fg-45** — ticket quality gates | Merged (#199) | Definition of Ready, acceptance criteria, assumptions/risk. Exit: tickets are specific enough for an unattended run. |
-| 3 | **fg-43** — Docker agent deployment | Merged (#197) | One supervisor per host, supervisor container limits; per-child cgroups are D6. Exit: a node sized and deployed in one command. |
-| 4 | **fg-44** — agent storage lifecycle | Merged (#209 foundation, #212 supervisor lifecycle) | Runtime-scoped workspaces, cleanup, watermarks. Exit: unattended runs do not fill the host. |
-| 5 | **bt-60** — durable-harness e2e | Done — Phase A #198; Phase B drills #207; master staging rerun (run `98d6f814`, PR #24); cleanup verified 2026-11-24 (reset coincided with an integration-test run against the shared `vibecode` URL; GTD staging project 2 (outside bt-60) collateral); D7/D8/D13/D14/D15 deferred | Run the disposable staging path and failure drills. Exit: one clean end-to-end run with evidence. |
-| 6 | **fg-31** — automatic review harness | Components merged (fg-31a-d); cycle wiring pending (D5) | Optional. Only if you stop reviewing PRs yourself. The flag parser accepts `REVIEW_HARNESS_MODE=opencode`; the agent cycle does not call it yet. D1-D5 deferred (legacy phase filter, dogfood, legacy deprecation, `04` spec, cycle wiring). |
-| 7 | **fg-36** — merge lifecycle | Merged (#331) | Done — base/mergeability/update/conflict, CI gate, DB merge queue, post-merge verification and rollback/revert; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 remains open; D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338). |
-| 8 | **fg-37** — agent evaluation harness | Planned | Later: evaluation. |
-| 9 | **fg-52** — spec review and auto-merge | Plan merged (#136); implementation pending | Later: policy-gated auto-approve/auto-merge. |
-| 10 | **fg-40** — multi-agent orchestration | Planned | Later: multi-agent. |
-| 11 | **fg-46** — flow observability | Deferred | Deferred until a full build -> review -> fix -> merge cycle. |
+1. **fg-31** — automatic review harness. The components are merged
+   (fg-31a-d: #227, #231, #235, #238), but the reviewer cycle is **not wired**
+   yet: `AgentApp` still runs the legacy `ReviewProcessor` and
+   `REVIEW_HARNESS_MODE` has no runtime caller (D5). Deliver D5 cycle wiring,
+   then D3 real-PR dogfood and D4 legacy deprecation. D1 legacy phase filter and
+   D2 `04` spec are not required.
+2. **fg-47** — independent second reviewer. Slice 1 (schema/config/trigger/
+   aggregation) merged in #517; remaining: read-only second-pass runner,
+   blocking/fix integration and basic pass events. It consumes the fg-31
+   reviewer cycle, so D5 lands first.
+3. **fg-52** — spec review and policy-gated auto-merge. Core: spec review,
+   effort/risk/confidence scoring and the `off`/`shadow` tiers first. Defer
+   canary rollout, per-project overrides, final-diff re-score, dashboards and
+   estimated-vs-actual calibration.
 
-**Merged and no longer blocking this queue:** fg-33 (#110), fg-35 (#143),
-fg-38 (#164), fg-41 (#163), fg-42 (#166), fg-53 (#174/#175),
-fg-54 (#179/#184/#190/#191). fg-43 (#197), fg-45 (#199) and fg-55 (#195)
-are also merged. fg-54 is a direct fg-55 dependency; fg-53 is its prerequisite.
+`fg-37` is postponed. fg-47/fg-52 **core does not depend on it**: `fg-37` is only
+needed for reviewer calibration, false-positive tuning and estimated-vs-actual
+metrics, which are deferred to that suite. No other postponed item is a hard
+dependency for the three-scope delivery.
 
-**Sequencing note:** fg-45 is merged; the fg-31 reviewer integration remains
-deferred (fg-45 `00` D2). The pilot uses human review.
+**Postponed, except bugfixes:** `fg-34` (D12/D24–D26 hardening), `fg-37`,
+`fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4, and every
+deferred D-item outside fg-47/fg-31/fg-52. Do not start one without an explicit
+scope change from the user.
 
-**Forward plan:** `planning/PILOT_NEXT.md` — remaining pilot milestones,
-dependencies, blockers and definition of done.
-
-**Three-worker flow tests:** `planning/THREE_WORKER_PLANS.md` — allocation and
-merge protocol for the planner and GTD backlogs.
-
-**Background, not on the pilot critical path:** fg-34 remains in progress for
-D12/D24/D25/D26 hardening. fg-39 is done; its optional follow-ups (D1-D4, D11, D15 and D18) are in the suite's deferred register and are not required for the
-first repo.
-fg-32 is done (#104; slice PRs #241-#311; dogfooded 2026-12-01 on gtd#28). fg-31 is implemented behind `REVIEW_HARNESS_MODE` (default `legacy`); enable it with `REVIEW_HARNESS_MODE=opencode`, and the real-PR dogfood (D3) is still open.
-
-**Dependency guard:** do not start an optional row until its `Depends on`
-entries are satisfied. fg-32 is done, so fg-31 can proceed (it depends on
-fg-32's fix dispatch/rounds) and fg-36/fg-37 can proceed; fg-31 itself remains
-pending. None of these are pilot work.
+Operating references that still apply: `planning/PILOT_NEXT.md` (pilot
+milestones) and `planning/THREE_WORKER_PLANS.md` (allocation and merge
+protocol). The historical ordering below is complete; this section is the
+canonical queue until fg-47/fg-31/fg-52 ship.
 
 ## Suggested Implementation Order
 
 > Historical ordering from earlier batches — every item below is complete. For the
-> current order, see **Current focus** above.
+> current order, see **Current delivery scope** above.
 
 ### Phase 1: Backend Foundations
 1. **bp-53** (P1) — Distributed State Management
@@ -224,12 +215,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 |----|-----------|----------|------------|-------------|
 | **fg-45** | `DONE/fg-45-ticket-quality-gates` | P1 | fg-30 (fg-31 integration deferred, D2) | **Merged (PR #199).** Definition of Ready: permissive drafts, acceptance criteria, template sections, readiness gates on pickup/status/PUT/phase paths, service-owned planning completion, scoped audited overrides, harness mode. Adds the **pre-implementation risk review** (assumptions, failure modes, security considerations, change impact) and exports stable requirement IDs for fg-51. |
 | **fg-46** | `fg-46-flow-observability` | P2 - deferred | fg-30, fg-31, fg-32, fg-33, fg-36, fg-41, fg-44, fg-45 | Flow and harness observability. **Wanted, but deferred until the project completes a full build -> review -> fix -> merge cycle.** Canonical `deriveStage` (status-first, fg-45 `ready_at`), read-only flow endpoint with JWT + membership auth, reuses the fg-33 `run_id`; add Prometheus/Grafana later. |
-| **fg-47** | `fg-47-independent-review-pass` | P2 | fg-31, fg-32, fg-37, fg-41 | Independent second reviewer pass: different model family/provider, separate read-only context, structured findings, dedupe/triage, blocking-only gating, cost caps and human escalation. **In progress (slice 1: schema/config/trigger/aggregation).** |
+| **fg-47** | `fg-47-independent-review-pass` | P2 | fg-31, fg-32, fg-41 | Independent second reviewer pass: different model family/provider, separate read-only context, structured findings, dedupe/triage, blocking-only gating, cost caps and human escalation. **In progress (slice 1: schema/config/trigger/aggregation).** |
 | **fg-48** | `DONE/fg-48-planning-claim-checks` | P2 | fg-47, fg-31 | Deterministic `check-claims` script: structured Status evidence, `Plan merged` vs `Merged` index labels, matrix coverage, done placeholders, deferred-register counts. Read-only, no network/LLM by default. **Merged (#471, `5fef9c05`)** — rules C1–C13, `--strict`/`--json`/`--resolve-remote`, Jenkins and `verify-local.sh` integration; D2/D5 delivered. |
 | **fg-49** | `DONE/fg-49-planning-placeholder-check` | P2 | fg-48 | Follow-up: fail migrated started suites (`in_progress`/`in_review`/`done`) with unresolved `{{...}}` placeholders and report suite/file/line/token; exempt `planned`/`deferred`/`cancelled`, fenced/inline examples, the Results table, `DONE/`, `archived/`, `lightweight/` and legacy suites (reported separately). **Merged (#475, `dd5606c1`)** — status-scoped scan, exemptions, legacy count and 10 fixture tests. |
 | **fg-50** | `DONE/fg-50-planning-template-hygiene` | P1 | fg-48, fg-49 | Hardening: move completed suites to `DONE/` and enforce it, add a repo/product `00`–`04` template drift test (including risk sections and lightweight `00` assumptions/change impact), reject retired wording in migrated active suites and root templates (legacy reported separately), reject legacy pending formats, validate/generate status indexes, and define `04` as execution-time only. **Merged (#482, #485).** |
 | **fg-51** | `DONE/fg-51-requirement-traceability` | P1 | fg-31, fg-32, fg-36, fg-45, fg-48 | Requirement traceability: map every FR/NFR to code, tests and verification evidence at the reviewed SHA; per-requirement gap report with counts (not a composite score); gate before human approval/merge; scoped waivers; `fg-32` fix requests and the `fg-36` stale-SHA merge gate consume the trace API. **Merged (#507, `4c8feced`; merge-side gate #511, `4c8b9f61`)** — slices #490/#502/#507; gate default `warn`, `enforce` opt-in, migration 081 keeps the audit non-blocking. |
-| **fg-52** | `fg-52-spec-review-auto-merge` | P1 | bp-134, fg-31, fg-32, fg-36, fg-37, fg-41, fg-45, fg-51 | **Plan merged (#136); implementation pending** — Spec review + effort/risk/confidence scoring + per-project policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`); separate reviewer/estimator/merge actor; fixed additive security baseline, global/project kill switches, deterministic gates, policy-change audit, final-diff re-score and shadow/canary rollout. Single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge. |
+| **fg-52** | `fg-52-spec-review-auto-merge` | P1 | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51 | **Plan merged (#136); implementation pending** — Spec review + effort/risk/confidence scoring + per-project policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`); separate reviewer/estimator/merge actor; fixed additive security baseline, global/project kill switches, deterministic gates, policy-change audit, final-diff re-score and shadow/canary rollout. Single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge. **First delivery:** spec review/scoring + `off`/`shadow`; canary, per-project overrides, final-diff re-score, dashboards and calibration are deferred (D2, D9–D12). |
 
 ## Security and Access (fg-53)
 

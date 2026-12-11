@@ -9,10 +9,19 @@ created: "2026-11-10"
 updated: "2026-11-11"
 pr: null
 branch: null
-depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-37", "fg-41", "fg-45", "fg-51"]
+depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
 # 00 — Spec Review, Effort/Risk Scoring, and Policy-Gated Auto-Merge (fg-52)
+
+**Delivery scope (2026-12-11).** The first delivery is spec review +
+effort/risk/confidence scoring + the `off`/`shadow` tiers. `fg-37` is a **soft**
+dependency only and is not in `depends_on`: the core does not need the
+evaluation harness. Scoped out of the first delivery and owned by the Deferred
+register below: canary rollout and the non-shadow tiers (**D9**), per-project
+overrides (**D10**), final-diff re-score (**D11**), dashboards (**D12**) and
+estimated-vs-actual calibration (**D2**). This suite is in the current
+three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 
 > **Owns:** status, ticket map, deferred scope, user decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
@@ -48,6 +57,10 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D6 | fg-52 consumption of the fg-36 merge-queue API (fg-36 owns the queue) | fg-36 | Merge | fg-36-merge-lifecycle | open — gated by FR15 |
 | D7 | Automatic revert on post-merge failure (fg-36 owns revert; fg-52 consumes it) | fg-36 | Reliability | fg-36-merge-lifecycle | open — gated by FR15 |
 | D8 | First-class `ticket_specs` store (this phase uses ticket planning files as the canonical spec) | self | Storage | fg-52 follow-up | open |
+| D9 | Canary rollout of `auto_merge_low_risk` plus enabling `auto_approve` beyond the first `off`/`shadow` delivery | self | Rollout | fg-52 follow-up | open — deferred (FR6/FR13; after shadow evidence and D6/D7) |
+| D10 | Per-project threshold, deny-path, required-gate and quota overrides beyond tier selection | self | Administration | fg-52 follow-up | open — deferred (FR7) |
+| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | open — deferred (FR10) |
+| D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 
 ## Important design decisions
 
