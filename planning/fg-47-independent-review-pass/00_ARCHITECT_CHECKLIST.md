@@ -8,7 +8,7 @@ scope: "Both"
 created: "2026-11-03"
 updated: "2026-12-11"
 pr: 536
-branch: feat/fg-47-review-pass
+branch: feat/fg-47-second-pass
 depends_on: ["fg-31", "fg-32", "fg-41"]
 ---
 
@@ -45,9 +45,9 @@ evidence and triage, not from adding another generic reviewer to every PR.
 |---|---|---|
 | Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | 03 Results — slice 1 + slice 2a decision route + slice 2b runner/aggregate/events | ☑ |
+| Verification results | 03 Results — slice 1 + slice 2a + slice 2b (backend 3141/219; agent 1413; frontend 748/75; Jenkins PR-536 #7; merged `90df64d5`) | ☑ |
 | Slice 2a implementation | `cec25656`; decision endpoint merged (#535) | ☑ |
-| Slice 2b implementation | #536 in review: runner, blocking/fix handoff and pass events | ☐ |
+| Slice 2b implementation | #536 merged (`90df64d5`): runner, blocking/fix handoff and pass events | ☑ |
 
 ## Readiness gate
 
@@ -70,6 +70,9 @@ evidence and triage, not from adding another generic reviewer to every PR.
 | D7 | Per-pass token/time cap enforcement | self | Cost | fg-47 follow-up | open — slice 1 parses the caps; enforcement needs usage accounting |
 | D8 | Incremental re-review with the second pass's prior findings | self | Quality | fg-47 follow-up | open — both passes rerun on the new SHA, but prior-finding context is not carried |
 | D9 | Security-sensitive finding and cap-exhaustion escalation | self | Safety | fg-47 follow-up | open — disagreement escalates today; critical findings already block via the fix loop |
+| D10 | Resolve `unknown_primary` as a fallback instead of claiming independence | reviewer | Evaluation | done in #536 (`6903c0a2`): `resolvePass` reports `unknown_primary` and `independent: false` without the primary identity | done (#536, `90df64d5`) |
+| D11 | Gate consumers on `decision.run`; the decision response still resolves a pass when `run=false` | reviewer | API safety | the runner gates on `run`; the response shape remains a documented footgun for future consumers | open |
+| D12 | Define `secondPassSchema` before `module.exports` | reviewer | Style | done in #536 (`6903c0a2`): the schema is declared before the export block | done (#536, `90df64d5`) |
 
 ## Decisions needed from the user
 
