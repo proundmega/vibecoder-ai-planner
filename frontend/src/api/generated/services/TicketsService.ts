@@ -38,12 +38,14 @@ export class TicketsService {
      * Get tickets for a project
      * @param projectId
      * @param status
+     * @param phase Applies only beside `status`; a lone phase is rejected.
      * @returns any List of tickets
      * @throws ApiError
      */
     public static getTicketsProject(
         projectId: NumericId,
         status?: 'backlog' | 'in_progress' | 'review' | 'done',
+        phase?: 'draft' | 'planning' | 'plan_approved' | 'assigned' | 'in_progress' | 'blocked' | 'review' | 'human_approval' | 'done' | 'deployed',
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -53,6 +55,7 @@ export class TicketsService {
             },
             query: {
                 'status': status,
+                'phase': phase,
             },
         });
     }

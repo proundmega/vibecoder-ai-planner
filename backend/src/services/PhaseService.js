@@ -10,6 +10,7 @@ const {
   ConflictError,
   ReadinessError,
 } = require('../errors/HttpError');
+const { TICKET_PHASES } = require('../constants/ticketPhases');
 
 function traceActor(actorType, actorId) {
   return {
@@ -34,6 +35,18 @@ class PhaseService {
       done: ['deployed', 'in_progress'],
       deployed: ['done'],
     };
+
+    // fg-138 follow-up: the validator and the transition graph share one phase
+    // set, so a new phase cannot be accepted by one and rejected by the other.
+    const transitionPhases = Object.keys(this.ALLOWED_TRANSITIONS);
+    const unknown = transitionPhases.filter((phase) => !TICKET_PHASES.includes(phase));
+    const missing = TICKET_PHASES.filter((phase) => !transitionPhases.includes(phase));
+    if (unknown.length || missing.length) {
+      throw new Error(
+        `PhaseService phases drift from constants/ticketPhases: `
+          + `unknown=[${unknown.join(', ')}] missing=[${missing.join(', ')}]`
+      );
+    }
 
     this.BACKLOG_COMPATIBLE_PHASES = ['draft', 'planning', 'plan_approved', 'assigned'];
 

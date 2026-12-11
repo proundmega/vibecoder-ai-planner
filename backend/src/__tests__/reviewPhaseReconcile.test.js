@@ -120,6 +120,15 @@ describe('GET /tickets/project/:id phase filter', () => {
     expect(TicketService.findByStatus).toHaveBeenCalledWith('5', 'review', 'review');
   });
 
+  test('rejects a phase filter without a status', async () => {
+    const response = await request(app)
+      .get('/api/v1/tickets/project/5?phase=review')
+      .set('Authorization', 'Bearer mock-token');
+
+    expect(response.statusCode).toBe(400);
+    expect(TicketService.findByStatus).not.toHaveBeenCalled();
+  });
+
   test('rejects an unknown phase filter before the query', async () => {
     const response = await request(app)
       .get('/api/v1/tickets/project/5?status=review&phase=nope')

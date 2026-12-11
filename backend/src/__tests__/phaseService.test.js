@@ -65,6 +65,11 @@ describe('PhaseService', () => {
       expect(phaseService.ALLOWED_TRANSITIONS.draft).toEqual(['planning']);
     });
 
+    test('shares the canonical phase set with the API validator', () => {
+      const { TICKET_PHASES } = require('../constants/ticketPhases');
+      expect(Object.keys(phaseService.ALLOWED_TRANSITIONS)).toEqual([...TICKET_PHASES]);
+    });
+
     test('done should allow deployed and in_progress', () => {
       expect(phaseService.ALLOWED_TRANSITIONS.done).toEqual(['deployed', 'in_progress']);
     });
