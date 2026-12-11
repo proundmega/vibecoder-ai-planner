@@ -33,10 +33,11 @@ Ordered slices. Each slice is independently verifiable.
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/migrations/NNN_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
-| `backend/src/migrations/NNN_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
+| `backend/src/migrations/082_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
+| `backend/src/migrations/082_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
 | `backend/src/services/ReviewService.js` | MODIFY | Pass discriminator, trigger decision, aggregation, escalation. |
 | `backend/src/services/ReviewAggregator.js` | CREATE | Dedupe/merge findings; blocking policy. |
+| `backend/src/services/SecondReviewPolicy.js` | CREATE | `SECOND_REVIEW_*` config, trigger policy, pass identity, caps. |
 | `backend/src/api/review.js` | MODIFY | Second-pass query/trigger/escalation contract. |
 | `agent/src/main/java/.../SecondReviewProcessor.java` | CREATE | Read-only second-pass runner. |
 | `agent/src/main/java/.../ReviewPrompt.java` | MODIFY | Second-pass rubric/version. |
@@ -95,3 +96,9 @@ One row per requirement from `01`. A requirement with no row is not done.
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | — | — | — | Not run |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-11 | `dea0abca` | 213 backend suites / 3073 tests; real-PG schema test 2/2 | Slice 1: migration 082 adds `review_pass`, `parent_attempt_id`, `trigger_reason`, `prompt_version` and makes the completed index pass-aware; `ReviewAttemptStore` starts/links second passes and finds them independently. `SecondReviewPolicy` parses `SECOND_REVIEW_*`, applies `off|advisory|blocking` and `always|high_risk|disagreement|off`, skips docs-only changes, records pass independence and enforces token/duration caps. `ReviewAggregator` dedupes by stable key, keeps max severity and both evidence sets, separates blocking from advisory and flags blocking-class disagreement for escalation. Runner, fix-loop and observability wiring remain. |
