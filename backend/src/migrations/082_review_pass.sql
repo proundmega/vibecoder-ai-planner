@@ -12,6 +12,12 @@ ALTER TABLE ticket_review_attempts
   ADD COLUMN IF NOT EXISTS trigger_reason TEXT,
   ADD COLUMN IF NOT EXISTS prompt_version TEXT;
 
+ALTER TABLE ticket_review_attempts
+  DROP CONSTRAINT IF EXISTS ticket_review_attempts_second_parent_check;
+ALTER TABLE ticket_review_attempts
+  ADD CONSTRAINT ticket_review_attempts_second_parent_check
+  CHECK (review_pass = 'primary' OR parent_attempt_id IS NOT NULL);
+
 DROP INDEX IF EXISTS uq_review_attempt_completed;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_review_attempt_completed
   ON ticket_review_attempts (ticket_id, reviewed_sha, review_pass)

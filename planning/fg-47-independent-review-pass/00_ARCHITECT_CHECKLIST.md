@@ -38,7 +38,7 @@ evidence and triage, not from adding another generic reviewer to every PR.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | planning suite merged before implementation | ☐ |
+| Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | slice 1: `reviewPass.test.js` + real-PG schema test | ☐ |
 

@@ -113,8 +113,17 @@ describe('ReviewAttemptStore (fg-31a)', () => {
   });
 
   it('starts a second pass linked to the primary attempt', async () => {
+    const parent = {
+      id: ATTEMPT_ID,
+      ticket_id: TICKET_ID,
+      reviewed_sha: SHA,
+      review_pass: 'primary',
+      status: 'completed',
+    };
     const expected = attempt({ review_pass: 'second' });
-    pool.query.mockResolvedValueOnce({ rows: [expected] });
+    pool.query
+      .mockResolvedValueOnce({ rows: [parent] })
+      .mockResolvedValueOnce({ rows: [expected] });
 
     const row = await ReviewAttemptStore.start({
       ticketId: TICKET_ID,
@@ -126,7 +135,8 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     });
 
     expect(row).toEqual(expected);
-    const [query, params] = pool.query.mock.calls[0];
+    expect(pool.query.mock.calls[0][0]).toContain('FROM ticket_review_attempts');
+    const [query, params] = pool.query.mock.calls[1];
     expect(query).toContain('review_pass');
     expect(params).toEqual([
       TICKET_ID, SHA, 0, null, null, 'second', ATTEMPT_ID, 'high_risk', 'v1',
@@ -140,6 +150,41 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     await expect(ReviewAttemptStore.start({
       ticketId: TICKET_ID, reviewedSha: SHA, reviewPass: 'third',
     })).rejects.toThrow('reviewPass must be one of');
+    await expect(ReviewAttemptStore.start({
+      ticketId: TICKET_ID, reviewedSha: SHA, reviewPass: 'primary', parentAttemptId: ATTEMPT_ID,
+    })).rejects.toThrow('only a second review pass may link a parent');
+  });
+
+  it('rejects a parent from another ticket, SHA, pass or a non-completed attempt', async () => {
+    const baseParent = {
+      id: ATTEMPT_ID,
+      ticket_id: TICKET_ID,
+      reviewed_sha: SHA,
+      review_pass: 'primary',
+      status: 'completed',
+    };
+    for (const parent of [
+      { ...baseParent, ticket_id: TICKET_ID + 1 },
+      { ...baseParent, reviewed_sha: 'f'.repeat(40) },
+      { ...baseParent, review_pass: 'second' },
+      { ...baseParent, status: 'started' },
+    ]) {
+      pool.query.mockResolvedValueOnce({ rows: [parent] });
+      await expect(ReviewAttemptStore.start({
+        ticketId: TICKET_ID,
+        reviewedSha: SHA,
+        reviewPass: 'second',
+        parentAttemptId: ATTEMPT_ID,
+      })).rejects.toThrow('parent attempt must be a completed primary attempt');
+    }
+
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    await expect(ReviewAttemptStore.start({
+      ticketId: TICKET_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      parentAttemptId: ATTEMPT_ID,
+    })).rejects.toThrow('parent attempt not found');
   });
 
   it('rejects invalid start inputs, including short SHAs', async () => {

@@ -1,4 +1,5 @@
 const { ValidationError } = require('../errors/HttpError');
+const ReviewAggregator = require('./ReviewAggregator');
 
 /**
  * fg-47 slice 1: second-pass configuration and trigger policy.
@@ -27,6 +28,11 @@ const HIGH_RISK_PATTERNS = Object.freeze([
   /(^|\/)billing(\/|\.|$)/i,
   /(^|\/)harness(\/|\.|$)/i,
   /(^|\/)contracts?(\/|\.|$)/i,
+  // CamelCase service files: PermissionService.js, HarnessRunService.js, ...
+  // The token must not be the start of an unrelated word (AuthorService).
+  /(?:^|\/)[^/]*(?:Auth|Authentication|Permissions?|Providers?|Harness|Billing)(?:[A-Z0-9]|\.|$)[^/]*$/,
+  // Lowercase/plural filenames: auth.js, authentication.js, permissions.js.
+  /(?:^|\/)[^/]*(?:^|[^a-z])(?:auth|authentication|permissions?|providers?|harness|billing)(?![a-z])[^/]*$/,
   /(^|\/)\.env(\.|$)/,
   /(^|\/)Jenkinsfile$/,
   /(^|\/)docker-compose[^/]*\.ya?ml$/i,
@@ -116,20 +122,34 @@ function decide({
   }
 
   const highRisk = Array.isArray(files) && files.some(isHighRiskFile);
-  const calledOut = Boolean(disagreement || (primaryFindings && primaryFindings.disagreement));
+  const calledOut = Boolean(disagreement);
+  const primaryBlocking = (Array.isArray(primaryFindings) ? primaryFindings : [])
+    .some(finding => finding
+      && (finding.blocking === true || ReviewAggregator.isBlockingSeverity(finding.severity)));
   if (activeTrigger === 'always') {
-    return { run: true, mode: activeMode, trigger: activeTrigger, reason: 'always', highRisk };
+    return { run: true, mode: activeMode, trigger: activeTrigger, reason: 'always', highRisk, primaryBlocking };
   }
   if (activeTrigger === 'high_risk') {
     return highRisk
-      ? { run: true, mode: activeMode, trigger: activeTrigger, reason: 'high_risk', highRisk }
-      : { run: false, mode: activeMode, trigger: activeTrigger, reason: 'not_high_risk', highRisk };
+      ? { run: true, mode: activeMode, trigger: activeTrigger, reason: 'high_risk', highRisk, primaryBlocking }
+      : { run: false, mode: activeMode, trigger: activeTrigger, reason: 'not_high_risk', highRisk, primaryBlocking };
   }
-  // disagreement: run on high-risk changes or when the caller reports a
-  // primary/second disagreement from the previous round.
-  return (highRisk || calledOut)
-    ? { run: true, mode: activeMode, trigger: activeTrigger, reason: highRisk ? 'high_risk' : 'disagreement', highRisk }
-    : { run: false, mode: activeMode, trigger: activeTrigger, reason: 'no_disagreement', highRisk };
+  // disagreement: a previous-round disagreement always warrants the second
+  // pass; otherwise only a high-risk change the primary did not already block.
+  if (calledOut) {
+    return { run: true, mode: activeMode, trigger: activeTrigger, reason: 'disagreement', highRisk, primaryBlocking };
+  }
+  if (highRisk && !primaryBlocking) {
+    return { run: true, mode: activeMode, trigger: activeTrigger, reason: 'high_risk', highRisk, primaryBlocking };
+  }
+  return {
+    run: false,
+    mode: activeMode,
+    trigger: activeTrigger,
+    reason: primaryBlocking ? 'primary_blocking' : 'no_disagreement',
+    highRisk,
+    primaryBlocking,
+  };
 }
 
 /**
@@ -154,11 +174,22 @@ function resolvePass({ primaryProvider = null, primaryModel = null } = {}) {
   };
 }
 
+function nonNegative(value, field) {
+  if (value == null) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new ValidationError(`${field} must be a finite non-negative number`);
+  }
+  return parsed;
+}
+
 /** FR8/NFR4: per-pass caps. Returns a recorded reason or null. */
 function capExceeded({ tokens = null, durationMs = null } = {}, env = process.env) {
   const cfg = config(env);
-  if (tokens != null && Number(tokens) > cfg.maxTokens) return 'token_cap';
-  if (durationMs != null && Number(durationMs) > cfg.maxDurationMinutes * 60_000) {
+  const inputTokens = nonNegative(tokens, 'tokens');
+  const inputDuration = nonNegative(durationMs, 'durationMs');
+  if (inputTokens != null && inputTokens > cfg.maxTokens) return 'token_cap';
+  if (inputDuration != null && inputDuration > cfg.maxDurationMinutes * 60_000) {
     return 'duration_cap';
   }
   return null;

@@ -133,6 +133,29 @@ async function start({
   if (pass === 'second' && !parent) {
     throw new ValidationError('parentAttemptId is required for a second review pass');
   }
+  if (pass !== 'second' && parent) {
+    throw new ValidationError('only a second review pass may link a parent attempt');
+  }
+  if (pass === 'second') {
+    const parentResult = await pool.query(
+      `SELECT id, ticket_id, reviewed_sha, review_pass, status
+         FROM ticket_review_attempts
+        WHERE id = $1`,
+      [parent]
+    );
+    const parentRow = parentResult.rows[0];
+    if (!parentRow) {
+      throw new ValidationError('parent attempt not found');
+    }
+    if (String(parentRow.ticket_id) !== String(ticket)
+        || String(parentRow.reviewed_sha).toLowerCase() !== reviewed
+        || parentRow.review_pass !== 'primary'
+        || parentRow.status !== 'completed') {
+      throw new ValidationError(
+        'parent attempt must be a completed primary attempt for the same ticket and SHA'
+      );
+    }
+  }
 
   const { rows } = await pool.query(
     `INSERT INTO ticket_review_attempts

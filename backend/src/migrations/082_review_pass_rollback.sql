@@ -9,6 +9,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_review_attempt_completed
   WHERE status = 'completed';
 
 ALTER TABLE ticket_review_attempts
+  DROP CONSTRAINT IF EXISTS ticket_review_attempts_second_parent_check;
+ALTER TABLE ticket_review_attempts
   DROP COLUMN IF EXISTS prompt_version,
   DROP COLUMN IF EXISTS trigger_reason,
   DROP COLUMN IF EXISTS parent_attempt_id,

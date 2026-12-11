@@ -68,6 +68,7 @@ describe('fg-47 migration 082 review pass', () => {
     expect(sql).toContain('parent_attempt_id');
     expect(sql).toContain('(ticket_id, reviewed_sha, review_pass)');
     expect(sql).toContain('DROP INDEX IF EXISTS uq_review_attempt_completed');
+    expect(sql).toContain('ticket_review_attempts_second_parent_check');
     expect(rollback).toContain('(ticket_id, reviewed_sha)\n  WHERE status');
     expect(rollback).toContain('DROP COLUMN IF EXISTS review_pass');
   });
@@ -141,7 +142,18 @@ describe('SecondReviewPolicy decide', () => {
         .toMatchObject({ run: true, reason: 'high_risk', highRisk: true });
       expect(SecondReviewPolicy.decide({ files: ['backend/src/migrations/082_review_pass.sql'] }))
         .toMatchObject({ run: true });
-      expect(SecondReviewPolicy.decide({ files: ['backend/src/services/TicketService.js'] }))
+      for (const file of [
+        'backend/src/services/PermissionService.js',
+        'backend/src/services/ProviderService.js',
+        'backend/src/services/HarnessRunService.js',
+        'backend/src/services/HarnessAuditService.js',
+        'backend/src/services/BillingService.js',
+        'backend/src/services/GitHubAppAuthService.js',
+      ]) {
+        expect(SecondReviewPolicy.decide({ files: [file] }))
+          .toMatchObject({ run: true, reason: 'high_risk' });
+      }
+      expect(SecondReviewPolicy.decide({ files: ['backend/src/services/AuthorService.js'] }))
         .toMatchObject({ run: false, reason: 'not_high_risk' });
     });
   });
@@ -156,6 +168,18 @@ describe('SecondReviewPolicy decide', () => {
         .toMatchObject({ run: true, reason: 'disagreement' });
       expect(SecondReviewPolicy.decide({ files: ['frontend/src/App.vue'] }))
         .toMatchObject({ run: false, reason: 'no_disagreement' });
+      // A high-risk change the primary already blocks does not get a second
+      // pass from the disagreement trigger.
+      expect(SecondReviewPolicy.decide({
+        files: ['backend/src/middleware/auth.js'],
+        primaryFindings: [{ severity: 'critical' }],
+      })).toMatchObject({ run: false, reason: 'primary_blocking', primaryBlocking: true });
+      // A previous-round disagreement still runs.
+      expect(SecondReviewPolicy.decide({
+        files: ['backend/src/middleware/auth.js'],
+        primaryFindings: [{ severity: 'critical' }],
+        disagreement: true,
+      })).toMatchObject({ run: true, reason: 'disagreement' });
     });
   });
 
@@ -198,6 +222,8 @@ describe('SecondReviewPolicy resolvePass and caps', () => {
       expect(SecondReviewPolicy.capExceeded({ tokens: 101 })).toBe('token_cap');
       expect(SecondReviewPolicy.capExceeded({ durationMs: 120_001 })).toBe('duration_cap');
       expect(SecondReviewPolicy.capExceeded({ tokens: 100, durationMs: 120_000 })).toBeNull();
+      expect(() => SecondReviewPolicy.capExceeded({ tokens: 'NaN' })).toThrow(ValidationError);
+      expect(() => SecondReviewPolicy.capExceeded({ durationMs: Infinity })).toThrow(ValidationError);
     });
   });
 });
@@ -222,7 +248,7 @@ describe('ReviewAggregator', () => {
       { pass: 'second', attemptId: 's1', severity: 'critical', blocking: true },
     ]);
     expect(result.counts).toMatchObject({ total: 1, blocking: 1, advisory: 0 });
-    expect(result.decision).toEqual({ block: true, escalate: true });
+    expect(result.decision).toEqual({ block: true, escalate: true, mode: 'blocking' });
   });
 
   test('advisory findings do not block and stay separate', () => {
@@ -235,7 +261,7 @@ describe('ReviewAggregator', () => {
     expect(result.findings).toHaveLength(2);
     expect(result.blocking).toHaveLength(0);
     expect(result.advisory).toHaveLength(2);
-    expect(result.decision).toEqual({ block: false, escalate: false });
+    expect(result.decision).toEqual({ block: false, escalate: false, mode: 'blocking' });
     expect(result.disagreement).toBe(false);
   });
 
@@ -249,6 +275,30 @@ describe('ReviewAggregator', () => {
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0].key).toMatch(/^auto_[0-9a-f]{16}$/);
     expect(result.findings[0].severity).toBe('critical');
+  });
+
+  test('advisory mode records blocking findings but does not gate', () => {
+    const result = ReviewAggregator.aggregate(
+      [],
+      [finding({ severity: 'critical' })],
+      { secondAttemptId: 's1', mode: 'advisory' }
+    );
+
+    expect(result.counts.blocking).toBe(1);
+    expect(result.decision).toEqual({ block: false, escalate: false, mode: 'advisory' });
+  });
+
+  test('critical outranks high regardless of order and the explicit flag survives', () => {
+    const result = ReviewAggregator.aggregate(
+      [finding({ severity: 'high' })],
+      [finding({ severity: 'critical', disagreement: true })],
+      { primaryAttemptId: 'p1', secondAttemptId: 's1' }
+    );
+
+    expect(result.findings[0].severity).toBe('critical');
+    expect(result.findings[0].blocking).toBe(true);
+    expect(result.disagreement).toBe(true);
+    expect(result.decision.escalate).toBe(true);
   });
 
   test('only critical/high are blocking', () => {

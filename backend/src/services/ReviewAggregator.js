@@ -9,9 +9,9 @@ const crypto = require('crypto');
  */
 
 const SEVERITY_RANK = Object.freeze({
-  critical: 4,
-  high: 4,
-  warning: 3,
+  critical: 6,
+  high: 5,
+  warning: 4,
   medium: 3,
   low: 2,
   info: 1,
@@ -60,6 +60,7 @@ function mergeInto(target, finding, pass, attemptId) {
   if (target.line == null && finding.line != null) target.line = finding.line;
   if (!target.message && finding.message) target.message = String(finding.message);
   if (!target.suggestion && finding.suggestion) target.suggestion = String(finding.suggestion);
+  if (finding.disagreement === true) target.disagreement = true;
   if (!target.passes.includes(pass)) target.passes.push(pass);
   const evidence = passEvidence(pass, attemptId, severity);
   if (!target.evidence.some(item =>
@@ -107,6 +108,7 @@ function countBySeverity(findings) {
  * @param {{primaryAttemptId?: string|null, secondAttemptId?: string|null}} [attempts]
  */
 function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
+  const mode = attempts.mode == null ? 'blocking' : String(attempts.mode).toLowerCase();
   const map = new Map();
   addFindings(map, primaryFindings, 'primary', attempts.primaryAttemptId);
   addFindings(map, secondFindings, 'second', attempts.secondAttemptId);
@@ -135,8 +137,11 @@ function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
     },
     disagreement,
     decision: {
-      block: blocking.length > 0,
+      // Only `blocking` mode gates. `advisory` records the findings, and `off`
+      // should not have run at all; the runner passes the active mode.
+      block: mode === 'blocking' && blocking.length > 0,
       escalate: disagreement,
+      mode,
     },
   };
 }

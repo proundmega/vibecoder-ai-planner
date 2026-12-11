@@ -1,3 +1,5 @@
+const ReviewAttemptStore = require('../../services/ReviewAttemptStore');
+
 const SHA = 'e'.repeat(40);
 
 async function createTicket() {
@@ -60,6 +62,55 @@ describe('fg-47 review pass schema (real DB)', () => {
         WHERE indexname = 'uq_review_attempt_completed'`
     );
     expect(index.rows[0].indexdef).toContain('review_pass');
+  });
+
+  test('a second pass must link the completed primary for the same ticket and SHA', async () => {
+    const first = await createTicket();
+    const other = await createTicket();
+    try {
+      const primary = await attempt(first.ticketId, 'primary');
+      await expect(ReviewAttemptStore.start({
+        ticketId: other.ticketId,
+        reviewedSha: SHA,
+        reviewPass: 'second',
+        parentAttemptId: primary.rows[0].id,
+      })).rejects.toThrow('parent attempt must be a completed primary attempt');
+
+      await expect(ReviewAttemptStore.start({
+        ticketId: first.ticketId,
+        reviewedSha: 'f'.repeat(40),
+        reviewPass: 'second',
+        parentAttemptId: primary.rows[0].id,
+      })).rejects.toThrow('parent attempt must be a completed primary attempt');
+
+      const second = await ReviewAttemptStore.start({
+        ticketId: first.ticketId,
+        reviewedSha: SHA,
+        reviewPass: 'second',
+        parentAttemptId: primary.rows[0].id,
+        triggerReason: 'high_risk',
+        promptVersion: 'v1',
+      });
+      expect(second.review_pass).toBe('second');
+      expect(second.parent_attempt_id).toBe(primary.rows[0].id);
+    } finally {
+      await cleanup(first);
+      await cleanup(other);
+    }
+  });
+
+  test('a second pass without a parent is rejected at the database boundary', async () => {
+    const fixture = await createTicket();
+    try {
+      await expect(global.db.query(
+        `INSERT INTO ticket_review_attempts
+           (ticket_id, reviewed_sha, status, round, verdict, review_pass)
+         VALUES ($1, $2, 'completed', 0, 'comment', 'second')`,
+        [fixture.ticketId, SHA]
+      )).rejects.toMatchObject({ code: '23514' });
+    } finally {
+      await cleanup(fixture);
+    }
   });
 
   test('primary and second passes coexist for one SHA and the second links back', async () => {
