@@ -74,3 +74,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-11 | `379be890` | Backend 3089/214; frontend 748/75; typecheck; planning + claim checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |
 | 2026-12-11 | `7cffc2b3` (Jenkins #1, #2) | Jenkins PR-526 both SUCCESS | Slice 1 pipeline evidence at the final code head; later heads are docs-only. |
+| 2026-12-11 | slice 2 | Backend 3103/215; frontend 748/75; typecheck; planning + claim checks | Attempt start/reuse, complete with findings, fail and read; ticket-scoped and idempotent; `findOpen` retry lookup. |
