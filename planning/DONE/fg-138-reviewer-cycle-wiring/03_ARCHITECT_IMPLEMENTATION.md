@@ -93,3 +93,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-11 | `6c9b05d8` (PR-531 #3) | Backend route tests; agent 1400 | Final PR-531 head rebased on `cf145afb`; Jenkins #3 SUCCESS; agent approvals bound to the completed attempt. |
 | 2026-12-11 | `8331217d` (merged tree) | Backend 3117/216; agent 1400; frontend 748/75; planning 8/8, 0 claims; generated current | Merged #530 (`cf145afb`) and #531 (`8331217d`); closes fg-31 D5 and fg-137 D1; D1-D8 deferred. |
 | 2026-12-11 | `208cf079` | OpenAPI contract 42/42; typecheck | D8: the approve route 400 (agent without `attempt_id`) and the attempt-binding 409 are in the spec and client. |
+| 2026-12-11 | `9b47baec` (merged #534) | OpenAPI contract 42/42; generated API current | D8 closed: the approve route 400 and the attempt-binding 409 are in the spec and client. |

@@ -55,7 +55,7 @@ The wiring is one flow change with three independently shippable slices:
 | Plan | `planning/DONE/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
 | Implementation | #526 `b405efb9`, #527 `33c9c5b5`, #528 `7736077b`, #529 `33e18726`, #530 `cf145afb`, #531 `8331217d` | ☑ |
 | Verification results | `planning/DONE/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (merged tree `8331217d`: backend 3117/216, agent 1400, frontend 748/75; planning 8/8, 0 claims; generated current); Jenkins PR-530 #3 (`d3076962`) and PR-531 #3 (`6c9b05d8`) SUCCESS | ☑ |
-| Merge | #526-#531 merged; final `8331217d`; fg-31 D5 and fg-137 D1 closed; fg-138 D1-D8 deferred | ☑ |
+| Merge | #526-#531 merged; final `8331217d`; fg-31 D5 and fg-137 D1 closed; D8 closed by #534 (`9b47baec`); D1-D7 deferred | ☑ |
 
 ## Readiness gate
 
@@ -78,7 +78,7 @@ The wiring is one flow change with three independently shippable slices:
 | D5 | Sandbox-owned review verification | fg-31 design | Security | follow-up; slice 3 uses the supervisor host verifier, so enable the harness only for trusted repositories until sandbox verification lands | open |
 | D6 | Provider-neutral review publishing | self | Integration | follow-up; slice 3 publishes COMMENT reviews through GitHub, so self-hosted providers keep the ticket in review | open |
 | D7 | Feed previous findings and the round into a re-review | fg-32 | Quality | follow-up; the prompt accepts them but the worker passes an empty list | open |
-| D8 | Document the agent-only 400 on the approve route in OpenAPI | self | API docs | in review #534: 400 and the attempt-binding 409 documented; generated spec/client | in review (#534) |
+| D8 | Document the agent-only 400 on the approve route in OpenAPI | self | API docs | done in #534: the 400 and the attempt-binding 409 are documented; generated spec/client | done (#534, `9b47baec`) |
 
 ## Decisions needed from the user
 
