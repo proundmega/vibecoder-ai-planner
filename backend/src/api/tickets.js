@@ -80,6 +80,13 @@ router.post('/', verifyTokenOrAgent, requireRuntime('running'), requireAnyPermis
  *       - in: query
  *         name: status
  *         schema: { type: string, enum: [backlog, in_progress, review, done] }
+ *       - in: query
+ *         name: phase
+ *         description: Applies only beside `status`; a lone phase is rejected.
+ *         schema:
+ *           type: string
+ *           enum: [draft, planning, plan_approved, assigned, in_progress, blocked,
+ *                  review, human_approval, done, deployed]
  *     responses:
  *       200:
  *         description: List of tickets

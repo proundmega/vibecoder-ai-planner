@@ -1,21 +1,8 @@
 const Joi = require('joi');
+const { TICKET_PHASES } = require('../constants/ticketPhases');
 
 const TICKET_STATUSES = ['backlog', 'in_progress', 'review', 'done'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical', 'urgent'];
-// fg-138: mirrors PhaseService.ALLOWED_TRANSITIONS' phase set. The reviewer
-// filters on phase=review so human_approval tickets are not re-reviewed.
-const TICKET_PHASES = [
-  'draft',
-  'planning',
-  'plan_approved',
-  'assigned',
-  'in_progress',
-  'blocked',
-  'review',
-  'human_approval',
-  'done',
-  'deployed',
-];
 
 const statusFilterSchema = Joi.object({
   status: Joi.string().valid(...TICKET_STATUSES).optional(),
@@ -23,6 +10,9 @@ const statusFilterSchema = Joi.object({
   priority: Joi.string().valid(...PRIORITIES).optional(),
   is_active: Joi.boolean().optional(),
   search: Joi.string().max(500).optional(),
-});
+})
+  // The project list only applies a phase filter beside a status filter.
+  // Reject a lone phase instead of silently returning the unfiltered list.
+  .with('phase', 'status');
 
 module.exports = { statusFilterSchema, TICKET_PHASES };
