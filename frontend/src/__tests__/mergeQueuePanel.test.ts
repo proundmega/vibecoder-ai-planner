@@ -600,6 +600,111 @@ describe('MergeQueuePanel', () => {
     expect(rows[1].text()).toContain('ticket #7')
   })
 
+  it('FG-135 FR1/FR2 reloads for a new project and ignores the old read', async () => {
+    const oldRead = deferred<ReturnType<typeof entry>[]>()
+    const newRead = deferred<ReturnType<typeof entry>[]>()
+
+    api.fetchMergeQueue
+      .mockResolvedValueOnce([entry()])
+      .mockReturnValueOnce(oldRead.promise)
+      .mockReturnValueOnce(newRead.promise)
+    harnessApi.getHarnessProjectEvents
+      .mockResolvedValueOnce([forcedEvent({ event_id: 'evt-1', ticket_id: 42 })])
+      .mockResolvedValueOnce([forcedEvent({ event_id: 'evt-2', ticket_id: 99 })])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('#42')
+
+    // A filtered read for project 1 is still in flight when the route changes.
+    await wrapper.find('select').setValue('failed')
+    await flushPromises()
+
+    await wrapper.setProps({ projectId: '2' })
+    await flushPromises()
+
+    expect(api.fetchMergeQueue).toHaveBeenLastCalledWith('2', {})
+    expect(harnessApi.getHarnessProjectEvents).toHaveBeenLastCalledWith('2', {
+      type: 'merge_queue.forced',
+      limit: '10',
+    })
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('')
+
+    newRead.resolve([entry({ ticketId: 99 })])
+    await flushPromises()
+    expect(wrapper.text()).toContain('#99')
+    expect(wrapper.text()).not.toContain('#42')
+    expect(wrapper.find('.forced-timeline li').text()).toContain('ticket #99')
+
+    oldRead.resolve([entry({ ticketId: 7, status: 'failed' })])
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('#99')
+  })
+
+  it('FG-135 FR1 clears the cooldown when the project changes', async () => {
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockRejectedValue(Object.assign(
+      new Error('Too many requests. Please try again in 30 seconds.'),
+      { status: 429, rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-10T00:00:30Z' } },
+    ))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await forceConfirm(wrapper)
+    expect(wrapper.text()).toContain('Force limit reached; try again in 30s.')
+
+    await wrapper.setProps({ projectId: '2' })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Force limit reached')
+  })
+
+  it('FG-135 FR3 ignores a force result that arrives after a project switch', async () => {
+    const forceGate = deferred<{ processed: boolean }>()
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockReturnValue(forceGate.promise)
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.setProps({ projectId: '2' })
+    await flushPromises()
+
+    forceGate.resolve({ processed: true })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('was forced')
+    expect(wrapper.text()).not.toContain('Forcing...')
+  })
+
+  it('FG-135 FR3 ignores a late force 429 after a project switch', async () => {
+    const forceGate = deferred<never>()
+    api.fetchMergeQueue.mockResolvedValue([entry()])
+    api.forceMergeQueueEntry.mockReturnValue(forceGate.promise)
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'Force now')!.trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === 'Confirm force')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.setProps({ projectId: '2' })
+    await flushPromises()
+
+    forceGate.reject(Object.assign(new Error('Too many requests.'), {
+      status: 429,
+      rateLimitInfo: { retryAfter: 30, retryAt: '2026-12-10T00:00:30Z' },
+    }))
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Force limit reached')
+  })
+
   it('FG-134 FR1 reloads the timeline on Refresh', async () => {
     api.fetchMergeQueue.mockResolvedValue([entry()])
     harnessApi.getHarnessProjectEvents

@@ -60,11 +60,18 @@ vi.mock('@/composables/useMemory', async () => {
   }
 })
 
-vi.mock('@/api/mergeQueue', () => ({
-  fetchMergeQueue: vi.fn().mockResolvedValue([]),
-  fetchMergeForceLimit: vi.fn().mockResolvedValue({ maxRequests: 10, windowSeconds: 60 }),
+const mergeQueueApi = vi.hoisted(() => ({
+  fetchMergeQueue: vi.fn(),
+  fetchMergeForceLimit: vi.fn(),
   forceMergeQueueEntry: vi.fn(),
 }))
+
+const harnessApi = vi.hoisted(() => ({
+  getHarnessProjectEvents: vi.fn(),
+}))
+
+vi.mock('@/api/mergeQueue', () => mergeQueueApi)
+vi.mock('@/api/harnessObservability', () => harnessApi)
 
 import ProjectDetail from '@/views/ProjectDetail.vue'
 
@@ -107,6 +114,9 @@ describe('ProjectDetail child routes', () => {
     gitState.capabilities = null
     gitState.branches = []
     gitState.reviews = []
+    mergeQueueApi.fetchMergeQueue.mockResolvedValue([])
+    mergeQueueApi.fetchMergeForceLimit.mockResolvedValue({ maxRequests: 10, windowSeconds: 60 })
+    harnessApi.getHarnessProjectEvents.mockResolvedValue([])
   })
 
   it('renders the Git child route when Manage Git is clicked', async () => {
@@ -185,6 +195,23 @@ describe('ProjectDetail child routes', () => {
 
     expect(wrapper.find('.merge-queue-panel').exists()).toBe(true)
     expect(wrapper.text()).toContain('No merge queue entries.')
+  })
+
+  it('FG-135 FR4 re-reads the merge queue when the project id changes', async () => {
+    const { router, wrapper } = await mountAt('/projects/1')
+
+    await wrapper.findAll('button').find(button => button.text() === 'Merge Queue')!.trigger('click')
+    await flushPromises()
+    expect(mergeQueueApi.fetchMergeQueue).toHaveBeenLastCalledWith('1', {})
+
+    await router.push('/projects/2')
+    await flushPromises()
+
+    expect(mergeQueueApi.fetchMergeQueue).toHaveBeenLastCalledWith('2', {})
+    expect(harnessApi.getHarnessProjectEvents).toHaveBeenLastCalledWith('2', {
+      type: 'merge_queue.forced',
+      limit: '10',
+    })
   })
 
   it('loads the active tab after returning from a directly loaded child route', async () => {

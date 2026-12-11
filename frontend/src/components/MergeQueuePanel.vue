@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   fetchMergeForceLimit,
   fetchMergeQueue,
@@ -143,12 +143,16 @@ async function refresh(): Promise<void> {
 }
 
 async function force(entry: MergeQueueEntry): Promise<void> {
+  // The panel can switch projects while a force is in flight; its result then
+  // belongs to the previous project and must not touch the new one.
+  const projectId = props.projectId
   forcing.value = entry.id
   error.value = null
   notice.value = null
   warning.value = null
   try {
-    const result = await forceMergeQueueEntry(props.projectId, entry.id)
+    const result = await forceMergeQueueEntry(projectId, entry.id)
+    if (disposed || props.projectId !== projectId) return
     confirming.value = null
     // The route answers 200 with processed:false (busy/empty) or an error when
     // the merge gate blocks, so the body decides the outcome, not the status.
@@ -161,7 +165,7 @@ async function force(entry: MergeQueueEntry): Promise<void> {
       notice.value = `Merge queue entry #${entry.ticketId} was forced.`
     }
   } catch (err) {
-    if (disposed) return
+    if (disposed || props.projectId !== projectId) return
     const status = (err as { status?: number }).status
     if (status === 429) {
       const retryAfter = (err as { rateLimitInfo?: { retryAfter?: number } })
@@ -174,7 +178,7 @@ async function force(entry: MergeQueueEntry): Promise<void> {
       error.value = messageOf(err)
     }
   } finally {
-    forcing.value = null
+    if (props.projectId === projectId) forcing.value = null
   }
 }
 
@@ -234,6 +238,33 @@ const forcedRows = computed<ForcedRow[]>(() =>
 )
 
 onMounted(refresh)
+
+/**
+ * fg-135: `/projects/1` -> `/projects/2` reuses this instance, so the prop
+ * change must clear the old project's view before loading the new one.
+ */
+function resetForProject(): void {
+  entries.value = []
+  forceLimit.value = null
+  statusFilter.value = ''
+  appliedFilter.value = ''
+  forcedEvents.value = []
+  error.value = null
+  notice.value = null
+  warning.value = null
+  confirming.value = null
+  forcing.value = null
+  clearCooldown()
+}
+
+watch(
+  () => props.projectId,
+  () => {
+    if (disposed) return
+    resetForProject()
+    void refresh()
+  },
+)
 onUnmounted(() => {
   disposed = true
   clearCooldown()
