@@ -1,11 +1,19 @@
 # Harness Roadmap
 
-**Last updated:** 2026-11-22
+**Last updated:** 2026-12-11
 **Status:** planning index - no production code
 
 This index groups the autonomous coding harness work. It links the execution plans, the review loop, and the cross-cutting hardening tickets.
 
 **Status vocabulary:** `Planned` = docs complete, not started; `Plan merged (#N); implementation pending` = the planning PR merged; `Merged (#N)` = the implementation merged. A planning-only PR is never `Merged`.
+
+## Current delivery scope (2026-12-11)
+
+Only **fg-47**, **fg-31** and **fg-52** are in delivery scope, in that order.
+Bugfixes are the only exception. Everything else — `fg-37`, `fg-40`, `fg-46`,
+`fg-59`, `fg-30` Phases 3–4 and deferred D-items outside these suites — is
+postponed until these three ship. Start a postponed item only after an explicit
+scope change.
 
 ## Suites
 

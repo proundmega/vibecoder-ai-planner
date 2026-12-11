@@ -13,48 +13,23 @@ Tickets that have planning docs in `planning/` but have NOT been implemented yet
 > tickets were merged while their docs still said "planned" (bp-120, bp-121, bp-123, fg-14);
 > all four are reconciled below as of 2026-11-03.
 
-## Current focus (as of 2026-11-22)
+## Current delivery scope (as of 2026-12-11)
 
-**Pilot goal:** define a ticket in a disposable project, wait, and get either a
-PR-ready notification or a question. Work this order; it is the canonical queue.
+Ship only these three suites, in this order:
 
-| Order | Ticket | State | Exit / why |
-|-------|--------|-------|------------|
-| 1 | **fg-55** — human question loop and notifications | Merged (#195) | Question tool → ticket question → bell/inbox → answer → resume; doom-loop escalation/cap. Exit: a run asks, you answer, it resumes; PR/failure alerts appear. |
-| 2 | **fg-45** — ticket quality gates | Merged (#199) | Definition of Ready, acceptance criteria, assumptions/risk. Exit: tickets are specific enough for an unattended run. |
-| 3 | **fg-43** — Docker agent deployment | Merged (#197) | One supervisor per host, supervisor container limits; per-child cgroups are D6. Exit: a node sized and deployed in one command. |
-| 4 | **fg-44** — agent storage lifecycle | Merged (#209 foundation, #212 supervisor lifecycle) | Runtime-scoped workspaces, cleanup, watermarks. Exit: unattended runs do not fill the host. |
-| 5 | **bt-60** — durable-harness e2e | Done — Phase A #198; Phase B drills #207; master staging rerun (run `98d6f814`, PR #24); cleanup verified 2026-11-24 (reset coincided with an integration-test run against the shared `vibecode` URL; GTD staging project 2 (outside bt-60) collateral); D7/D8/D13/D14/D15 deferred | Run the disposable staging path and failure drills. Exit: one clean end-to-end run with evidence. |
-| 6 | **fg-31** — automatic review harness | Plan merged (#103) | Optional. Only if you stop reviewing PRs yourself. |
-| 7 | **fg-36** — merge lifecycle | Merged (#331) | Done — base/mergeability/update/conflict, CI gate, DB merge queue, post-merge verification and rollback/revert; D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 remains open; D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338). |
-| 8 | **fg-37** — agent evaluation harness | Planned | Later: evaluation. |
-| 9 | **fg-52** — spec review and auto-merge | Plan merged (#136); implementation pending | Later: policy-gated auto-approve/auto-merge. |
-| 10 | **fg-40** — multi-agent orchestration | Planned | Later: multi-agent. |
-| 11 | **fg-46** — flow observability | Deferred | Deferred until a full build -> review -> fix -> merge cycle. |
+1. **fg-47** — independent second reviewer (in progress, slice 1 in #517)
+2. **fg-31** — automatic review harness (plan merged #103; implementation pending)
+3. **fg-52** — spec review and policy-gated auto-merge (plan merged #136; implementation pending)
 
-**Merged and no longer blocking this queue:** fg-33 (#110), fg-35 (#143),
-fg-38 (#164), fg-41 (#163), fg-42 (#166), fg-53 (#174/#175),
-fg-54 (#179/#184/#190/#191). fg-43 (#197), fg-45 (#199) and fg-55 (#195)
-are also merged. fg-54 is a direct fg-55 dependency; fg-53 is its prerequisite.
+Everything else is **postponed** until these ship, except bugfixes: `fg-37`,
+`fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4 and every deferred D-item outside
+these three suites. Do not start a postponed suite or deferred item without an
+explicit scope change from the user.
 
-**Sequencing note:** fg-45 is merged; the fg-31 reviewer integration remains
-deferred (fg-45 `00` D2). The pilot uses human review.
-
-**Forward plan:** `planning/PILOT_NEXT.md` — remaining pilot milestones,
-dependencies, blockers and definition of done.
-
-**Three-worker flow tests:** `planning/THREE_WORKER_PLANS.md` — allocation and
-merge protocol for the planner and GTD backlogs.
-
-**Background, not on the pilot critical path:** fg-34 remains in progress for
-D12/D24/D25/D26 hardening. fg-39 is done; its optional follow-ups (D1-D4, D11, D15 and D18) are in the suite's deferred register and are not required for the
-first repo.
-fg-32 is done (#104; slice PRs #241-#311; dogfooded 2026-12-01 on gtd#28). fg-31 remains pending; its reviewer-agent integration is deferred, so the pilot uses human review.
-
-**Dependency guard:** do not start an optional row until its `Depends on`
-entries are satisfied. fg-32 is done, so fg-31 can proceed (it depends on
-fg-32's fix dispatch/rounds) and fg-36/fg-37 can proceed; fg-31 itself remains
-pending. None of these are pilot work.
+Delivered context (no longer blocking this queue): fg-32, fg-33, fg-35–fg-36,
+fg-38, fg-41–fg-45, fg-48–fg-51, fg-53–fg-55 and the merged hardening slices.
+The historical ordering below is complete; this scope section is the canonical
+queue until fg-47/fg-31/fg-52 ship.
 
 ## Suggested Implementation Order
 
