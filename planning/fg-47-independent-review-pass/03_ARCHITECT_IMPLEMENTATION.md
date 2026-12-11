@@ -33,10 +33,11 @@ Ordered slices. Each slice is independently verifiable.
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/migrations/NNN_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
-| `backend/src/migrations/NNN_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
+| `backend/src/migrations/082_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
+| `backend/src/migrations/082_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
 | `backend/src/services/ReviewService.js` | MODIFY | Pass discriminator, trigger decision, aggregation, escalation. |
 | `backend/src/services/ReviewAggregator.js` | CREATE | Dedupe/merge findings; blocking policy. |
+| `backend/src/services/SecondReviewPolicy.js` | CREATE | `SECOND_REVIEW_*` config, trigger policy, pass identity, caps. |
 | `backend/src/api/review.js` | MODIFY | Second-pass query/trigger/escalation contract. |
 | `agent/src/main/java/.../SecondReviewProcessor.java` | CREATE | Read-only second-pass runner. |
 | `agent/src/main/java/.../ReviewPrompt.java` | MODIFY | Second-pass rubric/version. |
@@ -77,7 +78,9 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary / second | | | |
+| 0 | primary / second | None; author self-check. | — | — |
+| 1 | independent reviewer | High-risk CamelCase service files were missed; a second pass accepted a parent from another ticket/SHA; the disagreement trigger ignored the primary's blocking findings. | Fixed in `fdfc00e5`: filename-aware high-risk patterns, parent ticket/SHA/pass/status verification plus a DB CHECK, primary-blocking-aware disagreement trigger, mode-aware aggregation and stricter caps. | pass (#517) |
+| 2 | independent reviewer | Advisory mode disabled the primary reviewer's blocking findings during aggregation. | Fixed in `0121642a`: the aggregate gate is `primaryBlocking || (mode === 'blocking' && secondBlocking)`; mode is validated; high-risk tokens also cover Authorization/Migration/Contract services. | pass (#517) |
 
 ## Review checklist
 
@@ -94,4 +97,6 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Not run |
+| 2026-12-11 | `dea0abca` | 213 backend suites / 3073 tests; real-PG schema test 2/2 | Slice 1: migration 082 adds `review_pass`, `parent_attempt_id`, `trigger_reason`, `prompt_version` and makes the completed index pass-aware; `ReviewAttemptStore` starts/links second passes and finds them independently. `SecondReviewPolicy` parses `SECOND_REVIEW_*`, applies `off|advisory|blocking` and `always|high_risk|disagreement|off`, skips docs-only changes, records pass independence and enforces token/duration caps. `ReviewAggregator` dedupes by stable key, keeps max severity and both evidence sets, separates blocking from advisory and flags blocking-class disagreement for escalation. Runner, fix-loop and observability wiring remain. |
+| 2026-12-11 | `fdfc00e5` | 213 backend suites / 3076 tests; real-PG review-pass test 4/4 | Review fix: high-risk matching now covers CamelCase services (`PermissionService`, `ProviderService`, `HarnessRunService`, `HarnessAuditService`, `BillingService`, `GitHubAppAuthService`) while rejecting `AuthorService`; the second pass verifies its parent is the completed primary for the same ticket and SHA (unit + real-PG cross-ticket/cross-SHA, plus a `CHECK` for second-pass parents); `disagreement` no longer duplicates `high_risk` when the primary already blocks. Aggregation takes the active mode (`advisory` records but does not gate), severity is a total order, explicit disagreement flags survive, and caps reject non-finite input. |
+| 2026-12-11 | `0121642a` | 213 backend suites / 3078 tests | Review fix: `ReviewAggregator` now derives `primaryBlocking`/`secondBlocking` from each pass's evidence. The primary gate always applies; `SECOND_REVIEW_MODE=advisory` only suppresses the second pass's blocking findings. Unknown modes throw, and high-risk matching also covers Authorization/Migration/Contract service files. Tests cover primary-only, second-only, both and blocking-mode combinations. |

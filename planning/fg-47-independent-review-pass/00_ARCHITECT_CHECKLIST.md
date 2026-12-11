@@ -1,14 +1,14 @@
 ---
 id: "fg-47"
 title: "Independent Second Reviewer Pass"
-status: planned
+status: in_progress
 priority: "P2"
 effort: "Medium"
 scope: "Both"
 created: "2026-11-03"
-updated: "2026-11-03"
-pr: null
-branch: null
+updated: "2026-12-11"
+pr: 517
+branch: feat/fg-47-review-pass
 depends_on: ["fg-31", "fg-32", "fg-37", "fg-41"]
 ---
 
@@ -38,9 +38,9 @@ evidence and triage, not from adding another generic reviewer to every PR.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a — planned | ☐ |
+| Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | n/a — planned | ☐ |
+| Verification results | slice 1: `reviewPass.test.js` + real-PG schema test | ☐ |
 
 ## Readiness gate
 
@@ -64,9 +64,9 @@ evidence and triage, not from adding another generic reviewer to every PR.
 
 | # | Decision | Options | Recommendation | Answer |
 |---|---|---|---|---|
-| 1 | Default mode | off / advisory / blocking | `off` initially, then `advisory` on high-risk changes | Pending |
-| 2 | Trigger policy | every PR / high-risk only / disagreement only | high-risk + primary/second disagreement | Pending |
-| 3 | Model/provider choice | fixed pair / per-project / cheapest different family | different family from the primary, configurable | Pending |
+| 1 | Default mode | off / advisory / blocking | `off` initially, then `advisory` on high-risk changes | `off` default; `advisory` on high-risk; `blocking` opt-in |
+| 2 | Trigger policy | every PR / high-risk only / disagreement only | high-risk + primary/second disagreement | high-risk + disagreement |
+| 3 | Model/provider choice | fixed pair / per-project / cheapest different family | different family from the primary, configurable | different family/provider, configurable |
 
 ## Completion gate
 
