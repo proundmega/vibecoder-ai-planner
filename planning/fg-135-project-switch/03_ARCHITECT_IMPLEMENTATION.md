@@ -49,3 +49,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `e1e7764f` | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Reloads the panel on a project switch and drops late reads/force results; closes fg-125 D5. |
+| 2026-12-10 | `320699a2` (Jenkins #1, #2) | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-514 #1 and #2 SUCCESS. |

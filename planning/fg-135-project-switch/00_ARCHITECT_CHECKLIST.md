@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan + implementation | PR #514; feature `e1e7764f` | ☑ |
-| Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors) | ☑ |
+| Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors); Jenkins PR-514 #1/#2 (`320699a2`) SUCCESS; later heads are docs-only | ☑ |
 | Merge | PR #514; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
