@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Surface force events in the merge-queue UI timeline | self | UX | follow-up; the API already exposes project harness events | open |
+| D1 | Surface force events in the merge-queue UI timeline | self | UX | done in `fg-133` | done (#509, `17a6c53f`) |
 | D2 | Rate-limit repeated force calls (fg-118 D2) | fg-118 | Operations | done in `fg-121` | done (#470, `3a79b5f9`) |
 
 ## Decisions needed from the user
