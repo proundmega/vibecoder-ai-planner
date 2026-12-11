@@ -55,12 +55,12 @@ public final class ReviewPhaseReconciler {
      * {@code human_approval}, then re-read the phase. Returns false when the
      * phase moved away or the transition did not reach human_approval.
      */
-    public boolean approve(long ticketId) throws IOException {
+    public boolean approve(long ticketId, String attemptId) throws IOException {
         String phase = phases.currentPhase(ticketId);
         if (!"review".equals(phase)) {
             return false;
         }
-        phases.transitionToHumanApproval(ticketId);
+        phases.transitionToHumanApproval(ticketId, attemptId);
         return "human_approval".equals(phases.currentPhase(ticketId));
     }
 
@@ -69,7 +69,7 @@ public final class ReviewPhaseReconciler {
 
         void reconcileToReview(long ticketId) throws IOException;
 
-        void transitionToHumanApproval(long ticketId) throws IOException;
+        void transitionToHumanApproval(long ticketId, String attemptId) throws IOException;
     }
 
     public static final class ReconciliationException extends IOException {

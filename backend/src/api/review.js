@@ -630,6 +630,15 @@ router.post(
         ? req.agent.id
         : (req.user?.userId ?? req.user?.id ?? null);
       const attemptId = req.body?.attempt_id ?? req.body?.attemptId ?? null;
+      if (req.agent && !attemptId) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'attempt_id is required for reviewer agents',
+          },
+        });
+      }
       if (attemptId) {
         const attempt = await ReviewAttemptStore.findById(attemptId);
         if (!attempt || String(attempt.ticket_id) !== String(req.params.ticketId)) {

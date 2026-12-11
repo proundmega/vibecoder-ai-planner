@@ -67,8 +67,8 @@ so a duplicate completion is an idempotent return or a 409, never a second row.
 `POST /tickets/:id/review/approve` lets a reviewer runtime move `review →
 human_approval` (the generic transition route only grants `worker`). It checks
 `status=review`, then calls `PhaseService.transition`, so the fg-51
-traceability gate still applies. When the caller supplies `attempt_id`, the
-attempt must be completed, verdict `approve`, and belong to the ticket. Agents
+traceability gate still applies. Agent callers must supply `attempt_id`; the attempt must be completed,
+verdict `approve`, and belong to the ticket. Humans may omit it. Agents
 can never request `done`.
 
 ## Slice 3 — agent cycle
