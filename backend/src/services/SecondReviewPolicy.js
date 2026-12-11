@@ -30,9 +30,9 @@ const HIGH_RISK_PATTERNS = Object.freeze([
   /(^|\/)contracts?(\/|\.|$)/i,
   // CamelCase service files: PermissionService.js, HarnessRunService.js, ...
   // The token must not be the start of an unrelated word (AuthorService).
-  /(?:^|\/)[^/]*(?:Auth|Authentication|Permissions?|Providers?|Harness|Billing)(?:[A-Z0-9]|\.|$)[^/]*$/,
+  /(?:^|\/)[^/]*(?:Auth|Authentication|Authorization|Permissions?|Providers?|Harness|Billing|Migrations?|Contracts?)(?:[A-Z0-9]|\.|$)[^/]*$/,
   // Lowercase/plural filenames: auth.js, authentication.js, permissions.js.
-  /(?:^|\/)[^/]*(?:^|[^a-z])(?:auth|authentication|permissions?|providers?|harness|billing)(?![a-z])[^/]*$/,
+  /(?:^|\/)[^/]*(?:^|[^a-z])(?:auth|authentication|authorization|permissions?|providers?|harness|billing|migrations?|contracts?)(?![a-z])[^/]*$/,
   /(^|\/)\.env(\.|$)/,
   /(^|\/)Jenkinsfile$/,
   /(^|\/)docker-compose[^/]*\.ya?ml$/i,

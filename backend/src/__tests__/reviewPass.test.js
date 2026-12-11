@@ -153,6 +153,13 @@ describe('SecondReviewPolicy decide', () => {
         expect(SecondReviewPolicy.decide({ files: [file] }))
           .toMatchObject({ run: true, reason: 'high_risk' });
       }
+      for (const file of [
+        'backend/src/services/AuthorizationService.js',
+        'backend/src/services/MigrationService.js',
+        'backend/src/services/ContractService.js',
+      ]) {
+        expect(SecondReviewPolicy.isHighRiskFile(file)).toBe(true);
+      }
       expect(SecondReviewPolicy.decide({ files: ['backend/src/services/AuthorService.js'] }))
         .toMatchObject({ run: false, reason: 'not_high_risk' });
     });
@@ -248,7 +255,9 @@ describe('ReviewAggregator', () => {
       { pass: 'second', attemptId: 's1', severity: 'critical', blocking: true },
     ]);
     expect(result.counts).toMatchObject({ total: 1, blocking: 1, advisory: 0 });
-    expect(result.decision).toEqual({ block: true, escalate: true, mode: 'blocking' });
+    expect(result.decision).toEqual({
+      block: true, escalate: true, mode: 'blocking', primaryBlocking: false, secondBlocking: true,
+    });
   });
 
   test('advisory findings do not block and stay separate', () => {
@@ -261,7 +270,9 @@ describe('ReviewAggregator', () => {
     expect(result.findings).toHaveLength(2);
     expect(result.blocking).toHaveLength(0);
     expect(result.advisory).toHaveLength(2);
-    expect(result.decision).toEqual({ block: false, escalate: false, mode: 'blocking' });
+    expect(result.decision).toEqual({
+      block: false, escalate: false, mode: 'blocking', primaryBlocking: false, secondBlocking: false,
+    });
     expect(result.disagreement).toBe(false);
   });
 
@@ -285,7 +296,52 @@ describe('ReviewAggregator', () => {
     );
 
     expect(result.counts.blocking).toBe(1);
-    expect(result.decision).toEqual({ block: false, escalate: false, mode: 'advisory' });
+    expect(result.decision).toEqual({
+      block: false, escalate: false, mode: 'advisory', primaryBlocking: false, secondBlocking: true,
+    });
+  });
+
+  test('advisory mode for the second pass does not disable the primary gate', () => {
+    const primaryOnly = ReviewAggregator.aggregate(
+      [finding({ severity: 'critical' })],
+      [],
+      { primaryAttemptId: 'p1', mode: 'advisory' }
+    );
+    expect(primaryOnly.decision).toMatchObject({
+      block: true, mode: 'advisory', primaryBlocking: true, secondBlocking: false,
+    });
+
+    const both = ReviewAggregator.aggregate(
+      [finding({ severity: 'critical' })],
+      [finding({ severity: 'critical' })],
+      { primaryAttemptId: 'p1', secondAttemptId: 's1', mode: 'advisory' }
+    );
+    expect(both.decision).toMatchObject({
+      block: true, mode: 'advisory', primaryBlocking: true, secondBlocking: true,
+    });
+
+    const secondOnly = ReviewAggregator.aggregate(
+      [],
+      [finding({ severity: 'critical' })],
+      { secondAttemptId: 's1', mode: 'advisory' }
+    );
+    expect(secondOnly.decision).toMatchObject({
+      block: false, mode: 'advisory', primaryBlocking: false, secondBlocking: true,
+    });
+
+    for (const [primary, second, mode] of [
+      [[], [finding({ severity: 'critical' })], 'blocking'],
+      [[finding({ severity: 'critical' })], [], 'blocking'],
+    ]) {
+      expect(ReviewAggregator.aggregate(primary, second, {
+        primaryAttemptId: 'p1', secondAttemptId: 's1', mode,
+      }).decision.block).toBe(true);
+    }
+  });
+
+  test('rejects an unknown mode instead of treating it as advisory', () => {
+    expect(() => ReviewAggregator.aggregate([], [], { mode: 'sometimes' }))
+      .toThrow(ValidationError);
   });
 
   test('critical outranks high regardless of order and the explicit flag survives', () => {

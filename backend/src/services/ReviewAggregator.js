@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { ValidationError } = require('../errors/HttpError');
 
 /**
  * fg-47 slice 1: aggregate primary and second-pass findings.
@@ -18,6 +19,7 @@ const SEVERITY_RANK = Object.freeze({
 });
 
 const BLOCKING_SEVERITIES = Object.freeze(['critical', 'high']);
+const MODES = Object.freeze(['off', 'advisory', 'blocking']);
 
 function severityRank(value) {
   return SEVERITY_RANK[String(value || '').toLowerCase()] || 0;
@@ -105,10 +107,16 @@ function countBySeverity(findings) {
 /**
  * @param {object[]} primaryFindings
  * @param {object[]} secondFindings
- * @param {{primaryAttemptId?: string|null, secondAttemptId?: string|null}} [attempts]
+ * @param {{primaryAttemptId?: string|null, secondAttemptId?: string|null,
+ *   mode?: 'off'|'advisory'|'blocking'}} [attempts] `mode` is the second-pass
+ *   mode; it gates only the second-pass blocking findings. Primary findings
+ *   always gate.
  */
 function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
   const mode = attempts.mode == null ? 'blocking' : String(attempts.mode).toLowerCase();
+  if (!MODES.includes(mode)) {
+    throw new ValidationError(`mode must be one of: ${MODES.join(', ')}`);
+  }
   const map = new Map();
   addFindings(map, primaryFindings, 'primary', attempts.primaryAttemptId);
   addFindings(map, secondFindings, 'second', attempts.secondAttemptId);
@@ -124,6 +132,11 @@ function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
 
   const blocking = findings.filter(finding => finding.blocking);
   const advisory = findings.filter(finding => !finding.blocking);
+  const blocksFrom = pass => findings.some(finding =>
+    finding.blocking
+    && finding.evidence.some(item => item.pass === pass && item.blocking));
+  const primaryBlocking = blocksFrom('primary');
+  const secondBlocking = blocksFrom('second');
 
   return {
     findings,
@@ -137,11 +150,13 @@ function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
     },
     disagreement,
     decision: {
-      // Only `blocking` mode gates. `advisory` records the findings, and `off`
-      // should not have run at all; the runner passes the active mode.
-      block: mode === 'blocking' && blocking.length > 0,
+      // `SECOND_REVIEW_MODE` only governs the second pass. The primary
+      // reviewer's blocking findings must still gate in advisory mode.
+      block: primaryBlocking || (mode === 'blocking' && secondBlocking),
       escalate: disagreement,
       mode,
+      primaryBlocking,
+      secondBlocking,
     },
   };
 }
@@ -149,6 +164,7 @@ function aggregate(primaryFindings = [], secondFindings = [], attempts = {}) {
 module.exports = {
   SEVERITY_RANK,
   BLOCKING_SEVERITIES,
+  MODES,
   severityRank,
   isBlockingSeverity,
   findingKey,
