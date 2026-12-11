@@ -257,7 +257,7 @@ router.post('/:ticketId/status', verifyTokenOrAgent, requireRuntime('running'), 
  */
 router.get(
   '/:ticketId/traceability',
-  verifyToken,
+  verifyTokenOrAgent,
   forTicketParam(),
   validatePathParams({ ticketId: pathParams.ticketId }),
   requireAnyPermission('TICKET_READ'),

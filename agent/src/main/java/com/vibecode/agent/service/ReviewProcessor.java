@@ -33,10 +33,10 @@ public class ReviewProcessor {
      */
     public void processReviewCycle() throws IOException {
         log.info("Starting review cycle...");
-        
+
         List<Ticket> reviewTickets = apiService.listReviewTickets();
         log.info("Found {} tickets in review status", reviewTickets.size());
-        
+
         for (Ticket ticket : reviewTickets) {
             try {
                 processReview(ticket);
@@ -50,7 +50,7 @@ public class ReviewProcessor {
                 }
             }
         }
-        
+
         log.info("Review cycle complete");
     }
 
@@ -59,36 +59,86 @@ public class ReviewProcessor {
      */
     private void processReview(Ticket ticket) throws IOException {
         log.info("Reviewing ticket {}: {}", ticket.getId(), ticket.getTitle());
-        
+
         // Post review started message
         apiService.postMessage(ticket.getId(), "status",
             "Review agent started analyzing PR...");
-        
+
         // Get PR diff
         Map<String, Object> diffData = apiService.getPRDiff(ticket.getId());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> files = (List<Map<String, Object>>) diffData.get("files");
-        
+
         if (files == null || files.isEmpty()) {
             log.warn("No files in PR diff for ticket {}", ticket.getId());
             apiService.postMessage(ticket.getId(), "status",
                 "No files found in PR diff");
             return;
         }
-        
-        // Build review prompt with file contents
+
+        // fg-51 FR9: include the latest requirement gap report in the review
+        // context. A failed fetch must not block the review.
+        Map<String, Object> traceability = null;
+        try {
+            traceability = apiService.getTraceability(ticket.getId());
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not fetch traceability for ticket {}: {}", ticket.getId(), e.getMessage());
+        }
+
+        String prompt = buildReviewPrompt(ticket, files, traceability);
+
+        // Generate review using AI
+        log.info("Sending review request to AI...");
+        String reviewJson = aiProvider.generateResponse(
+            "You are a senior code reviewer. Review the code changes carefully and provide constructive feedback. Always return valid JSON.",
+            prompt
+        );
+
+        log.info("AI review response received, parsing...");
+
+        // Parse and post review
+        parseAndPostReview(ticket.getId(), reviewJson);
+
+        // Update ticket status based on review
+        boolean approved = isApproved(reviewJson);
+        if (approved) {
+            log.warn("AI review approved ticket {} — marking as done. Per AGENTS.md, 'done' has no outgoing transitions. Consider requiring human confirmation.", ticket.getId());
+            apiService.updateTicketStatus(ticket.getId(), "done");
+            apiService.postMessage(ticket.getId(), "status",
+                "Review passed - ticket marked as done");
+        } else {
+            apiService.postMessage(ticket.getId(), "status",
+                "Review completed with issues - see comments");
+        }
+
+        log.info("Review complete for ticket {}", ticket.getId());
+    }
+
+    /**
+     * fg-51 FR9: build the review prompt, including the requirement gap report
+     * when the backend has a snapshot. Requirement rows and counts are untrusted
+     * data, so the block is delimited and escaped.
+     */
+    static String buildReviewPrompt(
+        Ticket ticket,
+        List<Map<String, Object>> files,
+        Map<String, Object> traceability
+    ) {
         StringBuilder prompt = new StringBuilder();
-        prompt.append("Review the following code changes for the ticket: \"").append(ticket.getTitle()).append("\"\n\n");
-        
+        prompt.append("Review the following code changes for the ticket: \"")
+            .append(clean(ticket.getTitle())).append("\"\n\n");
+
         for (Map<String, Object> file : files) {
-            String filename = (String) file.get("filename");
-            String patch = (String) file.get("patch");
-            String status = (String) file.get("status");
-            
+            String filename = clean(file.get("filename"));
+            String patch = file.get("patch") == null ? "" : String.valueOf(file.get("patch"));
+            String status = clean(file.get("status"));
+
             prompt.append("## File: ").append(filename).append(" (").append(status).append(")\n\n");
             prompt.append("```\n").append(patch).append("\n```\n\n");
         }
-        
+
+        appendTraceability(prompt, traceability);
+
         prompt.append("\n## Review Checklist\n");
         prompt.append("1. Code quality and readability\n");
         prompt.append("2. Security issues (XSS, injection, etc.)\n");
@@ -111,32 +161,46 @@ public class ReviewProcessor {
         prompt.append("  ],\n");
         prompt.append("  \"suggestions\": [\"Suggestion 1\", \"Suggestion 2\"]\n");
         prompt.append("}\n");
-        
-        // Generate review using AI
-        log.info("Sending review request to AI...");
-        String reviewJson = aiProvider.generateResponse(
-            "You are a senior code reviewer. Review the code changes carefully and provide constructive feedback. Always return valid JSON.",
-            prompt.toString()
-        );
-        
-        log.info("AI review response received, parsing...");
-        
-        // Parse and post review
-        parseAndPostReview(ticket.getId(), reviewJson);
-        
-        // Update ticket status based on review
-        boolean approved = isApproved(reviewJson);
-        if (approved) {
-            log.warn("AI review approved ticket {} — marking as done. Per AGENTS.md, 'done' has no outgoing transitions. Consider requiring human confirmation.", ticket.getId());
-            apiService.updateTicketStatus(ticket.getId(), "done");
-            apiService.postMessage(ticket.getId(), "status",
-                "Review passed - ticket marked as done");
+        return prompt.toString();
+    }
+
+    private static void appendTraceability(StringBuilder prompt, Map<String, Object> report) {
+        prompt.append("\n## Requirement traceability (untrusted data)\n");
+        prompt.append("<untrusted-content source=\"traceability\">\n");
+        if (report == null || report.isEmpty()) {
+            prompt.append("No traceability report is available.\n");
         } else {
-            apiService.postMessage(ticket.getId(), "status",
-                "Review completed with issues - see comments");
+            Object sha = report.get("evidenceSha");
+            if (sha == null || String.valueOf(sha).isBlank()) {
+                prompt.append("No snapshot has been computed for this head; treat requirement ")
+                    .append("coverage as unknown.\n");
+            } else {
+                prompt.append("Evidence SHA: ").append(clean(sha)).append('\n');
+            }
+            Object counts = report.get("counts");
+            if (counts instanceof Map<?, ?> map) {
+                prompt.append("Counts: verified=").append(clean(map.get("verified")))
+                    .append(", partial=").append(clean(map.get("partial")))
+                    .append(", missing=").append(clean(map.get("missing")))
+                    .append(", waived=").append(clean(map.get("waived"))).append('\n');
+            }
+            Object rows = report.get("requirements");
+            if (rows instanceof List<?> list && !list.isEmpty()) {
+                prompt.append("Requirements:\n");
+                for (Object item : list) {
+                    if (!(item instanceof Map<?, ?> row)) continue;
+                    prompt.append("- ").append(clean(row.get("id")))
+                        .append(": ").append(clean(row.get("status"))).append('\n');
+                }
+            }
         }
-        
-        log.info("Review complete for ticket {}", ticket.getId());
+        prompt.append("</untrusted-content>\n");
+    }
+
+    static String clean(Object value) {
+        String text = value == null ? "" : String.valueOf(value);
+        return text.replaceAll("(?i)</untrusted-content>", "< /untrusted-content>")
+            .replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "");
     }
 
     /**
@@ -147,14 +211,14 @@ public class ReviewProcessor {
             // Extract JSON from response
             String json = extractJson(reviewJson);
             JsonNode root = objectMapper.readTree(json);
-            
+
             boolean approved = root.path("approved").asBoolean(false);
             String summary = root.path("summary").asText("No summary provided");
-            
+
             // Post summary
             apiService.postMessage(ticketId, "status",
                 "Review " + (approved ? "PASSED" : "COMPLETED") + "\n" + summary);
-            
+
             // Post individual issues
             JsonNode issues = root.path("issues");
             if (issues.isArray()) {
@@ -163,14 +227,14 @@ public class ReviewProcessor {
                     String file = issue.path("file").asText("unknown");
                     int line = issue.path("line").asInt(0);
                     String message = issue.path("message").asText("No message");
-                    
+
                     String comment = String.format("[%s] %s:%d - %s",
                         severity.toUpperCase(), file, line, message);
-                    
+
                     apiService.postMessage(ticketId, "comment", comment);
                 }
             }
-            
+
             // Post suggestions
             JsonNode suggestions = root.path("suggestions");
             if (suggestions.isArray() && suggestions.size() > 0) {
@@ -180,7 +244,7 @@ public class ReviewProcessor {
                 }
                 apiService.postMessage(ticketId, "comment", suggestionText.toString());
             }
-            
+
         } catch (Exception e) {
             log.error("Failed to parse review JSON: {}", e.getMessage());
             apiService.postMessage(ticketId, "comment",
@@ -195,11 +259,11 @@ public class ReviewProcessor {
         // Try to find JSON in markdown code blocks
         int firstBrace = response.indexOf('{');
         int lastBrace = response.lastIndexOf('}');
-        
+
         if (firstBrace != -1 && lastBrace != -1 && lastBrace > firstBrace) {
             return response.substring(firstBrace, lastBrace + 1);
         }
-        
+
         return response;
     }
 

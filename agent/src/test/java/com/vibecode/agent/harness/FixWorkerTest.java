@@ -977,6 +977,14 @@ class FixWorkerTest {
     }
 
     @Test
+    void mapsRequirementIdsFromTheQueueRow() {
+        assertEquals(List.of("FR1", "NFR2"),
+            FixWorker.requirementIds(java.util.Arrays.asList("FR1", "NFR2", " ", null)));
+        assertTrue(FixWorker.requirementIds(null).isEmpty());
+        assertTrue(FixWorker.requirementIds("not a list").isEmpty());
+    }
+
+    @Test
     void detectsAnAmbiguousPublish() {
         assertTrue(FixWorker.possiblyPublished(
             new IOException("possibly_published: pushed abc to x")));

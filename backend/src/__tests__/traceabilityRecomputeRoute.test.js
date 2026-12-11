@@ -36,6 +36,21 @@ beforeEach(() => {
         rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }],
       });
     }
+    if (String(sql).includes('FROM ticket_requirement_trace\n')) {
+      return Promise.resolve({
+        rows: [{
+          requirement_id: 'FR1',
+          status: 'missing',
+          code_refs: [],
+          test_refs: [],
+          verification_refs: [],
+          evidence_sha: 'abc1234',
+          computed_at: '2026-12-10T00:00:00Z',
+          waiver_reason: null,
+          waiver_expires_at: null,
+        }],
+      });
+    }
     return Promise.resolve({ rows: [] });
   });
 });
@@ -104,5 +119,24 @@ describe('POST /tickets/:id/traceability/recompute auth', () => {
       .send({ sha: 'abc1234' });
 
     expect(res.status).toBe(401);
+  });
+
+  test('an agent API key can read the report that feeds its review prompt', async () => {
+    const res = await request(app)
+      .get('/api/v1/tickets/42/traceability')
+      .set('X-API-Key', 'test-agent');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.requirements[0].id).toBe('FR1');
+  });
+
+  test('a human JWT can still read the report', async () => {
+    const res = await request(app)
+      .get('/api/v1/tickets/42/traceability')
+      .set('Authorization', 'Bearer user-token');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.evidenceSha).toBe('abc1234');
   });
 });

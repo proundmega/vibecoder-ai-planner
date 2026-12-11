@@ -61,6 +61,17 @@ vi.mock('@/api/templates', () => ({
   listTemplates: vi.fn(),
 }))
 
+vi.mock('@/api/traceability', () => ({
+  fetchTraceability: vi.fn(() => Promise.resolve({
+    ticketId: 't1',
+    evidenceSha: null,
+    computedAt: null,
+    counts: { verified: 0, partial: 0, missing: 0, waived: 0 },
+    requirements: [],
+  })),
+  fetchTraceabilityEvents: vi.fn(() => Promise.resolve([])),
+}))
+
 import TicketDetail from '@/views/TicketDetail.vue'
 import TicketEditModal from '@/components/TicketEditModal.vue'
 import * as ticketsApi from '@/api/tickets'

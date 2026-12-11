@@ -948,8 +948,23 @@ public final class FixWorker {
             previousVerification(entry.get("previous_verification")),
             previousDiffSummary(entry.get("previous_diff_summary")),
             acceptanceCriteria(ticketId),
-            planningDocuments(ticketId)
+            planningDocuments(ticketId),
+            requirementIds(entry.get("requirement_ids"))
         );
+    }
+
+    static List<String> requirementIds(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        List<String> ids = new ArrayList<>();
+        for (Object item : list) {
+            String id = text(item);
+            if (id != null && !id.isBlank()) {
+                ids.add(id);
+            }
+        }
+        return ids;
     }
 
     private List<String> acceptanceCriteria(long ticketId) {

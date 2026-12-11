@@ -1461,4 +1461,21 @@ public class ApiService implements QuestionBridge.Transport {
         
         return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
+
+    /**
+     * Latest requirement traceability snapshot for a ticket (fg-51).
+     * The review prompt consumes the gap report; a missing snapshot returns an
+     * empty report from the backend rather than an error.
+     */
+    public Map<String, Object> getTraceability(Long ticketId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/traceability";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to get traceability: " + response.getError());
+        }
+
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
 }

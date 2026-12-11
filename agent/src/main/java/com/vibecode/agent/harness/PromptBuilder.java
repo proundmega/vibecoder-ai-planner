@@ -269,6 +269,14 @@ public final class PromptBuilder {
                 }
             }
         }
+        if (!context.requirementIds().isEmpty()) {
+            prompt.append("Missing or partial requirements at the reviewed SHA:\n");
+            for (String id : context.requirementIds()) {
+                prompt.append("- ").append(escapeUntrusted(id)).append('\n');
+            }
+            prompt.append("Address the evidence gap for these requirement IDs so the ")
+                .append("re-review can verify them.\n");
+        }
         prompt.append("</untrusted-content>\n\n");
 
         if (!context.conflictFiles().isEmpty()) {
@@ -373,8 +381,27 @@ public final class PromptBuilder {
         List<String> previousVerification,
         String previousDiffSummary,
         List<String> verificationCommands,
-        List<String> conflictFiles
+        List<String> conflictFiles,
+        List<String> requirementIds
     ) {
+        public FixContext(
+            Ticket ticket,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs,
+            int round,
+            String reviewedSha,
+            List<FixFinding> findings,
+            String feedback,
+            List<String> previousVerification,
+            String previousDiffSummary,
+            List<String> verificationCommands,
+            List<String> conflictFiles
+        ) {
+            this(ticket, acceptanceCriteria, planningDocs, round, reviewedSha, findings,
+                feedback, previousVerification, previousDiffSummary, verificationCommands,
+                conflictFiles, List.of());
+        }
+
         public FixContext {
             acceptanceCriteria = acceptanceCriteria == null ? List.of() : List.copyOf(acceptanceCriteria);
             planningDocs = planningDocs == null ? List.of() : List.copyOf(planningDocs);
@@ -386,6 +413,7 @@ public final class PromptBuilder {
                 ? List.of()
                 : List.copyOf(verificationCommands);
             conflictFiles = conflictFiles == null ? List.of() : List.copyOf(conflictFiles);
+            requirementIds = requirementIds == null ? List.of() : List.copyOf(requirementIds);
         }
     }
 
@@ -408,6 +436,6 @@ public final class PromptBuilder {
         if (value == null) {
             return "";
         }
-        return value.replace("</untrusted-content>", "&lt;/untrusted-content&gt;");
+        return value.replaceAll("(?i)</untrusted-content>", "&lt;/untrusted-content&gt;");
     }
 }
