@@ -37,3 +37,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-10 | `9932be0c` | Frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors | Pins the Refresh timeline reload; closes fg-133 D4. |
+| 2026-12-10 | `7d643833` (Jenkins #1, #2) | Frontend 742/75; targeted 30; backend 3053; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-512 #1 and #2 SUCCESS. |
