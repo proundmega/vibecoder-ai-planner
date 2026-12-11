@@ -7,7 +7,7 @@ effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-11"
-pr: null
+pr: 539
 branch: "feat/fg-52-core"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
@@ -34,7 +34,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 |---|---|---|
 | Plan merged | planning suite merged before implementation | ☑ |
 | Implementation merged | pending | ☐ |
-| Slice 1 | policy, assessment, spec-review storage and shadow decision backend in review | ☐ |
+| Slice 1 | policy, assessment, spec-review storage and shadow decision backend in review (#539) | ☐ |
 
 ## Why this ticket exists
 
