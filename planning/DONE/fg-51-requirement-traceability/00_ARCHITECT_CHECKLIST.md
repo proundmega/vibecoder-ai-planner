@@ -54,7 +54,7 @@ untested requirement can reach `human_approval` and merge.
 |---|---|---|
 | Plan merged | `03` Results, slices 1–3 | ☑ |
 | Implementation completed | PR #507 (`4c8feced`) | ☑ |
-| Verification results | 212 backend suites / 3053 tests; 75 frontend files / 734 tests; real-PG gate-lock and fix-queue tests | ☑ |
+| Verification results | 212 backend suites / 3056 tests; 75 frontend files / 734 tests; real-PG gate-lock and fix-queue tests | ☑ |
 
 Implementation merged in #490 (core), #502 (gate + waivers) and #507 (review,
 fix and panel); `03` carries the dated Results rows.
