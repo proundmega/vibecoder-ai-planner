@@ -31,6 +31,7 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author | None; the case is the reviewer-confirmed fg-135 D3 gap. | — | — |
+| 1 | reviewer | None blocking; none non-blocking. Verified the FG-136 test fails with the post-reload guard removed (the #42 notice appears over project B's #99 rows) and passes with it. | Guard placement after the last await is correct; no later writes. | approved; final head `f24a955c` (Jenkins #4); merged `de717bea` |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
@@ -40,3 +41,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-10 | `7de529ae` | Frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors | Guards the force notice across the post-result reloads; closes fg-135 D3. |
 | 2026-12-10 | `a7a8f329` (Jenkins #1, #2) | Frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors | Docs head with the suite and results; Jenkins PR-520 #1 and #2 SUCCESS. |
+| 2026-12-10 | `f24a955c` (final docs head; Jenkins #4) | Frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors | Final docs head; Jenkins PR-520 #4 SUCCESS. |
+| 2026-12-10 | merged `de717bea` | Frontend 748/75; targeted 35; backend 3056; typecheck; lint 0 errors | Merged as #520; closes fg-135 D3. fg-136 D1 remains deferred. |

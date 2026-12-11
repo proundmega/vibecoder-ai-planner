@@ -74,7 +74,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan + implementation | PR #514; feature `e1e7764f`; merge head `817333ef` (on top of fg-51 `ad8a8fe0`) | ☑ |
 | Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053 on the PR base; typecheck; lint 0 errors); Jenkins PR-514 #4 (`e18c0e08`) SUCCESS; merged-tree rerun backend 3056/212; merged as `817333ef` | ☑ |
-| Merge | #514 merged `817333ef`; fg-125 D5 closed; fg-135 D1-D3 remain deferred | ☑ |
+| Merge | #514 merged `817333ef`; fg-125 D5 closed; fg-135 D1-D2 remain deferred; D3 done in fg-136 (#520, `de717bea`) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -82,7 +82,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Apply the same live-route-id fix to the Git, usage and memory tabs | self | UX | follow-up; their composables capture the id at setup | open |
 | D2 | Key the tab subtree by project id so every tab remounts on a switch | self | Architecture | follow-up; a remount would also reset local component state | open |
-| D3 | Re-check the project after the force's post-result reloads before applying the notice/error | reviewer | Robustness | in review in `fg-136` | in review (fg-136) |
+| D3 | Re-check the project after the force's post-result reloads before applying the notice/error | reviewer | Robustness | done in `fg-136` | done (#520, `de717bea`) |
 
 ## Decisions needed from the user
 
