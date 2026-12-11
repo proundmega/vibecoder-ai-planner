@@ -248,6 +248,11 @@ describe('SecondReviewPolicy resolvePass and caps', () => {
         .toMatchObject({ independent: false, fallback: 'same_family' });
     });
 
+    withEnv({ SECOND_REVIEW_MODEL: 'model/y' }, () => {
+      expect(SecondReviewPolicy.resolvePass({}))
+        .toMatchObject({ independent: false, fallback: 'unknown_primary' });
+    });
+
     withEnv({}, () => {
       expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'provider-a' }))
         .toMatchObject({ independent: false, fallback: 'unconfigured' });

@@ -75,9 +75,3 @@ module.exports = {
   passEventSchema,
 };
 
-const secondPassSchema = Joi.object({
-  parentAttemptId: Joi.string().uuid().required(),
-  files: Joi.array().items(Joi.string().max(1024)).default([]),
-});
-
-module.exports.secondPassSchema = secondPassSchema;
