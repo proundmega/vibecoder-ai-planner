@@ -41,10 +41,38 @@ const attemptFailSchema = Joi.object({
   reason: Joi.string().max(2000).required(),
 });
 
+const secondReviewDecisionSchema = Joi.object({
+  parentAttemptId: Joi.string().uuid().required(),
+  files: Joi.array().items(Joi.string().max(1024)).max(500).default([]),
+  disagreement: Joi.boolean().optional(),
+});
+
+const passEventSchema = Joi.object({
+  attemptId: Joi.string().uuid().optional().allow(null),
+  parentAttemptId: Joi.string().uuid().optional().allow(null),
+  reviewedSha: Joi.string().pattern(SHA).required(),
+  reviewPass: Joi.string().valid('primary', 'second').optional(),
+  event: Joi.string().valid(
+    'selected', 'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
+    'finalized'
+  ).required(),
+  reason: Joi.string().max(255).optional().allow(null, ''),
+  mode: Joi.string().valid('off', 'advisory', 'blocking').optional().allow(null),
+  trigger: Joi.string().valid('always', 'high_risk', 'disagreement', 'off')
+    .optional().allow(null),
+  provider: Joi.string().max(255).optional().allow(null, ''),
+  model: Joi.string().max(255).optional().allow(null, ''),
+  independent: Joi.boolean().optional().allow(null),
+  promptVersion: Joi.string().max(64).optional().allow(null, ''),
+  detail: Joi.object().optional().allow(null),
+});
+
 module.exports = {
   attemptStartSchema,
   attemptCompleteSchema,
   attemptFailSchema,
+  secondReviewDecisionSchema,
+  passEventSchema,
 };
 
 const secondPassSchema = Joi.object({

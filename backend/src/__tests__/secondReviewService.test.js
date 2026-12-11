@@ -1,0 +1,343 @@
+const { pool } = require('../db');
+const ReviewAttemptStore = require('../services/ReviewAttemptStore');
+const ReviewFindingStore = require('../services/ReviewFindingStore');
+const SecondReviewService = require('../services/SecondReviewService');
+
+jest.mock('../db', () => ({
+  pool: { query: jest.fn().mockResolvedValue({ rows: [] }) },
+}));
+
+jest.mock('../services/ReviewAttemptStore', () => ({
+  REVIEW_PASSES: ['primary', 'second'],
+  findById: jest.fn(),
+}));
+
+jest.mock('../services/ReviewFindingStore', () => ({
+  listForAttempt: jest.fn().mockResolvedValue([]),
+}));
+
+const TICKET_ID = 42;
+const PRIMARY_ID = '11111111-1111-4111-8111-111111111111';
+const SECOND_ID = '22222222-2222-4222-8222-222222222222';
+const SHA = 'a'.repeat(40);
+
+const ENV_KEYS = [
+  'SECOND_REVIEW_MODE',
+  'SECOND_REVIEW_TRIGGER',
+  'SECOND_REVIEW_MODEL',
+  'SECOND_REVIEW_PROVIDER',
+  'SECOND_REVIEW_PROMPT_VERSION',
+  'SECOND_REVIEW_MAX_TOKENS',
+  'SECOND_REVIEW_MAX_DURATION_MINUTES',
+];
+
+function withEnv(values, fn) {
+  const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+  for (const key of ENV_KEYS) {
+    if (values[key] === undefined) delete process.env[key];
+    else process.env[key] = values[key];
+  }
+  const restore = () => {
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  };
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') {
+      return result.finally(restore);
+    }
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
+function attempt(overrides = {}) {
+  return {
+    id: PRIMARY_ID,
+    ticket_id: TICKET_ID,
+    reviewed_sha: SHA,
+    status: 'completed',
+    review_pass: 'primary',
+    verdict: 'comment',
+    provider: 'opencode-go',
+    model: 'beam-free',
+    ...overrides,
+  };
+}
+
+function eventRow(overrides = {}) {
+  return {
+    id: '33333333-3333-4333-8333-333333333333',
+    ticket_id: TICKET_ID,
+    reviewed_sha: SHA,
+    review_pass: 'second',
+    event: 'selected',
+    ...overrides,
+  };
+}
+
+function mockEventInsert() {
+  pool.query.mockImplementation((sql) => {
+    if (sql.includes('INSERT INTO ticket_review_pass_events')) {
+      return Promise.resolve({ rows: [eventRow()] });
+    }
+    return Promise.resolve({ rows: [] });
+  });
+}
+
+describe('fg-47 SecondReviewService.decide', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ReviewAttemptStore.findById.mockResolvedValue(attempt());
+    ReviewFindingStore.listForAttempt.mockResolvedValue([]);
+    mockEventInsert();
+  });
+
+  test('mode off records a skip and never selects a pass', () => withEnv({}, async () => {
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision).toMatchObject({
+      run: false,
+      reason: 'mode_off',
+      mode: 'off',
+    });
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, PRIMARY_ID])
+    );
+  }));
+
+  test('high_risk selects a different model and returns the pass identity', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_MODEL: 'other-model',
+    SECOND_REVIEW_MAX_TOKENS: '9000',
+  }, async () => {
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision).toMatchObject({
+      run: true,
+      reason: 'high_risk',
+      mode: 'advisory',
+      trigger: 'high_risk',
+      independent: true,
+      model: 'other-model',
+      maxTokens: 9000,
+    });
+    expect(decision.primary).toMatchObject({ attemptId: PRIMARY_ID, model: 'beam-free' });
+    expect(decision.second).toBeNull();
+  }));
+
+  test('returns the existing second attempt so a retry can resume it', () => withEnv({
+    SECOND_REVIEW_MODE: 'blocking',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return Promise.resolve({
+          rows: [{ id: SECOND_ID, status: 'started', verdict: null }],
+        });
+      }
+      return Promise.resolve({ rows: [eventRow()] });
+    });
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision.second).toEqual({
+      attemptId: SECOND_ID,
+      status: 'started',
+      verdict: null,
+    });
+  }));
+
+  test('returns a finalized marker without inserting another decision', () => withEnv({
+    SECOND_REVIEW_MODE: 'blocking',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [{ id: 'finalized-event' }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision).toMatchObject({
+      run: false,
+      finalized: true,
+      reason: 'already_finalized',
+    });
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.anything()
+    );
+  }));
+
+  test('rejects a second-pass parent or an incomplete primary', async () => {
+    ReviewAttemptStore.findById.mockResolvedValue(attempt({ review_pass: 'second' }));
+    await expect(SecondReviewService.decide(TICKET_ID, PRIMARY_ID))
+      .rejects.toThrow('primary attempt');
+
+    ReviewAttemptStore.findById.mockResolvedValue(attempt({ status: 'started' }));
+    await expect(SecondReviewService.decide(TICKET_ID, PRIMARY_ID))
+      .rejects.toThrow('completed primary attempt');
+  });
+
+  test('rejects an attempt from another ticket', async () => {
+    ReviewAttemptStore.findById.mockResolvedValue(attempt({ ticket_id: 99 }));
+    await expect(SecondReviewService.decide(TICKET_ID, PRIMARY_ID))
+      .rejects.toThrow('not found for this ticket');
+  });
+});
+
+describe('fg-47 SecondReviewService.aggregate', () => {
+  const second = attempt({
+    id: SECOND_ID,
+    review_pass: 'second',
+    parent_attempt_id: PRIMARY_ID,
+    verdict: 'request_changes',
+    provider: 'opencode-go',
+    model: 'other-model',
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ReviewAttemptStore.findById.mockImplementation((id) =>
+      Promise.resolve(id === PRIMARY_ID ? attempt() : second));
+    ReviewFindingStore.listForAttempt.mockImplementation((id) => Promise.resolve(
+      id === PRIMARY_ID
+        ? [{ finding_key: 'F1', severity: 'warning', message: 'Primary warning' }]
+        : [{
+          finding_key: 'F1',
+          severity: 'critical',
+          file: 'backend/src/services/PermissionService.js',
+          line: 10,
+          message: 'Second critical',
+        }]
+    ));
+    mockEventInsert();
+  });
+
+  test('dedupes findings and records a blocking aggregate', () => withEnv({
+    SECOND_REVIEW_MODE: 'blocking',
+  }, async () => {
+    const result = await SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    });
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      key: 'F1',
+      severity: 'critical',
+      blocking: true,
+      passes: ['primary', 'second'],
+    });
+    expect(result.decision).toMatchObject({ block: true, mode: 'blocking' });
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, SECOND_ID, PRIMARY_ID])
+    );
+  }));
+
+  test('rejects passes for different SHAs', async () => {
+    ReviewAttemptStore.findById.mockImplementation((id) =>
+      Promise.resolve(id === PRIMARY_ID
+        ? attempt()
+        : { ...second, reviewed_sha: 'b'.repeat(40) }));
+
+    await expect(SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    })).rejects.toThrow('same SHA');
+  });
+
+  test('rejects a second attempt that does not link the primary', async () => {
+    ReviewAttemptStore.findById.mockImplementation((id) =>
+      Promise.resolve(id === PRIMARY_ID ? attempt() : { ...second, parent_attempt_id: null }));
+
+    await expect(SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    })).rejects.toThrow('must link the primary');
+  });
+});
+
+describe('fg-47 SecondReviewService.recordEvent', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ReviewAttemptStore.findById.mockResolvedValue(attempt({
+      id: SECOND_ID,
+      review_pass: 'second',
+      parent_attempt_id: PRIMARY_ID,
+    }));
+    mockEventInsert();
+  });
+
+  test('records an agent lifecycle event for the same ticket and SHA', async () => {
+    const row = await SecondReviewService.recordEvent(TICKET_ID, {
+      attemptId: SECOND_ID,
+      parentAttemptId: PRIMARY_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      event: 'started',
+      provider: 'opencode-go',
+      model: 'other-model',
+    });
+
+    expect(row.id).toBeDefined();
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, SECOND_ID, PRIMARY_ID, SHA])
+    );
+  });
+
+  test('records a skip event with no attempt id', async () => {
+    const row = await SecondReviewService.recordEvent(TICKET_ID, {
+      parentAttemptId: PRIMARY_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      event: 'skipped',
+      reason: 'provider_unavailable',
+    });
+
+    expect(row.id).toBeDefined();
+    expect(ReviewAttemptStore.findById).not.toHaveBeenCalled();
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, null, PRIMARY_ID, SHA])
+    );
+  });
+
+  test('rejects a SHA that does not match the attempt', async () => {
+    await expect(SecondReviewService.recordEvent(TICKET_ID, {
+      attemptId: SECOND_ID,
+      reviewedSha: 'b'.repeat(40),
+      event: 'started',
+    })).rejects.toThrow('supplied SHA');
+  });
+
+  test('rejects an attempt from another ticket', async () => {
+    ReviewAttemptStore.findById.mockResolvedValue(attempt({
+      id: SECOND_ID,
+      ticket_id: 99,
+    }));
+    await expect(SecondReviewService.recordEvent(TICKET_ID, {
+      attemptId: SECOND_ID,
+      reviewedSha: SHA,
+      event: 'started',
+    })).rejects.toThrow('not found for this ticket');
+  });
+});

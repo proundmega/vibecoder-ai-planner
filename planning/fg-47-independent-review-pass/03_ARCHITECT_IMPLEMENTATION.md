@@ -29,22 +29,36 @@ Ordered slices. Each slice is independently verifiable.
 7. **Tests and docs** — unit/contract tests, a calibration fixture, README/env
    docs, and the rollout flags.
 
+**Slice 2 in this PR:** the read-only runner (item 2), aggregation/blocking
+(item 4), the fix-loop handoff and disagreement escalation (item 5), and basic
+pass events (item 6). The trigger decision is wired through
+`SecondReviewPolicy`; token/time cap enforcement (item 3) is deferred to
+**D7**, and carrying the second pass's prior findings into an incremental
+re-review (item 5) is deferred to **D8**. Cross-provider credentials are
+deferred to **D6**.
+
 ## Per-file changes
 
 | File | Action | Change |
 |---|---|---|
 | `backend/src/migrations/082_review_pass.sql` | CREATE | Add pass/trigger/prompt columns; replace the completed-attempt unique index. |
 | `backend/src/migrations/082_review_pass_rollback.sql` | CREATE | Restore the original index and drop the columns. |
-| `backend/src/services/ReviewService.js` | MODIFY | Pass discriminator, trigger decision, aggregation, escalation. |
-| `backend/src/services/ReviewAggregator.js` | CREATE | Dedupe/merge findings; blocking policy. |
-| `backend/src/services/SecondReviewPolicy.js` | CREATE | `SECOND_REVIEW_*` config, trigger policy, pass identity, caps. |
-| `backend/src/api/review.js` | MODIFY | Slice 2a: `POST /tickets/:id/review/second-pass` decision endpoint. |
-| `backend/src/validators/reviewAttempt.js` | MODIFY | Slice 2a: `parentAttemptId`/`files` body schema. |
-| `backend/src/__tests__/secondPassRoute.test.js` | CREATE | Slice 2a: decision/pass/fallback and parent scoping. |
-| `agent/src/main/java/.../SecondReviewProcessor.java` | CREATE | Read-only second-pass runner. |
-| `agent/src/main/java/.../ReviewPrompt.java` | MODIFY | Second-pass rubric/version. |
-| `backend/src/__tests__/reviewPass.test.js` | CREATE | Schema, trigger, aggregation, blocking, caps. |
-| `backend/src/__tests__/integration/reviewPass.test.js` | CREATE | Real Postgres/HTTP pass lifecycle. |
+| `backend/src/migrations/083_review_pass_events.sql` | CREATE | Pass timeline: selected/skipped/started/completed/failed/aggregated/escalated events with mode, trigger, provider, model and detail. |
+| `backend/src/migrations/083_review_pass_events_rollback.sql` | CREATE | Drop the pass-event table and indexes. |
+| `backend/src/services/SecondReviewService.js` | CREATE | Decision/trigger, aggregate and event persistence; the single owner of the policy/aggregator wiring. |
+| `backend/src/services/ReviewAggregator.js` | CREATE (slice 1) | Dedupe/merge findings; blocking policy. |
+| `backend/src/services/SecondReviewPolicy.js` | CREATE (slice 1) / MODIFY | `SECOND_REVIEW_*` config, trigger policy, pass identity; model-only independence marks a different model on the same provider as independent. |
+| `backend/src/api/review.js` | MODIFY | Slice 2a: `POST /tickets/:id/review/second-pass` decision route (merged #535); slice 2b: aggregate and event write/read routes. |
+| `backend/src/validators/reviewAttempt.js` | MODIFY | Slice 2a `parentAttemptId`/`files` decision schema; slice 2b pass-event schema. |
+| `agent/src/main/java/.../ReviewWorker.java` | MODIFY | Second-pass runner, completed-primary resume, aggregate/gating, fix handoff and disagreement escalation. |
+| `agent/src/main/java/.../ReviewPromptBuilder.java` | MODIFY | Carry `reviewPass` and add the decorrelated second-pass focus. |
+| `agent/src/main/java/.../service/ApiService.java` | MODIFY | Second-pass start, decision, aggregate, event and escalation calls. |
+| `backend/src/__tests__/secondPassRoute.test.js` | CREATE (slice 2a) / MODIFY | Decision route, nested decision/pass/caps response and parent scoping. |
+| `backend/src/__tests__/reviewPass.test.js` | CREATE (slice 1) / MODIFY | Schema, policy, aggregation, caps, migration 083 and model-only independence. |
+| `backend/src/__tests__/secondReviewService.test.js` | CREATE | Decision, aggregate, event ownership and fallback unit tests. |
+| `backend/src/__tests__/secondReviewRoutes.test.js` | CREATE | Route validation and agent-auth tests. |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | MODIFY | Runner, blocking, escalation, skip/fallback, blocking-mode failure and resume tests. |
+| `agent/src/test/java/.../ReviewPromptBuilderTest.java` | MODIFY | Second-pass focus prompt test. |
 
 ## Dependencies
 
@@ -61,20 +75,20 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | backend unit | `backend/src/__tests__/reviewPass.test.js` | mode off/advisory/blocking | `npm test` |
-| FR2 | agent/contract | `agent/src/test/.../SecondReviewProcessorTest.java` | read-only, separate identity/context | `mvn test` |
-| FR3 | backend unit | `backend/src/__tests__/reviewPass.test.js` | different model/provider + fallback | `npm test` |
-| FR4 | backend integration | `backend/src/__tests__/integration/reviewPass.test.js` | pass/model/prompt/evidence persisted | `npm run test:integration` |
-| FR5 | backend unit | `backend/src/__tests__/reviewPass.test.js` | dedupe, max severity, both evidence sets | `npm test` |
-| FR6 | backend unit | `backend/src/__tests__/reviewPass.test.js` | blocking gates; advisory does not | `npm test` |
-| FR7 | backend integration | `backend/src/__tests__/integration/reviewPass.test.js` | fix -> new SHA -> both passes re-review | `npm run test:integration` |
-| FR8 | backend unit | `backend/src/__tests__/reviewPass.test.js` | trigger matrix + token/time caps | `npm test` |
-| FR9 | backend unit | `backend/src/__tests__/reviewPass.test.js` | per-pass events/metrics fields | `npm test` |
-| FR10 | backend unit | `backend/src/__tests__/reviewPass.test.js` | disagreement/security/cap escalation | `npm test` |
-| NFR1 | agent/contract | `agent/src/test/.../SecondReviewProcessorTest.java` | no write/merge/approve tools | `mvn test` |
-| NFR2 | backend unit | `backend/src/__tests__/reviewPass.test.js` | secret redaction on capture/storage | `npm test` |
-| NFR3 | backend unit | `backend/src/__tests__/reviewPass.test.js` | prompt/model/trigger version recorded | `npm test` |
-| NFR4 | backend unit | `backend/src/__tests__/reviewPass.test.js` | cap-exceeded terminates without retry | `npm test` |
+| FR1 | backend unit | `reviewPass.test.js` | mode off/advisory/blocking | `npm test` |
+| FR2 | agent unit | `ReviewWorkerTest`, `ReviewTicketProcessorTest` | second runner is a separate read-only processor/context; no write/merge | `mvn test` |
+| FR3 | backend unit + agent unit | `secondReviewService.test.js`, `ReviewWorkerTest` | model-only independence; provider-unavailable fallback is recorded | `npm test`; `mvn test` |
+| FR4 | backend unit/route | `secondReviewService.test.js`, `secondReviewRoutes.test.js` | pass/model/prompt/evidence persisted and queryable | `npm test` |
+| FR5 | backend unit | `reviewPass.test.js`, `secondReviewService.test.js` | dedupe, max severity, both evidence sets | `npm test` |
+| FR6 | backend unit + agent unit | `reviewPass.test.js`, `ReviewWorkerTest` | blocking gates; advisory does not; second critical requests changes | `npm test`; `mvn test` |
+| FR7 | agent unit | `ReviewWorkerTest` | completed SHA resumes the second pass; both passes rerun on a new SHA; prior-finding context deferred (D8) | `mvn test` |
+| FR8 | backend unit | `secondReviewService.test.js` | trigger matrix; caps parsed, enforcement deferred (D7) | `npm test` |
+| FR9 | backend unit | `secondReviewService.test.js` | selected/skipped/aggregated/lifecycle pass events | `npm test` |
+| FR10 | agent unit | `ReviewWorkerTest` | disagreement escalates; model fallback skips; cap/security escalation deferred (D7/D9) | `mvn test` |
+| NFR1 | agent unit | `ReviewWorkerTest`, `ReviewTicketProcessorTest` | second pass uses the read-only processor; no write/merge/approve | `mvn test` |
+| NFR2 | backend unit | `reviewPass.test.js`, existing redaction tests | secret redaction on capture/storage | `npm test` |
+| NFR3 | backend unit | `secondReviewService.test.js` | attempt/event record provider/model/prompt/trigger | `npm test` |
+| NFR4 | backend unit | `secondReviewService.test.js` | caps parsed and finite; enforcement deferred (D7) | `npm test` |
 
 ## Review record
 

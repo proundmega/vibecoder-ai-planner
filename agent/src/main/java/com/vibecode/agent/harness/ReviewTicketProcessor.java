@@ -287,15 +287,19 @@ public final class ReviewTicketProcessor {
         ReviewResultParser.Result result,
         VerificationOutcome verification
     ) {
-        if (!"approve".equals(result.verdict())) {
-            return result;
-        }
-        if (result.hasCriticalFinding()) {
+        // Any verdict with a critical finding must be actionable: fg-32 only
+        // accepts a completed `request_changes` attempt. Normalizing a
+        // comment/approve here prevents an aggregator-selected critical
+        // finding from looping without a fix request.
+        if (result.hasCriticalFinding() && !"request_changes".equals(result.verdict())) {
             return withVerdict(
                 result,
                 "request_changes",
-                "Approval withheld: critical findings.\n\n" + result.summary()
+                "Critical findings require changes (critical findings block approval).\n\n" + result.summary()
             );
+        }
+        if (!"approve".equals(result.verdict())) {
+            return result;
         }
         if (verification == null || !verification.approved()) {
             return withVerdict(

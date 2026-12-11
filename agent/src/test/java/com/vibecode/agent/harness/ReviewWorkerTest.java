@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -33,6 +35,7 @@ class ReviewWorkerTest {
 
     private static final String SHA = "a".repeat(40);
     private static final String ATTEMPT_ID = "11111111-1111-4111-8111-111111111111";
+    private static final String SECOND_ATTEMPT_ID = "22222222-2222-4222-8222-222222222222";
 
     @TempDir
     Path workspace;
@@ -43,6 +46,7 @@ class ReviewWorkerTest {
     private final AtomicReference<ReviewTicketProcessor.Job> capturedJob = new AtomicReference<>();
     private final AtomicReference<Integer> publishedPull = new AtomicReference<>();
     private final AtomicReference<String> publishedAttempt = new AtomicReference<>();
+    private final AtomicReference<ReviewTicketProcessor.Job> capturedSecondJob = new AtomicReference<>();
 
     private Ticket ticket() {
         Ticket ticket = new Ticket();
@@ -96,6 +100,69 @@ class ReviewWorkerTest {
             publishedAttempt.set(attemptId);
             return new GitHubReviewService.PublishResult(77L, false);
         };
+    }
+
+    private ReviewWorker workerWithSecond(
+        ReviewWorker.ReviewRunner primary,
+        ReviewWorker.ReviewRunner second
+    ) {
+        return new ReviewWorker(
+            api,
+            GitService.branchOnly("github", "https://github.com/owner/repo.git", "repo"),
+            ticketId -> List.of("=== 00_ARCHITECT_CHECKLIST.md ===\nscope"),
+            primary,
+            (ticketId, headRef, headSha) -> ReviewWorker.session(workspace),
+            publisher(),
+            reconciler,
+            SecretRedactor.patternsOnly(),
+            (provider, model) -> second,
+            "opencode-go",
+            "beam-free"
+        );
+    }
+
+    private static Map<String, Object> decision(String mode, boolean independent) {
+        Map<String, Object> decision = new LinkedHashMap<>();
+        decision.put("run", true);
+        decision.put("reason", "high_risk");
+        decision.put("mode", mode);
+        decision.put("trigger", "high_risk");
+        decision.put("independent", independent);
+        decision.put("provider", "opencode-go");
+        decision.put("model", "other-model");
+        decision.put("promptVersion", "v1");
+        decision.put("fallback", independent ? null : "unconfigured");
+        return decision;
+    }
+
+    private static Map<String, Object> aggregate(boolean block, boolean escalate) {
+        Map<String, Object> decision = new LinkedHashMap<>();
+        decision.put("block", block);
+        decision.put("escalate", escalate);
+        decision.put("mode", "blocking");
+        decision.put("primaryBlocking", false);
+        decision.put("secondBlocking", block);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("findings", block
+            ? List.of(Map.of(
+                "blocking", true,
+                "severity", "critical",
+                "file", "src/a.js",
+                "line", 10,
+                "message", "Broken auth path"))
+            : List.of());
+        result.put("decision", decision);
+        return result;
+    }
+
+    private void stubSecondReview() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("blocking", true));
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
     }
 
     private static ReviewTicketProcessor.Outcome completed(String verdict) {
@@ -196,7 +263,7 @@ class ReviewWorkerTest {
             .processTicket(ticket());
 
         assertEquals(ReviewWorker.Status.SKIPPED, outcome.status());
-        verify(api, never()).getPRDiff(anyLong());
+        verify(api, never()).completeReviewAttempt(anyLong(), anyString(), anyMap());
     }
 
     @Test
@@ -415,6 +482,206 @@ class ReviewWorkerTest {
             .processTicket(ticket());
 
         assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+    }
+
+    @Test
+    void aSecondPassBlockingFindingRequestsChangesFromTheSecondAttempt() throws IOException {
+        stubSecondReview();
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(aggregate(true, false));
+
+        ReviewWorker.ReviewRunner second = job -> {
+            capturedSecondJob.set(job);
+            return completed("request_changes");
+        };
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"), second).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        ArgumentCaptor<String> feedback = ArgumentCaptor.forClass(String.class);
+        verify(api).requestReviewChanges(
+            eq(42L), eq(SECOND_ATTEMPT_ID), feedback.capture());
+        assertTrue(feedback.getValue().contains("Broken auth path"));
+        assertEquals("second", capturedSecondJob.get().prompt().reviewPass());
+        assertEquals(SECOND_ATTEMPT_ID, publishedAttempt.get());
+    }
+
+    @Test
+    void aSecondPassDisagreementEscalatesInsteadOfApproving() throws IOException {
+        stubSecondReview();
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(aggregate(true, true));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api).escalateFix(42L, "second_review_disagreement");
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "escalated".equals(body.get("event")) && SHA.equals(body.get("reviewedSha"))));
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void aSecondPassWithoutIndependenceIsSkippedAndThePrimaryStillApproves() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("advisory", false));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(1, phases.approveCalls);
+        verify(api, never()).startSecondReviewAttempt(
+            anyLong(), anyString(), anyString(), any(), any(), any(), any());
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "skipped".equals(body.get("event"))
+                && "not_independent".equals(body.get("reason"))));
+    }
+
+    @Test
+    void aSecondPassFailureInAdvisoryModeFallsBackToThePrimary() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("advisory", true));
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> new ReviewTicketProcessor.Outcome(
+                ReviewTicketProcessor.Status.FAILED,
+                "second model failed",
+                null, null,
+                new ReviewTicketProcessor.VerificationOutcome(List.of(), List.of()),
+                10)).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(1, phases.approveCalls);
+        verify(api).failReviewAttempt(42L, SECOND_ATTEMPT_ID, "second model failed");
+    }
+
+    @Test
+    void aSecondPassFailureInBlockingModeDoesNotApprove() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("blocking", true));
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> new ReviewTicketProcessor.Outcome(
+                ReviewTicketProcessor.Status.FAILED,
+                "second model failed",
+                null, null,
+                new ReviewTicketProcessor.VerificationOutcome(List.of(), List.of()),
+                10)).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.FAILED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api).failReviewAttempt(42L, SECOND_ATTEMPT_ID, "second model failed");
+    }
+
+    @Test
+    void aDecisionFailureLeavesTheTicketInReview() throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenThrow(new IOException("backend down"));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.FAILED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+        verify(api, never()).escalateFix(anyLong(), anyString());
+        verify(api, never()).startSecondReviewAttempt(
+            anyLong(), anyString(), anyString(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aFinalizedDecisionSkipsWithoutSideEffects() throws IOException {
+        when(api.getReviewMergeability(42L)).thenReturn(Map.of(
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
+        when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
+            "completed", true,
+            "attempt", Map.of("id", ATTEMPT_ID, "verdict", "approve")));
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("prNumber", 7);
+        diff.put("files", List.of(Map.of("filename", "src/a.js")));
+        when(api.getPRDiff(42L)).thenReturn(diff);
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(Map.of("run", false, "finalized", true, "reason", "already_finalized"));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.SKIPPED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+        verify(api, never()).aggregateReviewPasses(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void aCommentSecondPassWithBlockingCriticalEscalatesInsteadOfLooping() throws IOException {
+        stubSecondReview();
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(aggregate(true, false));
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("comment")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api).escalateFix(42L, "second_review_blocking_without_fix_request");
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void aCompletedSecondPassAggregatesWithoutRerunningTheModel() throws IOException {
+        when(api.getReviewMergeability(42L)).thenReturn(Map.of(
+            "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));
+        when(api.startReviewAttempt(42L, SHA, "opencode-go", "beam-free")).thenReturn(Map.of(
+            "completed", true,
+            "attempt", Map.of("id", ATTEMPT_ID, "verdict", "approve")));
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("prNumber", 7);
+        diff.put("files", List.of(Map.of("filename", "src/a.js")));
+        when(api.getPRDiff(42L)).thenReturn(diff);
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("blocking", true));
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(aggregate(true, false));
+
+        Map<String, Object> decision = decision("blocking", true);
+        decision.put("second", Map.of(
+            "attemptId", SECOND_ATTEMPT_ID, "status", "completed", "verdict", "request_changes"));
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> {
+                throw new AssertionError("the second model must not rerun");
+            }).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api).requestReviewChanges(eq(42L), eq(SECOND_ATTEMPT_ID), anyString());
     }
 
     private static class FakePhases implements ReviewPhaseReconciler.PhaseClient {
