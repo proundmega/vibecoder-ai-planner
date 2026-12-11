@@ -15,6 +15,7 @@ const pathParams = {
   templateId: Joi.number().integer().positive(),
   attachmentId: Joi.number().integer().positive(),
   criterionId: Joi.string().uuid(),
+  attemptId: Joi.string().uuid(),
   providerId: Joi.number().integer().positive(),
 };
 

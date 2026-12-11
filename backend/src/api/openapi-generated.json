@@ -2721,6 +2721,291 @@
         }
       }
     },
+    "/tickets/{ticketId}/review/attempts": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Start or reuse a harness review attempt",
+        "description": "Returns the completed attempt when the reviewed SHA was already reviewed. Otherwise it reuses the open `started` attempt for the same ticket/SHA/pass (so a retry keeps the GitHub marker) or starts one.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reviewedSha"
+                ],
+                "properties": {
+                  "reviewedSha": {
+                    "type": "string"
+                  },
+                  "round": {
+                    "type": "integer"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "reviewPass": {
+                    "type": "string",
+                    "enum": [
+                      "primary",
+                      "second"
+                    ]
+                  },
+                  "parentAttemptId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "triggerReason": {
+                    "type": "string"
+                  },
+                  "promptVersion": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing or new attempt"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "404": {
+            "description": "Ticket not found"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/review/attempts/{attemptId}/complete": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Complete a harness review attempt",
+        "description": "Stores the verdict, supervisor verification, usage and structured findings. Completing an already-completed attempt is idempotent and does not rewrite its findings.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "verdict"
+                ],
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "request_changes",
+                      "comment"
+                    ]
+                  },
+                  "verification": {
+                    "type": "object",
+                    "nullable": true
+                  },
+                  "findings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "findingKey": {
+                          "type": "string"
+                        },
+                        "severity": {
+                          "type": "string",
+                          "enum": [
+                            "critical",
+                            "warning",
+                            "info"
+                          ]
+                        },
+                        "file": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "line": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "suggestion": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  },
+                  "githubReviewId": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "tokensIn": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "tokensOut": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "durationMs": {
+                    "type": "integer",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed attempt and findings"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "404": {
+            "description": "Ticket or attempt not found"
+          },
+          "409": {
+            "description": "The attempt can no longer be completed"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/review/attempts/{attemptId}/fail": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Mark a harness review attempt failed",
+        "description": "A failed attempt is retryable; only a completed attempt blocks the same ticket/SHA/pass.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Failed attempt"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "404": {
+            "description": "Ticket or attempt not found"
+          },
+          "409": {
+            "description": "A completed attempt cannot be failed"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/review/attempts/{attemptId}": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Read a harness review attempt and its findings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attemptId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attempt and findings"
+          },
+          "404": {
+            "description": "Ticket or attempt not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/repo-profile": {
       "get": {
         "tags": [

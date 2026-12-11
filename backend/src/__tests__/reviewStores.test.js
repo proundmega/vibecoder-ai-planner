@@ -295,6 +295,17 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     expect(params).toEqual([TICKET_ID, SHA, 'second']);
   });
 
+  it('finds the open started attempt for a retry', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [attempt()] });
+
+    const row = await ReviewAttemptStore.findOpen(TICKET_ID, SHA);
+
+    expect(row.status).toBe('started');
+    const [query, params] = pool.query.mock.calls[0];
+    expect(query).toContain("status = 'started'");
+    expect(params).toEqual([TICKET_ID, SHA, 'primary']);
+  });
+
   it('lists attempts with validated paging and status', async () => {
     pool.query.mockResolvedValueOnce({ rows: [attempt()] });
 

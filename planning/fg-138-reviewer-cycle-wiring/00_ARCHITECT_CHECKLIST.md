@@ -44,7 +44,7 @@ The wiring is one flow change with three independently shippable slices:
 | Slice | Scope | Requirement(s) | Status |
 |---|---|---|---|
 | 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | in review |
-| 2 | Review attempt/finding endpoints | FR3 | pending |
+| 2 | Review attempt/finding endpoints | FR3 | in review |
 | 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | pending |
 
 ## Status evidence

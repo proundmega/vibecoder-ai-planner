@@ -261,6 +261,28 @@ async function findCompleted(ticketId, reviewedShaValue, reviewPass = 'primary')
   return rows[0] || null;
 }
 
+/**
+ * fg-138: reuse the open attempt when a reviewer retries the same SHA. A
+ * started row from a crashed run is reclaimed instead of creating a second
+ * attempt, so the GitHub body marker (attempt id) still matches.
+ */
+async function findOpen(ticketId, reviewedShaValue, reviewPass = 'primary') {
+  const ticket = positiveId(ticketId, 'ticketId');
+  const sha = reviewedSha(reviewedShaValue);
+  const pass = reviewPassValue(reviewPass);
+  const { rows } = await pool.query(
+    `SELECT * FROM ticket_review_attempts
+      WHERE ticket_id = $1
+        AND reviewed_sha = $2
+        AND review_pass = $3
+        AND status = 'started'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [ticket, sha, pass]
+  );
+  return rows[0] || null;
+}
+
 async function listForTicket(ticketId, options = {}) {
   const ticket = positiveId(ticketId, 'ticketId');
   const { limit, offset, status } = listOptions(options);
@@ -284,5 +306,6 @@ module.exports = {
   fail,
   findById,
   findCompleted,
+  findOpen,
   listForTicket,
 };

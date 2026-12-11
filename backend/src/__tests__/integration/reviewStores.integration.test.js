@@ -89,6 +89,7 @@ describe('fg-31a review stores (real DB)', () => {
       });
       expect(first.status).toBe('started');
       expect((await ReviewAttemptStore.findById(first.id)).id).toBe(first.id);
+      expect((await ReviewAttemptStore.findOpen(fixture.ticketId, SHA)).id).toBe(first.id);
       expect(await ReviewAttemptStore.findCompleted(fixture.ticketId, SHA)).toBeNull();
 
       const completed = await ReviewAttemptStore.complete(first.id, {
@@ -108,6 +109,7 @@ describe('fg-31a review stores (real DB)', () => {
       });
       expect((await ReviewAttemptStore.findCompleted(fixture.ticketId, SHA)).id)
         .toBe(first.id);
+      expect(await ReviewAttemptStore.findOpen(fixture.ticketId, SHA)).toBeNull();
 
       const repeated = await ReviewAttemptStore.complete(first.id, { verdict: 'comment' });
       expect(repeated.id).toBe(first.id);
