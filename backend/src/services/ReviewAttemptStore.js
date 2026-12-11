@@ -10,6 +10,7 @@ const { ValidationError, ConflictError } = require('../errors/HttpError');
  */
 
 const STATUSES = Object.freeze(['started', 'completed', 'failed']);
+const REVIEW_PASSES = Object.freeze(['primary', 'second']);
 const VERDICTS = Object.freeze(['approve', 'request_changes', 'comment']);
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -85,6 +86,14 @@ function statusValue(value) {
   return value;
 }
 
+function reviewPassValue(value) {
+  const pass = value == null ? 'primary' : String(value).toLowerCase();
+  if (!REVIEW_PASSES.includes(pass)) {
+    throw new ValidationError(`reviewPass must be one of: ${REVIEW_PASSES.join(', ')}`);
+  }
+  return pass;
+}
+
 function listOptions({ limit = DEFAULT_LIMIT, offset = 0, status = null } = {}) {
   const parsedLimit = Number(limit);
   if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > MAX_LIMIT) {
@@ -101,19 +110,37 @@ function listOptions({ limit = DEFAULT_LIMIT, offset = 0, status = null } = {}) 
   };
 }
 
-async function start({ ticketId, reviewedSha: sha, round = 0, provider = null, model = null } = {}) {
+async function start({
+  ticketId,
+  reviewedSha: sha,
+  round = 0,
+  provider = null,
+  model = null,
+  reviewPass = 'primary',
+  parentAttemptId = null,
+  triggerReason = null,
+  promptVersion = null,
+} = {}) {
   const ticket = positiveId(ticketId, 'ticketId');
   const reviewed = reviewedSha(sha);
   const roundNumber = roundValue(round);
   const providerName = optionalText(provider, 'provider');
   const modelName = optionalText(model, 'model');
+  const pass = reviewPassValue(reviewPass);
+  const parent = parentAttemptId == null ? null : uuid(parentAttemptId, 'parentAttemptId');
+  const trigger = optionalText(triggerReason, 'triggerReason', 255);
+  const prompt = optionalText(promptVersion, 'promptVersion', 64);
+  if (pass === 'second' && !parent) {
+    throw new ValidationError('parentAttemptId is required for a second review pass');
+  }
 
   const { rows } = await pool.query(
     `INSERT INTO ticket_review_attempts
-       (ticket_id, reviewed_sha, status, round, provider, model)
-     VALUES ($1, $2, 'started', $3, $4, $5)
+       (ticket_id, reviewed_sha, status, round, provider, model,
+        review_pass, parent_attempt_id, trigger_reason, prompt_version)
+     VALUES ($1, $2, 'started', $3, $4, $5, $6, $7, $8, $9)
      RETURNING *`,
-    [ticket, reviewed, roundNumber, providerName, modelName]
+    [ticket, reviewed, roundNumber, providerName, modelName, pass, parent, trigger, prompt]
   );
   return rows[0];
 }
@@ -160,7 +187,8 @@ async function complete(id, {
       throw new ConflictError('A completed review already exists for this ticket and SHA');
     }
     await fail(attemptId, 'duplicate completed review');
-    const existing = await findCompleted(duplicate.ticket_id, duplicate.reviewed_sha);
+    const existing = await findCompleted(
+      duplicate.ticket_id, duplicate.reviewed_sha, duplicate.review_pass);
     if (existing) return existing;
     throw new ConflictError('A completed review already exists for this ticket and SHA');
   }
@@ -193,15 +221,19 @@ async function findById(id) {
   return rows[0] || null;
 }
 
-async function findCompleted(ticketId, reviewedShaValue) {
+async function findCompleted(ticketId, reviewedShaValue, reviewPass = 'primary') {
   const ticket = positiveId(ticketId, 'ticketId');
   const sha = reviewedSha(reviewedShaValue);
+  const pass = reviewPassValue(reviewPass);
   const { rows } = await pool.query(
     `SELECT * FROM ticket_review_attempts
-      WHERE ticket_id = $1 AND reviewed_sha = $2 AND status = 'completed'
+      WHERE ticket_id = $1
+        AND reviewed_sha = $2
+        AND review_pass = $3
+        AND status = 'completed'
       ORDER BY completed_at DESC
       LIMIT 1`,
-    [ticket, sha]
+    [ticket, sha, pass]
   );
   return rows[0] || null;
 }
@@ -222,6 +254,7 @@ async function listForTicket(ticketId, options = {}) {
 
 module.exports = {
   STATUSES,
+  REVIEW_PASSES,
   VERDICTS,
   start,
   complete,

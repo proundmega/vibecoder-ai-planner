@@ -109,7 +109,37 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     expect(row).toEqual(expected);
     const [query, params] = pool.query.mock.calls[0];
     expect(query).toContain('INSERT INTO ticket_review_attempts');
-    expect(params).toEqual([TICKET_ID, SHA, 2, 'opencode-go', 'model/x']);
+    expect(params).toEqual([TICKET_ID, SHA, 2, 'opencode-go', 'model/x', 'primary', null, null, null]);
+  });
+
+  it('starts a second pass linked to the primary attempt', async () => {
+    const expected = attempt({ review_pass: 'second' });
+    pool.query.mockResolvedValueOnce({ rows: [expected] });
+
+    const row = await ReviewAttemptStore.start({
+      ticketId: TICKET_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      parentAttemptId: ATTEMPT_ID,
+      triggerReason: 'high_risk',
+      promptVersion: 'v1',
+    });
+
+    expect(row).toEqual(expected);
+    const [query, params] = pool.query.mock.calls[0];
+    expect(query).toContain('review_pass');
+    expect(params).toEqual([
+      TICKET_ID, SHA, 0, null, null, 'second', ATTEMPT_ID, 'high_risk', 'v1',
+    ]);
+  });
+
+  it('requires a parent for the second pass and rejects an unknown pass', async () => {
+    await expect(ReviewAttemptStore.start({
+      ticketId: TICKET_ID, reviewedSha: SHA, reviewPass: 'second',
+    })).rejects.toThrow('parentAttemptId is required');
+    await expect(ReviewAttemptStore.start({
+      ticketId: TICKET_ID, reviewedSha: SHA, reviewPass: 'third',
+    })).rejects.toThrow('reviewPass must be one of');
   });
 
   it('rejects invalid start inputs, including short SHAs', async () => {
@@ -207,7 +237,17 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     expect(row.status).toBe('completed');
     const [query, params] = pool.query.mock.calls[0];
     expect(query).toContain("status = 'completed'");
-    expect(params).toEqual([TICKET_ID, SHA]);
+    expect(params).toEqual([TICKET_ID, SHA, 'primary']);
+  });
+
+  it('finds a completed second pass independently of the primary', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [attempt({ review_pass: 'second' })] });
+
+    await ReviewAttemptStore.findCompleted(TICKET_ID, SHA, 'second');
+
+    const [query, params] = pool.query.mock.calls[0];
+    expect(query).toContain('review_pass = $3');
+    expect(params).toEqual([TICKET_ID, SHA, 'second']);
   });
 
   it('lists attempts with validated paging and status', async () => {
