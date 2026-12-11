@@ -1,6 +1,6 @@
 # 01_ARCHITECT_REQUIREMENT.md - Automatic Review Harness (fg-31)
 
-**Status:** Planned - not implemented
+**Status:** Implemented behind `REVIEW_HARNESS_MODE` (fg-31a-d merged); see `00` and `03`
 **Date:** 2026-10-31
 **Revised:** 2026-11-01 (addresses PR #103 design review)
 **Depends on:** fg-30 Phase 1 (OpenCode harness supervisor), fg-30 Phase 2 (human question loop), fg-32 (#104) for fix dispatch, rounds and findings consumption

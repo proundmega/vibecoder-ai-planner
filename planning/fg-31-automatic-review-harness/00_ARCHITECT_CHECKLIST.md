@@ -1,8 +1,8 @@
 # 00_ARCHITECT_CHECKLIST.md - Automatic Review Harness (fg-31)
 
-**Status:** Planned - not implemented
+**Status:** Implemented behind `REVIEW_HARNESS_MODE` (default `legacy`); fg-31a-d merged
 **Date:** 2026-10-31
-**Revised:** 2026-11-01 (addresses PR #103 design review)
+**Revised:** 2026-12-10 (status reconciled with the merged slices; see `03`)
 **Depends on:** fg-30 Phase 1 (OpenCode harness supervisor), fg-30 Phase 2 (durable human loop), fg-32 (#104) for fix dispatch/rounds/findings consumption
 **Related legacy path:** `agent/src/main/java/com/vibecode/agent/service/ReviewProcessor.java`
 
@@ -35,20 +35,43 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 
 ## Checklist
 
-- [ ] Merge fg-30 Phase 1 (PR #102) and validate one real ticket end-to-end
-- [ ] Land fg-30 lifecycle sync (`status=review` implies `phase=review`) **or** add `POST /tickets/:id/phases/reconcile`
-- [ ] Decide Phase 1 review event (`COMMENT` only) and document the Phase 2 reviewer identity follow-up
-- [ ] Add `phase` filtering to the ticket list API and the legacy `listReviewTickets()`
-- [ ] Run legacy in shadow mode (no status writes) or disable it during the bake
-- [ ] Define the structured review schema and verdict mapping (no model-supplied verification)
-- [ ] Define the disposable writable workspace and confirm the supervisor never publishes it
-- [ ] Align review tables with fg-32: `ticket_review_attempts` + `ticket_review_findings`
-- [ ] Add attempt status and a partial unique index for completed reviews
-- [ ] Define partial-publish recovery (persisted review id + `commit_id`/marker dedupe before posting)
-- [ ] Decide rollout flag (`REVIEW_HARNESS_MODE=legacy|opencode`)
-- [ ] Write `03_ARCHITECT_IMPLEMENTATION.md`
-- [ ] Write `04_SPECIFICATION.md` for reviewer Phase 1
-- [ ] Implement behind the rollout flag
-- [ ] Add contract tests with a fake OpenCode server and a fake GitHub review API
-- [ ] Dogfood on a real PR, comparing legacy (shadow) and harness reviews
-- [ ] Deprecate the legacy `ReviewProcessor` only after parity and a human-approval gate
+- [x] Merge fg-30 Phase 1 (PR #102) and validate one real ticket end-to-end
+- [x] Land fg-30 lifecycle sync (`status=review` implies `phase=review`) **or** add `POST /tickets/:id/phases/reconcile` — `ReviewPhaseReconciler` (fg-31d, #238)
+- [x] Decide Phase 1 review event (`COMMENT` only) and document the Phase 2 reviewer identity follow-up — `GitHubReviewService` posts COMMENT only
+- [ ] Add `phase` filtering to the ticket list API and the legacy `listReviewTickets()` — not needed when the legacy path is disabled; still open for shadow mode (D1)
+- [x] Run legacy in shadow mode (no status writes) or disable it during the bake — `REVIEW_LEGACY_SHADOW`, `REVIEW_HARNESS_MODE=legacy|opencode`
+- [x] Define the structured review schema and verdict mapping (no model-supplied verification) — `ReviewPromptBuilder` / `ReviewResultParser` (fg-31b, #231); verification is supervisor-owned
+- [x] Define the disposable writable workspace and confirm the supervisor never publishes it — `ReviewTicketProcessor` (fg-31c, #235)
+- [x] Align review tables with fg-32: `ticket_review_attempts` + `ticket_review_findings` — migration 062 (fg-31a, #227)
+- [x] Add attempt status and a partial unique index for completed reviews — migration 062 `uq_review_attempt_completed`
+- [x] Define partial-publish recovery (persisted review id + `commit_id`/marker dedupe before posting) — `GitHubReviewService` adopts an existing marker review
+- [x] Decide rollout flag (`REVIEW_HARNESS_MODE=legacy|opencode`) — `ReviewMode`
+- [x] Write `03_ARCHITECT_IMPLEMENTATION.md` — merged slices, results and remaining items
+- [ ] Write `04_SPECIFICATION.md` for reviewer Phase 1 — superseded by the merged slices (D2)
+- [x] Implement behind the rollout flag — fg-31b/c/d (#231, #235, #238)
+- [x] Add contract tests with a fake OpenCode server and a fake GitHub review API — `agent/src/test/java/com/vibecode/agent/harness/Review*Test.java`, `GitHubReviewServiceTest`
+- [ ] Dogfood on a real PR, comparing legacy (shadow) and harness reviews (D3)
+- [ ] Deprecate the legacy `ReviewProcessor` only after parity and a human-approval gate (D4)
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Attempt/finding stores | migration 062; `ReviewAttemptStore`, `ReviewFindingStore`; integration `reviewStores.integration.test.js` (fg-31a, #227) | ☑ |
+| Prompt + parser | `ReviewPromptBuilder`, `ReviewResultParser` and tests (fg-31b, #231) | ☑ |
+| Read-only session + processor | `ReviewHarnessClient`, `ReviewTicketProcessor`, supervisor-owned verification, tests (fg-31c, #235) | ☑ |
+| Publishing, reconcile, flag | `GitHubReviewService`, `ReviewPhaseReconciler`, `ReviewMode`; `REVIEW_HARNESS_MODE`/`REVIEW_LEGACY_SHADOW` (fg-31d, #238) | ☑ |
+| Remaining | D1-D4 below | ☐ |
+
+## Deferred register (canonical)
+
+| ID | Item | Source | Category | Follow-up | State |
+|---|---|---|---|---|---|
+| D1 | Filter the legacy review queue by `phase=review` and add a `phase` query to the ticket list | self | Safety | follow-up; only matters while the legacy path runs in shadow mode | open |
+| D2 | Write `04_SPECIFICATION.md` for the reviewer Phase 1 | self | Documentation | follow-up; the merged slices are the de facto spec | open |
+| D3 | Dogfood a real PR with legacy shadow vs the harness reviewer | self | Validation | follow-up; needs a live run and a review-capable model | open |
+| D4 | Deprecate the legacy `ReviewProcessor` after parity | self | Cleanup | follow-up; blocks on D3 | open |
+
+## Decisions needed from the user
+
+*None; the remaining items are validation, documentation and legacy cleanup.*
