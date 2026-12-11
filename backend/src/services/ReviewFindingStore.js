@@ -90,42 +90,49 @@ function normaliseFindings(findings) {
   });
 }
 
-async function replaceForAttempt(attemptId, findings = []) {
+/**
+ * @param db optional transaction client. When supplied, the caller owns the
+ *     transaction so findings and the attempt completion commit together
+ *     (fg-138 follow-up). Without it, this opens its own transaction.
+ */
+async function replaceForAttempt(attemptId, findings = [], db = null) {
   const id = uuid(attemptId, 'attemptId');
   const rowsToWrite = normaliseFindings(findings);
+  if (db) return replace(id, rowsToWrite, db);
+  return transaction((client) => replace(id, rowsToWrite, client));
+}
 
-  return transaction(async (client) => {
-    // Serialise concurrent replacements for one attempt; also rejects an
-    // attempt that does not exist instead of silently returning [].
-    const locked = await client.query(
-      'SELECT id FROM ticket_review_attempts WHERE id = $1 FOR UPDATE',
-      [id]
+async function replace(id, rowsToWrite, client) {
+  // Serialise concurrent replacements for one attempt; also rejects an
+  // attempt that does not exist instead of silently returning [].
+  const locked = await client.query(
+    'SELECT id FROM ticket_review_attempts WHERE id = $1 FOR UPDATE',
+    [id]
+  );
+  if (locked.rows.length === 0) {
+    throw new NotFoundError(`Review attempt ${id} was not found`);
+  }
+  await client.query('DELETE FROM ticket_review_findings WHERE attempt_id = $1', [id]);
+  const saved = [];
+  for (const finding of rowsToWrite) {
+    const { rows } = await client.query(
+      `INSERT INTO ticket_review_findings
+         (attempt_id, finding_key, severity, file, line, message, suggestion)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [
+        id,
+        finding.findingKey,
+        finding.severity,
+        finding.file,
+        finding.line,
+        finding.message,
+        finding.suggestion,
+      ]
     );
-    if (locked.rows.length === 0) {
-      throw new NotFoundError(`Review attempt ${id} was not found`);
-    }
-    await client.query('DELETE FROM ticket_review_findings WHERE attempt_id = $1', [id]);
-    const saved = [];
-    for (const finding of rowsToWrite) {
-      const { rows } = await client.query(
-        `INSERT INTO ticket_review_findings
-           (attempt_id, finding_key, severity, file, line, message, suggestion)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING *`,
-        [
-          id,
-          finding.findingKey,
-          finding.severity,
-          finding.file,
-          finding.line,
-          finding.message,
-          finding.suggestion,
-        ]
-      );
-      saved.push(rows[0]);
-    }
-    return saved;
-  });
+    saved.push(rows[0]);
+  }
+  return saved;
 }
 
 async function listForAttempt(attemptId) {

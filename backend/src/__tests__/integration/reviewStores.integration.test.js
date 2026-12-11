@@ -133,6 +133,87 @@ describe('fg-31a review stores (real DB)', () => {
     }
   });
 
+  test('begin atomically reuses one open attempt and then the completed row', async () => {
+    const fixture = await createTicket();
+    try {
+      const first = await ReviewAttemptStore.begin({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+      });
+      const second = await ReviewAttemptStore.begin({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+      });
+      expect(second.reused).toBe(true);
+      expect(second.completed).toBe(false);
+      expect(second.attempt.id).toBe(first.attempt.id);
+
+      await ReviewAttemptStore.complete(first.attempt.id, { verdict: 'comment' });
+
+      const third = await ReviewAttemptStore.begin({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+      });
+      expect(third.completed).toBe(true);
+      expect(third.attempt.id).toBe(first.attempt.id);
+    } finally {
+      await cleanup(fixture);
+    }
+  });
+
+  test('complete and begin serialise on the advisory lock (two connections)', async () => {
+    const fixture = await createTicket();
+    const conn = await storePool.connect();
+    let committed = false;
+    try {
+      const attempt = await ReviewAttemptStore.start({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+      });
+
+      // T1 completes the attempt and holds the transaction (and its advisory
+      // lock). T2's begin must wait, then see the committed completed row
+      // instead of inserting a second started attempt.
+      await conn.query('BEGIN');
+      const current = await ReviewAttemptStore.findById(attempt.id, conn);
+      await ReviewAttemptStore.lockAttempt(
+        current.ticket_id, current.reviewed_sha, current.review_pass, conn);
+      await ReviewAttemptStore.findById(attempt.id, conn, { forUpdate: true });
+      await ReviewAttemptStore.complete(attempt.id, { verdict: 'comment' }, conn);
+
+      const beginPromise = ReviewAttemptStore.begin({
+        ticketId: fixture.ticketId,
+        reviewedSha: SHA,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await conn.query('COMMIT');
+      committed = true;
+
+      const result = await Promise.race([
+        beginPromise,
+        new Promise((_, reject) => setTimeout(
+          () => reject(new Error('begin did not finish after the completion committed')),
+          5000)),
+      ]);
+      expect(result.completed).toBe(true);
+      expect(result.reused).toBe(true);
+      expect(result.attempt.id).toBe(attempt.id);
+
+      const started = await global.db.query(
+        `SELECT count(*)::int AS count FROM ticket_review_attempts
+          WHERE ticket_id = $1 AND status = 'started'`,
+        [fixture.ticketId]
+      );
+      expect(started.rows[0].count).toBe(0);
+    } finally {
+      if (!committed) {
+        try { await conn.query('ROLLBACK'); } catch (error) { /* ignore */ }
+      }
+      conn.release();
+      await cleanup(fixture);
+    }
+  });
+
   test('replaces findings, rejects duplicate keys before writing and lists rows', async () => {
     const fixture = await createTicket();
     try {

@@ -198,7 +198,11 @@ describe('ReviewAttemptStore (fg-31a)', () => {
 
   it('completes an attempt with supervisor verification and usage', async () => {
     const completed = attempt({ status: 'completed', verdict: 'approve' });
-    pool.query.mockResolvedValueOnce({ rows: [completed] });
+    const client = { query: jest.fn()
+      .mockResolvedValueOnce({ rows: [attempt()] }) // findById
+      .mockResolvedValueOnce({}) // advisory lock
+      .mockResolvedValueOnce({ rows: [completed] }) }; // UPDATE
+    transaction.mockImplementationOnce(async (fn) => fn(client));
     const verification = { commands: [{ command: 'npm test', exitCode: 0 }] };
 
     const row = await ReviewAttemptStore.complete(ATTEMPT_ID, {
@@ -211,17 +215,22 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     });
 
     expect(row).toEqual(completed);
-    const [query, params] = pool.query.mock.calls[0];
-    expect(query).toContain("status = 'completed'");
-    expect(query).toContain('COALESCE($4, github_review_id)');
-    expect(params).toEqual([ATTEMPT_ID, 'approve', verification, 9001, 10, 20, 300]);
+    const update = client.query.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'completed'"));
+    expect(update[0]).toContain('COALESCE($4, github_review_id)');
+    expect(update[1]).toEqual(
+      [ATTEMPT_ID, 'approve', verification, 9001, 10, 20, 300]);
+    expect(client.query.mock.calls[1][0]).toContain('pg_advisory_xact_lock');
   });
 
   it('returns the existing attempt when it was already completed', async () => {
     const completed = attempt({ status: 'completed', verdict: 'approve' });
-    pool.query
+    const client = { query: jest.fn()
+      .mockResolvedValueOnce({ rows: [completed] }) // findById
+      .mockResolvedValueOnce({}) // advisory lock
       .mockResolvedValueOnce({ rows: [] }) // UPDATE matched no row
-      .mockResolvedValueOnce({ rows: [completed] }); // findById
+      .mockResolvedValueOnce({ rows: [completed] }) }; // findById
+    transaction.mockImplementationOnce(async (fn) => fn(client));
 
     const row = await ReviewAttemptStore.complete(ATTEMPT_ID, { verdict: 'approve' });
 
@@ -230,8 +239,9 @@ describe('ReviewAttemptStore (fg-31a)', () => {
 
   it('returns the existing completed attempt on a duplicate-key race', async () => {
     const completed = attempt({ status: 'completed', verdict: 'comment' });
+    transaction.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate'), { code: '23505' }));
     pool.query
-      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: '23505' }))
       .mockResolvedValueOnce({ rows: [attempt()] }) // findById
       .mockResolvedValueOnce({ rows: [attempt({ status: 'failed' })] }) // fail
       .mockResolvedValueOnce({ rows: [completed] }); // findCompleted
@@ -239,7 +249,7 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     const row = await ReviewAttemptStore.complete(ATTEMPT_ID, { verdict: 'comment' });
 
     expect(row).toEqual(completed);
-    expect(pool.query.mock.calls[2][0]).toContain("status = 'failed'");
+    expect(pool.query.mock.calls[1][0]).toContain("status = 'failed'");
   });
 
   it('rejects an invalid verdict and negative usage', async () => {
@@ -293,6 +303,55 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     const [query, params] = pool.query.mock.calls[0];
     expect(query).toContain('review_pass = $3');
     expect(params).toEqual([TICKET_ID, SHA, 'second']);
+  });
+
+  it('begins atomically and returns a completed review for the SHA', async () => {
+    const client = { query: jest.fn() };
+    client.query
+      .mockResolvedValueOnce({}) // advisory lock
+      .mockResolvedValueOnce({ rows: [attempt({ status: 'completed' })] }); // completed
+    transaction.mockImplementationOnce(async (fn) => fn(client));
+
+    const result = await ReviewAttemptStore.begin({
+      ticketId: TICKET_ID, reviewedSha: SHA,
+    });
+
+    expect(result).toMatchObject({ completed: true, reused: true });
+    expect(client.query.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
+    expect(client.query.mock.calls[0][1][0]).toContain(`${TICKET_ID}:${SHA}:primary`);
+  });
+
+  it('begins atomically by reusing the open started attempt', async () => {
+    const client = { query: jest.fn() };
+    client.query
+      .mockResolvedValueOnce({}) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no completed
+      .mockResolvedValueOnce({ rows: [attempt()] }); // open
+    transaction.mockImplementationOnce(async (fn) => fn(client));
+
+    const result = await ReviewAttemptStore.begin({
+      ticketId: TICKET_ID, reviewedSha: SHA,
+    });
+
+    expect(result).toMatchObject({ completed: false, reused: true });
+    expect(client.query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO'))).toBe(false);
+  });
+
+  it('begins atomically by inserting when nothing is open', async () => {
+    const client = { query: jest.fn() };
+    client.query
+      .mockResolvedValueOnce({}) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no completed
+      .mockResolvedValueOnce({ rows: [] }) // no open
+      .mockResolvedValueOnce({ rows: [attempt()] }); // insert
+    transaction.mockImplementationOnce(async (fn) => fn(client));
+
+    const result = await ReviewAttemptStore.begin({
+      ticketId: TICKET_ID, reviewedSha: SHA, model: 'beam-free',
+    });
+
+    expect(result).toMatchObject({ completed: false, reused: false });
+    expect(client.query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO'))).toBe(true);
   });
 
   it('finds the open started attempt for a retry', async () => {

@@ -34,10 +34,10 @@ independently verifiable PR on top.
 | `backend/src/api/review.js` | MODIFY (slice 2) | Attempt start/complete/fail/read routes with ticket scoping, OpenAPI JSDoc and body validation. |
 | `backend/src/validators/reviewAttempt.js` | CREATE (slice 2) | Joi schemas for start/complete/fail payloads. |
 | `backend/src/validators/pathParams.js` | MODIFY (slice 2) | `attemptId` UUID path parameter. |
-| `backend/src/services/ReviewAttemptStore.js` | MODIFY (slice 2) | Reuse an open started attempt for the same ticket/SHA. |
+| `backend/src/services/ReviewAttemptStore.js` | MODIFY (slice 2) | Reuse an open started attempt for the same ticket/SHA; `begin` serialises the check/insert. |
 | `backend/src/__tests__/reviewAttemptRoutes.test.js` | CREATE (slice 2) | Attempt lifecycle, idempotency and ticket scoping. |
-| `backend/src/__tests__/reviewStores.test.js` | MODIFY (slice 2) | `findOpen` retry lookup. |
-| `backend/src/__tests__/integration/reviewStores.integration.test.js` | MODIFY (slice 2) | Real-PG open/completed lookup. |
+| `backend/src/__tests__/reviewStores.test.js` | MODIFY (slice 2) | `findOpen` retry lookup; atomic `begin` paths. |
+| `backend/src/__tests__/integration/reviewStores.integration.test.js` | MODIFY (slice 2) | Real-PG open/completed lookup; two-connection begin/complete race. |
 | `agent/src/main/java/.../ReviewWorker.java` | CREATE (slice 3) | Cycle wiring: list, mergeability, reconcile, attempt, clone, review, publish, complete, phase decision. |
 | `agent/src/main/java/.../service/ApiService.java` | MODIFY (slice 3) | Phase, mergeability, approve, attempt and request-changes calls; adds the phase-scoped list without changing the legacy status-only list. |
 | `agent/src/main/java/.../service/ReviewProcessor.java` | MODIFY (slice 3) | Shadow mode suppresses the status write; an opt-in phase-scoped list for the shadow comparison. |
@@ -84,4 +84,5 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-11 | slice 2 | Backend 3103/215; frontend 748/75; typecheck; planning + claim checks | Attempt start/reuse, complete with findings, fail and read; ticket-scoped and idempotent; `findOpen` retry lookup. |
 | 2026-12-11 | slice 3 | Backend 3111/216; agent 1400; frontend 748/75; typecheck; planning + claim checks | `ReviewWorker` cycle, `ReviewMode` selection, legacy shadow, reviewer approve route, `headRef`, GitHub App author fallback. |
 | 2026-12-11 | rebased `#528` | Backend 3111; agent 1400; frontend 748/75 | Provider refresh rebuilds both reviewers (shadow stays write-free, harness gets the new key/model); approve validates an explicit attempt; one harness HOME per worker. |
-| 2026-12-11 | phase-contract follow-up | Backend route/service tests; generated spec/client | `phase` is documented in OpenAPI, requires `status`, and validation shares the canonical `TICKET_PHASES` with `PhaseService`. |
+| 2026-12-11 | `85180f46` | Backend route/service tests; generated spec/client | `phase` is documented in OpenAPI, requires `status`, and validation shares the canonical `TICKET_PHASES` with `PhaseService`. |
+| 2026-12-11 | attempt-atomicity follow-up | Backend unit + real-PG store test | Atomic `begin` and completion on the same advisory lock (advisory→row order), one-transaction findings+completion, two-connection real-PG race test; read/mutation permission and failed→completed recovery documented. |

@@ -40,7 +40,9 @@ machine or create a `done` ticket.
 
 ```
 POST /tickets/:id/review/attempts            { reviewedSha, round?, provider?, model? }
-  -> 200 { attempt, completed }   (reuse open started attempt; report completed)
+  -> 200 { attempt, completed, reused }
+  one advisory-locked transaction: report completed, reuse the open attempt,
+  or insert one (concurrent starts cannot create two open attempts)
 POST /tickets/:id/review/attempts/:attemptId/complete
   { verdict, verification?, findings[], githubReviewId?, tokensIn?, tokensOut?, durationMs? }
   -> 200 { attempt }              (findings replaced atomically; idempotent)
