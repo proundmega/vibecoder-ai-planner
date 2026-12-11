@@ -3,6 +3,7 @@ const GitProjectService = require('./GitProjectService');
 const HarnessAuditService = require('./HarnessAuditService');
 const HarnessMetrics = require('./HarnessMetrics');
 const PhaseService = require('./PhaseService');
+const RequirementTraceService = require('./RequirementTraceService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
 const {
@@ -469,6 +470,31 @@ class MergeService {
         const error = new ConflictError(
           'expectedHeadSha does not match the current review head');
         error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
+        throw error;
+      }
+
+      // fg-51 FR7: the merge path re-checks the trace snapshot at the reviewed
+      // head. A ticket approved under `warn`, a grandfathered ticket or a
+      // waiver that expired since human_approval must not merge silently in
+      // `enforce`; a stale snapshot is rejected in every mode via the details.
+      const traceGate = await RequirementTraceService.assertGate(ticketId, {
+        sha: ticket.reviewed_sha,
+        actor: actorId == null
+          ? { type: 'system' }
+          : { type: 'user', userId: actorId, role: 'user' },
+        db: client,
+      });
+      // The fg-36 merge rule is mode-independent: a snapshot computed for a
+      // different head cannot approve this merge. A missing snapshot remains
+      // grandfathered (NFR5); `assertGate` throws on gaps in `enforce`.
+      if (traceGate && traceGate.stale) {
+        const error = new ConflictError(
+          'The requirement trace snapshot does not match the merge head');
+        error.details = {
+          reason: 'trace_stale',
+          evidenceSha: traceGate.evidenceSha || null,
+          headSha,
+        };
         throw error;
       }
 

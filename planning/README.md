@@ -97,9 +97,11 @@ Rules:
   considerations are present and approved. This is a readiness check, not a
   new phase. (`fg-45` merged; `READINESS_GATE_MODE=warn` by default, `enforce`
   opt-in.)
-- **Traceability before merge.** No ticket reaches `human_approval` or merge
-  with an unresolved `missing`/`partial` requirement unless a scoped,
-  reason-bearing, expiring waiver is recorded. Code coverage is not
+- **Traceability before merge.** In `enforce`, no ticket reaches
+  `human_approval` or merge with an unresolved non-waived `missing`/`partial`
+  requirement unless a scoped, reason-bearing, expiring waiver is recorded.
+  The merge path re-reads the snapshot at the approved head and rejects a
+  stale snapshot; a missing snapshot is grandfathered. Code coverage is not
   requirement coverage. (`fg-51` merged; `TRACEABILITY_GATE_MODE=warn` default,
   `enforce` opt-in.)
 - **AI drafts, humans ratify.** An agent may draft risk sections or propose

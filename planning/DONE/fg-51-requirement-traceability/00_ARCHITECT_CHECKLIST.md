@@ -85,7 +85,7 @@ fix and panel); `03` carries the dated Results rows.
 - [x] `03` Results has a dated, non-placeholder row
 - [x] `status` is `done` only after the implementation PR merged, and `pr` is set
 - [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file
-- [x] `fg-32` fix requests consume the trace gaps and `fg-36` keeps the reviewed-SHA merge check
+- [x] `fg-32` fix requests and the `fg-36` merge gate consume the trace API and reject a stale SHA
 - [x] The trace event carries `run_id`, and the query path is covered by a test
 
 ## Notes
