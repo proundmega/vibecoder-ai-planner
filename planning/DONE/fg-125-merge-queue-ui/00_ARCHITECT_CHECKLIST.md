@@ -85,7 +85,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Show the force rate-limit window/effective limit in the panel | fg-122 D1 | UX | follow-up; needs a config read route | open |
 | D2 | Add a live per-entry cooldown countdown before the next force | fg-121 D2 | UX | done in `fg-128` | done (#495, `40f42c45`) |
-| D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | follow-up; the harness events API exists | open |
+| D3 | Surface `merge_queue.forced` events as a panel timeline | fg-120 D1 | UX | in review in `fg-133` | in review (fg-133) |
 | D4 | Filter the panel by status | self | UX | done in `fg-127` | done (#493, `23219bc3`) |
 | D5 | Re-load the tab when the route project id changes | reviewer | UX | follow-up; `ProjectDetail` captures `projectId` once, pre-existing for Git/usage/memory | open |
 | D6 | Correct the `MergeQueueForceResult.stale` type | reviewer | Types | done in `fg-126` | done (#488, `b8d6d059`) |

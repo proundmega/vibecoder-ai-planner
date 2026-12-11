@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   fetchMergeForceLimit,
   fetchMergeQueue,
@@ -7,6 +7,10 @@ import {
   type MergeForceLimit,
   type MergeQueueEntry,
 } from '@/api/mergeQueue'
+import {
+  getHarnessProjectEvents,
+  type HarnessEvent,
+} from '@/api/harnessObservability'
 
 const props = defineProps<{
   projectId: string | number
@@ -28,6 +32,8 @@ const notice = ref<string | null>(null)
 const warning = ref<string | null>(null)
 const confirming = ref<string | null>(null)
 const forcing = ref<string | null>(null)
+const forcedEvents = ref<HarnessEvent[]>([])
+let forcedSeq = 0
 const cooldownLeft = ref(0)
 let cooldownUntil: number | null = null
 let cooldownTimer: ReturnType<typeof setTimeout> | null = null
@@ -114,8 +120,26 @@ async function loadPolicy(): Promise<void> {
   }
 }
 
+/**
+ * fg-133: the human-force audit trail. Best-effort like the policy read: a
+ * failure or a denied read must never hide the queue or raise its error.
+ */
+async function loadForced(): Promise<void> {
+  const seq = ++forcedSeq
+  try {
+    const events = await getHarnessProjectEvents(props.projectId, {
+      type: 'merge_queue.forced',
+      limit: '10',
+    })
+    if (seq !== forcedSeq) return
+    forcedEvents.value = events
+  } catch {
+    // Informational only.
+  }
+}
+
 async function refresh(): Promise<void> {
-  await Promise.all([load(), loadPolicy()])
+  await Promise.all([load(), loadPolicy(), loadForced()])
 }
 
 async function force(entry: MergeQueueEntry): Promise<void> {
@@ -128,7 +152,7 @@ async function force(entry: MergeQueueEntry): Promise<void> {
     confirming.value = null
     // The route answers 200 with processed:false (busy/empty) or an error when
     // the merge gate blocks, so the body decides the outcome, not the status.
-    await load()
+    await Promise.all([load(), loadForced()])
     if (result.error) {
       error.value = result.error.message || 'The merge gate failed'
     } else if (result.processed === false) {
@@ -168,6 +192,46 @@ function nextAttempt(entry: MergeQueueEntry): string {
   if (entry.status !== 'queued' || !entry.nextAttemptAt) return '—'
   return formatTime(entry.nextAttemptAt)
 }
+
+interface ForcedRow {
+  id: string
+  at: string
+  ticketId: number | null
+  prNumber: number | null
+  provider: string | null
+  headSha: string | null
+  actorId: string | null
+  attempts: number | null
+}
+
+function payloadOf(event: HarnessEvent): Record<string, unknown> {
+  return event.payload && typeof event.payload === 'object' ? event.payload : {}
+}
+
+function payloadText(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null
+}
+
+function payloadNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+// fg-133: the event payload is untyped, so each field is read defensively.
+const forcedRows = computed<ForcedRow[]>(() =>
+  forcedEvents.value.map((event) => {
+    const payload = payloadOf(event)
+    return {
+      id: event.event_id,
+      at: formatTime(event.created_at),
+      ticketId: event.ticket_id,
+      prNumber: payloadNumber(payload.prNumber),
+      provider: payloadText(payload.provider),
+      headSha: payloadText(payload.headSha),
+      actorId: payloadText(payload.actorId),
+      attempts: payloadNumber(payload.attempts),
+    }
+  }),
+)
 
 onMounted(refresh)
 onUnmounted(() => {
@@ -268,6 +332,24 @@ onUnmounted(() => {
         </tr>
       </tbody>
     </table>
+
+    <section v-if="forcedRows.length > 0" class="forced-timeline">
+      <h3>Recent forced merges</h3>
+      <ul>
+        <li v-for="row in forcedRows" :key="row.id">
+          <span class="forced-at">{{ row.at }}</span>
+          <span v-if="row.ticketId != null" class="forced-ticket">ticket #{{ row.ticketId }}</span>
+          <span v-if="row.prNumber != null" class="forced-pr">
+            PR #{{ row.prNumber }}<template v-if="row.provider"> ({{ row.provider }})</template>
+          </span>
+          <code v-if="row.headSha" class="forced-head">{{ shortSha(row.headSha) }}</code>
+          <span v-if="row.actorId" class="forced-actor">by user {{ row.actorId }}</span>
+          <span v-if="row.attempts != null" class="forced-attempts">
+            attempt {{ row.attempts }}
+          </span>
+        </li>
+      </ul>
+    </section>
   </section>
 </template>
 
@@ -276,6 +358,34 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.forced-timeline h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+  color: #374151;
+}
+
+.forced-timeline ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.forced-timeline li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.forced-at {
+  color: #6b7280;
 }
 
 .panel-header {

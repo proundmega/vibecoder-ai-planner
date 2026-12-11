@@ -321,6 +321,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-130** | `DONE/fg-130-timer-hygiene` | P3 | fg-129 | **Merged (#501, `6ed4eee2`)** — restore real timers in `afterEach` for the cooldown fake-timer tests so an early failure cannot leak the fake clock; closes `fg-129` D2. fg-130 D1 remains deferred. |
 | **fg-131** | `DONE/fg-131-filter-failure` | P3 | fg-127 | **Merged (#504, `783893fa`)** — revert the status selection to the filter that produced the visible rows when a filtered read fails; closes `fg-127` D3. fg-131 D1-D2 remain deferred. |
 | **fg-132** | `DONE/fg-132-load-sequence` | P3 | fg-131 | **Merged (#506, `2f28df0d`)** — add a request sequence token so only the newest merge-queue read writes the panel; closes `fg-131` D1. fg-132 D1-D2 remain deferred. |
+| **fg-133** | `fg-133-forced-timeline` | P3 | fg-120, fg-125 | **In review (#509)** — surface recent `merge_queue.forced` events as a read-only timeline in the merge-queue panel; closes `fg-125` D3. |
 
 ## Other (pa-*)
 
