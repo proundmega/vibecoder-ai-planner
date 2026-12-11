@@ -43,7 +43,7 @@ independently verifiable PR on top.
 | `agent/src/main/java/.../service/ReviewProcessor.java` | MODIFY (slice 3) | Shadow mode suppresses the status write; an opt-in phase-scoped list for the shadow comparison. |
 | `agent/src/main/java/.../harness/GitHubReviewService.java` | MODIFY (slice 3) | Optional author for GitHub App tokens; marker/SHA adoption. |
 | `backend/src/services/MergeabilityService.js` | MODIFY (slice 3) | Return `headRef` for the exact review branch. |
-| `backend/src/api/review.js` | MODIFY (slice 3) | Reviewer-owned approve route. |
+| `backend/src/api/review.js` | MODIFY (slice 3) | Reviewer-owned approve route; agents must bind the completed approve attempt. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY (slice 3) | Select legacy vs harness reviewer from `ReviewMode`; one helper rebuilds both on a provider refresh. |
 | `agent/src/test/java/.../ReviewWorkerTest.java` | CREATE (slice 3) | Fake API/harness cycle tests (17). |
 | `agent/src/test/java/.../ReviewProcessorTest.java` | MODIFY (slice 3) | Legacy shadow suppresses the status write; phase-scoped listing. |
@@ -86,3 +86,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | 2026-12-11 | rebased `#528` | Backend 3111; agent 1400; frontend 748/75 | Provider refresh rebuilds both reviewers (shadow stays write-free, harness gets the new key/model); approve validates an explicit attempt; one harness HOME per worker. |
 | 2026-12-11 | `85180f46` | Backend route/service tests; generated spec/client | `phase` is documented in OpenAPI, requires `status`, and validation shares the canonical `TICKET_PHASES` with `PhaseService`. |
 | 2026-12-11 | attempt-atomicity follow-up | Backend unit + real-PG store test | Atomic `begin` and completion on the same advisory lock (advisory→row order), one-transaction findings+completion, two-connection real-PG race test; read/mutation permission and failed→completed recovery documented. |
+| 2026-12-11 | approve-binding follow-up | Backend route tests; agent processor tests | Agent approvals require an attempt bound to the ticket; the worker passes the completing attempt id through the reconciler. |

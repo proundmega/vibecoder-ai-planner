@@ -239,6 +239,7 @@ class ReviewWorkerTest {
         assertEquals(7, publishedPull.get());
         assertEquals(ATTEMPT_ID, publishedAttempt.get());
         assertEquals(1, phases.approveCalls);
+        assertEquals(ATTEMPT_ID, phases.approvedAttempt);
 
         ArgumentCaptor<Map<String, Object>> completion = ArgumentCaptor.forClass(Map.class);
         verify(api).completeReviewAttempt(eq(42L), eq(ATTEMPT_ID), completion.capture());
@@ -420,6 +421,7 @@ class ReviewWorkerTest {
         String phase = "review";
         int reconcileCalls;
         int approveCalls;
+        String approvedAttempt;
 
         @Override
         public String currentPhase(long ticketId) {
@@ -433,8 +435,9 @@ class ReviewWorkerTest {
         }
 
         @Override
-        public void transitionToHumanApproval(long ticketId) {
+        public void transitionToHumanApproval(long ticketId, String attemptId) {
             approveCalls++;
+            approvedAttempt = attemptId;
         }
     }
 }

@@ -260,7 +260,7 @@ public final class ReviewWorker {
 
         if (outcome.approved()) {
             try {
-                boolean moved = reconciler.approve(ticketId);
+                boolean moved = reconciler.approve(ticketId, attemptId);
                 if (!moved) {
                     log.warn("Ticket {} phase moved before approval; staying in review",
                         ticketId);
@@ -300,7 +300,7 @@ public final class ReviewWorker {
         }
         try {
             if ("approve".equals(verdict)) {
-                reconciler.approve(ticketId);
+                reconciler.approve(ticketId, attemptId);
             } else if ("request_changes".equals(verdict)) {
                 apiService.requestReviewChanges(ticketId, attemptId, null);
             }
@@ -517,8 +517,8 @@ public final class ReviewWorker {
             }
 
             @Override
-            public void transitionToHumanApproval(long ticketId) throws IOException {
-                apiService.approveReview(ticketId, null);
+            public void transitionToHumanApproval(long ticketId, String attemptId) throws IOException {
+                apiService.approveReview(ticketId, attemptId);
             }
         });
     }

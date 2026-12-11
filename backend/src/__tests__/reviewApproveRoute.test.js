@@ -101,6 +101,16 @@ describe('POST /tickets/:id/review/approve', () => {
     );
   });
 
+  test('requires an attempt id for a reviewer agent', async () => {
+    const response = await approveRequest()
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(400);
+    expect(response.body.error.message).toContain('attempt_id is required');
+    expect(phaseService.transition).not.toHaveBeenCalled();
+  });
+
   test('refuses a ticket that is not in review status', async () => {
     pool.query.mockImplementation((sql) => {
       if (sql.includes('SELECT status FROM tickets')) {

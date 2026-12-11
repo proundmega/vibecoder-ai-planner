@@ -66,18 +66,19 @@ class ReviewPhaseReconcilerTest {
     void approvalRechecksReviewBeforeTransitioning() throws Exception {
         FakePhases phases = new FakePhases("review");
 
-        boolean approved = new ReviewPhaseReconciler(phases).approve(42L);
+        boolean approved = new ReviewPhaseReconciler(phases).approve(42L, "attempt-1");
 
         assertTrue(approved);
         assertEquals(1, phases.approvalCalls);
         assertEquals("human_approval", phases.lastTransition);
+        assertEquals("attempt-1", phases.lastAttemptId);
     }
 
     @Test
     void approvalIsRefusedWhenThePhaseMoved() throws Exception {
         FakePhases phases = new FakePhases("in_progress");
 
-        boolean approved = new ReviewPhaseReconciler(phases).approve(42L);
+        boolean approved = new ReviewPhaseReconciler(phases).approve(42L, "attempt-1");
 
         assertFalse(approved);
         assertEquals(0, phases.approvalCalls);
@@ -88,7 +89,7 @@ class ReviewPhaseReconcilerTest {
         FakePhases phases = new FakePhases("review");
         phases.afterTransition = "review";
 
-        boolean approved = new ReviewPhaseReconciler(phases).approve(42L);
+        boolean approved = new ReviewPhaseReconciler(phases).approve(42L, "attempt-1");
 
         assertFalse(approved);
         assertEquals(1, phases.approvalCalls);
@@ -102,6 +103,7 @@ class ReviewPhaseReconcilerTest {
         private int reconcileCalls;
         private int approvalCalls;
         private String lastTransition;
+        private String lastAttemptId;
 
         private FakePhases(String phase) {
             this.phase = phase;
@@ -120,8 +122,9 @@ class ReviewPhaseReconcilerTest {
         }
 
         @Override
-        public void transitionToHumanApproval(long ticketId) {
+        public void transitionToHumanApproval(long ticketId, String attemptId) {
             approvalCalls++;
+            lastAttemptId = attemptId;
             lastTransition = "human_approval";
             phase = afterTransition;
         }
