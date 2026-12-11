@@ -1,7 +1,7 @@
 ---
 id: "fg-135"
 title: "Merge Queue Reload on Project Switch"
-status: in_progress
+status: in_review
 priority: "P3"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "low"
 created: "2026-12-10"
 updated: "2026-12-10"
-pr: null
+pr: 514
 branch: "feat/fg-135-project-switch"
 depends_on: ["fg-125"]
 ---
@@ -66,6 +66,14 @@ Failure modes and security:
 - [x] No database schema, migration or API-contract change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan + implementation | PR #514; feature `e1e7764f` | ☑ |
+| Verification results | `03` → Results (frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors) | ☑ |
+| Merge | PR #514; the closeout PR adds the merge commit | ☐ |
 
 ## Deferred register (canonical)
 

@@ -48,3 +48,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-10 | `e1e7764f` | Frontend 747/75; targeted 34 + 7; backend 3053; typecheck; lint 0 errors | Reloads the panel on a project switch and drops late reads/force results; closes fg-125 D5. |
