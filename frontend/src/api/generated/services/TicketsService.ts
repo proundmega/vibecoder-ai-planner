@@ -782,6 +782,144 @@ export class TicketsService {
         });
     }
     /**
+     * Start or reuse a harness review attempt
+     * Returns the completed attempt when the reviewed SHA was already reviewed. Otherwise it reuses the open `started` attempt for the same ticket/SHA/pass (so a retry keeps the GitHub marker) or starts one.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Existing or new attempt
+     * @throws ApiError
+     */
+    public static postTicketsReviewAttempts(
+        ticketId: NumericId,
+        requestBody?: {
+            reviewedSha: string;
+            round?: number;
+            provider?: string;
+            model?: string;
+            reviewPass?: 'primary' | 'second';
+            parentAttemptId?: string;
+            triggerReason?: string;
+            promptVersion?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/attempts',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket not found`,
+            },
+        });
+    }
+    /**
+     * Complete a harness review attempt
+     * Stores the verdict, supervisor verification, usage and structured findings. Completing an already-completed attempt is idempotent and does not rewrite its findings.
+     *
+     * @param ticketId
+     * @param attemptId
+     * @param requestBody
+     * @returns any Completed attempt and findings
+     * @throws ApiError
+     */
+    public static postTicketsReviewAttemptsComplete(
+        ticketId: NumericId,
+        attemptId: string,
+        requestBody?: {
+            verdict: 'approve' | 'request_changes' | 'comment';
+            verification?: Record<string, any> | null;
+            findings?: Array<{
+                findingKey?: string;
+                severity?: 'critical' | 'warning' | 'info';
+                file?: string | null;
+                line?: number | null;
+                message?: string;
+                suggestion?: string | null;
+            }>;
+            githubReviewId?: number | null;
+            tokensIn?: number | null;
+            tokensOut?: number | null;
+            durationMs?: number | null;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/attempts/{attemptId}/complete',
+            path: {
+                'ticketId': ticketId,
+                'attemptId': attemptId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or attempt not found`,
+                409: `The attempt can no longer be completed`,
+            },
+        });
+    }
+    /**
+     * Mark a harness review attempt failed
+     * A failed attempt is retryable; only a completed attempt blocks the same ticket/SHA/pass.
+     *
+     * @param ticketId
+     * @param attemptId
+     * @param requestBody
+     * @returns any Failed attempt
+     * @throws ApiError
+     */
+    public static postTicketsReviewAttemptsFail(
+        ticketId: NumericId,
+        attemptId: string,
+        requestBody?: {
+            reason: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/attempts/{attemptId}/fail',
+            path: {
+                'ticketId': ticketId,
+                'attemptId': attemptId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket or attempt not found`,
+                409: `A completed attempt cannot be failed`,
+            },
+        });
+    }
+    /**
+     * Read a harness review attempt and its findings
+     * @param ticketId
+     * @param attemptId
+     * @returns any Attempt and findings
+     * @throws ApiError
+     */
+    public static getTicketsReviewAttempts(
+        ticketId: NumericId,
+        attemptId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/review/attempts/{attemptId}',
+            path: {
+                'ticketId': ticketId,
+                'attemptId': attemptId,
+            },
+            errors: {
+                404: `Ticket or attempt not found`,
+            },
+        });
+    }
+    /**
      * Record a failed fix attempt
      * Requeues with backoff, or escalates at the attempt limit. FR10 no-progress failures (a moved remote, an empty publish or an identical verification failure twice) escalate immediately and set `noProgress`.
      *

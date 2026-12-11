@@ -43,8 +43,8 @@ The wiring is one flow change with three independently shippable slices:
 
 | Slice | Scope | Requirement(s) | Status |
 |---|---|---|---|
-| 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | in review |
-| 2 | Review attempt/finding endpoints | FR3 | pending |
+| 1 | Phase-filtered listing + reconcile endpoint | FR1, FR2 | in review (#526) |
+| 2 | Review attempt/finding endpoints | FR3 | in review (#527) |
 | 3 | Agent `ReviewWorker` + `AgentApp` wiring | FR4–FR7 | pending |
 
 ## Status evidence
@@ -52,8 +52,9 @@ The wiring is one flow change with three independently shippable slices:
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan | `planning/fg-138-reviewer-cycle-wiring/01_ARCHITECT_REQUIREMENT.md` | ☑ |
-| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (backend 3089, frontend 748/75, slice 1); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
+| Verification results | `planning/fg-138-reviewer-cycle-wiring/03_ARCHITECT_IMPLEMENTATION.md` → Results (slice 1: backend 3089; slice 2: backend 3103; frontend 748/75); Jenkins PR-526 #1/#2 SUCCESS at `7cffc2b3` | ☑ |
 | Slice 1 implementation | PR #526 | ☑ |
+| Slice 2 implementation | PR #527 | ☑ |
 | Implementation merged | pending | ☐ |
 
 ## Readiness gate

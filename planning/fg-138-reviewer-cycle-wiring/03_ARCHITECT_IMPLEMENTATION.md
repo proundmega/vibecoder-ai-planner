@@ -31,9 +31,13 @@ independently verifiable PR on top.
 | `backend/src/__tests__/persistence-layer.test.js` | MODIFY | New phase parameter in the `findByStatus` expectation. |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
 | `frontend/src/api/generated/services/TicketsService.ts` | MODIFY | Regenerated client for the reconcile operation. |
-| `backend/src/api/review.js` | MODIFY (slice 2) | Attempt start/complete/fail/read routes. |
+| `backend/src/api/review.js` | MODIFY (slice 2) | Attempt start/complete/fail/read routes with ticket scoping, OpenAPI JSDoc and body validation. |
+| `backend/src/validators/reviewAttempt.js` | CREATE (slice 2) | Joi schemas for start/complete/fail payloads. |
+| `backend/src/validators/pathParams.js` | MODIFY (slice 2) | `attemptId` UUID path parameter. |
 | `backend/src/services/ReviewAttemptStore.js` | MODIFY (slice 2) | Reuse an open started attempt for the same ticket/SHA. |
-| `backend/src/__tests__/reviewAttemptRoutes.test.js` | CREATE (slice 2) | Attempt lifecycle and ticket scoping. |
+| `backend/src/__tests__/reviewAttemptRoutes.test.js` | CREATE (slice 2) | Attempt lifecycle, idempotency and ticket scoping. |
+| `backend/src/__tests__/reviewStores.test.js` | MODIFY (slice 2) | `findOpen` retry lookup. |
+| `backend/src/__tests__/integration/reviewStores.integration.test.js` | MODIFY (slice 2) | Real-PG open/completed lookup. |
 | `agent/src/main/java/.../ReviewWorker.java` | CREATE (slice 3) | Cycle wiring. |
 | `agent/src/main/java/.../service/ApiService.java` | MODIFY (slice 3) | Phase, mergeability and attempt calls. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY (slice 3) | Select legacy vs harness reviewer from `ReviewMode`. |
@@ -70,3 +74,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-11 | `379be890` | Backend 3089/214; frontend 748/75; typecheck; planning + claim checks | Phase filter + idempotent reconcile endpoint; agent and human actors derived from the credential; approval/terminal phases rejected. |
 | 2026-12-11 | `7cffc2b3` (Jenkins #1, #2) | Jenkins PR-526 both SUCCESS | Slice 1 pipeline evidence at the final code head; later heads are docs-only. |
+| 2026-12-11 | slice 2 | Backend 3103/215; frontend 748/75; typecheck; planning + claim checks | Attempt start/reuse, complete with findings, fail and read; ticket-scoped and idempotent; `findOpen` retry lookup. |

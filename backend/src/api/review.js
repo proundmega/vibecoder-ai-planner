@@ -7,9 +7,18 @@ const {
   requireHumanStatusPermission,
   requireHumanProjectMembership,
 } = require('../middleware/humanActor');
-const { validatePathParams } = require('../middleware/validate');
+const { validate, validatePathParams } = require('../middleware/validate');
 const { pathParams } = require('../validators/pathParams');
+const {
+  attemptStartSchema,
+  attemptCompleteSchema,
+  attemptFailSchema,
+} = require('../validators/reviewAttempt');
+const { pool } = require('../db');
+const { NotFoundError, ConflictError } = require('../errors/HttpError');
 const ReviewService = require('../services/ReviewService');
+const ReviewAttemptStore = require('../services/ReviewAttemptStore');
+const ReviewFindingStore = require('../services/ReviewFindingStore');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const FixEscalationService = require('../services/FixEscalationService');
@@ -249,5 +258,341 @@ router.get('/:ticketId/review/local-diff', verifyToken, async (req, res, next) =
     res.json({ success: true, data: { files: diffs } });
   } catch (err) { next(err); }
 });
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/attempts:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Start or reuse a harness review attempt
+ *     description: >
+ *       Returns the completed attempt when the reviewed SHA was already
+ *       reviewed. Otherwise it reuses the open `started` attempt for the same
+ *       ticket/SHA/pass (so a retry keeps the GitHub marker) or starts one.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reviewedSha]
+ *             properties:
+ *               reviewedSha: { type: string }
+ *               round: { type: integer }
+ *               provider: { type: string }
+ *               model: { type: string }
+ *               reviewPass: { type: string, enum: [primary, second] }
+ *               parentAttemptId: { type: string, format: uuid }
+ *               triggerReason: { type: string }
+ *               promptVersion: { type: string }
+ *     responses:
+ *       200:
+ *         description: Existing or new attempt
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket not found
+ */
+router.post(
+  '/:ticketId/review/attempts',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: attemptStartSchema }),
+  async (req, res, next) => {
+    try {
+      const ticket = await pool.query(
+        'SELECT id FROM tickets WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.ticketId]
+      );
+      if (ticket.rows.length === 0) throw new NotFoundError('Ticket not found');
+
+      const reviewPass = req.body.reviewPass || 'primary';
+      const completed = await ReviewAttemptStore.findCompleted(
+        req.params.ticketId,
+        req.body.reviewedSha,
+        reviewPass
+      );
+      if (completed) {
+        return res.json({
+          success: true,
+          data: { attempt: completed, completed: true, reused: true },
+        });
+      }
+
+      let attempt = await ReviewAttemptStore.findOpen(
+        req.params.ticketId,
+        req.body.reviewedSha,
+        reviewPass
+      );
+      const reused = Boolean(attempt);
+      if (!attempt) {
+        attempt = await ReviewAttemptStore.start({
+          ticketId: req.params.ticketId,
+          reviewedSha: req.body.reviewedSha,
+          round: req.body.round,
+          provider: req.body.provider,
+          model: req.body.model,
+          reviewPass,
+          parentAttemptId: req.body.parentAttemptId,
+          triggerReason: req.body.triggerReason,
+          promptVersion: req.body.promptVersion,
+        });
+      }
+      return res.json({
+        success: true,
+        data: { attempt, completed: false, reused },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/attempts/{attemptId}/complete:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Complete a harness review attempt
+ *     description: >
+ *       Stores the verdict, supervisor verification, usage and structured
+ *       findings. Completing an already-completed attempt is idempotent and
+ *       does not rewrite its findings.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: attemptId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [verdict]
+ *             properties:
+ *               verdict: { type: string, enum: [approve, request_changes, comment] }
+ *               verification: { type: object, nullable: true }
+ *               findings:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     findingKey: { type: string }
+ *                     severity: { type: string, enum: [critical, warning, info] }
+ *                     file: { type: string, nullable: true }
+ *                     line: { type: integer, nullable: true }
+ *                     message: { type: string }
+ *                     suggestion: { type: string, nullable: true }
+ *               githubReviewId: { type: integer, nullable: true }
+ *               tokensIn: { type: integer, nullable: true }
+ *               tokensOut: { type: integer, nullable: true }
+ *               durationMs: { type: integer, nullable: true }
+ *     responses:
+ *       200:
+ *         description: Completed attempt and findings
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or attempt not found
+ *       409:
+ *         description: The attempt can no longer be completed
+ */
+router.post(
+  '/:ticketId/review/attempts/:attemptId/complete',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({
+    ticketId: pathParams.ticketId,
+    attemptId: pathParams.attemptId,
+  }),
+  validate({ body: attemptCompleteSchema }),
+  async (req, res, next) => {
+    try {
+      const attempt = await attemptForTicket(
+        req.params.ticketId,
+        req.params.attemptId
+      );
+      if (attempt.status === 'completed') {
+        return res.json({
+          success: true,
+          data: {
+            attempt,
+            findings: await ReviewFindingStore.listForAttempt(attempt.id),
+            idempotent: true,
+          },
+        });
+      }
+
+      if (req.body.findings !== undefined) {
+        await ReviewFindingStore.replaceForAttempt(attempt.id, req.body.findings);
+      }
+      const completed = await ReviewAttemptStore.complete(attempt.id, {
+        verdict: req.body.verdict,
+        verification: req.body.verification,
+        githubReviewId: req.body.githubReviewId,
+        tokensIn: req.body.tokensIn,
+        tokensOut: req.body.tokensOut,
+        durationMs: req.body.durationMs,
+      });
+      if (!completed) {
+        throw new ConflictError('Review attempt can no longer be completed');
+      }
+      return res.json({
+        success: true,
+        data: {
+          attempt: completed,
+          findings: await ReviewFindingStore.listForAttempt(completed.id),
+          idempotent: false,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/attempts/{attemptId}/fail:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Mark a harness review attempt failed
+ *     description: >
+ *       A failed attempt is retryable; only a completed attempt blocks the
+ *       same ticket/SHA/pass.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: attemptId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reason]
+ *             properties:
+ *               reason: { type: string }
+ *     responses:
+ *       200:
+ *         description: Failed attempt
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket or attempt not found
+ *       409:
+ *         description: A completed attempt cannot be failed
+ */
+router.post(
+  '/:ticketId/review/attempts/:attemptId/fail',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({
+    ticketId: pathParams.ticketId,
+    attemptId: pathParams.attemptId,
+  }),
+  validate({ body: attemptFailSchema }),
+  async (req, res, next) => {
+    try {
+      const attempt = await attemptForTicket(
+        req.params.ticketId,
+        req.params.attemptId
+      );
+      if (attempt.status === 'completed') {
+        throw new ConflictError('A completed review attempt cannot be failed');
+      }
+      const failed = await ReviewAttemptStore.fail(attempt.id, req.body.reason);
+      if (!failed) {
+        throw new ConflictError('Review attempt can no longer be failed');
+      }
+      return res.json({ success: true, data: { attempt: failed } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/attempts/{attemptId}:
+ *   get:
+ *     tags: [Tickets]
+ *     summary: Read a harness review attempt and its findings
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: attemptId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Attempt and findings
+ *       404:
+ *         description: Ticket or attempt not found
+ */
+router.get(
+  '/:ticketId/review/attempts/:attemptId',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanProjectMembership,
+  validatePathParams({
+    ticketId: pathParams.ticketId,
+    attemptId: pathParams.attemptId,
+  }),
+  async (req, res, next) => {
+    try {
+      const attempt = await attemptForTicket(
+        req.params.ticketId,
+        req.params.attemptId
+      );
+      const findings = await ReviewFindingStore.listForAttempt(attempt.id);
+      return res.json({ success: true, data: { attempt, findings } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * Load an attempt and reject one that belongs to another ticket, so a runtime
+ * with a grant cannot read or complete a sibling project's review.
+ */
+async function attemptForTicket(ticketId, attemptId) {
+  const attempt = await ReviewAttemptStore.findById(attemptId);
+  if (!attempt || String(attempt.ticket_id) !== String(ticketId)) {
+    throw new NotFoundError('Review attempt not found for this ticket');
+  }
+  return attempt;
+}
 
 module.exports = router;
