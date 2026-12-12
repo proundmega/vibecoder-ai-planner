@@ -68,6 +68,7 @@ function decision(overrides = {}) {
     primary: { attemptId: ATTEMPT_ID, verdict: 'comment', round: 1 },
     second: null,
     eventId: 'event-1',
+    previousFindings: [],
     ...overrides,
   };
 }
@@ -77,6 +78,19 @@ describe('POST /tickets/:id/review/second-pass', () => {
     jest.clearAllMocks();
     mockReviewerRuntime();
     SecondReviewService.decide.mockResolvedValue(decision());
+  });
+
+  test('forwards the previous second-pass findings', async () => {
+    const finding = {
+      severity: 'warning', file: 'src/old.js', line: 4, message: 'Old issue',
+    };
+    SecondReviewService.decide.mockResolvedValueOnce(
+      decision({ previousFindings: [finding] }));
+
+    const response = await secondPassRequest({ parentAttemptId: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.previousFindings).toEqual([finding]);
   });
 
   test('returns the decision, resolved pass and caps', async () => {

@@ -66,6 +66,7 @@ function attempt(overrides = {}) {
     verdict: 'comment',
     provider: 'opencode-go',
     model: 'beam-free',
+    completed_at: '2026-12-10T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -161,6 +162,39 @@ describe('fg-47 SecondReviewService.decide', () => {
     expect(decision.previousFindings).toEqual([
       { severity: 'warning', file: 'src/a.js', line: 10, message: 'Drops the error' },
     ]);
+    const previousQuery = pool.query.mock.calls.find(
+      ([sql]) => String(sql).includes('reviewed_sha <>'));
+    expect(previousQuery[0]).toContain('completed_at < $3');
+    expect(previousQuery[1]).toEqual([TICKET_ID, SHA, attempt().completed_at]);
+  }));
+
+  test('bounds prior second-pass findings to twenty', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes("review_pass = 'second'") && sql.includes('reviewed_sha <>')) {
+        return Promise.resolve({ rows: [{ id: SECOND_ID }] });
+      }
+      return Promise.resolve({ rows: [eventRow()] });
+    });
+    ReviewFindingStore.listForAttempt.mockImplementation((attemptId) =>
+      (Promise.resolve(attemptId === SECOND_ID
+        ? Array.from({ length: 25 }, (_, index) => ({
+          severity: 'warning',
+          file: `src/f${index}.js`,
+          line: index + 1,
+          message: `finding ${index}`,
+        }))
+        : [])));
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision.previousFindings).toHaveLength(20);
   }));
 
   test('returns the existing second attempt so a retry can resume it', () => withEnv({

@@ -142,15 +142,11 @@ async function insertEvent({
 }
 
 /**
- * Decide whether a second pass may run for a completed primary attempt.
- * Records the decision (selected/skipped) plus the configured pass identity.
- */
-/**
  * fg-47 D8: the last completed second-pass findings for this ticket on an
  * earlier SHA, so a re-review can carry prior context. Bounded to 20 rows;
  * the primary's review of the same SHA is not "previous".
  */
-async function previousSecondFindings(ticketId, currentSha) {
+async function previousSecondFindings(ticketId, currentSha, primaryCompletedAt) {
   const previous = await pool.query(
     `SELECT id
        FROM ticket_review_attempts
@@ -158,9 +154,10 @@ async function previousSecondFindings(ticketId, currentSha) {
         AND review_pass = 'second'
         AND status = 'completed'
         AND reviewed_sha <> $2
+        AND completed_at < $3
       ORDER BY completed_at DESC NULLS LAST, created_at DESC
       LIMIT 1`,
-    [ticketId, currentSha]
+    [ticketId, currentSha, primaryCompletedAt]
   );
   if (!previous.rows[0]) return [];
   const findings = await ReviewFindingStore.listForAttempt(previous.rows[0].id);
@@ -172,6 +169,10 @@ async function previousSecondFindings(ticketId, currentSha) {
   }));
 }
 
+/**
+ * Decide whether a second pass may run for a completed primary attempt.
+ * Records the decision (selected/skipped) plus the configured pass identity.
+ */
 async function decide(ticketId, primaryAttemptId, options = {}) {
   const id = positiveId(ticketId, 'ticketId');
   const attemptId = uuid(primaryAttemptId, 'primaryAttemptId');
@@ -188,7 +189,8 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
   }
 
   const primaryFindings = await ReviewFindingStore.listForAttempt(attemptId);
-  const previousFindings = await previousSecondFindings(id, primary.reviewed_sha);
+  const previousFindings = await previousSecondFindings(
+    id, primary.reviewed_sha, primary.completed_at);
   const pass = SecondReviewPolicy.resolvePass({
     primaryProvider: primary.provider,
     primaryModel: primary.model,

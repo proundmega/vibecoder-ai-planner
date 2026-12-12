@@ -1631,6 +1631,7 @@ public class ApiService implements QuestionBridge.Transport {
         Map<String, Object> caps = asMap(data.get("caps"));
         flat.put("maxTokens", caps.get("maxTokens"));
         flat.put("maxDurationMinutes", caps.get("maxDurationMinutes"));
+        flat.put("previousFindings", data.get("previousFindings"));
         flat.put("primary", data.get("primary"));
         flat.put("second", data.get("second"));
         flat.put("eventId", data.get("eventId"));
