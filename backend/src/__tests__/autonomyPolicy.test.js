@@ -40,6 +40,7 @@ describe('fg-52 migration 084', () => {
       expect(rollback).toContain(`DROP TABLE IF EXISTS ${table}`);
     }
     expect(sql).toContain('autonomy_policy_changes_scope_target_check');
+    expect(sql).toContain('uq_ticket_spec_reviews_revision_round');
     expect(sql).toContain("project_name = 'platform'");
   });
 });

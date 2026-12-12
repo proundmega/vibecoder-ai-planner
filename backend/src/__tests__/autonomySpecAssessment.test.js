@@ -116,6 +116,20 @@ describe('SpecReviewService', () => {
     })).rejects.toThrow('round must be 1');
   });
 
+  test('a concurrent duplicate round is rejected', async () => {
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{ file_key: '00_ARCHITECT_CHECKLIST.md', content: 'a', version: 1 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ next_round: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ project_id: 5 }] })
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: '23505' }));
+    await expect(SpecReviewService.recordReview(TICKET_ID, {
+      verdict: 'request_changes',
+      round: 1,
+    })).rejects.toThrow('already recorded');
+  });
+
   test('assertApproved rejects a blocking review', async () => {
     pool.query.mockResolvedValueOnce({
       rows: [{

@@ -5,7 +5,6 @@ const SpecReviewService = require('./SpecReviewService');
 const AssessmentService = require('./AssessmentService');
 const TicketReadinessService = require('./TicketReadinessService');
 const RequirementTraceService = require('./RequirementTraceService');
-const GitHubService = require('./GitHubService');
 const GitProjectService = require('./GitProjectService');
 
 /**
@@ -36,7 +35,7 @@ function testFile(path) {
  * hide a baseline path or assert a green CI.
  */
 async function loadEvidence(ticket) {
-  const diff = await GitHubService.getPRDiff(ticket.project_id, ticket.id);
+  const diff = await GitProjectService.getReviewDiff(ticket.project_id, ticket.id);
   const files = Array.isArray(diff?.files) ? diff.files : [];
   if (files.length === 0) {
     return { unavailable: 'diff_empty' };
@@ -58,11 +57,13 @@ async function loadEvidence(ticket) {
       detail: error.message,
     };
   }
+  const testFiles = files.filter((file) => testFile(file.filename || file.path));
   return {
     paths,
     changedFiles: files.length,
     changedLines,
-    testsChanged: paths.some(testFile),
+    testsChanged: testFiles.some((file) => file.status !== 'removed'),
+    testsDeleted: testFiles.some((file) => file.status === 'removed'),
     ciState: checks?.state || null,
     headSha: checks?.headSha || null,
     checks: checks?.checks || [],
@@ -98,6 +99,14 @@ function evaluateTraceability(trace, reviewedSha = null) {
   }
   if (trace.capped === true) {
     return { ok: false, reason: 'traceability_capped', counts: trace.counts };
+  }
+  if (trace.parseFailed === true || (Array.isArray(trace.errors) && trace.errors.length > 0)) {
+    return {
+      ok: false,
+      reason: 'traceability_parse_failed',
+      counts: trace.counts,
+      errors: trace.errors || [],
+    };
   }
   if ((trace.counts.missing || 0) > 0 || (trace.counts.partial || 0) > 0
       || (trace.counts.waived || 0) > 0) {
@@ -202,10 +211,16 @@ async function decide(ticketId, input = {}, {
         message: `review checks state is ${evidence.ciState || 'missing'}`,
       });
     }
+    if (evidence.testsDeleted) {
+      reasons.push({
+        code: 'tests_deleted',
+        message: 'The diff deletes a test file',
+      });
+    }
     if (!evidence.testsChanged) {
       reasons.push({
         code: 'tests_missing',
-        message: 'The diff changes no test files',
+        message: 'The diff adds or modifies no test files',
       });
     }
   }

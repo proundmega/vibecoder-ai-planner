@@ -25,12 +25,9 @@ jest.mock('../services/RequirementTraceService', () => ({
   getLatest: jest.fn(),
 }));
 
-jest.mock('../services/GitHubService', () => ({
-  getPRDiff: jest.fn(),
-}));
-
 jest.mock('../services/GitProjectService', () => ({
   getReviewChecks: jest.fn(),
+  getReviewDiff: jest.fn(),
 }));
 
 const { pool } = require('../db');
@@ -39,7 +36,6 @@ const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const RequirementTraceService = require('../services/RequirementTraceService');
-const GitHubService = require('../services/GitHubService');
 const GitProjectService = require('../services/GitProjectService');
 const Gate = require('../services/AutonomyGateService');
 
@@ -115,10 +111,18 @@ describe('AutonomyGateService', () => {
       counts: { verified: 2, partial: 0, missing: 0, waived: 0 },
       requirements: [{ requirement_id: 'FR1', status: 'verified' }],
     });
-    GitHubService.getPRDiff.mockResolvedValue({
+    GitProjectService.getReviewDiff.mockResolvedValue({
       files: [
-        { filename: 'backend/src/services/AutonomyGateService.js', changes: 3 },
-        { filename: 'backend/src/__tests__/autonomyGate.test.js', changes: 2 },
+        {
+          filename: 'backend/src/services/AutonomyGateService.js',
+          status: 'modified',
+          changes: 3,
+        },
+        {
+          filename: 'backend/src/__tests__/autonomyGate.test.js',
+          status: 'modified',
+          changes: 2,
+        },
       ],
     });
     GitProjectService.getReviewChecks.mockResolvedValue({
@@ -131,7 +135,6 @@ describe('AutonomyGateService', () => {
     const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('would_merge');
     expect(result.reasons).toEqual([]);
-    expect(GitHubService.getPRDiff).toHaveBeenCalledWith(5, TICKET_ID);
     expect(GitProjectService.getReviewChecks).toHaveBeenCalledWith(5, TICKET_ID);
   });
 
@@ -144,7 +147,7 @@ describe('AutonomyGateService', () => {
   });
 
   test('a missing diff fails closed', async () => {
-    GitHubService.getPRDiff.mockResolvedValue({ files: [] });
+    GitProjectService.getReviewDiff.mockResolvedValue({ files: [] });
     const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('downgraded');
     expect(result.reasons).toEqual(
@@ -152,8 +155,8 @@ describe('AutonomyGateService', () => {
   });
 
   test('a provider baseline path downgrades even when the caller sends none', async () => {
-    GitHubService.getPRDiff.mockResolvedValue({
-      files: [{ filename: 'backend/src/auth.js', changes: 4 }],
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [{ filename: 'backend/src/auth.js', status: 'modified', changes: 4 }],
     });
     AutonomyPolicyService.classifyPaths.mockReturnValue([
       { path: 'backend/src/auth.js', category: 'auth', source: 'baseline' },
@@ -168,8 +171,8 @@ describe('AutonomyGateService', () => {
     GitProjectService.getReviewChecks.mockResolvedValue({
       state: 'failure', headSha: 'c'.repeat(40), checks: [],
     });
-    GitHubService.getPRDiff.mockResolvedValue({
-      files: [{ filename: 'backend/src/services/AutonomyGateService.js', changes: 3 }],
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [{ filename: 'backend/src/services/AutonomyGateService.js', status: 'modified', changes: 3 }],
     });
     const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('downgraded');
@@ -178,6 +181,42 @@ describe('AutonomyGateService', () => {
       expect.objectContaining({ code: 'tests_missing' }),
       expect.objectContaining({ code: 'reviewed_sha_mismatch' }),
     ]));
+  });
+
+  test('deleting a test file blocks the shadow decision', async () => {
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [
+        {
+          filename: 'backend/src/__tests__/autonomyGate.test.js',
+          status: 'removed',
+          changes: 40,
+        },
+        {
+          filename: 'backend/src/services/AutonomyGateService.js',
+          status: 'modified',
+          changes: 3,
+        },
+      ],
+    });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'tests_deleted' })]));
+  });
+
+  test('a capped traceability snapshot downgrades the decision', async () => {
+    RequirementTraceService.getLatest.mockResolvedValue({
+      evidenceSha: REVIEWED_SHA,
+      counts: { verified: 1, partial: 0, missing: 0, waived: 0 },
+      requirements: [{ requirement_id: 'FR1', status: 'verified' }],
+      capped: true,
+      parseFailed: false,
+      errors: [],
+    });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'traceability_capped' })]));
   });
 
   test('a human veto blocks a later shadow decision', async () => {
@@ -212,6 +251,23 @@ describe('AutonomyGateService', () => {
     expect(missing.decision).toBe('downgraded');
     expect(missing.reasons).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'assessment_missing' })]));
+  });
+
+  test('traceability rejects capped and parse-failed snapshots', () => {
+    expect(Gate.evaluateTraceability({
+      evidenceSha: REVIEWED_SHA,
+      counts: { verified: 1 },
+      requirements: [{ requirement_id: 'FR1' }],
+      capped: true,
+    }, REVIEWED_SHA)).toMatchObject({ ok: false, reason: 'traceability_capped' });
+
+    expect(Gate.evaluateTraceability({
+      evidenceSha: REVIEWED_SHA,
+      counts: { verified: 1 },
+      requirements: [{ requirement_id: 'FR1' }],
+      parseFailed: true,
+      errors: ['REPORT_PARSE_FAILED'],
+    }, REVIEWED_SHA)).toMatchObject({ ok: false, reason: 'traceability_parse_failed' });
   });
 
   test('traceability rejects waived evidence and a different SHA', () => {

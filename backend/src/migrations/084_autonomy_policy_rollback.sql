@@ -8,6 +8,7 @@ DROP TABLE IF EXISTS project_autonomy_policies;
 DROP INDEX IF EXISTS idx_ticket_assessments_revision;
 DROP INDEX IF EXISTS idx_ticket_assessments_ticket;
 DROP TABLE IF EXISTS ticket_assessments;
+DROP INDEX IF EXISTS uq_ticket_spec_reviews_revision_round;
 DROP INDEX IF EXISTS idx_ticket_spec_reviews_revision;
 DROP INDEX IF EXISTS idx_ticket_spec_reviews_ticket;
 DROP TABLE IF EXISTS ticket_spec_reviews;

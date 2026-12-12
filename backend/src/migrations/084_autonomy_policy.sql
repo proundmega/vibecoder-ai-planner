@@ -19,6 +19,8 @@ CREATE INDEX IF NOT EXISTS idx_ticket_spec_reviews_ticket
   ON ticket_spec_reviews(ticket_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ticket_spec_reviews_revision
   ON ticket_spec_reviews(ticket_id, spec_revision, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ticket_spec_reviews_revision_round
+  ON ticket_spec_reviews(ticket_id, spec_revision, round);
 
 CREATE TABLE IF NOT EXISTS ticket_assessments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

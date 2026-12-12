@@ -36,7 +36,7 @@ beforeEach(() => {
         rows: [{ file_key: '01_ARCHITECT_REQUIREMENT.md', content: REQUIREMENTS }],
       });
     }
-    if (String(sql).includes('FROM ticket_requirement_trace\n')) {
+    if (String(sql).includes('FROM ticket_requirement_trace')) {
       return Promise.resolve({
         rows: [{
           requirement_id: 'FR1',

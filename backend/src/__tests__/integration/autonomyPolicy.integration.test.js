@@ -46,6 +46,14 @@ describe('fg-52 migration 084 on real PostgreSQL', () => {
         'autonomy_policy_changes_scope_target_check',
       ]));
 
+      const roundIndex = await client.query(
+        `SELECT indexname
+           FROM pg_indexes
+          WHERE tablename = 'ticket_spec_reviews'
+            AND indexname = 'uq_ticket_spec_reviews_revision_round'`
+      );
+      expect(roundIndex.rows).toHaveLength(1);
+
       const control = await client.query(
         'SELECT kill_switch FROM autonomy_global_control WHERE id = TRUE'
       );

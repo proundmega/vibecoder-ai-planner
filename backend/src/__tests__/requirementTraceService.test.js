@@ -230,6 +230,30 @@ describe('FR5/FR6 snapshot persistence and report', () => {
     expect(snapshot).not.toHaveProperty('readiness');
   });
 
+  test('getLatest exposes capped and parse-failure evidence', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        requirement_id: 'FR1',
+        status: 'verified',
+        code_refs: ['a.js'],
+        test_refs: ['a.test.js'],
+        verification_refs: ['npm test (exit 0)'],
+        evidence_sha: 'abc',
+        computed_at: '2026-12-10T00:00:00.000Z',
+        computed_detail: { capped: true },
+        flag_events: [
+          { action: 'report_capped', detail: { limitBytes: 1000 } },
+          { action: 'report_parse_failed', detail: { errors: ['REPORT_PARSE_FAILED'] } },
+        ],
+      }],
+    });
+
+    const report = await RequirementTraceService.getLatest('42');
+    expect(report.capped).toBe(true);
+    expect(report.parseFailed).toBe(true);
+    expect(report.errors).toEqual(['REPORT_PARSE_FAILED']);
+  });
+
   test('getLatest returns the latest snapshot and empty report when absent', async () => {
     pool.query.mockResolvedValueOnce({
       rows: [{

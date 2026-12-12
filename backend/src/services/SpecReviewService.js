@@ -129,23 +129,30 @@ async function recordReview(ticketId, input = {}) {
       `spec review round ${nextRound} exceeds the project limit of ${maxRounds}`);
   }
 
-  const { rows } = await pool.query(
-    `INSERT INTO ticket_spec_reviews
-       (ticket_id, spec_revision, round, verdict, findings,
-        reviewer_agent, reviewer_model)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
-     RETURNING *`,
-    [
-      id,
-      revision,
-      nextRound,
-      verdict,
-      JSON.stringify(findings),
-      optionalText(input.reviewerAgent, 'reviewerAgent', 255),
-      optionalText(input.reviewerModel, 'reviewerModel', 255),
-    ]
-  );
-  return rows[0];
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO ticket_spec_reviews
+         (ticket_id, spec_revision, round, verdict, findings,
+          reviewer_agent, reviewer_model)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+       RETURNING *`,
+      [
+        id,
+        revision,
+        nextRound,
+        verdict,
+        JSON.stringify(findings),
+        optionalText(input.reviewerAgent, 'reviewerAgent', 255),
+        optionalText(input.reviewerModel, 'reviewerModel', 255),
+      ]
+    );
+    return rows[0];
+  } catch (error) {
+    if (error.code === '23505') {
+      throw new ConflictError('That spec review round was already recorded; retry');
+    }
+    throw error;
+  }
 }
 
 async function latestReview(ticketId, revision = null) {

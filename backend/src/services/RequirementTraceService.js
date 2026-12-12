@@ -417,6 +417,9 @@ function emptyReport(ticketId) {
     computedAt: null,
     counts: { verified: 0, partial: 0, missing: 0, waived: 0 },
     requirements: [],
+    capped: false,
+    parseFailed: false,
+    errors: [],
   };
 }
 
@@ -554,10 +557,26 @@ class RequirementTraceService {
   /** FR6/FG-36: latest snapshot and gap report. */
   async getLatest(ticketId, db = pool) {
     const result = await db.query(
-      `SELECT *
-         FROM ticket_requirement_trace
-        WHERE ticket_id = $1
-          AND evidence_sha = (
+      `SELECT t.*,
+              (
+                SELECT e.detail
+                  FROM ticket_requirement_trace_events e
+                 WHERE e.ticket_id = t.ticket_id
+                   AND e.action = 'computed'
+                   AND e.evidence_sha = t.evidence_sha
+                 ORDER BY e.created_at DESC
+                 LIMIT 1
+              ) AS computed_detail,
+              (
+                SELECT jsonb_agg(jsonb_build_object('action', e.action, 'detail', e.detail))
+                  FROM ticket_requirement_trace_events e
+                 WHERE e.ticket_id = t.ticket_id
+                   AND e.evidence_sha = t.evidence_sha
+                   AND e.action IN ('report_capped', 'report_parse_failed')
+              ) AS flag_events
+         FROM ticket_requirement_trace t
+        WHERE t.ticket_id = $1
+          AND t.evidence_sha = (
             SELECT evidence_sha
               FROM ticket_requirement_trace_events
              WHERE ticket_id = $1
@@ -566,7 +585,7 @@ class RequirementTraceService {
              ORDER BY created_at DESC
              LIMIT 1
           )
-        ORDER BY requirement_id ASC`,
+        ORDER BY t.requirement_id ASC`,
       [ticketId]
     );
     if (!result.rows.length) return emptyReport(ticketId);
@@ -574,12 +593,21 @@ class RequirementTraceService {
     const requirements = result.rows.map(row => mapRow(row, now));
     const counts = { verified: 0, partial: 0, missing: 0, waived: 0 };
     for (const row of requirements) counts[row.status] += 1;
+    const computedDetail = result.rows[0].computed_detail || {};
+    const flagRows = Array.isArray(result.rows[0].flag_events)
+      ? result.rows[0].flag_events
+      : [];
+    const parseRow = flagRows.find(row => row.action === 'report_parse_failed');
     return {
       ticketId,
       evidenceSha: result.rows[0].evidence_sha,
       computedAt: result.rows[0].computed_at,
       counts,
       requirements,
+      capped: computedDetail.capped === true
+        || flagRows.some(row => row.action === 'report_capped'),
+      parseFailed: Boolean(parseRow),
+      errors: parseRow?.detail?.errors || [],
     };
   }
 
