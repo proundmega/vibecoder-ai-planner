@@ -1,0 +1,434 @@
+const { pool } = require('../db');
+const { NotFoundError, ValidationError } = require('../errors/HttpError');
+const AutonomyPolicyService = require('./AutonomyPolicyService');
+const SpecReviewService = require('./SpecReviewService');
+const AssessmentService = require('./AssessmentService');
+const TicketReadinessService = require('./TicketReadinessService');
+const RequirementTraceService = require('./RequirementTraceService');
+const GitProjectService = require('./GitProjectService');
+
+/**
+ * fg-52 core: deterministic autonomy gates and the shadow decision.
+ *
+ * The first delivery never merges and never approves. It records `would_merge`
+ * or `downgraded` for shadow projects; `off` remains human-only. Deterministic
+ * gates win over a favourable assessment; a model cannot waive them.
+ */
+
+function positiveId(value, field) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ValidationError(`${field} must be a positive integer`);
+  }
+  return parsed;
+}
+
+function testFile(path) {
+  const value = String(path || '').toLowerCase();
+  return /(^|\/)(__tests__|tests?|spec)\//.test(value)
+    || /\.(test|spec)\.[^.]+$/.test(value);
+}
+
+/**
+ * Derive the review evidence from the provider, not from the caller. A
+ * missing diff, check state or reviewed SHA fails closed; the caller cannot
+ * hide a baseline path or assert a green CI.
+ */
+async function loadEvidence(ticket) {
+  const diff = await GitProjectService.getReviewDiff(ticket.project_id, ticket.id);
+  const files = Array.isArray(diff?.files) ? diff.files : [];
+  if (files.length === 0) {
+    return { unavailable: 'diff_empty' };
+  }
+  const paths = files.map((file) => file.filename || file.path).filter(Boolean);
+  const changedLines = files.reduce((total, file) => {
+    const value = Number(file.changes);
+    if (Number.isFinite(value) && value >= 0) return total + value;
+    const additions = Number(file.additions) || 0;
+    const deletions = Number(file.deletions) || 0;
+    return total + additions + deletions;
+  }, 0);
+  let checks = null;
+  try {
+    checks = await GitProjectService.getReviewChecks(ticket.project_id, ticket.id);
+  } catch (error) {
+    return {
+      unavailable: 'checks_unavailable',
+      detail: error.message,
+    };
+  }
+  const testFiles = files.filter((file) => testFile(file.filename || file.path));
+  return {
+    paths,
+    changedFiles: files.length,
+    changedLines,
+    testsChanged: testFiles.some((file) => file.status !== 'removed'),
+    testsDeleted: testFiles.some((file) => file.status === 'removed'),
+    ciState: checks?.state || null,
+    headSha: checks?.headSha || null,
+    checks: checks?.checks || [],
+  };
+}
+
+async function ticketContext(ticketId) {
+  const id = positiveId(ticketId, 'ticketId');
+  const { rows } = await pool.query(
+    `SELECT t.id, t.project_id, t.status, t.phase, t.reviewed_sha
+       FROM tickets t
+      WHERE t.id = $1 AND t.deleted_at IS NULL`,
+    [id]
+  );
+  if (!rows[0]) throw new NotFoundError('Ticket not found');
+  return rows[0];
+}
+
+function evaluateReadiness(readiness) {
+  if (!readiness) return { ok: false, reason: 'readiness_missing' };
+  if (readiness.ready === true) return { ok: true };
+  return {
+    ok: false,
+    reason: 'readiness_blocked',
+    issues: readiness.issues || readiness.codes || [],
+  };
+}
+
+function evaluateTraceability(trace, reviewedSha = null) {
+  if (!trace || !trace.counts || !trace.evidenceSha
+      || !Array.isArray(trace.requirements) || trace.requirements.length === 0) {
+    return { ok: false, reason: 'traceability_missing' };
+  }
+  if (trace.capped === true) {
+    return { ok: false, reason: 'traceability_capped', counts: trace.counts };
+  }
+  if (trace.parseFailed === true || (Array.isArray(trace.errors) && trace.errors.length > 0)) {
+    return {
+      ok: false,
+      reason: 'traceability_parse_failed',
+      counts: trace.counts,
+      errors: trace.errors || [],
+    };
+  }
+  if ((trace.counts.missing || 0) > 0 || (trace.counts.partial || 0) > 0
+      || (trace.counts.waived || 0) > 0) {
+    return { ok: false, reason: 'traceability_blocked', counts: trace.counts };
+  }
+  if (!reviewedSha
+      || String(trace.evidenceSha).toLowerCase() !== String(reviewedSha).toLowerCase()) {
+    return {
+      ok: false,
+      reason: 'traceability_sha_mismatch',
+      counts: trace.counts,
+      evidenceSha: trace.evidenceSha,
+      reviewedSha,
+    };
+  }
+  return { ok: true, counts: trace.counts };
+}
+
+async function decide(ticketId, input = {}, {
+  actorType = 'system',
+  actorId = null,
+} = {}) {
+  const ticket = await ticketContext(ticketId);
+  const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
+  const kill = await AutonomyPolicyService.killSwitchState(ticket.project_id);
+  const reasons = [];
+  const veto = await pool.query(
+    `SELECT 1
+       FROM autonomy_decisions
+      WHERE ticket_id = $1
+        AND decision = 'vetoed'
+        AND (reviewed_sha IS NULL OR reviewed_sha = $2 OR $2 IS NULL)
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [ticket.id, ticket.reviewed_sha || null]
+  );
+  if (veto.rows[0]) {
+    reasons.push({
+      code: 'human_veto',
+      message: 'A human vetoed autonomy for this ticket/revision',
+    });
+  }
+  let evidence = null;
+  try {
+    evidence = await loadEvidence(ticket);
+  } catch (error) {
+    evidence = { unavailable: 'diff_unavailable', detail: error.message };
+  }
+  const paths = evidence?.paths || [];
+  const pathHits = AutonomyPolicyService.classifyPaths(
+    paths, policy.additionalDenyPaths);
+
+  let revision = null;
+  let review = null;
+  let assessment = null;
+  let readiness = null;
+  let traceability = null;
+
+  if (policy.mode === 'off') {
+    reasons.push({ code: 'mode_off', message: 'The project autonomy tier is off' });
+  }
+  if (kill.active) {
+    reasons.push({ code: 'kill_switch', message: 'A project or global kill switch is active' });
+  }
+  if (ticket.status !== 'review' || ticket.phase !== 'review') {
+    reasons.push({
+      code: 'ticket_not_in_review',
+      message: `ticket is ${ticket.status}/${ticket.phase}, not review/review`,
+    });
+  }
+  if (evidence?.unavailable) {
+    reasons.push({
+      code: evidence.unavailable,
+      message: evidence.detail || 'Review evidence is unavailable',
+    });
+  }
+  for (const hit of pathHits) {
+    reasons.push({
+      code: hit.source === 'baseline' ? 'baseline_path' : 'project_deny_path',
+      message: `${hit.path} is ${hit.category} and always requires a human`,
+      path: hit.path,
+      category: hit.category,
+    });
+  }
+  if (!ticket.reviewed_sha) {
+    reasons.push({
+      code: 'reviewed_sha_missing',
+      message: 'The ticket has no reviewed SHA',
+    });
+  } else if (evidence?.headSha
+      && String(evidence.headSha).toLowerCase()
+        !== String(ticket.reviewed_sha).toLowerCase()) {
+    reasons.push({
+      code: 'reviewed_sha_mismatch',
+      message: `review head ${evidence.headSha} does not match the reviewed SHA ${ticket.reviewed_sha}`,
+    });
+  }
+  if (evidence && !evidence.unavailable) {
+    if (evidence.ciState !== 'success') {
+      reasons.push({
+        code: 'ci_not_green',
+        message: `review checks state is ${evidence.ciState || 'missing'}`,
+      });
+    }
+    if (evidence.testsDeleted) {
+      reasons.push({
+        code: 'tests_deleted',
+        message: 'The diff deletes a test file',
+      });
+    }
+    if (!evidence.testsChanged) {
+      reasons.push({
+        code: 'tests_missing',
+        message: 'The diff adds or modifies no test files',
+      });
+    }
+  }
+
+  try {
+    revision = await SpecReviewService.currentRevision(ticket.id);
+    review = await SpecReviewService.latestReview(ticket.id, revision);
+    if (!review || review.verdict !== 'approve') {
+      reasons.push({
+        code: 'spec_review_missing',
+        message: 'The current spec has no approved review',
+      });
+    } else if ((review.findings || []).some(
+      (finding) => finding && finding.severity === 'blocking')) {
+      reasons.push({
+        code: 'spec_review_blocking',
+        message: 'The approved review still contains blocking findings',
+      });
+    }
+  } catch (error) {
+    if (error instanceof ValidationError && /no planning spec/.test(error.message)) {
+      reasons.push({ code: 'spec_missing', message: error.message });
+    } else {
+      throw error;
+    }
+  }
+
+  if (revision) {
+    assessment = await AssessmentService.latestAssessment(ticket.id, revision);
+    if (!assessment) {
+      reasons.push({
+        code: 'assessment_missing',
+        message: 'The current spec has no assessment',
+      });
+    } else {
+      if (Number(assessment.confidence) < policy.minConfidence) {
+        reasons.push({
+          code: 'low_confidence',
+          message: `confidence ${assessment.confidence} is below ${policy.minConfidence}`,
+        });
+      }
+      if (Number(assessment.effort) > policy.maxEffort) {
+        reasons.push({
+          code: 'effort_above_limit',
+          message: `effort ${assessment.effort} exceeds ${policy.maxEffort}`,
+        });
+      }
+      if (Number(assessment.risk) > policy.maxRisk) {
+        reasons.push({
+          code: 'risk_above_limit',
+          message: `risk ${assessment.risk} exceeds ${policy.maxRisk}`,
+        });
+      }
+      if ((assessment.missing_info || []).length > 0) {
+        reasons.push({
+          code: 'missing_information',
+          message: 'The assessment records missing information',
+          missingInfo: assessment.missing_info,
+        });
+      }
+    }
+  }
+
+  if (evidence && !evidence.unavailable) {
+    if (evidence.changedFiles > policy.maxFiles) {
+      reasons.push({
+        code: 'too_many_files',
+        message: `${evidence.changedFiles} files exceeds ${policy.maxFiles}`,
+      });
+    }
+    if (evidence.changedLines > policy.maxChangedLines) {
+      reasons.push({
+        code: 'too_many_lines',
+        message: `${evidence.changedLines} changed lines exceeds ${policy.maxChangedLines}`,
+      });
+    }
+  }
+
+  try {
+    readiness = await TicketReadinessService.getReadiness(ticket.id);
+    const readinessResult = evaluateReadiness(readiness);
+    if (!readinessResult.ok) {
+      reasons.push({
+        code: readinessResult.reason,
+        message: 'The ticket is not ready for execution',
+        issues: readinessResult.issues,
+      });
+    }
+  } catch (error) {
+    if (error instanceof NotFoundError) throw error;
+    reasons.push({ code: 'readiness_error', message: error.message });
+  }
+
+  try {
+    traceability = await RequirementTraceService.getLatest(ticket.id);
+    const traceResult = evaluateTraceability(traceability, ticket.reviewed_sha);
+    if (!traceResult.ok) {
+      reasons.push({
+        code: traceResult.reason,
+        message: 'Requirement traceability is incomplete or not at the reviewed SHA',
+        counts: traceResult.counts,
+        evidenceSha: traceResult.evidenceSha,
+        reviewedSha: traceResult.reviewedSha,
+      });
+    }
+  } catch (error) {
+    reasons.push({ code: 'traceability_error', message: error.message });
+  }
+
+  let decision;
+  if (policy.mode === 'off') {
+    decision = 'human';
+  } else if (policy.mode === 'shadow') {
+    decision = reasons.length === 0 ? 'would_merge' : 'downgraded';
+  } else {
+    reasons.push({
+      code: 'mode_not_enabled',
+      message: `mode '${policy.mode}' is not enabled in the first delivery`,
+    });
+    decision = 'human';
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO autonomy_decisions
+       (ticket_id, assessment_id, mode, decision, reasons,
+        actor_type, actor_id, reviewed_sha)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+     RETURNING *`,
+    [
+      ticket.id,
+      assessment ? assessment.id : null,
+      policy.mode,
+      decision,
+      JSON.stringify(reasons),
+      actorType,
+      actorId == null ? null : String(actorId),
+      ticket.reviewed_sha || null,
+    ]
+  );
+
+  return {
+    ticketId: ticket.id,
+    projectId: ticket.project_id,
+    mode: policy.mode,
+    decision,
+    reasons,
+    specRevision: revision,
+    review,
+    assessment,
+    readiness: readiness
+      ? { ready: readiness.ready === true, issues: readiness.issues || [] }
+      : null,
+    traceability: traceability
+      ? { counts: traceability.counts, evidenceSha: traceability.evidenceSha }
+      : null,
+    baselineHits: pathHits.filter((hit) => hit.source === 'baseline'),
+    projectHits: pathHits.filter((hit) => hit.source === 'project'),
+    policy,
+    decisionId: rows[0].id,
+  };
+}
+
+async function listDecisions(ticketId, { limit = 20 } = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const parsed = Number(limit);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+    throw new ValidationError('limit must be between 1 and 100');
+  }
+  const { rows } = await pool.query(
+    `SELECT * FROM autonomy_decisions
+      WHERE ticket_id = $1
+      ORDER BY created_at DESC
+      LIMIT $2`,
+    [id, parsed]
+  );
+  return rows;
+}
+
+async function veto(ticketId, { reason = null } = {}, {
+  actorType = 'human',
+  actorId = null,
+} = {}) {
+  const ticket = await ticketContext(ticketId);
+  const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
+  const { rows } = await pool.query(
+    `INSERT INTO autonomy_decisions
+       (ticket_id, mode, decision, reasons, actor_type, actor_id, reviewed_sha)
+     VALUES ($1, $2, 'vetoed', $3::jsonb, $4, $5, $6)
+     RETURNING *`,
+    [
+      ticket.id,
+      policy.mode,
+      JSON.stringify([{
+        code: 'human_veto',
+        message: reason || 'A human vetoed autonomy for this ticket',
+      }]),
+      actorType,
+      actorId == null ? null : String(actorId),
+      ticket.reviewed_sha || null,
+    ]
+  );
+  return rows[0];
+}
+
+module.exports = {
+  decide,
+  listDecisions,
+  veto,
+  evaluateReadiness,
+  evaluateTraceability,
+};

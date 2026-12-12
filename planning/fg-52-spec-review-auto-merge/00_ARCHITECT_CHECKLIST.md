@@ -1,14 +1,14 @@
 ---
 id: "fg-52"
 title: "Spec Review, Effort/Risk Scoring, and Policy-Gated Auto-Merge"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-11"
-pr: null
-branch: null
+pr: 541
+branch: "feat/fg-52-core"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -23,10 +23,22 @@ overrides (**D10**), final-diff re-score (**D11**), dashboards (**D12**) and
 estimated-vs-actual calibration (**D2**). This suite is in the current
 three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 
+**Operational note.** `AUTONOMY_GLOBAL_KILL_SWITCH` defaults to `true`
+(fail closed). Set it to `false` explicitly to allow shadow decisions; the
+`autonomy_global_control` row is ORed with the environment value.
+
 > **Owns:** status, ticket map, deferred scope, user decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
 
 **Related code:** `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java`, `backend/src/services/TicketService.js`, `backend/src/services/HarnessRunService.js`, `backend/src/services/GitHubService.js`, `backend/src/api/tickets.js`, `backend/src/services/PermissionService.js`, `frontend/src/views/TicketDetail.vue`, `frontend/src/views/ProjectDetail.vue`
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | planning suite merged before implementation | ☑ |
+| Implementation merged | pending | ☐ |
+| Slice 1 | policy, assessment, spec-review storage and shadow decision backend in review (#541) | ☐ |
 
 ## Why this ticket exists
 
@@ -58,6 +70,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D7 | Automatic revert on post-merge failure (fg-36 owns revert; fg-52 consumes it) | fg-36 | Reliability | fg-36-merge-lifecycle | open — gated by FR15 |
 | D8 | First-class `ticket_specs` store (this phase uses ticket planning files as the canonical spec) | self | Storage | fg-52 follow-up | open |
 | D9 | Canary rollout of `auto_merge_low_risk` plus enabling `auto_approve` beyond the first `off`/`shadow` delivery | self | Rollout | fg-52 follow-up | open — deferred (FR6/FR13; after shadow evidence and D6/D7) |
+| D13 | Backend role separation for author/reviewer/estimator/implementer | self | Safety | fg-52 follow-up | open — the agent slice enforces separate contexts; the backend records identities but does not yet reject a shared actor |
 | D10 | Per-project threshold, deny-path, required-gate and quota overrides beyond tier selection | self | Administration | fg-52 follow-up | open — deferred (FR7) |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | open — deferred (FR10) |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
