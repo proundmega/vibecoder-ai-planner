@@ -13,6 +13,11 @@ const { NotFoundError, ValidationError } = require('../errors/HttpError');
 const MODES = Object.freeze(['off', 'auto_approve', 'shadow', 'auto_merge_low_risk']);
 const ENABLED_MODES = Object.freeze(['off', 'shadow']);
 const DEFAULT_MODE = 'off';
+const DEFERRED_FIELDS = Object.freeze([
+  'maxEffort', 'maxRisk', 'minConfidence', 'additionalRequiredGates',
+  'maxReviewRounds', 'maxAutoMergesPerDay', 'requireTests', 'maxFiles',
+  'maxChangedLines',
+]);
 const DEFAULT_POLICY = Object.freeze({
   mode: DEFAULT_MODE,
   maxEffort: 30,
@@ -63,9 +68,9 @@ const BASELINE = Object.freeze([
   {
     category: 'deploy',
     patterns: [
-      /^Jenkinsfile$/,
-      /^docker-compose[^/]*\.ya?ml$/i,
-      /^Dockerfile/,
+      /(^|\/)Jenkinsfile$/,
+      /(^|\/)docker-compose[^/]*\.ya?ml$/i,
+      /(^|\/)Dockerfile[^/]*$/i,
       /^\.github\/workflows\//,
       /^deploy\//,
       /^infra\//,
@@ -186,6 +191,11 @@ function normalizePolicy(row) {
 function mergePolicy(current, patch = {}) {
   if (patch == null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new ValidationError('policy must be an object');
+  }
+  for (const field of DEFERRED_FIELDS) {
+    if (patch[field] !== undefined) {
+      throw new ValidationError(`${field} is deferred to D10`);
+    }
   }
   return {
     mode: modeValue(patch.mode, current.mode),
@@ -456,6 +466,7 @@ module.exports = {
   DEFAULT_POLICY,
   BASELINE,
   DEFAULT_MODE,
+  DEFERRED_FIELDS,
   getProjectPolicy,
   updateProjectPolicy,
   getGlobalControl,

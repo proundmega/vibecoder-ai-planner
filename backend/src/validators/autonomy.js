@@ -4,18 +4,11 @@ const Joi = require('joi');
  * fg-52 core: autonomy policy, spec review, assessment and decision payloads.
  */
 
+// D10 defers per-project thresholds/gates/quotas. Slice 1 accepts only the
+// tier, kill switch and additive deny paths; the rest keep platform defaults.
 const policySchema = Joi.object({
   mode: Joi.string().valid('off', 'auto_approve', 'shadow', 'auto_merge_low_risk').optional(),
-  maxEffort: Joi.number().integer().min(0).max(100).optional(),
-  maxRisk: Joi.number().integer().min(0).max(100).optional(),
-  minConfidence: Joi.number().min(0).max(1).optional(),
   additionalDenyPaths: Joi.array().items(Joi.string().max(1024)).max(1000).optional(),
-  additionalRequiredGates: Joi.array().items(Joi.string().max(255)).max(50).optional(),
-  maxReviewRounds: Joi.number().integer().min(0).max(20).optional(),
-  maxAutoMergesPerDay: Joi.number().integer().min(0).max(1000).optional(),
-  requireTests: Joi.boolean().optional(),
-  maxFiles: Joi.number().integer().min(1).max(1000).optional(),
-  maxChangedLines: Joi.number().integer().min(1).max(100000).optional(),
   killSwitch: Joi.boolean().optional(),
   reason: Joi.string().max(500).optional().allow(null, ''),
 });
@@ -52,13 +45,9 @@ const assessmentSchema = Joi.object({
   estimatorModel: Joi.string().max(255).optional().allow(null, ''),
 });
 
-const decisionSchema = Joi.object({
-  paths: Joi.array().items(Joi.string().max(1024)).max(1000).optional(),
-  changedFiles: Joi.number().integer().min(0).optional(),
-  changedLines: Joi.number().integer().min(0).optional(),
-  ciGreen: Joi.boolean().optional(),
-  testsChanged: Joi.boolean().optional(),
-});
+// The gate derives paths/diff/CI/test evidence from the provider; the caller
+// cannot supply or hide it.
+const decisionSchema = Joi.object({});
 
 const vetoSchema = Joi.object({
   reason: Joi.string().max(500).optional().allow(null, ''),

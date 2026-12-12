@@ -25,16 +25,27 @@ jest.mock('../services/RequirementTraceService', () => ({
   getLatest: jest.fn(),
 }));
 
+jest.mock('../services/GitHubService', () => ({
+  getPRDiff: jest.fn(),
+}));
+
+jest.mock('../services/GitProjectService', () => ({
+  getReviewChecks: jest.fn(),
+}));
+
 const { pool } = require('../db');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const RequirementTraceService = require('../services/RequirementTraceService');
+const GitHubService = require('../services/GitHubService');
+const GitProjectService = require('../services/GitProjectService');
 const Gate = require('../services/AutonomyGateService');
 
 const TICKET_ID = 42;
-const REVISION = 'a'.repeat(64);
+const REVIEWED_SHA = 'a'.repeat(40);
+const REVISION = 'b'.repeat(64);
 
 function policy(overrides = {}) {
   return {
@@ -67,6 +78,24 @@ function assessment(overrides = {}) {
   };
 }
 
+function ticketRow(overrides = {}) {
+  return {
+    id: TICKET_ID,
+    project_id: 5,
+    status: 'review',
+    phase: 'review',
+    reviewed_sha: REVIEWED_SHA,
+    ...overrides,
+  };
+}
+
+function mockPool({ ticket = ticketRow(), veto = [] } = {}) {
+  pool.query
+    .mockResolvedValueOnce({ rows: [ticket] })
+    .mockResolvedValueOnce({ rows: veto })
+    .mockResolvedValueOnce({ rows: [{ id: 'decision-1' }] });
+}
+
 describe('AutonomyGateService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -82,25 +111,28 @@ describe('AutonomyGateService', () => {
     AssessmentService.latestAssessment.mockResolvedValue(assessment());
     TicketReadinessService.getReadiness.mockResolvedValue({ ready: true, issues: [] });
     RequirementTraceService.getLatest.mockResolvedValue({
-      evidenceSha: 'a'.repeat(40),
+      evidenceSha: REVIEWED_SHA,
       counts: { verified: 2, partial: 0, missing: 0, waived: 0 },
       requirements: [{ requirement_id: 'FR1', status: 'verified' }],
     });
-    pool.query
-      .mockResolvedValueOnce({ rows: [{ id: TICKET_ID, project_id: 5 }] })
-      .mockResolvedValueOnce({ rows: [{ id: 'decision-1' }] });
+    GitHubService.getPRDiff.mockResolvedValue({
+      files: [
+        { filename: 'backend/src/services/AutonomyGateService.js', changes: 3 },
+        { filename: 'backend/src/__tests__/autonomyGate.test.js', changes: 2 },
+      ],
+    });
+    GitProjectService.getReviewChecks.mockResolvedValue({
+      state: 'success', headSha: REVIEWED_SHA, checks: [],
+    });
+    mockPool();
   });
 
-  test('shadow records would_merge when every gate passes', async () => {
-    const result = await Gate.decide(TICKET_ID, {
-      paths: ['backend/src/services/AutonomyGateService.js'],
-      changedFiles: 2,
-      changedLines: 40,
-      ciGreen: true,
-      testsChanged: true,
-    });
+  test('shadow records would_merge only with server-derived evidence', async () => {
+    const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('would_merge');
     expect(result.reasons).toEqual([]);
+    expect(GitHubService.getPRDiff).toHaveBeenCalledWith(5, TICKET_ID);
+    expect(GitProjectService.getReviewChecks).toHaveBeenCalledWith(5, TICKET_ID);
   });
 
   test('off always records a human decision', async () => {
@@ -111,14 +143,50 @@ describe('AutonomyGateService', () => {
       expect.arrayContaining([expect.objectContaining({ code: 'mode_off' })]));
   });
 
-  test('a baseline path downgrades a shadow decision', async () => {
+  test('a missing diff fails closed', async () => {
+    GitHubService.getPRDiff.mockResolvedValue({ files: [] });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'diff_empty' })]));
+  });
+
+  test('a provider baseline path downgrades even when the caller sends none', async () => {
+    GitHubService.getPRDiff.mockResolvedValue({
+      files: [{ filename: 'backend/src/auth.js', changes: 4 }],
+    });
     AutonomyPolicyService.classifyPaths.mockReturnValue([
       { path: 'backend/src/auth.js', category: 'auth', source: 'baseline' },
     ]);
-    const result = await Gate.decide(TICKET_ID, { paths: ['backend/src/auth.js'] });
+    const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('downgraded');
     expect(result.reasons).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'baseline_path' })]));
+  });
+
+  test('non-green checks, missing tests and a SHA mismatch fail closed', async () => {
+    GitProjectService.getReviewChecks.mockResolvedValue({
+      state: 'failure', headSha: 'c'.repeat(40), checks: [],
+    });
+    GitHubService.getPRDiff.mockResolvedValue({
+      files: [{ filename: 'backend/src/services/AutonomyGateService.js', changes: 3 }],
+    });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'ci_not_green' }),
+      expect.objectContaining({ code: 'tests_missing' }),
+      expect.objectContaining({ code: 'reviewed_sha_mismatch' }),
+    ]));
+  });
+
+  test('a human veto blocks a later shadow decision', async () => {
+    pool.query.mockReset();
+    mockPool({ veto: [{ id: 'veto-1' }] });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'human_veto' })]));
   });
 
   test('a kill switch blocks before the project tier', async () => {
@@ -131,29 +199,32 @@ describe('AutonomyGateService', () => {
       expect.arrayContaining([expect.objectContaining({ code: 'kill_switch' })]));
   });
 
-  test('low confidence downgrades a shadow decision', async () => {
+  test('low confidence and a missing assessment downgrade', async () => {
     AssessmentService.latestAssessment.mockResolvedValue(assessment({ confidence: 0.4 }));
-    const result = await Gate.decide(TICKET_ID, {});
-    expect(result.decision).toBe('downgraded');
-    expect(result.reasons).toEqual(
+    const low = await Gate.decide(TICKET_ID, {});
+    expect(low.decision).toBe('downgraded');
+    expect(low.reasons).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'low_confidence' })]));
-  });
 
-  test('a missing assessment downgrades a shadow decision', async () => {
+    mockPool();
     AssessmentService.latestAssessment.mockResolvedValue(null);
-    const result = await Gate.decide(TICKET_ID, {});
-    expect(result.decision).toBe('downgraded');
-    expect(result.reasons).toEqual(
+    const missing = await Gate.decide(TICKET_ID, {});
+    expect(missing.decision).toBe('downgraded');
+    expect(missing.reasons).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'assessment_missing' })]));
   });
 
-  test('missing or partial traceability blocks autonomy', () => {
-    expect(Gate.evaluateTraceability({ counts: {}, requirements: [] }))
-      .toMatchObject({ ok: false, reason: 'traceability_missing' });
+  test('traceability rejects waived evidence and a different SHA', () => {
     expect(Gate.evaluateTraceability({
-      evidenceSha: 'a'.repeat(40),
-      counts: { missing: 1, partial: 0 },
+      evidenceSha: REVIEWED_SHA,
+      counts: { waived: 1 },
       requirements: [{ requirement_id: 'FR1' }],
-    })).toMatchObject({ ok: false, reason: 'traceability_blocked' });
+    }, REVIEWED_SHA)).toMatchObject({ ok: false, reason: 'traceability_blocked' });
+
+    expect(Gate.evaluateTraceability({
+      evidenceSha: 'c'.repeat(40),
+      counts: { verified: 1 },
+      requirements: [{ requirement_id: 'FR1' }],
+    }, REVIEWED_SHA)).toMatchObject({ ok: false, reason: 'traceability_sha_mismatch' });
   });
 });

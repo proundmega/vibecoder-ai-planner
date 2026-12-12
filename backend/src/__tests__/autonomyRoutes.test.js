@@ -132,13 +132,27 @@ describe('fg-52 autonomy routes', () => {
     const write = await request(app)
       .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
       .set(jwt())
-      .send({ mode: 'shadow', maxEffort: 20 });
+      .send({ mode: 'shadow', additionalDenyPaths: ['frontend/src/views/**'] });
     expect(write.statusCode).toBe(200);
     expect(AutonomyPolicyService.updateProjectPolicy).toHaveBeenCalledWith(
       PROJECT_ID,
-      expect.objectContaining({ mode: 'shadow', maxEffort: 20 }),
+      expect.objectContaining({
+        mode: 'shadow',
+        additionalDenyPaths: ['frontend/src/views/**'],
+      }),
       expect.objectContaining({ actorType: 'human' })
     );
+  });
+
+  test('rejects a deferred policy override', async () => {
+    const { ValidationError } = require('../errors/HttpError');
+    AutonomyPolicyService.updateProjectPolicy.mockRejectedValueOnce(
+      new ValidationError('maxEffort is deferred to D10'));
+    const response = await request(app)
+      .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
+      .set(jwt())
+      .send({ mode: 'shadow', maxEffort: 20 });
+    expect(response.statusCode).toBe(400);
   });
 
   test('super_admin can read and update the global control', async () => {
@@ -176,11 +190,11 @@ describe('fg-52 autonomy routes', () => {
 
   test('records a shadow decision', async () => {
     const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/decide`)
-      .send({ paths: ['backend/src/services/a.js'], changedFiles: 1 });
+      .send({});
     expect(response.statusCode).toBe(200);
     expect(AutonomyGateService.decide).toHaveBeenCalledWith(
       TICKET_ID,
-      expect.objectContaining({ paths: ['backend/src/services/a.js'] }),
+      expect.objectContaining({}),
       expect.objectContaining({ actorType: 'agent' })
     );
   });

@@ -112,14 +112,21 @@ async function recordReview(ticketId, input = {}) {
   if (verdict === 'approve' && findings.some((finding) => finding.severity === 'blocking')) {
     throw new ValidationError('an approve verdict cannot contain blocking findings');
   }
-  const round = input.round == null ? 0 : Number(input.round);
-  if (!Number.isInteger(round) || round < 0) {
-    throw new ValidationError('round must be a non-negative integer');
+  const nextResult = await pool.query(
+    `SELECT COALESCE(MAX(round), -1) + 1 AS next_round
+       FROM ticket_spec_reviews
+      WHERE ticket_id = $1 AND spec_revision = $2`,
+    [id, revision]
+  );
+  const nextRound = Number(nextResult.rows[0]?.next_round ?? 0);
+  if (input.round != null && Number(input.round) !== nextRound) {
+    throw new ConflictError(
+      `spec review round must be ${nextRound} for this revision`);
   }
   const maxRounds = await maxRoundsForTicket(id);
-  if (round > maxRounds) {
+  if (nextRound > maxRounds) {
     throw new ConflictError(
-      `spec review round ${round} exceeds the project limit of ${maxRounds}`);
+      `spec review round ${nextRound} exceeds the project limit of ${maxRounds}`);
   }
 
   const { rows } = await pool.query(
@@ -131,7 +138,7 @@ async function recordReview(ticketId, input = {}) {
     [
       id,
       revision,
-      round,
+      nextRound,
       verdict,
       JSON.stringify(findings),
       optionalText(input.reviewerAgent, 'reviewerAgent', 255),

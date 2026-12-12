@@ -39,7 +39,7 @@ describe('fg-52 migration 084', () => {
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
       expect(rollback).toContain(`DROP TABLE IF EXISTS ${table}`);
     }
-    expect(sql).toContain('autonomy_policy_changes_scope_check');
+    expect(sql).toContain('autonomy_policy_changes_scope_target_check');
     expect(sql).toContain("project_name = 'platform'");
   });
 });
@@ -74,11 +74,12 @@ describe('AutonomyPolicyService', () => {
       .toThrow(/not enabled/);
   });
 
-  test('validates ranges and additive arrays', () => {
+  test('rejects deferred overrides and dedupes additive deny paths', () => {
     expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { maxEffort: 101 })).toThrow(ValidationError);
+      AutonomyPolicyService.DEFAULT_POLICY, { maxEffort: 20 })).toThrow(/deferred to D10/);
     expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { minConfidence: 1.1 })).toThrow(ValidationError);
+      AutonomyPolicyService.DEFAULT_POLICY, { additionalRequiredGates: ['ci'] }))
+      .toThrow(/deferred to D10/);
     const merged = AutonomyPolicyService.mergePolicy(
       AutonomyPolicyService.DEFAULT_POLICY,
       { additionalDenyPaths: ['backend/src/auth.js', 'backend/src/auth.js'] });
@@ -99,6 +100,21 @@ describe('AutonomyPolicyService', () => {
     expect(project).toEqual([
       expect.objectContaining({ category: 'project_deny', source: 'project' }),
     ]);
+  });
+
+  test('covers nested Dockerfiles and compose files in the deploy baseline', () => {
+    for (const file of [
+      'backend/Dockerfile',
+      'frontend/Dockerfile.cypress',
+      'agent/Dockerfile',
+      'agent/docker-compose.yml',
+      'agent/docker-compose.sandbox.yml',
+      'Jenkinsfile',
+      'deploy/k8s/deployment.yaml',
+    ]) {
+      expect(AutonomyPolicyService.classifyPaths([file], [])
+        .some((hit) => hit.category === 'deploy')).toBe(true);
+    }
   });
 
   test('the global kill switch fails closed when unset or unparseable', () => {

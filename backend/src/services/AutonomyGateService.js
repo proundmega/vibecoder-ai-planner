@@ -5,6 +5,8 @@ const SpecReviewService = require('./SpecReviewService');
 const AssessmentService = require('./AssessmentService');
 const TicketReadinessService = require('./TicketReadinessService');
 const RequirementTraceService = require('./RequirementTraceService');
+const GitHubService = require('./GitHubService');
+const GitProjectService = require('./GitProjectService');
 
 /**
  * fg-52 core: deterministic autonomy gates and the shadow decision.
@@ -22,24 +24,49 @@ function positiveId(value, field) {
   return parsed;
 }
 
-function finiteNonNegative(value, field) {
-  if (value == null) return null;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new ValidationError(`${field} must be a finite non-negative number`);
-  }
-  return parsed;
+function testFile(path) {
+  const value = String(path || '').toLowerCase();
+  return /(^|\/)(__tests__|tests?|spec)\//.test(value)
+    || /\.(test|spec)\.[^.]+$/.test(value);
 }
 
-function stringList(value, field) {
-  if (value == null) return [];
-  if (!Array.isArray(value)) throw new ValidationError(`${field} must be an array`);
-  return value.map((item, index) => {
-    if (typeof item !== 'string' || item.trim() === '') {
-      throw new ValidationError(`${field}[${index}] must be a non-empty path`);
-    }
-    return item.trim();
-  }).slice(0, 1000);
+/**
+ * Derive the review evidence from the provider, not from the caller. A
+ * missing diff, check state or reviewed SHA fails closed; the caller cannot
+ * hide a baseline path or assert a green CI.
+ */
+async function loadEvidence(ticket) {
+  const diff = await GitHubService.getPRDiff(ticket.project_id, ticket.id);
+  const files = Array.isArray(diff?.files) ? diff.files : [];
+  if (files.length === 0) {
+    return { unavailable: 'diff_empty' };
+  }
+  const paths = files.map((file) => file.filename || file.path).filter(Boolean);
+  const changedLines = files.reduce((total, file) => {
+    const value = Number(file.changes);
+    if (Number.isFinite(value) && value >= 0) return total + value;
+    const additions = Number(file.additions) || 0;
+    const deletions = Number(file.deletions) || 0;
+    return total + additions + deletions;
+  }, 0);
+  let checks = null;
+  try {
+    checks = await GitProjectService.getReviewChecks(ticket.project_id, ticket.id);
+  } catch (error) {
+    return {
+      unavailable: 'checks_unavailable',
+      detail: error.message,
+    };
+  }
+  return {
+    paths,
+    changedFiles: files.length,
+    changedLines,
+    testsChanged: paths.some(testFile),
+    ciState: checks?.state || null,
+    headSha: checks?.headSha || null,
+    checks: checks?.checks || [],
+  };
 }
 
 async function ticketContext(ticketId) {
@@ -64,13 +91,27 @@ function evaluateReadiness(readiness) {
   };
 }
 
-function evaluateTraceability(trace) {
+function evaluateTraceability(trace, reviewedSha = null) {
   if (!trace || !trace.counts || !trace.evidenceSha
       || !Array.isArray(trace.requirements) || trace.requirements.length === 0) {
     return { ok: false, reason: 'traceability_missing' };
   }
-  if ((trace.counts.missing || 0) > 0 || (trace.counts.partial || 0) > 0) {
+  if (trace.capped === true) {
+    return { ok: false, reason: 'traceability_capped', counts: trace.counts };
+  }
+  if ((trace.counts.missing || 0) > 0 || (trace.counts.partial || 0) > 0
+      || (trace.counts.waived || 0) > 0) {
     return { ok: false, reason: 'traceability_blocked', counts: trace.counts };
+  }
+  if (!reviewedSha
+      || String(trace.evidenceSha).toLowerCase() !== String(reviewedSha).toLowerCase()) {
+    return {
+      ok: false,
+      reason: 'traceability_sha_mismatch',
+      counts: trace.counts,
+      evidenceSha: trace.evidenceSha,
+      reviewedSha,
+    };
   }
   return { ok: true, counts: trace.counts };
 }
@@ -83,7 +124,31 @@ async function decide(ticketId, input = {}, {
   const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
   const kill = await AutonomyPolicyService.killSwitchState(ticket.project_id);
   const reasons = [];
-  const paths = stringList(input.paths, 'paths');
+  const veto = await pool.query(
+    `SELECT 1
+       FROM autonomy_decisions
+      WHERE ticket_id = $1
+        AND decision = 'vetoed'
+        AND (reviewed_sha IS NULL OR reviewed_sha = $2 OR $2 IS NULL)
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [ticket.id, ticket.reviewed_sha || null]
+  );
+  if (veto.rows[0]) {
+    reasons.push({
+      code: 'human_veto',
+      message: 'A human vetoed autonomy for this ticket/revision',
+    });
+  }
+  let evidence = null;
+  try {
+    evidence = await loadEvidence(ticket);
+  } catch (error) {
+    evidence = { unavailable: 'diff_unavailable', detail: error.message };
+  }
+  const paths = evidence?.paths || [];
+  const pathHits = AutonomyPolicyService.classifyPaths(
+    paths, policy.additionalDenyPaths);
 
   let revision = null;
   let review = null;
@@ -97,8 +162,18 @@ async function decide(ticketId, input = {}, {
   if (kill.active) {
     reasons.push({ code: 'kill_switch', message: 'A project or global kill switch is active' });
   }
-  const pathHits = AutonomyPolicyService.classifyPaths(
-    paths, policy.additionalDenyPaths);
+  if (ticket.status !== 'review' || ticket.phase !== 'review') {
+    reasons.push({
+      code: 'ticket_not_in_review',
+      message: `ticket is ${ticket.status}/${ticket.phase}, not review/review`,
+    });
+  }
+  if (evidence?.unavailable) {
+    reasons.push({
+      code: evidence.unavailable,
+      message: evidence.detail || 'Review evidence is unavailable',
+    });
+  }
   for (const hit of pathHits) {
     reasons.push({
       code: hit.source === 'baseline' ? 'baseline_path' : 'project_deny_path',
@@ -106,6 +181,33 @@ async function decide(ticketId, input = {}, {
       path: hit.path,
       category: hit.category,
     });
+  }
+  if (!ticket.reviewed_sha) {
+    reasons.push({
+      code: 'reviewed_sha_missing',
+      message: 'The ticket has no reviewed SHA',
+    });
+  } else if (evidence?.headSha
+      && String(evidence.headSha).toLowerCase()
+        !== String(ticket.reviewed_sha).toLowerCase()) {
+    reasons.push({
+      code: 'reviewed_sha_mismatch',
+      message: `review head ${evidence.headSha} does not match the reviewed SHA ${ticket.reviewed_sha}`,
+    });
+  }
+  if (evidence && !evidence.unavailable) {
+    if (evidence.ciState !== 'success') {
+      reasons.push({
+        code: 'ci_not_green',
+        message: `review checks state is ${evidence.ciState || 'missing'}`,
+      });
+    }
+    if (!evidence.testsChanged) {
+      reasons.push({
+        code: 'tests_missing',
+        message: 'The diff changes no test files',
+      });
+    }
   }
 
   try {
@@ -115,6 +217,12 @@ async function decide(ticketId, input = {}, {
       reasons.push({
         code: 'spec_review_missing',
         message: 'The current spec has no approved review',
+      });
+    } else if ((review.findings || []).some(
+      (finding) => finding && finding.severity === 'blocking')) {
+      reasons.push({
+        code: 'spec_review_blocking',
+        message: 'The approved review still contains blocking findings',
       });
     }
   } catch (error) {
@@ -161,25 +269,19 @@ async function decide(ticketId, input = {}, {
     }
   }
 
-  const changedFiles = finiteNonNegative(input.changedFiles, 'changedFiles');
-  const changedLines = finiteNonNegative(input.changedLines, 'changedLines');
-  if (changedFiles != null && changedFiles > policy.maxFiles) {
-    reasons.push({
-      code: 'too_many_files',
-      message: `${changedFiles} files exceeds ${policy.maxFiles}`,
-    });
-  }
-  if (changedLines != null && changedLines > policy.maxChangedLines) {
-    reasons.push({
-      code: 'too_many_lines',
-      message: `${changedLines} changed lines exceeds ${policy.maxChangedLines}`,
-    });
-  }
-  if (input.ciGreen === false) {
-    reasons.push({ code: 'ci_failed', message: 'CI is not green' });
-  }
-  if (policy.requireTests && input.testsChanged === false) {
-    reasons.push({ code: 'tests_missing', message: 'No tests were changed' });
+  if (evidence && !evidence.unavailable) {
+    if (evidence.changedFiles > policy.maxFiles) {
+      reasons.push({
+        code: 'too_many_files',
+        message: `${evidence.changedFiles} files exceeds ${policy.maxFiles}`,
+      });
+    }
+    if (evidence.changedLines > policy.maxChangedLines) {
+      reasons.push({
+        code: 'too_many_lines',
+        message: `${evidence.changedLines} changed lines exceeds ${policy.maxChangedLines}`,
+      });
+    }
   }
 
   try {
@@ -199,12 +301,14 @@ async function decide(ticketId, input = {}, {
 
   try {
     traceability = await RequirementTraceService.getLatest(ticket.id);
-    const traceResult = evaluateTraceability(traceability);
+    const traceResult = evaluateTraceability(traceability, ticket.reviewed_sha);
     if (!traceResult.ok) {
       reasons.push({
         code: traceResult.reason,
-        message: 'Requirement traceability is incomplete',
+        message: 'Requirement traceability is incomplete or not at the reviewed SHA',
         counts: traceResult.counts,
+        evidenceSha: traceResult.evidenceSha,
+        reviewedSha: traceResult.reviewedSha,
       });
     }
   } catch (error) {

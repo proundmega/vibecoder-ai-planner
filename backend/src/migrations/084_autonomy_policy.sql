@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS autonomy_policy_changes (
   new_policy JSONB NOT NULL,
   reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT autonomy_policy_changes_scope_check CHECK (
+  CONSTRAINT autonomy_policy_changes_scope_target_check CHECK (
     (scope = 'global' AND project_id IS NULL AND project_name = 'platform')
     OR (scope = 'project' AND project_id IS NOT NULL AND project_name <> '')
   )

@@ -64,6 +64,7 @@ describe('SpecReviewService', () => {
       .mockResolvedValueOnce({
         rows: [{ file_key: '00_ARCHITECT_CHECKLIST.md', content: 'a', version: 1 }],
       })
+      .mockResolvedValueOnce({ rows: [{ next_round: 1 }] })
       .mockResolvedValueOnce({ rows: [{ project_id: 5 }] })
       .mockResolvedValueOnce({
         rows: [{
@@ -95,11 +96,24 @@ describe('SpecReviewService', () => {
       .mockResolvedValueOnce({
         rows: [{ file_key: '00_ARCHITECT_CHECKLIST.md', content: 'a', version: 1 }],
       })
+      .mockResolvedValueOnce({ rows: [{ next_round: 4 }] })
       .mockResolvedValueOnce({ rows: [{ project_id: 5 }] });
     await expect(SpecReviewService.recordReview(TICKET_ID, {
       verdict: 'request_changes',
       round: 4,
     })).rejects.toThrow('exceeds the project limit');
+  });
+
+  test('rejects a repeated round instead of trusting the caller', async () => {
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{ file_key: '00_ARCHITECT_CHECKLIST.md', content: 'a', version: 1 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ next_round: 1 }] });
+    await expect(SpecReviewService.recordReview(TICKET_ID, {
+      verdict: 'request_changes',
+      round: 0,
+    })).rejects.toThrow('round must be 1');
   });
 
   test('assertApproved rejects a blocking review', async () => {
