@@ -8,8 +8,8 @@ requirements, design or status here.
 | Signal | Normal | Alert threshold |
 |---|---|---|
 | `Integration Tests` stage duration | ~100–130 s at 10 builds on the Z440 | > ~172 s (single-shard baseline) or a rising trend |
-| Shard Jest summaries | Four summaries, 37 suites / 312 tests / 1 skip total | Missing shard, failed tests, or a different total |
-| Shard DB creation | One `vibecode_shard_<i>` per branch, no `createdb` error | Any `psql`/`createdb` failure before tests |
+| Shard Jest summaries | Four summaries, 37 passed + 1 skipped suites / 311 passed + 1 skipped tests total | Missing shard, failed tests, or a different total |
+| Shard DB creation | One `vibecode_shard_<i>` per build, no `createdb` error | Any `psql`/`createdb` failure before tests |
 | Shard memory | `docker stats` well under 512 MB | OOM/exit 137 or repeated GC pressure |
 | One-off containers | None after the stage | `docker ps` shows `...-test-run-...` leftovers |
 | Host CPU/RAM | Z440 16C/32T, 64 GB; 4 shards × 10 builds = 40 test CPUs | Sustained host saturation, swap, or build timeouts |
@@ -67,7 +67,7 @@ docker ps -a --filter label=com.vibecode.ci.job --filter label=com.vibecode.ci.b
 # Dry-run the bp-135 cleanup for this build's labels/age; never broad-prune.
 CI_DOCKER_HOST=unix:///var/run/docker.sock \
 CI_DOCKER_DAEMON_ID="$(docker info --format '{{.ID}}')" \
-bash scripts/jenkins-docker-cleanup.sh --orphans --dry-run
+bash agent/scripts/jenkins-docker-cleanup.sh --orphans --dry-run
 ```
 
 ## Rollback
@@ -95,10 +95,10 @@ bash scripts/jenkins-docker-cleanup.sh --orphans --dry-run
 
 | Check | Command / signal | Expected |
 |---|---|---|
-| 4-shard stage | Jenkins build with `INTEGRATION_SHARDS=4` | Four branches; 37 suites / 312 tests / 1 skip |
+| 4-shard stage | Jenkins build with `INTEGRATION_SHARDS=4` | Four branches; 37 passed + 1 skipped suites / 311 passed + 1 skipped tests |
 | 2-shard fallback | Jenkins build with `INTEGRATION_SHARDS=2` | Two branches; same total; no 10-way regression |
 | 1-shard rollback | Jenkins build with `INTEGRATION_SHARDS=1` | One branch; same total |
-| Resource limit | `docker compose config` | `cpus: '1.0'`, `memory: 512M` |
+| Resource limit | `docker compose config`; `docker inspect` a one-off | `deploy.resources.limits.cpus: 1`, `memory: "536870912"`; `NanoCpus=1000000000`, `Memory=536870912` |
 | Cleanup | `docker ps -a` after the stage | No build-scoped one-off test containers |
 | Benchmark | 1/5/10 runs on `jenkins-builder-1` | Results recorded in `03` |
 

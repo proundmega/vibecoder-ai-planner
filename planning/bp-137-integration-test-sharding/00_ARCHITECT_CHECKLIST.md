@@ -11,7 +11,7 @@ created: "2026-12-11"
 updated: "2026-12-11"
 pr: null
 branch: null
-depends_on: []
+depends_on: ["bp-110", "bp-135", "bp-136"]
 ---
 
 # 00 — Shard the Jenkins integration stage across four test containers and databases (bp-137)
@@ -26,7 +26,8 @@ The `Integration Tests` stage is the longest single stage of the `master`
 pipeline: about 172 s at 10 concurrent builds on `jenkins-builder-1`, of which
 about 113 s is the Jest suite. `jest.integration.config.js` sets
 `maxWorkers: 1`, and `docker-compose.test.yml` caps the `test` container at
-1 CPU / 512 MB, so the 37 suites / 312 tests run one file at a time even when
+1 CPU / 512 MB, so the 38 suites (37 passed + 1 skipped) / 312 tests
+(311 passed + 1 skipped) run one file at a time even when
 the host has idle cores. This ticket shards the Jest suite across four one-off
 `test` containers, each with its own ephemeral Postgres database, while keeping
 the 1 CPU / 512 MB limit per container and running the curl suite once.
@@ -44,7 +45,7 @@ shards without a code change. Four shards is the default requested by the user;
       requirement ID.
 - [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -52,7 +53,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a (not opened) | ☐ |
+| Plan in review | PR #544 (open) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | n/a (planned) | ☐ |
 
@@ -67,7 +68,7 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Raise the per-shard memory limit above 512 MB only if the pilot shows OOM or GC pressure; the user chose 512 MB for now. | self | Resource | bp-137 follow-up | open |
-| D2 | Pre-migrate a template database and clone it per shard to remove the repeated migration bootstrap. | self | Performance | bp-137 follow-up | open |
+| D2 | Pre-migrate a template database and add a skip/fast path so `setup.js` does not re-run the full migration chain per test file; sharding distributes, not reduces, those bootstraps. | self | Performance | bp-137 follow-up | open |
 | D3 | Balance shards by measured runtime instead of Jest `--shard` file order; the large `role-system`, `harnessRuns` and `gitWebhookReceiver` files can skew a split. | self | Performance | bp-137 follow-up | open |
 | D4 | Make the shard count dynamic from executor load instead of the fixed 4/2/1 parameter. | self | Operability | bp-137 follow-up | open |
 | D5 | Parallelize the curl suite; it is stateful and only about 18–22 s, so it stays serial here. | self | Performance | bp-137 follow-up | open |
