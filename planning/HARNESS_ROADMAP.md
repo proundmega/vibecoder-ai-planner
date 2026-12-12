@@ -16,7 +16,7 @@ Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are th
   selects it with `REVIEW_HARNESS_MODE` (default `legacy`). D3 real-PR dogfood
   and D4 legacy deprecation follow; D1/D2 are not required.
 - **fg-47** is merged: slice 1 #517, decision API #535, runner #536 and D8 #540;
-  D6/D7/D9 remain deferred.
+  D6/D7/D9 and D11 remain deferred.
 - **fg-52** is plan merged; deliver spec review/scoring + the `off`/`shadow` tiers first.
 
 `fg-37` is postponed and is a **soft** dependency only: fg-47/fg-52 core excludes
@@ -40,7 +40,7 @@ and deferred D-items outside the three suites.
 | fg-59 | `fg-59-storage-hardening` | In review (#217) | Host-mode prune default, runtime-cache/inode budget, pickup marker (shared-runtime skip, D4), legacy budget fallback | fg-44, fg-58 |
 | fg-45 | `DONE/fg-45-ticket-quality-gates` | Merged (#199) | Definition of Ready, pre-implementation risk review (assumptions, failure modes, security, impact), acceptance criteria, readiness gates on every execution path | fg-30 (fg-31 integration deferred, D2) |
 | fg-46 | `fg-46-flow-observability` | Deferred | Flow stages, queue age, harness/provider/review metrics, `run_id` correlation | fg-30, fg-31/32, fg-33, fg-36, fg-41, fg-44, fg-45 |
-| fg-47 | `DONE/fg-47-independent-review-pass` | Merged (#517, #535, #536, #540, `512fe8aa`; D6/D7/D9 deferred) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
+| fg-47 | `DONE/fg-47-independent-review-pass` | Merged (#517, #535, #536, #540, `512fe8aa`; D6/D7/D9 and D11 deferred) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
 | fg-48 | `DONE/fg-48-planning-claim-checks` | Merged (#471, `5fef9c05`) | Deterministic `check-claims` script: structured evidence, index labels, matrix coverage, deferred counts, `--strict`/`--json`/`--resolve-remote`, CI wiring | fg-47, fg-31 |
 | fg-49 | `DONE/fg-49-planning-placeholder-check` | Merged (#475, `dd5606c1`) | Migrated started suites (`in_progress`/`in_review`/`done`) fail on unresolved `{{...}}`; report suite/file/line/token; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported | fg-48 |
 | fg-50 | `DONE/fg-50-planning-template-hygiene` | Merged (#482, #485) | Move completed suites to `DONE/`, `00`–`04` repo/product template drift test (risk sections + lightweight `00`), retired-wording checks for migrated active suites/root templates (legacy reported), index validation, execution-only `04` | fg-48, fg-49 |

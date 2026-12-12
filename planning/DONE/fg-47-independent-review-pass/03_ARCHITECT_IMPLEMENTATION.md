@@ -105,14 +105,14 @@ One row per requirement from `01`. A requirement with no row is not done.
 
 ## Review checklist
 
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] The completed-attempt unique index includes `review_pass`
-- [ ] The second pass cannot write, push, merge or approve
-- [ ] Aggregation preserves both evidence sets and escalates disagreement
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `check-planning.js` passes; no status/claim/index mismatch
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
+- [x] Every `FR*`/`NFR*` has a passing row in the matrix
+- [x] Error paths and edge cases are covered, not only the happy path
+- [x] The completed-attempt unique index includes `review_pass`
+- [x] The second pass cannot write, push, merge or approve
+- [x] Aggregation preserves both evidence sets and escalates disagreement
+- [x] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
+- [x] `check-planning.js` passes; no status/claim/index mismatch
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
 
 ## Results
 
@@ -127,4 +127,4 @@ One row per requirement from `01`. A requirement with no row is not done.
 | 2026-12-11 | `90df64d5` (merged #536) | Backend 3141/219; agent 1413; frontend 748/75; typecheck; planning 7 + claims 0/0; Jenkins PR-536 #7 | Slice 2 merged; approve 400 restored; advisory failure finalizes with the SHA; failed escalation retries; completion failure keeps the attempt open. |
 | 2026-12-11 | `530af53f` | Backend 3142/219; agent 1414; frontend 748/75 | D8: the decision returns the last completed second-pass findings for an earlier SHA and the second prompt carries them; current-SHA findings are excluded. |
 | 2026-12-11 | `b7e9da97` | Backend 3144/219; agent 1415; frontend 748/75 | D8 fix: `previousFindings` forwarded by the route and agent client; earlier-than-primary selection; bounds/exclusion covered. |
-| 2026-12-11 | `512fe8aa` | Backend 3144/219; agent 1415; frontend 748/75; planning 7 + claims 0/0 | D8 merged (#540); suite closed. Core slices #517/#535/#536 delivered; D6/D7/D9 and reviewer rows D10–D12 remain deferred. |
+| 2026-12-11 | #542 (closeout) | Backend 3144/219; agent 1415; frontend 748/75; planning 6 after the move + claims 0/0 | D8 merged (#540, `512fe8aa`); suite closeout in #542. Core slices #517/#535/#536 delivered; D6/D7/D9 remain deferred, D10/D12 are done and D11 remains open. |
