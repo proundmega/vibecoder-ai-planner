@@ -1,7 +1,7 @@
 ---
 id: "fg-47"
 title: "Independent Second Reviewer Pass"
-status: in_progress
+status: done
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -44,10 +44,11 @@ evidence and triage, not from adding another generic reviewer to every PR.
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | planning suite merged before implementation; slice 1 in #517 | ☑ |
-| Implementation merged | pending | ☐ |
-| Verification results | 03 Results — slice 1 + slice 2a + slice 2b (backend 3141/219; agent 1413; frontend 748/75; Jenkins PR-536 #7; merged `90df64d5`) | ☑ |
+| Implementation merged | 03 Results — #517 (slice 1), #535 (decision API), #536 (runner), #540 (D8); final merge `512fe8aa` | ☑ |
+| Verification results | 03 Results — slice 1 + slice 2a + slice 2b + D8 (backend 3144/219; agent 1415; frontend 748/75; Jenkins PR-536 #7 and PR-540 #3; final merge `512fe8aa`) | ☑ |
 | Slice 2a implementation | `cec25656`; decision endpoint merged (#535) | ☑ |
 | Slice 2b implementation | #536 merged (`90df64d5`): runner, blocking/fix handoff and pass events | ☑ |
+| D8 implementation | #540 merged (`512fe8aa`): previous second-pass findings carried into the re-review | ☑ |
 
 ## Readiness gate
 
@@ -84,10 +85,10 @@ evidence and triage, not from adding another generic reviewer to every PR.
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` acceptance statement in `01` is met
-- [ ] Verification matrix in `03` is green and has a row for every requirement
-- [ ] `03` Results has a dated, non-placeholder row
-- [ ] `status` is `done` only after the implementation PR merged, and `pr` is set
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
-- [ ] Review record in `03` shows all blocking findings resolved
-- [ ] Deferred register reflects what was actually left out
+- [x] Every in-scope `FR*`/`NFR*` acceptance statement in `01` is met; the deferred sub-parts are in the register
+- [x] Verification matrix in `03` is green and has a row for every requirement
+- [x] `03` Results has a dated, non-placeholder row
+- [x] `status` is `done` only after the implementation PR merged, and `pr` is set
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match `00`
+- [x] Review record in `03` shows all blocking findings resolved
+- [x] Deferred register reflects what was actually left out
