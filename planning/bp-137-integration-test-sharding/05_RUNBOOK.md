@@ -72,8 +72,9 @@ bash agent/scripts/jenkins-docker-cleanup.sh --orphans --dry-run
 
 ## Rollback
 
-1. Set `INTEGRATION_SHARDS=1` and rebuild; this uses one shard/DB and the
-   existing curl suite.
+1. Set `INTEGRATION_SHARDS=1` and rebuild; this uses the new one-shard/one-DB
+   path (one-off test container plus `--curl-only`), not the legacy
+   `run.sh --only` path.
 2. If the stage itself is broken, revert the `Jenkinsfile`/`run.sh`/test change
    and rebuild; the old `run.sh --only` path remains available.
 3. No database migration or data restore is required; shard DBs are ephemeral

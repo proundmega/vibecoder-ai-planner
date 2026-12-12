@@ -62,7 +62,7 @@ One row per requirement. This table is the contract between `01` and the code.
 |---|---|---|---|---|
 | FR1 | CI | `Jenkinsfile` | `Integration Tests` runs four parallel shard branches, each logs `Integration shard <i>/<n> (vibecode_shard_<i>)`, and the combined result is 37 passed + 1 skipped suites / 311 passed + 1 skipped tests | Jenkins branch build with `INTEGRATION_SHARDS=4`; record the DB names in Results |
 | FR2 | CI | `Jenkinsfile` | Empty/unset → 4; 1/2/4 accepted; 3/0/other rejected before tests | Jenkins builds with an empty parameter, `2` and `1`; `3` fails before tests |
-| FR3 | bash unit + CI | `create:backend/integration-test/run_sharding.test.sh`, `Jenkinsfile` | `--jest-shard` runs only Jest with `--shard`; `RUN_SH_TEST` parses `--only`/`--verbose`/`--curl-only`; invalid args exit exactly 2; the CI stage runs the curl suite once | `bash backend/integration-test/run_sharding.test.sh`; 4-shard branch build log |
+| FR3 | bash unit + CI | `create:backend/integration-test/run_sharding.test.sh`, `Jenkinsfile` | `--jest-shard` runs only Jest with `--shard`; `RUN_SH_TEST` parses `--only`, `--verbose`, `--only --verbose` and `--curl-only`; invalid shard/unknown args exit exactly 2; the CI stage runs the curl suite once | `bash backend/integration-test/run_sharding.test.sh`; 4-shard branch build log |
 | FR4 | CI | `Jenkinsfile`, `create:backend/integration-test/run_sharding.test.sh` | Each shard logs `vibecode_shard_<i>`; no shard uses `vibecode` | 4-shard branch build; inspect shard logs |
 | FR5 | CI | `docker-compose.test.yml` | Test service and one-off shard container keep 1 CPU / 512 MB; normalized config is `deploy.resources.limits` | `docker compose -f docker-compose.yml -f docker-compose.test.yml config`; `docker inspect` a one-off shard container during the pilot (`NanoCpus=1000000000`, `Memory=536870912`) |
 | FR6 | CI | `Jenkinsfile` | Helper tests once; curl suite once; Fleet Clean Cut unchanged | 4-shard branch build log |
@@ -70,13 +70,14 @@ One row per requirement. This table is the contract between `01` and the code.
 | NFR1 | benchmark | `planning/bp-137-integration-test-sharding/03_ARCHITECT_IMPLEMENTATION.md` | 1/5/10 build times and Integration stage vs baseline | 1/5/10 benchmark on `jenkins-builder-1`; record Results |
 | NFR2 | CI | `Jenkinsfile` | Two 4-shard runs pass 37 passed + 1 skipped suites / 311 passed + 1 skipped tests with no order-dependent failures | Two consecutive 4-shard builds |
 | NFR3 | benchmark | `planning/bp-137-integration-test-sharding/03_ARCHITECT_IMPLEMENTATION.md` | No shard near 512 MB; no OOM/exit 137; host healthy at 10 builds | `docker stats`/build logs during the 10-way pilot |
-| NFR4 | CI | `Jenkinsfile`, `create:backend/integration-test/run_sharding.test.sh` | `INTEGRATION_SHARDS=1` and revert restore the single-shard stage without a migration | Jenkins build with `1`; `git revert` check in a scratch branch |
+| NFR4 | CI | `Jenkinsfile` | `INTEGRATION_SHARDS=1` passes on the new one-shard path; reverting restores the legacy `--only` path without a migration | Jenkins build with `1`; `git revert` check in a scratch branch |
 | NFR5 | security review | `planning/bp-137-integration-test-sharding/02_ARCHITECT_DESIGN.md` | No new secret, production data or privilege | Review the `Jenkinsfile`/compose diff; `git grep` for credentials |
 | NFR6 | CI | `Jenkinsfile` | Log shows shard count, index and DB name; failures are attributable | 4-shard branch build log |
 | NFR7 | bash unit + local smoke | `create:backend/integration-test/run_sharding.test.sh` | `RUN_SH_TEST` parses `--only`/`--verbose`; `bash -n` passes; a local `--only` legacy smoke still succeeds | `bash -n backend/integration-test/run.sh`; shell test; local `bash backend/integration-test/run.sh --only` with the stack up |
 
 A requirement with no row is not done. Name each test with its ID where the
-test framework allows it; the shell test prints the case IDs.
+test framework allows it; the shell test's case comments carry the IDs and it
+prints a final PASS.
 
 ## Review record
 
@@ -86,6 +87,7 @@ agent (see `planning/README.md` §Review policy); the second pass is `fg-47`.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary (separate session) | 5 blocking: empty-shard contradiction; shell-test coverage/exit code; compose-config expectation; cleanup-script path; dependency graph. 9 non-blocking. | Updated `00`–`05` in PR #544; see the review changes. | pending |
+| 1 | primary (separate session) | 1 blocking: dropped second `wait_for_api`; 6 non-blocking: test-first hermeticity, updated date, review-focus URL, shell-test case-ID claim, missing unknown/`--only`/`--verbose` cases, rollback wording. | Updated `00`–`05`; see this review. | pending |
 
 Only blocking findings gate. Non-blocking findings belong in the deferred
 register or a follow-up ticket, not an endless round.

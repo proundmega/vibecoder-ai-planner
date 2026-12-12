@@ -8,7 +8,7 @@ scope: "Infra"
 template: full
 risk: "high"
 created: "2026-12-11"
-updated: "2026-12-11"
+updated: "2026-12-12"
 pr: null
 branch: null
 depends_on: ["bp-110", "bp-135", "bp-136"]

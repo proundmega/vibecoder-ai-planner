@@ -14,8 +14,11 @@ not keep editing this spec to match the code.
 
 Create `backend/integration-test/run_sharding.test.sh` with the case names and
 stub assertions **before** changing `run.sh`. The shell test must fail while
-the modes are missing, then pass after the implementation. The Jenkins stage is
-verified by a branch build; the pilot data goes in `03` Results.
+the modes are missing, then pass after the implementation. The red run may take
+the legacy full path because the old `run.sh` ignores the new flags; fake
+`npx`, `docker` and `curl` in `$TMP/bin` keep that run hermetic (no real
+Docker/Postgres). The Jenkins stage is verified by a branch build; the pilot
+data goes in `03` Results.
 
 ## File operations
 
@@ -43,6 +46,16 @@ exit 0
 FAKE
 chmod +x "$TMP/bin/npx"
 
+# Keep the pre-implementation red run hermetic: the old run.sh ignores the new
+# flags and may take the full legacy path.
+for tool in docker curl; do
+  cat > "$TMP/bin/$tool" <<'FAKE'
+#!/usr/bin/env bash
+exit 0
+FAKE
+  chmod +x "$TMP/bin/$tool"
+done
+
 run_with_fake_npx() {
   PATH="$TMP/bin:$PATH" NPX_ARGS="$TMP/npx.args" \
     bash "$ROOT/integration-test/run.sh" "$@"
@@ -59,15 +72,27 @@ grep -qx -- 'jest.integration.config.js' "$TMP/npx.args"
 expect_parse() {
   local expected="$1"; shift
   local out
-  out=$(RUN_SH_TEST=1 bash "$ROOT/integration-test/run.sh" "$@" 2>&1)
+  out=$(PATH="$TMP/bin:$PATH" RUN_SH_TEST=1 bash "$ROOT/integration-test/run.sh" "$@" 2>&1)
   [ "$out" = "$expected" ] || {
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
   }
 }
+expect_parse 'MODE=full SKIP_START=true VERBOSE=false SHARD=' --only
+expect_parse 'MODE=full SKIP_START=false VERBOSE=true SHARD=' --verbose
 expect_parse 'MODE=full SKIP_START=true VERBOSE=true SHARD=' --only --verbose
 expect_parse 'MODE=curl-only SKIP_START=true VERBOSE=false SHARD=' --curl-only
 expect_parse 'MODE=jest-shard SKIP_START=true VERBOSE=false SHARD=1/4' --jest-shard 1/4
+
+# FR3: unknown arguments exit exactly 2
+set +e
+PATH="$TMP/bin:$PATH" RUN_SH_TEST=1 bash "$ROOT/integration-test/run.sh" --bogus >/dev/null 2>&1
+code=$?
+set -e
+[ "$code" -eq 2 ] || {
+  echo "FAIL: unknown argument exit $code, expected 2" >&2
+  exit 1
+}
 
 # FR3: invalid shard arguments exit exactly 2
 for arg in 0/4 5/4 1/0 1 x/y; do
@@ -119,10 +144,13 @@ jq` check satisfied in the test environment.
 - Dispatch:
   - `MODE=jest-shard`: `run_jest "$SHARD"`; do **not** run helper tests,
     `wait_for_api`, `clean_db`, `seed_user` or the curl suites.
-  - `MODE=curl-only`: `wait_for_api`, `clean_db`, `run_curl_suite`; do **not**
-    run Jest or helper tests.
+  - `MODE=curl-only`: `wait_for_api`, `clean_db`, `wait_for_api`,
+    `run_curl_suite`; do **not** run Jest or helper tests.
   - full/`--only`: keep the current order: helper tests, optional stack start,
-    `wait_for_api`, `clean_db`, `run_jest` (no shard), `run_curl_suite`.
+    `wait_for_api`, `clean_db`, `wait_for_api`, `run_jest` (no shard),
+    `run_curl_suite`.
+- Preserve the existing second `wait_for_api` after `clean_db` (the current
+  script has `wait_for_api; clean_db; wait_for_api`); do not drop it.
 - Keep `export INTEGRATION_TESTS=1` and the existing `ROOT`, `BASE`, retry and
   dependency checks.
 - Do not change `maxWorkers`, `setup.js` or the curl suites.
@@ -198,6 +226,9 @@ Each case is tagged with the requirement it proves.
 ```
 ✓ [FR3][shard] --jest-shard 1/4 → npx jest --config jest.integration.config.js --verbose --shard=1/4; no curl
 ✓ [FR3][invalid] --jest-shard 0/4, 5/4, 1/0, 1, x/y → exit exactly 2
+✓ [FR3][unknown] --bogus → exit exactly 2
+✓ [FR3][only-parse] --only → RUN_SH_TEST prints MODE=full SKIP_START=true VERBOSE=false SHARD=
+✓ [FR3][verbose-parse] --verbose → RUN_SH_TEST prints MODE=full SKIP_START=false VERBOSE=true SHARD=
 ✓ [FR3][legacy-parse] --only --verbose → RUN_SH_TEST prints MODE=full SKIP_START=true VERBOSE=true SHARD=
 ✓ [FR3][curl-parse] --curl-only → RUN_SH_TEST prints MODE=curl-only SKIP_START=true VERBOSE=false SHARD=
 ✓ [FR3][legacy-smoke] --only → helper/Jest/curl path unchanged (local stack smoke)

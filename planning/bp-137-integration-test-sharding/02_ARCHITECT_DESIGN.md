@@ -169,7 +169,7 @@ the whole design.
 |---|---|---|
 | `run.sh` argument parsing and refactor | A shell regression breaks the local/legacy path | `bash -n`; shell parse cases for `--jest-shard`, `--curl-only`, `--only`/`--verbose` and invalid args; a local legacy smoke run |
 | Jenkins `parallel` closures | Groovy loop-variable capture can make every branch run the last shard | Verify `def idx = i` (or equivalent) and inspect a 4-shard build log |
-| DB isolation | A shard pointed at the main DB invalidates the whole design | `Jenkinsfile` and shard logs show distinct `vibecode_shard_i` URLs |
+| DB isolation | A shard pointed at the main DB invalidates the whole design | Each shard's `DATABASE_URL` points at `vibecode_shard_i`; logs show the DB name, never the full URL |
 | Resource envelope | The user requires 512 MB/1 CPU per shard | `docker-compose.test.yml` unchanged; `docker compose config` (normalized `deploy.resources.limits`); `docker inspect`; no `maxWorkers` change |
 | Cleanup/failure semantics | A failed shard must not leave a false green or orphan containers | Forced-failure build; `docker ps`/labels; post cleanup |
 | Benchmark claims | The performance NFR is the reason for the ticket | `03` Results cite build numbers, stage times and the baseline |
