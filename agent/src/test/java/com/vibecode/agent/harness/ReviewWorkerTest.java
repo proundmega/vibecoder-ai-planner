@@ -528,6 +528,39 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void aSecondPassCarriesPriorSecondFindings() throws IOException {
+        stubReview();
+        Map<String, Object> decision = decision("advisory", true);
+        decision.put("previousFindings", List.of(Map.of(
+            "severity", "warning",
+            "file", "src/old.js",
+            "line", 4,
+            "message", "Drops the old error")));
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision);
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "advisory"))
+            .thenReturn(aggregate(false, false));
+
+        workerWithSecond(
+            completedRunner("comment"),
+            job -> {
+                capturedSecondJob.set(job);
+                return completed("comment");
+            }).processTicket(ticket());
+
+        List<ReviewPromptBuilder.PreviousFinding> previous =
+            capturedSecondJob.get().prompt().previousFindings();
+        assertEquals(1, previous.size());
+        assertEquals("src/old.js", previous.get(0).file());
+        assertEquals(4, previous.get(0).line());
+        assertEquals("Drops the old error", previous.get(0).message());
+    }
+
+    @Test
     void aSecondPassWithoutIndependenceIsSkippedAndThePrimaryStillApproves() throws IOException {
         stubReview();
         when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))

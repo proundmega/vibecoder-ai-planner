@@ -659,6 +659,7 @@ router.post(
             maxTokens: result.maxTokens,
             maxDurationMinutes: result.maxDurationMinutes,
           },
+          previousFindings: result.previousFindings || [],
           primary: result.primary,
           second: result.second,
           eventId: result.eventId,

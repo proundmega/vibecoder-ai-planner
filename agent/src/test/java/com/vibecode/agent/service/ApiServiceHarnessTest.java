@@ -558,4 +558,24 @@ class ApiServiceHarnessTest {
         assertTrue(request.body().contains("\"forceRefresh\":true"), request.body());
         assertEquals("scoped", data.get("token"));
     }
+    @Test
+    void secondReviewDecisionKeepsThePreviousFindings() throws Exception {
+        respond("/api/v1/tickets/42/review/second-pass", 200, """
+            {"success":true,"data":{
+              "decision":{"run":true,"reason":"high_risk","mode":"advisory","trigger":"high_risk"},
+              "pass":{"provider":"p","model":"m","promptVersion":"v1","independent":true,"fallback":null},
+              "caps":{"maxTokens":1000,"maxDurationMinutes":5},
+              "previousFindings":[{"severity":"warning","file":"src/old.js","line":4,"message":"old"}],
+              "primary":{"attemptId":"a"},"second":null,"eventId":"e"
+            }}""");
+
+        Map<String, Object> decision = api.secondReviewDecision(
+            42L, "11111111-1111-4111-8111-111111111111", List.of("src/a.js"), false);
+
+        assertEquals(
+            List.of(Map.of(
+                "severity", "warning", "file", "src/old.js", "line", 4, "message", "old")),
+            decision.get("previousFindings"));
+    }
+
 }
