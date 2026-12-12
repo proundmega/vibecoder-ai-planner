@@ -1,0 +1,97 @@
+# 03 — Implementation (bp-137-integration-test-sharding)
+
+> **Owns:** work order, per-file changes, verification matrix, review record,
+> results.
+> **Not here:** design rationale (`02`), exact signatures (`04`), status
+> (`00`). Delete optional sections that do not apply.
+
+## Plan
+
+Ordered slices; each should be independently verifiable.
+
+1. **Runner modes** — add `--jest-shard i/n` and `--curl-only` to
+   `backend/integration-test/run.sh`, preserve `--only`/`--verbose`, and create
+   the shell regression test first. Verify: `bash -n` and the shell test.
+2. **Jenkins stage** — add the `INTEGRATION_SHARDS` parameter (default 4;
+   empty/unset → 4; allowed 1/2/4), create the shard DBs, run the helper tests
+   once, run the shards in `parallel`, and run `--curl-only` once. Verify: a
+   branch build with `INTEGRATION_SHARDS=4`, `2` and `1`, plus an empty
+   parameter/default build.
+3. **Pilot** — run the 1/5/10 benchmark on `jenkins-builder-1` with 4 shards;
+   run a 2-shard control at 10-way if 4 shows contention. Record per-build,
+   stage and success data in Results.
+4. **Closeout** — update `PENDING.txt`, record the review and results, run the
+   planning checks, and decide whether 4 stays the default or 2 is used at
+   10-way.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/integration-test/run.sh` | MODIFY | Parse `--jest-shard i/n`, `--curl-only`, `--only` and `--verbose`; add the `RUN_SH_TEST=1` parse-print hook; factor Jest and curl phases; validate shard args with exit 2. |
+| `backend/integration-test/run_sharding.test.sh` | CREATE | Shell test for `--jest-shard`, invalid exit 2, and the `RUN_SH_TEST` parse of `--only`/`--verbose`/`--curl-only`; full legacy path is a local smoke. |
+| `Jenkinsfile` | MODIFY | Add `INTEGRATION_SHARDS` (empty/unset → 4); create shard DBs; echo shard/index/DB; helper tests once; parallel shard branches; curl-only once. Keep the 60-minute timeout and post cleanup. |
+| `PENDING.txt` | MODIFY | Update the existing `bp-137` row added by the planning PR; do not add a second row. |
+| `planning/bp-137-integration-test-sharding/` | CREATE | This full suite (`00`–`05`). |
+| `docker-compose.test.yml` | NO CHANGE | Keep the source `cpus: '1.0'` / `memory: 512M` under `deploy.resources.limits`; `docker compose config` normalizes to `cpus: 1` / `memory: "536870912"`. |
+| `backend/jest.integration.config.js` | NO CHANGE | Keep `maxWorkers: 1`; sharding is at the container level. |
+| `backend/src/__tests__/integration/setup.js` | NO CHANGE | It already applies migrations per `DATABASE_URL`. |
+| `backend/integration-test/suites/*.test.sh` | NO CHANGE | The curl suite stays serial. |
+| Product backend/frontend/agent code | NO CHANGE | CI-only ticket. |
+
+## Dependencies
+
+- Ticket dependencies: see `00` frontmatter (`depends_on`).
+- `jenkins-builder-1` for the 1/5/10 pilot; the change itself is node-agnostic.
+- Docker Compose v2 with `run --rm -T` and service resource limits.
+
+## Migration notes
+
+No production migration, no `apply.js` change, no rollback SQL. The Jenkins
+stage creates ephemeral `vibecode_shard_1..4` databases per build; each shard's
+`setup.js` applies the existing chain per test file (`setupFilesAfterEnv`), and
+the databases disappear with the build's Compose Postgres volume
+(`docker compose down -v`). The main `vibecode` database is unchanged and
+remains the curl suite's target.
+
+## Verification matrix (canonical)
+
+One row per requirement. This table is the contract between `01` and the code.
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | CI | `Jenkinsfile` | `Integration Tests` runs four parallel shard branches, each logs `Integration shard <i>/<n> (vibecode_shard_<i>)`, and the combined result is 37 passed + 1 skipped suites / 311 passed + 1 skipped tests | Jenkins branch build with `INTEGRATION_SHARDS=4`; record the DB names in Results |
+| FR2 | CI | `Jenkinsfile` | Empty/unset → 4; 1/2/4 accepted; 3/0/other rejected before tests | Jenkins builds with an empty parameter, `2` and `1`; `3` fails before tests |
+| FR3 | bash unit + CI | `create:backend/integration-test/run_sharding.test.sh`, `Jenkinsfile` | `--jest-shard` runs only Jest with `--shard`; `RUN_SH_TEST` parses `--only`/`--verbose`/`--curl-only`; invalid args exit exactly 2; the CI stage runs the curl suite once | `bash backend/integration-test/run_sharding.test.sh`; 4-shard branch build log |
+| FR4 | CI | `Jenkinsfile`, `create:backend/integration-test/run_sharding.test.sh` | Each shard logs `vibecode_shard_<i>`; no shard uses `vibecode` | 4-shard branch build; inspect shard logs |
+| FR5 | CI | `docker-compose.test.yml` | Test service and one-off shard container keep 1 CPU / 512 MB; normalized config is `deploy.resources.limits` | `docker compose -f docker-compose.yml -f docker-compose.test.yml config`; `docker inspect` a one-off shard container during the pilot (`NanoCpus=1000000000`, `Memory=536870912`) |
+| FR6 | CI | `Jenkinsfile` | Helper tests once; curl suite once; Fleet Clean Cut unchanged | 4-shard branch build log |
+| FR7 | CI | `Jenkinsfile` | One failing shard fails the stage, names the shard and cleans up | Temporary failing test in a branch; inspect the log and `docker ps` |
+| NFR1 | benchmark | `planning/bp-137-integration-test-sharding/03_ARCHITECT_IMPLEMENTATION.md` | 1/5/10 build times and Integration stage vs baseline | 1/5/10 benchmark on `jenkins-builder-1`; record Results |
+| NFR2 | CI | `Jenkinsfile` | Two 4-shard runs pass 37 passed + 1 skipped suites / 311 passed + 1 skipped tests with no order-dependent failures | Two consecutive 4-shard builds |
+| NFR3 | benchmark | `planning/bp-137-integration-test-sharding/03_ARCHITECT_IMPLEMENTATION.md` | No shard near 512 MB; no OOM/exit 137; host healthy at 10 builds | `docker stats`/build logs during the 10-way pilot |
+| NFR4 | CI | `Jenkinsfile`, `create:backend/integration-test/run_sharding.test.sh` | `INTEGRATION_SHARDS=1` and revert restore the single-shard stage without a migration | Jenkins build with `1`; `git revert` check in a scratch branch |
+| NFR5 | security review | `planning/bp-137-integration-test-sharding/02_ARCHITECT_DESIGN.md` | No new secret, production data or privilege | Review the `Jenkinsfile`/compose diff; `git grep` for credentials |
+| NFR6 | CI | `Jenkinsfile` | Log shows shard count, index and DB name; failures are attributable | 4-shard branch build log |
+| NFR7 | bash unit + local smoke | `create:backend/integration-test/run_sharding.test.sh` | `RUN_SH_TEST` parses `--only`/`--verbose`; `bash -n` passes; a local `--only` legacy smoke still succeeds | `bash -n backend/integration-test/run.sh`; shell test; local `bash backend/integration-test/run.sh --only` with the stack up |
+
+A requirement with no row is not done. Name each test with its ID where the
+test framework allows it; the shell test prints the case IDs.
+
+## Review record
+
+Record the review loop, not a narrative. The reviewer is a separate session/
+agent (see `planning/README.md` §Review policy); the second pass is `fg-47`.
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | primary (separate session) | 5 blocking: empty-shard contradiction; shell-test coverage/exit code; compose-config expectation; cleanup-script path; dependency graph. 9 non-blocking. | Updated `00`–`05` in PR #544; see the review changes. | pending |
+
+Only blocking findings gate. Non-blocking findings belong in the deferred
+register or a follow-up ticket, not an endless round.
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| — | — | — | Planned; implementation and 1/5/10 pilot pending |
