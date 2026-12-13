@@ -96,4 +96,5 @@ register or a follow-up ticket, not an endless round.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; implementation and 1/5/10 pilot pending |
+| 2026-12-13 | `4cff410e` | shell/local | Test-first: `run_sharding.test.sh` failed against the legacy `run.sh` (hermetic fake `npx`/`docker`/`curl`), then passed after the refactor; `bash -n` clean; Jenkins pipeline model validated. |
+| pending | `4cff410e` | Jenkins | 4-shard smoke and 1/5/10 pilot pending. |

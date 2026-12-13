@@ -142,7 +142,6 @@ pipeline {
                                 sh 'npm run lint'
                                 sh 'node --check src/index.js'
                                 sh 'bash integration-test/helpers_unit.test.sh'
-                                sh 'bash integration-test/run_sharding.test.sh'
                                 sh 'npm run test:coverage'
                             }
                         }
@@ -572,8 +571,11 @@ EOF
                             """
                         }
 
-                        // Helper unit tests need no shard DB; run them once.
+                        // Helper unit tests need no shard DB; run them once. The
+                        // sharding parse test also runs here because the test
+                        // container has jq (the Jenkins agent does not).
                         sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash integration-test/helpers_unit.test.sh"
+                        sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash integration-test/run_sharding.test.sh"
 
                         // One one-off test container per shard. docker compose run
                         // applies the test service's 1 CPU / 512 MB limits.
@@ -583,6 +585,7 @@ EOF
                             shardBranches["shard-${idx}"] = {
                                 echo "Integration shard ${idx}/${shardCount} (vibecode_shard_${idx})"
                                 sh """
+                                    set +x
                                     DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml \
                                       run --rm -T \
                                       -e DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/vibecode_shard_${idx} \

@@ -1,16 +1,16 @@
 ---
 id: "bp-137"
 title: "Shard the Jenkins integration stage across four test containers and databases"
-status: planned
+status: in_progress
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
 template: full
 risk: "high"
 created: "2026-12-11"
-updated: "2026-12-12"
+updated: "2026-12-13"
 pr: null
-branch: null
+branch: "feat/bp-137-integration-test-sharding-impl"
 depends_on: ["bp-110", "bp-135", "bp-136"]
 ---
 
@@ -53,9 +53,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan in review | PR #544 (open) | ☑ |
+| Plan merged | PR #544 | ☑ |
+| Implementation in progress | branch `feat/bp-137-integration-test-sharding-impl` (`4cff410e`) | ☑ |
 | Implementation merged | pending | ☐ |
-| Verification results | n/a (planned) | ☐ |
+| Verification results | `03` Results (pilot pending) | ☐ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
