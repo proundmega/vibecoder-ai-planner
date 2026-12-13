@@ -42,10 +42,12 @@
 | `backend/src/services/PermissionService.js` | PENDING | Policy-change permission if a new one is needed. |
 | `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | DONE | Spec review and estimation run in the separate `SpecReviewWorker`, not in the implementer. |
 | `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | PENDING | Merge-agent client, reviewed SHA/evidence handoff. |
-| `frontend/src/views/TicketDetail.vue` | PENDING | Spec review, assessment, decision, veto/force-review. |
-| `frontend/src/views/ProjectDetail.vue` | PENDING | Tier/threshold/deny-path/required-gate/kill-switch settings section. |
-| `frontend/src/api/tickets.ts`, `frontend/src/api/projects.ts` | PENDING | Types and error propagation. |
-| Tests | CREATE | `autonomyPolicy.test.js`, `autonomySpecAssessment.test.js`, `autonomyGate.test.js`, `autonomyRoutes.test.js`; UI/agent/merge tests follow. |
+| `frontend/src/components/TicketAutonomyPanel.vue` | CREATE | Spec review, assessment, decision, shadow evaluate and veto panel. |
+| `frontend/src/components/ProjectAutonomyPanel.vue` | CREATE | Tier, kill switch, deny paths and super-admin global control. |
+| `frontend/src/api/autonomy.ts` | CREATE | Typed ticket/project/global autonomy client. |
+| `frontend/src/views/TicketDetail.vue` | MODIFY | Mount the ticket autonomy panel. |
+| `frontend/src/views/ProjectDetail.vue` | MODIFY | Add the Autonomy tab and mount the project panel. |
+| Tests | CREATE | Backend: `autonomyPolicy.test.js`, `autonomySpecAssessment.test.js`, `autonomyGate.test.js`, `autonomyRoutes.test.js`, real-PG migration. Frontend: `ticketAutonomyPanel.test.ts`, `projectAutonomyPanel.test.ts`; agent/merge tests follow. |
 
 ## Verification matrix
 
@@ -62,7 +64,7 @@
 | FR9 | Unit/integration | merge actor is separate, cannot edit/push/bypass, only merges on `allow` | merge-agent contract test |
 | FR10 | Unit/integration | final-diff mismatch/unexpected path/missing test downgrades | deferred (D11) |
 | FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; slice 1 covers policy-change/decision audit; calibration deferred (D2) |
-| FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `npm test -- --run`; `npm run typecheck`; dashboards deferred (D12) |
+| FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `ticketAutonomyPanel.test.ts`, `projectAutonomyPanel.test.ts`; `npm test -- --run`; `npm run typecheck`; dashboards deferred (D12) |
 | FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | slice 1 covers shadow + kill switch + human veto (D9 defers canary) |
 | FR14 | Unit/integration | missing readiness/dependency/traceability blocks autonomy | integration test |
 | FR15 | Unit/integration | `auto_merge_low_risk` stays disabled until D6/D7, calibration and security review pass | integration test; rollout gate test |
@@ -107,6 +109,7 @@ configured model; independent pass budgets are an fg-38 concern.
 | Date | Commit | Verification | Outcome |
 |---|---|---|---|
 | 2026-12-11 | `44302c3c` (merged #541) | backend 223 suites / 3190 tests; real-PG migration test 1/1; frontend 748/75; typecheck; planning 6 migrated + claims 0/0; Jenkins PR-541 #6 | Slice 1 merged: policy, assessment, spec-review storage and the shadow `would_merge`/`downgraded` backend. Capped/parse-failed traceability, deleted test files and the review-round race are gated. Independent reviewer/estimator passes, UI and merge actor follow. |
+| 2026-12-13 | `fb7a2c08` | frontend 755 tests / 77 files; `vue-tsc` clean; backend unchanged 223/3190 | Slice 2: `TicketAutonomyPanel` renders the spec review, assessment, decisions and shadow evaluation/veto; `ProjectAutonomyPanel` adds the Autonomy tab with tier, kill switch, additive deny paths and super-admin global control; typed `api/autonomy.ts`; load/save/veto errors propagate. Agent passes and merge actor remain. |
 | 2026-12-11 | `8727ea95` | backend 223 suites / 3190 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: `RequirementTraceService.getLatest` now exposes `capped`, `parseFailed` and parse errors from the computed event, and the gate downgrades all three; deleted test files produce `tests_deleted` instead of counting as coverage; review evidence uses provider-neutral `git getReviewDiff`; a unique `(ticket_id, spec_revision, round)` index plus 23505 handling makes the review-round bound race-safe. |
 | 2026-12-11 | `e55670bd` | backend 223 suites / 3182 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: renamed the 084 explicit scope constraint (fresh-DB apply works), added a real-PostgreSQL apply/rollback/re-apply test, derived paths/diff stats/CI/test/SHA evidence from the provider instead of the caller, fail on waived/capped/SHA-mismatched traceability, a veto now blocks later decisions, nested Dockerfiles/compose files are baseline, policy updates are restricted to `mode`/`killSwitch`/additive deny paths (D10), and spec-review rounds are derived monotonically from stored reviews. |
 | 2026-12-11 | `f2c9b561` | backend 223 suites / 3177 tests; frontend 748/75; lint 0 errors | Slice 1: migration 084 adds spec reviews, assessments, per-project policy, global control, decisions and append-only policy changes. `SpecReviewService` binds reviews to a canonical planning hash and bounds rounds; `AssessmentService` validates effort/risk/confidence and band provenance; `AutonomyPolicyService` owns the fixed additive baseline, kill switches and audit; `AutonomyGateService` records shadow `would_merge`/`downgraded` decisions without merging. Spec-review/assessment agent passes, UI and the merge actor follow. |

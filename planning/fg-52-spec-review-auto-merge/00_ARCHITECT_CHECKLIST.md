@@ -7,8 +7,8 @@ effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-13"
-pr: 546
-branch: "feat/fg-52-spec-passes"
+pr: 545
+branch: "feat/fg-52-ui"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -39,7 +39,8 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Plan merged | planning suite merged before implementation | ☑ |
 | Implementation merged | pending | ☐ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
-| Slice 2 | independent spec-review and estimator passes in review (#546) | ☐ |
+| Slice 2 | independent spec-review and estimator passes merged (#546, `55879b8a`) | ☑ |
+| Slice 3 | ticket/project autonomy UI panels in review (#545) | ☐ |
 
 ## Why this ticket exists
 
