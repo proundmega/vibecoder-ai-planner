@@ -192,19 +192,24 @@ public class AgentApp {
                 githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
                 wiring.gitService());
             log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
-            if (settings != null) {
-                this.specReviewWorker = new SpecReviewWorker(
-                    config, apiService, settings, config.getHarnessConfig(), githubAccessToken);
-                log.info("Autonomy spec-review/estimator passes enabled");
-            } else {
-                this.specReviewWorker = null;
-            }
         } else {
             this.reviewWorker = null;
-            this.specReviewWorker = null;
             if (shouldRunHarnessReviewer(reviewMode)) {
                 log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
             }
+        }
+
+        // fg-52: the spec passes are independent of REVIEW_HARNESS_MODE. They
+        // use the OpenCode harness and only run on a reviewer runtime; the
+        // project must still opt into shadow autonomy.
+        if (config.isReviewer()
+            && ticketWorker instanceof HarnessTicketProcessor
+            && settings != null) {
+            this.specReviewWorker = new SpecReviewWorker(
+                config, apiService, settings, config.getHarnessConfig(), githubAccessToken);
+            log.info("Autonomy spec-review/estimator passes enabled");
+        } else {
+            this.specReviewWorker = null;
         }
     }
 

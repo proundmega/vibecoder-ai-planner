@@ -6,9 +6,9 @@ priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
-updated: "2026-12-11"
-pr: null
-branch: null
+updated: "2026-12-13"
+pr: 546
+branch: "feat/fg-52-spec-passes"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -39,6 +39,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Plan merged | planning suite merged before implementation | ☑ |
 | Implementation merged | pending | ☐ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
+| Slice 2 | independent spec-review and estimator passes in review (#546) | ☐ |
 
 ## Why this ticket exists
 
@@ -112,9 +113,9 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 
 ## Testing checklist
 
-- [ ] Spec author and reviewer are separate contexts; reviewer findings are structured.
-- [ ] Assessment records effort, risk, confidence, signals, missing info, rationale and provenance.
-- [ ] A spec change invalidates the assessment and blocks auto-approve until re-scored.
+- [x] Spec author and reviewer are separate contexts; reviewer findings are structured.
+- [x] Assessment records effort, risk, confidence, signals, missing info, rationale and provenance.
+- [x] A spec change invalidates the assessment and blocks auto-approve until re-scored.
 - [ ] Policy defaults to off and requires an authorized, audited change.
 - [ ] Each tier (`off`, `shadow`, `auto_approve`, `auto_merge_low_risk`) behaves as designed; `auto_approve` skips approval but not review or human merge.
 - [ ] Deterministic gates override a favourable estimate.
@@ -134,4 +135,4 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 - [ ] Shadow mode records would-merge decisions without calling GitHub merge.
 - [ ] Rollback/revert path and alerting are tested.
 - [ ] Audit history is immutable and queryable per project/ticket.
-- [ ] Cost/latency bounds for the extra review/estimate passes are documented.
+- [x] Cost/latency bounds for the extra review/estimate passes are documented.

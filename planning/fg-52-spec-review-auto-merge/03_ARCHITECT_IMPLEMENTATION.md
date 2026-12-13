@@ -7,8 +7,8 @@
 
 1. Add the assessment/review/policy/policy-change/global-control/decision tables and migration(s), then register the SQL file in `backend/src/migrations/apply.js` (array order).
 2. Add the structured spec schema and spec-revision hash.
-3. Add the independent spec-review pass (read-only, structured findings, bounded rounds).
-4. Add the estimator pass and rubric; bind the assessment to the spec revision.
+3. Add the independent spec-review pass (read-only, structured findings, bounded rounds). **Done in #546.**
+4. Add the estimator pass and rubric; bind the assessment to the spec revision. **Done in #546.**
 5. Add the per-project policy model, fixed security baseline, validation, authorization, required gates, quotas and append-only policy-change audit.
 6. Add the deterministic gate engine and policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`).
 7. Add the independent merge agent; the final-diff re-score is deferred (D11).
@@ -30,12 +30,17 @@
 | `backend/src/services/AutonomyGateService.js` | CREATE | Deterministic gates and the shadow `would_merge` / `downgraded` decision. |
 | `backend/src/services/AutoMergeService.js` | PENDING | Final-diff re-score and merge-agent call (D11/next slice). |
 | `backend/src/services/GitHubService.js` | PENDING | Narrow merge API/permission path if needed. |
-| `backend/src/api/autonomy.js` | CREATE | Policy, global control, spec-review, assessment, decision, state and veto routes. |
+| `backend/src/api/autonomy.js` | CREATE | Policy, global control, spec-review, assessment, decision, state and veto routes. Slice 2 consumes the state/review/assessment routes; no new route. |
 | `backend/src/api/v1/index.js` | MODIFY | Mount the autonomy router. |
 | `backend/src/api/openapi-spec.js` | PENDING | Document the new assessment/decision fields, policy endpoints and error codes. |
 | `frontend/src/api/generated/**` | PENDING | Regenerate client types after the OpenAPI update. |
+| `agent/src/main/java/com/vibecode/agent/harness/SpecReviewWorker.java` | CREATE | Reviewer-runtime cycle: shadow/kill-switch/revision gating, review then estimator pass, bounded per poll. |
+| `agent/src/main/java/com/vibecode/agent/harness/AutonomySpecReviewPromptBuilder.java` | CREATE | Read-only review and estimator prompts; untrusted delimiting, budgets, author-effort stripping. |
+| `agent/src/main/java/com/vibecode/agent/harness/AutonomyResultParser.java` | CREATE | Strict structured review/assessment parsing; malformed output persists nothing. |
+| `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | MODIFY | Planning-phase list, autonomy state read, spec-review and assessment writes. |
+| `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY | Build the spec-review worker with the harness reviewer and poll it on reviewer runtimes. |
 | `backend/src/services/PermissionService.js` | PENDING | Policy-change permission if a new one is needed. |
-| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | PENDING | Spec-review/estimate stages or handoff to backend services. |
+| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | DONE | Spec review and estimation run in the separate `SpecReviewWorker`, not in the implementer. |
 | `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | PENDING | Merge-agent client, reviewed SHA/evidence handoff. |
 | `frontend/src/views/TicketDetail.vue` | PENDING | Spec review, assessment, decision, veto/force-review. |
 | `frontend/src/views/ProjectDetail.vue` | PENDING | Tier/threshold/deny-path/required-gate/kill-switch settings section. |
@@ -47,10 +52,10 @@
 | Requirement | Layer | Test / command | Evidence |
 |---|---|---|---|
 | FR1 | Unit/API | spec schema requires problem/scope/acceptance/affected areas/test/security/rollback; simple template path | `npm test` |
-| FR2 | Unit/integration | separate reviewer context returns structured findings; cannot edit spec | `npm test`; agent integration |
-| FR3 | Unit | blocking findings loop bounded; spec revision change invalidates review/assessment; next round is derived monotonically | `npm test`; `autonomySpecAssessment.test.js` |
+| FR2 | Unit/integration | separate reviewer context returns structured findings; cannot edit spec | `npm test`; #546 `SpecReviewWorkerTest` + read-only OpenCode session |
+| FR3 | Unit | blocking findings loop bounded; spec revision change invalidates review/assessment; next round is derived monotonically | `npm test`; `autonomySpecAssessment.test.js`; #546 skips a `request_changes` review until the revision changes |
 | FR4 | Unit/API | assessment stores effort/risk/confidence/signals/missing-info/rationale/provenance | `npm test`; `autonomySpecAssessment.test.js` (slice 1) |
-| FR5 | Unit/review | rubric anchors and separate estimator; author self-estimate ignored | `npm test`; review record |
+| FR5 | Unit/review | rubric anchors and separate estimator; author self-estimate ignored | `npm test`; #546 strips the author effort metadata before the estimator prompt |
 | FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; slice 1 covers `off`/`shadow` and rejects the rest (D9) |
 | FR7 | Unit/API | per-project policy validation, authorization, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; slice 1 covers tier/baseline/kill switch/audit and rejects deferred overrides (D10) |
 | FR8 | Unit/integration | each deterministic gate blocks independently; model cannot waive; baseline cannot be cleared by project config | `npm test`; slice 1 derives provider evidence and covers baseline, readiness, traceability/SHA/capped/parse, limits, CI and test deletion |
@@ -82,6 +87,17 @@
 | 5 | 084 had a check-constraint name collision and failed on a fresh DB; the gate trusted caller evidence (empty input could produce `would_merge`); traceability ignored waivers/reviewed SHA; a veto did not block later decisions; nested Dockerfiles/compose files escaped the baseline; deferred overrides were exposed; review rounds were bypassable with `round: 0` | Renamed the constraint and added a real-PG migration test; derived diff/checks/SHA evidence server-side and fail closed on missing evidence; added waived/capped/SHA/veto gates; broadened the deploy baseline; restricted policy fields to the first delivery; derived the next review round from stored rows. | resolved (#541) |
 | 6 | The `capped` gate check was dead because `getLatest()` did not return it; deleted test files counted as `testsChanged`; concurrent reviews could both claim `MAX(round)+1`; evidence used the GitHub-only diff helper. | `getLatest()` now returns capped/parse-failed/errors in one query; the gate downgrades capped/parse-failed traces and `tests_deleted`; evidence uses provider-neutral `getReviewDiff`; a unique `(ticket, revision, round)` index plus 23505 handling closes the round race. | resolved (#541) |
 
+## Cost and latency bounds
+
+The extra passes are deliberately bounded: one model pass per poll
+(`SpecReviewWorker.MAX_PASSES_PER_CYCLE`), one review pass per spec revision and
+one assessment per approved revision, prompts capped at 160k characters with
+per-document and total-document budgets, and only planning/plan-approval tickets
+in `shadow` projects are considered. A `request_changes` review stops the cycle
+until the author publishes a new revision, so the reviewer cannot loop on the
+same spec. The reviewer and estimator reuse the reviewer runtime's configured
+model; independent pass budgets are an fg-38 concern.
+
 ## Results
 
 | Date | Commit | Verification | Outcome |
@@ -90,3 +106,4 @@
 | 2026-12-11 | `8727ea95` | backend 223 suites / 3190 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: `RequirementTraceService.getLatest` now exposes `capped`, `parseFailed` and parse errors from the computed event, and the gate downgrades all three; deleted test files produce `tests_deleted` instead of counting as coverage; review evidence uses provider-neutral `git getReviewDiff`; a unique `(ticket_id, spec_revision, round)` index plus 23505 handling makes the review-round bound race-safe. |
 | 2026-12-11 | `e55670bd` | backend 223 suites / 3182 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: renamed the 084 explicit scope constraint (fresh-DB apply works), added a real-PostgreSQL apply/rollback/re-apply test, derived paths/diff stats/CI/test/SHA evidence from the provider instead of the caller, fail on waived/capped/SHA-mismatched traceability, a veto now blocks later decisions, nested Dockerfiles/compose files are baseline, policy updates are restricted to `mode`/`killSwitch`/additive deny paths (D10), and spec-review rounds are derived monotonically from stored reviews. |
 | 2026-12-11 | `f2c9b561` | backend 223 suites / 3177 tests; frontend 748/75; lint 0 errors | Slice 1: migration 084 adds spec reviews, assessments, per-project policy, global control, decisions and append-only policy changes. `SpecReviewService` binds reviews to a canonical planning hash and bounds rounds; `AssessmentService` validates effort/risk/confidence and band provenance; `AutonomyPolicyService` owns the fixed additive baseline, kill switches and audit; `AutonomyGateService` records shadow `would_merge`/`downgraded` decisions without merging. Spec-review/assessment agent passes, UI and the merge actor follow. |
+| 2026-12-13 | #546 | agent 1450 tests (35 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean | Slice 2: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass. Shadow/kill-switch/revision gating, strict parsing, redaction, one pass per poll and resumed assessment are covered. UI and merge actor remain. |
