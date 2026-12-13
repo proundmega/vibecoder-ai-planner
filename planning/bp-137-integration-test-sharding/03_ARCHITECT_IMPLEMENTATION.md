@@ -97,4 +97,6 @@ register or a follow-up ticket, not an endless round.
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-13 | `4cff410e` | shell/local | Test-first: `run_sharding.test.sh` failed against the legacy `run.sh` (hermetic fake `npx`/`docker`/`curl`), then passed after the refactor; `bash -n` clean; Jenkins pipeline model validated. |
-| pending | `4cff410e` | Jenkins | 4-shard smoke and 1/5/10 pilot pending. |
+| 2026-12-13 | `4cff410e` | Jenkins #1/#2 | FAILURE before integration: the Backend-stage shell test needs `jq`, which the Jenkins agent does not have. Fixed in `a0c92c78` by running it in the test container and suppressing xtrace around the shard DB URL. |
+| 2026-12-13 | `a0c92c78` | Jenkins #3 | FAILURE before integration: the branch/workspace path contained `integration`, so Jest's unanchored `testPathIgnorePatterns` ignored every backend test ("No tests found"). Renamed the branch to `feat/bp-137-ci-shards`; recorded D8. |
+| pending | `a0c92c78` | Jenkins | 4-shard smoke and 1/5/10 pilot pending on `feat/bp-137-ci-shards`. |

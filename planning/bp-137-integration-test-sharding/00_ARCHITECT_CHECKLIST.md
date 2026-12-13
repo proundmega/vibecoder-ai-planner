@@ -10,7 +10,7 @@ risk: "high"
 created: "2026-12-11"
 updated: "2026-12-13"
 pr: null
-branch: "feat/bp-137-integration-test-sharding-impl"
+branch: "feat/bp-137-ci-shards"
 depends_on: ["bp-110", "bp-135", "bp-136"]
 ---
 
@@ -54,7 +54,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #544 | ☑ |
-| Implementation in progress | branch `feat/bp-137-integration-test-sharding-impl` (`4cff410e`) | ☑ |
+| Implementation in progress | branch `feat/bp-137-ci-shards` (`a0c92c78`) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` Results (pilot pending) | ☐ |
 
@@ -75,6 +75,7 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | D5 | Parallelize the curl suite; it is stateful and only about 18–22 s, so it stays serial here. | self | Performance | bp-137 follow-up | open |
 | D6 | Run multiple Jest workers in one container (requires >1 CPU and per-worker databases/schemas). | self | Performance | bp-137 follow-up | open |
 | D7 | Commit a reusable 1/5/10 integration-shard benchmark job/script; the first pilot uses the existing external runner and records results in `03`. | self | Testing | bp-137 follow-up | open |
+| D8 | Anchor `jest.config` `testPathIgnorePatterns` (e.g. `<rootDir>/src/__tests__/integration/`) so a branch or workspace path containing `integration` cannot hide the backend unit suite; this ticket's first branch name hit the substring ignore and failed with "No tests found". | self | Testing | bp-137 follow-up | open |
 
 States: `open`, `scheduled`, `done`, `dropped`.
 
