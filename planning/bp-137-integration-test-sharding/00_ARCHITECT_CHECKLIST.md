@@ -54,7 +54,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #544 | ☑ |
-| Implementation in progress | branch `feat/bp-137-ci-shards` (`a0c92c78`) | ☑ |
+| Implementation in progress | branch `feat/bp-137-ci-shards` (`d2226c26`) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` Results (pilot pending) | ☐ |
 
