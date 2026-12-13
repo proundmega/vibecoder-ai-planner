@@ -91,17 +91,17 @@ run_jest() {
 
 run_curl_suite() {
   local verbose="${1:-false}"
-  local admin_token
 
   # The Jest integration bootstrap may drop and recreate the schema when the
   # fg-54 clean-cut migration is present. Seed the admin only after Jest so
   # the curl suites use a token for a live user (ip_whitelist.created_by FK).
-  admin_token=$(seed_user "admin@vibecode.dev" "password123" "super_admin" "Admin")
-  if [ -z "$admin_token" ]; then
+  # Keep ADMIN_TOKEN global: the sourced suites read it.
+  ADMIN_TOKEN=$(seed_user "admin@vibecode.dev" "password123" "super_admin" "Admin")
+  if [ -z "$ADMIN_TOKEN" ]; then
     echo "FATAL: Failed to seed admin user after Jest. API may be unreachable."
     return 1
   fi
-  echo "Admin token seeded after Jest: ${admin_token:0:10}..."
+  echo "Admin token seeded after Jest: ${ADMIN_TOKEN:0:10}..."
   if $verbose; then
     echo "DEBUG: Checking if admin user exists in DB..."
     if docker_exec vibecode-postgres psql -U postgres -d vibecode -t -c "SELECT id FROM users WHERE email='admin@vibecode.dev';" >/dev/null 2>&1; then
