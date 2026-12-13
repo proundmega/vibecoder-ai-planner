@@ -15,6 +15,8 @@ pipeline {
             description: 'Force a failure after the integration stack is up (cleanup smoke test)')
         string(name: 'VITEST_MAX_WORKERS', defaultValue: '4',
             description: 'Maximum Vitest workers for the frontend suite; default 4 favors throughput over single-build latency; empty uses the runner default')
+        string(name: 'INTEGRATION_SHARDS', defaultValue: '4',
+            description: 'Integration test shards (empty/4 default, 1, 2 or 4); 2 for the 10-way fallback')
     }
 
     environment {
@@ -140,6 +142,7 @@ pipeline {
                                 sh 'npm run lint'
                                 sh 'node --check src/index.js'
                                 sh 'bash integration-test/helpers_unit.test.sh'
+                                sh 'bash integration-test/run_sharding.test.sh'
                                 sh 'npm run test:coverage'
                             }
                         }
@@ -548,17 +551,52 @@ EOF
                         // Start test container (no auto-run command, tests run via exec)
                         sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml up -d test"
 
-                        // Run bash integration tests inside the test container
-                        sh '''
-                            DOCKER_HOST=$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash -c '
-                                cd /app
-                                set -x
-                                BASE_URL=http://api:3001 bash integration-test/run.sh --only 2>&1
-                                EXIT_CODE=$?
-                                echo "--- bash test exit code: $EXIT_CODE ---"
-                                exit $EXIT_CODE
-                            '
-                        '''
+                        // Shard the Jest integration suite across N isolated databases.
+                        // Empty defaults to 4; 2 is the fallback for the 10-way pilot.
+                        def integrationShards = (params.INTEGRATION_SHARDS ?: '4').trim()
+                        if (!(integrationShards in ['1', '2', '4'])) {
+                            error("INTEGRATION_SHARDS must be 1, 2 or 4 (empty defaults to 4), got '${integrationShards}'")
+                        }
+                        def shardCount = integrationShards.toInteger()
+
+                        // Create one database per shard. Keep this idempotent so a
+                        // retried build can reuse an existing shard DB.
+                        for (int i = 1; i <= shardCount; i++) {
+                            sh """
+                                DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml \
+                                  exec -T postgres psql -U postgres -d postgres -tAc \
+                                  "SELECT 1 FROM pg_database WHERE datname='vibecode_shard_${i}'" \
+                                  | grep -q 1 \
+                                  || DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml \
+                                       exec -T postgres createdb -U postgres vibecode_shard_${i}
+                            """
+                        }
+
+                        // Helper unit tests need no shard DB; run them once.
+                        sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash integration-test/helpers_unit.test.sh"
+
+                        // One one-off test container per shard. docker compose run
+                        // applies the test service's 1 CPU / 512 MB limits.
+                        def shardBranches = [:]
+                        for (int i = 1; i <= shardCount; i++) {
+                            def idx = i
+                            shardBranches["shard-${idx}"] = {
+                                echo "Integration shard ${idx}/${shardCount} (vibecode_shard_${idx})"
+                                sh """
+                                    DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml \
+                                      run --rm -T \
+                                      -e DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/vibecode_shard_${idx} \
+                                      test bash integration-test/run.sh --jest-shard ${idx}/${shardCount}
+                                """
+                            }
+                        }
+                        parallel shardBranches
+
+                        // The curl suites run once against the long-lived API/test container.
+                        sh """
+                            DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml \
+                              exec -T test bash integration-test/run.sh --curl-only
+                        """
                     }
                 }
             }

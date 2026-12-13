@@ -2,6 +2,9 @@
 # Full integration test suite — runs against real Docker containers + real PostgreSQL.
 # Usage: ./run.sh          (brings up docker compose first)
 #        ./run.sh --only   (skips docker compose up, assumes services already running)
+#        ./run.sh --verbose (verbose debug output)
+#        ./run.sh --jest-shard i/n  (runs only the Jest suite shard i of n)
+#        ./run.sh --curl-only       (runs only the post-Jest curl suites)
 #        ./run.sh --list   (prints suite names without running)
 #
 # Test suites are split into individual files under suites/ for easy editing:
@@ -55,70 +58,50 @@ source "$ROOT/integration-test/helpers.sh"
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-main() {
-  # Set INTEGRATION_TESTS=1 BEFORE any docker compose commands to disable rate limiting
-  export INTEGRATION_TESTS=1
-
-  local skip_start=false
-  local verbose=false
-  if [[ "${1:-}" == "--only" ]]; then
-    skip_start=true
+run_jest() {
+  local shard="${1:-}"
+  local output
+  local jest_exit
+  local -a jest_args=(--config jest.integration.config.js --verbose)
+  if [ -n "$shard" ]; then
+    jest_args+=("--shard=$shard")
   fi
-  if [[ "${1:-}" == "--verbose" ]]; then
-    verbose=true
-  fi
-
-  # Helper unit tests first: they need no stack, and a helper regression should
-  # fail fast before Compose startup and the database cleanup below.
-  if ! bash "$ROOT/integration-test/helpers_unit.test.sh"; then
-    echo "FAILED: helper unit tests"
-    exit 1
-  fi
-
-  if ! $skip_start; then
-    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo "  Starting Docker Compose"
-    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    docker_compose down --remove-orphans 2>/dev/null || true
-    docker_compose build api 2>&1 | tail -3
-    docker_compose up -d 2>&1 | tail -5
-    docker_compose up -d --force-recreate api 2>&1 | tail -3
-    sleep 8
-  fi
-
-  wait_for_api
-  clean_db
-  wait_for_api
 
   echo ""
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   echo "  Jest Integration Tests (PostgreSQL)"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   cd "$ROOT"
-  OUTPUT=$(npx jest --config jest.integration.config.js --verbose 2>&1)
-  JEST_EXIT=$?
-  echo "$OUTPUT" | tail -20
-  if [ "$JEST_EXIT" -ne 0 ]; then
+  output=$(npx jest "${jest_args[@]}" 2>&1)
+  jest_exit=$?
+  echo "$output" | tail -20
+  if [ "$jest_exit" -ne 0 ]; then
     # forceExit can return 1 after a passing run when a handle is still open.
-    if echo "$OUTPUT" | grep -E "^Tests:.*passed" >/dev/null 2>&1 \
-      && ! echo "$OUTPUT" | grep -E "^(Test Suites:|Tests:).*failed" >/dev/null 2>&1; then
-      echo "Jest exited $JEST_EXIT but reported no failures; continuing."
+    if echo "$output" | grep -E "^Tests:.*passed" >/dev/null 2>&1 \
+      && ! echo "$output" | grep -E "^(Test Suites:|Tests:).*failed" >/dev/null 2>&1; then
+      echo "Jest exited $jest_exit but reported no failures; continuing."
     else
       echo ""
-      echo "FAILED: Jest integration tests exited with code $JEST_EXIT"
-      exit 1
+      echo "FAILED: Jest integration tests exited with code $jest_exit"
+      return "$jest_exit"
     fi
   fi
+  return 0
+}
+
+run_curl_suite() {
+  local verbose="${1:-false}"
+  local admin_token
 
   # The Jest integration bootstrap may drop and recreate the schema when the
   # fg-54 clean-cut migration is present. Seed the admin only after Jest so
   # the curl suites use a token for a live user (ip_whitelist.created_by FK).
-  ADMIN_TOKEN=$(seed_user "admin@vibecode.dev" "password123" "super_admin" "Admin")
-  if [ -z "$ADMIN_TOKEN" ]; then
+  admin_token=$(seed_user "admin@vibecode.dev" "password123" "super_admin" "Admin")
+  if [ -z "$admin_token" ]; then
     echo "FATAL: Failed to seed admin user after Jest. API may be unreachable."
-    exit 1
+    return 1
   fi
-  echo "Admin token seeded after Jest: ${ADMIN_TOKEN:0:10}..."
+  echo "Admin token seeded after Jest: ${admin_token:0:10}..."
   if $verbose; then
     echo "DEBUG: Checking if admin user exists in DB..."
     if docker_exec vibecode-postgres psql -U postgres -d vibecode -t -c "SELECT id FROM users WHERE email='admin@vibecode.dev';" >/dev/null 2>&1; then
@@ -154,12 +137,102 @@ main() {
   if [ "$FAIL" -gt 0 ]; then
     echo ""
     echo "FAILED: $FAIL test(s) failed"
-    exit 1
-  else
-    echo ""
-    echo "ALL TESTS PASSED"
+    return 1
+  fi
+
+  echo ""
+  echo "ALL TESTS PASSED"
+  return 0
+}
+
+main() {
+  # Set INTEGRATION_TESTS=1 BEFORE any docker compose commands to disable rate limiting
+  export INTEGRATION_TESTS=1
+
+  local mode="full"
+  local skip_start=false
+  local verbose=false
+  local shard=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --only)
+        skip_start=true
+        ;;
+      --verbose)
+        verbose=true
+        ;;
+      --jest-shard)
+        if [[ $# -lt 2 ]]; then
+          echo "ERROR: --jest-shard expects i/n (i <= n)" >&2
+          exit 2
+        fi
+        shard="$2"
+        if [[ ! "$shard" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] \
+          || (( 10#${BASH_REMATCH[1]} > 10#${BASH_REMATCH[2]} )); then
+          echo "ERROR: --jest-shard expects i/n (i <= n)" >&2
+          exit 2
+        fi
+        mode="jest-shard"
+        skip_start=true
+        shift
+        ;;
+      --curl-only)
+        mode="curl-only"
+        skip_start=true
+        ;;
+      *)
+        echo "ERROR: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+    shift
+  done
+
+  # Test-only hook: let the shell regression test verify parsing without a stack.
+  if [[ "${RUN_SH_TEST:-0}" == "1" ]]; then
+    echo "MODE=$mode SKIP_START=$skip_start VERBOSE=$verbose SHARD=$shard"
     exit 0
   fi
+
+  if [[ "$mode" == "jest-shard" ]]; then
+    echo "Integration shard $shard (db=${DATABASE_URL##*/})"
+    run_jest "$shard"
+    exit $?
+  fi
+
+  if [[ "$mode" == "full" ]]; then
+    # Helper unit tests first: they need no stack, and a helper regression should
+    # fail fast before Compose startup and the database cleanup below.
+    if ! bash "$ROOT/integration-test/helpers_unit.test.sh"; then
+      echo "FAILED: helper unit tests"
+      exit 1
+    fi
+
+    if ! $skip_start; then
+      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      echo "  Starting Docker Compose"
+      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      docker_compose down --remove-orphans 2>/dev/null || true
+      docker_compose build api 2>&1 | tail -3
+      docker_compose up -d 2>&1 | tail -5
+      docker_compose up -d --force-recreate api 2>&1 | tail -3
+      sleep 8
+    fi
+  fi
+
+  wait_for_api
+  clean_db
+  wait_for_api
+
+  if [[ "$mode" == "full" ]]; then
+    run_jest ""
+    exit $?
+  fi
+
+  # MODE=curl-only: the Jest bootstrap/schema reset already happened.
+  run_curl_suite "$verbose"
+  exit $?
 }
 
 main "$@"
