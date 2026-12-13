@@ -11,6 +11,7 @@ import com.vibecode.agent.harness.ProfileValidationProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
 import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.harness.ReviewWorker;
+import com.vibecode.agent.harness.SpecReviewWorker;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.*;
 import org.slf4j.Logger;
@@ -58,6 +59,8 @@ public class AgentApp {
     private volatile ReviewProcessor reviewProcessor;
     /** fg-138: harness reviewer; null in legacy mode or without a harness worker. */
     private volatile ReviewWorker reviewWorker;
+    /** fg-52: independent spec-review/estimator passes; null when disabled. */
+    private volatile SpecReviewWorker specReviewWorker;
     private final ReviewMode reviewMode;
     private volatile long lastProviderRefreshAt = 0;
     /** Minimum interval between provider-config reads (audit volume). */
@@ -189,8 +192,16 @@ public class AgentApp {
                 githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
                 wiring.gitService());
             log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
+            if (settings != null) {
+                this.specReviewWorker = new SpecReviewWorker(
+                    config, apiService, settings, config.getHarnessConfig(), githubAccessToken);
+                log.info("Autonomy spec-review/estimator passes enabled");
+            } else {
+                this.specReviewWorker = null;
+            }
         } else {
             this.reviewWorker = null;
+            this.specReviewWorker = null;
             if (shouldRunHarnessReviewer(reviewMode)) {
                 log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
             }
@@ -820,6 +831,10 @@ public class AgentApp {
             boolean ran = false;
             if (reviewWorker != null) {
                 reviewWorker.pollOnce();
+                ran = true;
+            }
+            if (specReviewWorker != null) {
+                specReviewWorker.pollOnce();
                 ran = true;
             }
             // A shadow comparison keeps the legacy comments while the harness

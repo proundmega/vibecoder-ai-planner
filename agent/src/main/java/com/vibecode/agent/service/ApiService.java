@@ -1453,6 +1453,75 @@ public class ApiService implements QuestionBridge.Transport {
         return listTickets("?status=review&phase=review");
     }
 
+    /**
+     * fg-52: tickets whose planning spec may need an independent review and
+     * assessment. The review can start while the spec is being written and
+     * still applies at plan approval, so both phases are listed. The autonomy
+     * policy still decides whether a pass runs.
+     */
+    public List<Ticket> listPhasePlanningTickets() throws IOException {
+        List<Ticket> tickets = new ArrayList<>(
+            listTickets("?status=backlog&phase=planning"));
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (Ticket ticket : tickets) {
+            if (ticket != null && ticket.getId() != null) {
+                seen.add(ticket.getId());
+            }
+        }
+        for (Ticket ticket : listTickets("?status=backlog&phase=plan_approved")) {
+            if (ticket != null && ticket.getId() != null && seen.add(ticket.getId())) {
+                tickets.add(ticket);
+            }
+        }
+        return tickets;
+    }
+
+    /**
+     * fg-52: current spec revision, latest review/assessment and the project
+     * autonomy policy for one ticket.
+     */
+    public Map<String, Object> getAutonomyState(long ticketId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/autonomy";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to read autonomy state: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-52: persist one structured spec review for the current revision. */
+    public Map<String, Object> recordSpecReview(
+        long ticketId,
+        Map<String, Object> body
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/autonomy/spec-reviews";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to record the spec review: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-52: persist the independent effort/risk/confidence assessment. */
+    public Map<String, Object> recordAutonomyAssessment(
+        long ticketId,
+        Map<String, Object> body
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/autonomy/assessments";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException(
+                "Failed to record the autonomy assessment: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
     private List<Ticket> listTickets(String query) throws IOException {
         String url = baseUrl + "/tickets/project/" + config.getProjectId() + query;
         ApiResponse<List<Ticket>> response = executeGet(url, new TypeReference<ApiResponse<List<Ticket>>>() {});
