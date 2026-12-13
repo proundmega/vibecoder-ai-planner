@@ -575,7 +575,7 @@ EOF
                         // sharding parse test also runs here because the test
                         // container has jq (the Jenkins agent does not).
                         sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash integration-test/helpers_unit.test.sh"
-                        sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T test bash integration-test/run_sharding.test.sh"
+                        sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml exec -T -e DATABASE_URL=vibecode_shard_test test bash integration-test/run_sharding.test.sh"
 
                         // One one-off test container per shard. docker compose run
                         // applies the test service's 1 CPU / 512 MB limits.
