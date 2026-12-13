@@ -12,6 +12,7 @@ import TicketEditModal from '@/components/TicketEditModal.vue'
 import VButton from '@/components/VButton.vue'
 import TicketQuestionCard from '@/components/TicketQuestionCard.vue'
 import ReadinessPanel from '@/components/ReadinessPanel.vue'
+import TicketAutonomyPanel from '@/components/TicketAutonomyPanel.vue'
 import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
 
 const route = useRoute()
@@ -91,6 +92,7 @@ const canDelete = () => {
 
 const canApproveReadiness = () => authStore.hasPermission('TICKET_READINESS_APPROVE')
 const canOverrideReadiness = () => authStore.hasPermission('TICKET_READINESS_OVERRIDE')
+const canVetoAutonomy = () => authStore.hasPermission('TICKET_STATUS_CHANGE')
 
 async function loadReadiness() {
   try {
@@ -506,6 +508,12 @@ async function handleShowTemplateSelect() {
         :can-override="canOverrideReadiness()"
         :can-edit="Boolean(readiness?.canEditCriteria) && canUpdate()"
         @refresh="loadReadiness"
+      />
+
+      <TicketAutonomyPanel
+        v-if="ticket"
+        :ticket-id="ticketId"
+        :can-veto="canVetoAutonomy()"
       />
 
       <TraceabilityPanel v-if="ticket" :ticket-id="ticketId" />

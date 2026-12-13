@@ -19,6 +19,7 @@ vi.mock('@/stores/auth', () => ({
     user: { value: { id: 'u1', role: 'project_admin' } },
     canUpdateTicket: () => authState.canUpdate,
     canDeleteTicket: () => true,
+    hasPermission: () => true,
     hasRole: () => false,
   }),
 }))
@@ -59,6 +60,18 @@ vi.mock('@/api/client', () => ({
 
 vi.mock('@/api/templates', () => ({
   listTemplates: vi.fn(),
+}))
+
+vi.mock('@/api/autonomy', () => ({
+  fetchTicketAutonomy: vi.fn(() => Promise.resolve({
+    specRevision: null,
+    review: null,
+    assessment: null,
+    policy: { projectId: 'p1', mode: 'off', killSwitch: false, additionalDenyPaths: [] },
+    decisions: [],
+  })),
+  decideTicketAutonomy: vi.fn(),
+  vetoTicketAutonomy: vi.fn(),
 }))
 
 vi.mock('@/api/traceability', () => ({
