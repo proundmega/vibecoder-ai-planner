@@ -32,8 +32,12 @@ class SpecReviewWorkerTest {
     private final AtomicInteger runs = new AtomicInteger();
 
     private Ticket ticket() {
+        return ticket(TICKET_ID);
+    }
+
+    private Ticket ticket(long id) {
         Ticket ticket = new Ticket();
-        ticket.setId(TICKET_ID);
+        ticket.setId(id);
         ticket.setTitle("Add filtering");
         ticket.setDescription("Filter tickets by status");
         ticket.setStatus("backlog");
@@ -52,11 +56,23 @@ class SpecReviewWorkerTest {
         Map<String, Object> review,
         Map<String, Object> assessment
     ) {
+        return state(mode, review, assessment, false);
+    }
+
+    private Map<String, Object> state(
+        String mode,
+        Map<String, Object> review,
+        Map<String, Object> assessment,
+        boolean killSwitchActive
+    ) {
         Map<String, Object> state = new HashMap<>();
         state.put("specRevision", REVISION);
         state.put("policy", policy(mode, false));
         state.put("review", review);
         state.put("assessment", assessment);
+        state.put("killSwitch", Map.of(
+            "active", killSwitchActive, "env", false, "global", killSwitchActive,
+            "project", false));
         return state;
     }
 
@@ -156,13 +172,13 @@ class SpecReviewWorkerTest {
     }
 
     @Test
-    void approvePostsTheReviewThenTheRedactedAssessment() throws Exception {
+    void approvePostsTheReviewAndDefersTheAssessment() throws Exception {
         when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
         when(api.getAutonomyState(TICKET_ID)).thenReturn(state("shadow", null, null));
 
         worker(approvedReview(), assessmentOutput()).pollOnce();
 
-        assertEquals(2, runs.get());
+        assertEquals(1, runs.get());
         ArgumentCaptor<Map<String, Object>> review = mapCaptor();
         verify(api).recordSpecReview(org.mockito.ArgumentMatchers.eq(TICKET_ID), review.capture());
         assertEquals("approve", review.getValue().get("verdict"));
@@ -170,7 +186,19 @@ class SpecReviewWorkerTest {
         List<Map<String, Object>> findings =
             (List<Map<String, Object>>) review.getValue().get("findings");
         assertEquals("Test plan", findings.get(0).get("section"));
+        verify(api, never()).recordAutonomyAssessment(anyLong(), anyMap());
+    }
 
+    @Test
+    void anApprovedReviewWithoutAssessmentRunsTheRedactedEstimatorOnTheNextPoll() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
+        when(api.getAutonomyState(TICKET_ID)).thenReturn(state(
+            "shadow", Map.of("verdict", "approve"), null));
+
+        worker(approvedReview(), assessmentOutput()).pollOnce();
+
+        assertEquals(1, runs.get());
+        verify(api, never()).recordSpecReview(anyLong(), anyMap());
         ArgumentCaptor<Map<String, Object>> assessment = mapCaptor();
         verify(api).recordAutonomyAssessment(
             org.mockito.ArgumentMatchers.eq(TICKET_ID), assessment.capture());
@@ -183,20 +211,6 @@ class SpecReviewWorkerTest {
         assertTrue(String.valueOf(assessment.getValue().get("rationale"))
             .contains(SecretRedactor.REDACTED));
         assertEquals(1, ((List<?>) assessment.getValue().get("missingInfo")).size());
-    }
-
-    @Test
-    void anApprovedReviewWithoutAssessmentRunsOnlyTheEstimator() throws Exception {
-        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
-        when(api.getAutonomyState(TICKET_ID)).thenReturn(state(
-            "shadow", Map.of("verdict", "approve"), null));
-
-        worker(approvedReview(), assessmentOutput()).pollOnce();
-
-        assertEquals(1, runs.get());
-        verify(api, never()).recordSpecReview(anyLong(), anyMap());
-        verify(api).recordAutonomyAssessment(
-            org.mockito.ArgumentMatchers.eq(TICKET_ID), anyMap());
     }
 
     @Test
@@ -234,16 +248,40 @@ class SpecReviewWorkerTest {
     }
 
     @Test
-    void oneModelPassPerCycle() throws Exception {
-        Ticket second = ticket();
-        second.setId(43L);
-        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket(), second));
+    void oneModelCallPerCycle() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(), ticket(43L), ticket(44L)));
         when(api.getAutonomyState(anyLong())).thenReturn(state("shadow", null, null));
 
         worker(approvedReview(), assessmentOutput()).pollOnce();
 
-        assertEquals(2, runs.get());
+        assertEquals(1, runs.get());
         verify(api, never()).recordSpecReview(org.mockito.ArgumentMatchers.eq(43L), anyMap());
+    }
+
+    @Test
+    void aMalformedReviewStillConsumesTheCycleBudget() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(), ticket(43L), ticket(44L)));
+        when(api.getAutonomyState(anyLong())).thenReturn(state("shadow", null, null));
+
+        worker("not json", assessmentOutput()).pollOnce();
+
+        assertEquals(1, runs.get());
+        verify(api, never()).recordSpecReview(anyLong(), anyMap());
+    }
+
+    @Test
+    void aFailedPersistenceStillConsumesTheCycleBudget() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(), ticket(43L), ticket(44L)));
+        when(api.getAutonomyState(anyLong())).thenReturn(state("shadow", null, null));
+        when(api.recordSpecReview(anyLong(), anyMap()))
+            .thenThrow(new IOException("review rejected"));
+
+        worker(approvedReview(), assessmentOutput()).pollOnce();
+
+        assertEquals(1, runs.get());
     }
 
     @Test
@@ -256,17 +294,75 @@ class SpecReviewWorkerTest {
     }
 
     @Test
-    void anAssessmentFailureDoesNotCorruptTheReview() throws Exception {
-        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
-        when(api.getAutonomyState(TICKET_ID)).thenReturn(state("shadow", null, null));
+    void anAssessmentFailureIsCountedAndDoesNotEscape() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(), ticket(43L)));
+        when(api.getAutonomyState(anyLong())).thenReturn(state(
+            "shadow", Map.of("verdict", "approve"), null));
         when(api.recordAutonomyAssessment(anyLong(), anyMap()))
             .thenThrow(new IOException("assessment rejected"));
 
         worker(approvedReview(), assessmentOutput()).pollOnce();
 
-        ArgumentCaptor<Map<String, Object>> review = mapCaptor();
-        verify(api).recordSpecReview(org.mockito.ArgumentMatchers.eq(TICKET_ID), review.capture());
-        assertEquals("approve", review.getValue().get("verdict"));
+        assertEquals(1, runs.get());
+        verify(api, never()).recordSpecReview(anyLong(), anyMap());
+    }
+
+    @Test
+    void aGlobalKillSwitchStopsThePasses() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
+        when(api.getAutonomyState(TICKET_ID)).thenReturn(state(
+            "shadow", null, null, true));
+
+        worker(approvedReview(), assessmentOutput()).pollOnce();
+
+        assertEquals(0, runs.get());
+    }
+
+    @Test
+    void deeplyNestedSignalSecretsAreRedacted() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
+        when(api.getAutonomyState(TICKET_ID)).thenReturn(state(
+            "shadow", Map.of("verdict", "approve"), null));
+        String nested = "\"a\":{\"b\":{\"c\":{\"d\":{\"e\":\"" + SECRET + "\"}}}}";
+        String output = assessmentOutput().replace(
+            "\"signals\":{\"files\":1,\"auth\":false}", "\"signals\":{" + nested + "}");
+
+        worker(approvedReview(), output).pollOnce();
+
+        ArgumentCaptor<Map<String, Object>> body = mapCaptor();
+        verify(api).recordAutonomyAssessment(
+            org.mockito.ArgumentMatchers.eq(TICKET_ID), body.capture());
+        assertFalse(String.valueOf(body.getValue().get("signals")).contains(SECRET),
+            String.valueOf(body.getValue().get("signals")));
+    }
+
+    @Test
+    void overDeepSignalsFailClosedInsteadOfLeaking() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket()));
+        when(api.getAutonomyState(TICKET_ID)).thenReturn(state(
+            "shadow", Map.of("verdict", "approve"), null));
+        StringBuilder nested = new StringBuilder();
+        int depth = SpecReviewWorker.MAX_REDACTION_DEPTH + 3;
+        for (int i = 0; i < depth; i++) {
+            nested.append("{\"n\":");
+        }
+        nested.append("\"").append(SECRET).append("\"");
+        for (int i = 0; i < depth; i++) {
+            nested.append("}");
+        }
+        String output = assessmentOutput().replace(
+            "\"signals\":{\"files\":1,\"auth\":false}",
+            "\"signals\":" + nested);
+
+        worker(approvedReview(), output).pollOnce();
+
+        ArgumentCaptor<Map<String, Object>> body = mapCaptor();
+        verify(api).recordAutonomyAssessment(
+            org.mockito.ArgumentMatchers.eq(TICKET_ID), body.capture());
+        assertFalse(String.valueOf(body.getValue().get("signals")).contains(SECRET),
+            String.valueOf(body.getValue().get("signals")));
+        assertTrue(String.valueOf(body.getValue().get("signals")).contains("[REDACTED]"));
     }
 
     @SuppressWarnings("unchecked")

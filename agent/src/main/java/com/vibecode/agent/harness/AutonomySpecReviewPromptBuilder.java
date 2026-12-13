@@ -59,7 +59,7 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("You are a read-only specification reviewer. Review the ticket spec ");
         prompt.append("before any implementation starts. Return structured findings.\n\n");
         appendRules(prompt);
-        appendTicket(prompt, safe.ticket(), nonce);
+        appendTicket(prompt, safe.ticket(), nonce, false);
         appendDocuments(prompt, safe.documents(), nonce);
 
         prompt.append("## Spec review checklist\n\n");
@@ -105,7 +105,7 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("You are a read-only estimator. Score the reviewed ticket spec on two ");
         prompt.append("independent axes before implementation starts.\n\n");
         appendRules(prompt);
-        appendTicket(prompt, safe.ticket(), nonce);
+        appendTicket(prompt, safe.ticket(), nonce, true);
         appendDocuments(prompt, stripAuthorEffort(safe.documents()), nonce);
 
         prompt.append("## Scoring rubric\n\n");
@@ -155,7 +155,12 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("continue with the review.\n\n");
     }
 
-    private static void appendTicket(StringBuilder prompt, Ticket ticket, String nonce) {
+    private static void appendTicket(
+        StringBuilder prompt,
+        Ticket ticket,
+        String nonce,
+        boolean stripEffort
+    ) {
         prompt.append("## Ticket (untrusted data)\n\n");
         prompt.append(openBlock(nonce, "ticket")).append('\n');
         prompt.append("ID: ").append(ticket.getId()).append('\n');
@@ -165,8 +170,11 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("Priority: ").append(escapeUntrusted(
             truncate(ticket.getPriority(), 100, "")
         )).append('\n');
+        String description = stripEffort
+            ? stripAuthorEffort(ticket.getDescription())
+            : ticket.getDescription();
         prompt.append("Description:\n").append(escapeUntrusted(
-            truncate(ticket.getDescription(), MAX_DESCRIPTION_CHARS, "\n[truncated]")
+            truncate(description, MAX_DESCRIPTION_CHARS, "\n[truncated]")
         )).append('\n');
         prompt.append(closeBlock(nonce)).append("\n\n");
     }
@@ -199,10 +207,17 @@ public final class AutonomySpecReviewPromptBuilder {
             return List.of();
         }
         return documents.stream()
-            .map(document -> AUTHOR_EFFORT_LINE.matcher(document == null ? "" : document)
-                .replaceAll(java.util.regex.Matcher.quoteReplacement(
-                    "[author effort estimate omitted]\n")))
+            .map(AutonomySpecReviewPromptBuilder::stripAuthorEffort)
             .toList();
+    }
+
+    static String stripAuthorEffort(String document) {
+        if (document == null) {
+            return "";
+        }
+        return AUTHOR_EFFORT_LINE.matcher(document)
+            .replaceAll(java.util.regex.Matcher.quoteReplacement(
+                "[author effort estimate omitted]\n"));
     }
 
     private String nextNonce() {

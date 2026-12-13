@@ -89,14 +89,18 @@
 
 ## Cost and latency bounds
 
-The extra passes are deliberately bounded: one model pass per poll
+The extra passes are deliberately bounded: **one model call per poll**
 (`SpecReviewWorker.MAX_PASSES_PER_CYCLE`), one review pass per spec revision and
 one assessment per approved revision, prompts capped at 160k characters with
 per-document and total-document budgets, and only planning/plan-approval tickets
-in `shadow` projects are considered. A `request_changes` review stops the cycle
-until the author publishes a new revision, so the reviewer cannot loop on the
-same spec. The reviewer and estimator reuse the reviewer runtime's configured
-model; independent pass budgets are an fg-38 concern.
+in `shadow` projects are considered. An approval does not chain into the
+assessment in the same poll: the assessment runs on the next poll, so a failed
+or malformed pass still consumes the single-call budget. A `request_changes`
+review stops the cycle until the author publishes a new revision, so the
+reviewer cannot loop on the same spec. The worker also honours the effective
+kill switch (environment, platform-global or project) returned with the
+autonomy state. The reviewer and estimator reuse the reviewer runtime's
+configured model; independent pass budgets are an fg-38 concern.
 
 ## Results
 
@@ -106,4 +110,4 @@ model; independent pass budgets are an fg-38 concern.
 | 2026-12-11 | `8727ea95` | backend 223 suites / 3190 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: `RequirementTraceService.getLatest` now exposes `capped`, `parseFailed` and parse errors from the computed event, and the gate downgrades all three; deleted test files produce `tests_deleted` instead of counting as coverage; review evidence uses provider-neutral `git getReviewDiff`; a unique `(ticket_id, spec_revision, round)` index plus 23505 handling makes the review-round bound race-safe. |
 | 2026-12-11 | `e55670bd` | backend 223 suites / 3182 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: renamed the 084 explicit scope constraint (fresh-DB apply works), added a real-PostgreSQL apply/rollback/re-apply test, derived paths/diff stats/CI/test/SHA evidence from the provider instead of the caller, fail on waived/capped/SHA-mismatched traceability, a veto now blocks later decisions, nested Dockerfiles/compose files are baseline, policy updates are restricted to `mode`/`killSwitch`/additive deny paths (D10), and spec-review rounds are derived monotonically from stored reviews. |
 | 2026-12-11 | `f2c9b561` | backend 223 suites / 3177 tests; frontend 748/75; lint 0 errors | Slice 1: migration 084 adds spec reviews, assessments, per-project policy, global control, decisions and append-only policy changes. `SpecReviewService` binds reviews to a canonical planning hash and bounds rounds; `AssessmentService` validates effort/risk/confidence and band provenance; `AutonomyPolicyService` owns the fixed additive baseline, kill switches and audit; `AutonomyGateService` records shadow `would_merge`/`downgraded` decisions without merging. Spec-review/assessment agent passes, UI and the merge actor follow. |
-| 2026-12-13 | #546 | agent 1450 tests (35 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean | Slice 2: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass. Shadow/kill-switch/revision gating, strict parsing, redaction, one pass per poll and resumed assessment are covered. UI and merge actor remain. |
+| 2026-12-13 | `ab004405` (PR #546) | agent 1458 tests (43 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean | Slice 2: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass on the next poll. Shadow/effective-kill-switch/revision gating, strict parsing, deep redaction, one model call per poll (including failed attempts) and resumed assessment are covered. UI and merge actor remain. |

@@ -28,6 +28,7 @@ jest.mock('../services/AutonomyPolicyService', () => ({
   updateProjectPolicy: jest.fn(),
   getGlobalControl: jest.fn(),
   updateGlobalControl: jest.fn(),
+  killSwitchState: jest.fn(),
 }));
 
 jest.mock('../services/SpecReviewService', () => ({
@@ -115,6 +116,9 @@ describe('fg-52 autonomy routes', () => {
     AutonomyPolicyService.updateProjectPolicy.mockResolvedValue({ mode: 'shadow' });
     AutonomyPolicyService.getGlobalControl.mockResolvedValue({ killSwitch: false });
     AutonomyPolicyService.updateGlobalControl.mockResolvedValue({ killSwitch: true });
+    AutonomyPolicyService.killSwitchState.mockResolvedValue({
+      active: false, env: false, global: false, project: false,
+    });
     SpecReviewService.recordReview.mockResolvedValue({ id: 'review-1', verdict: 'approve' });
     AssessmentService.recordAssessment.mockResolvedValue({ id: 'assessment-1', effort: 10 });
     AutonomyGateService.decide.mockResolvedValue({ decision: 'would_merge', reasons: [] });
@@ -199,16 +203,23 @@ describe('fg-52 autonomy routes', () => {
     );
   });
 
-  test('reads the autonomy state', async () => {
+  test('reads the autonomy state including the effective kill switch', async () => {
     SpecReviewService.currentRevision.mockResolvedValue(SHA);
     SpecReviewService.latestReview.mockResolvedValue({ verdict: 'approve' });
     AssessmentService.latestAssessment.mockResolvedValue({ effort: 10 });
+    AutonomyPolicyService.killSwitchState.mockResolvedValue({
+      active: true, env: false, global: true, project: false,
+    });
     const response = await request(app)
       .get(`/api/v1/tickets/${TICKET_ID}/autonomy`)
       .set('X-API-Key', 'at_valid')
       .set('X-Agent-Runtime', '3');
     expect(response.statusCode).toBe(200);
     expect(response.body.data.specRevision).toBe(SHA);
+    expect(AutonomyPolicyService.killSwitchState).toHaveBeenCalledWith(5);
+    expect(response.body.data.killSwitch).toEqual({
+      active: true, env: false, global: true, project: false,
+    });
   });
 
   test('a human can veto autonomy', async () => {

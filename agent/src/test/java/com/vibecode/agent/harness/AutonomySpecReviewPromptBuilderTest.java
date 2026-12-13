@@ -66,6 +66,21 @@ class AutonomySpecReviewPromptBuilderTest {
     }
 
     @Test
+    void assessmentPromptAlsoStripsAnEffortHintFromTheTicketDescription() {
+        Ticket described = ticket();
+        described.setDescription("Effort: Large\nUsers should be able to filter tickets.");
+        AutonomySpecReviewPromptBuilder.Request request =
+            new AutonomySpecReviewPromptBuilder.Request(described, List.of("scope: backend"));
+
+        String assessment = builder().buildAssessment(request);
+        String review = builder().buildReview(request);
+
+        assertFalse(assessment.contains("Effort: Large"));
+        assertTrue(assessment.contains("[author effort estimate omitted]"));
+        assertTrue(review.contains("Effort: Large"));
+    }
+
+    @Test
     void assessmentPromptKeepsTheRubricAndSignals() {
         String prompt = builder().buildAssessment(request(List.of("scope: backend")));
 

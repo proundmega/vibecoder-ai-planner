@@ -34,7 +34,7 @@ public final class SpecReviewWorker {
 
     private static final Logger log = LoggerFactory.getLogger(SpecReviewWorker.class);
     static final int MAX_PASSES_PER_CYCLE = 1;
-    private static final int MAX_REDACTION_DEPTH = 4;
+    static final int MAX_REDACTION_DEPTH = 64;
 
     private final ApiService apiService;
     private final Function<Long, List<String>> planningDocs;
@@ -101,17 +101,24 @@ public final class SpecReviewWorker {
             return;
         }
         log.info("Found {} ticket(s) in the planning phase", tickets.size());
-        int passes = 0;
+        int attempts = 0;
         for (Ticket ticket : tickets) {
-            if (passes >= MAX_PASSES_PER_CYCLE) {
+            if (attempts >= MAX_PASSES_PER_CYCLE) {
                 break;
             }
             try {
                 if (processTicket(ticket)) {
-                    passes++;
+                    attempts++;
                 }
+            } catch (PassFailedException error) {
+                // The model ran (or its result was being persisted) before the
+                // failure. Count the attempt so repeated malformed output
+                // cannot bypass the per-cycle cost guard.
+                attempts++;
+                log.warn("Spec pass failed for ticket {}: {}",
+                    ticket == null ? null : ticket.getId(), safe(error));
             } catch (IOException | RuntimeException error) {
-                log.warn("Spec review failed for ticket {}: {}",
+                log.warn("Spec review skipped for ticket {}: {}",
                     ticket == null ? null : ticket.getId(), safe(error));
             }
         }
@@ -133,7 +140,10 @@ public final class SpecReviewWorker {
             log.debug("Ticket {} is not in shadow autonomy (mode={})", ticketId, mode);
             return false;
         }
-        if (Boolean.TRUE.equals(policy.get("killSwitch"))) {
+        Map<String, Object> killSwitch = map(state.get("killSwitch"));
+        boolean stopped = Boolean.TRUE.equals(policy.get("killSwitch"))
+            || (killSwitch != null && Boolean.TRUE.equals(killSwitch.get("active")));
+        if (stopped) {
             log.info("Spec review skipped for ticket {}: autonomy kill switch is on", ticketId);
             return false;
         }
@@ -165,10 +175,10 @@ public final class SpecReviewWorker {
             return true;
         }
 
-        AutonomyResultParser.Review parsed = runReview(ticket, documents, revision);
-        if ("approve".equals(parsed.verdict())) {
-            runAssessment(ticket, documents, revision);
-        }
+        // One model call per poll: the assessment for an approved review runs
+        // on the next poll. This keeps MAX_PASSES_PER_CYCLE a hard per-call
+        // bound even when a review approves and would otherwise chain.
+        runReview(ticket, documents, revision);
         return true;
     }
 
@@ -176,53 +186,61 @@ public final class SpecReviewWorker {
         Ticket ticket,
         List<String> documents,
         String revision
-    ) throws IOException {
-        String prompt = promptBuilder.buildReview(
-            new AutonomySpecReviewPromptBuilder.Request(ticket, documents));
-        String output = runner.run(
-            ticket, passTitle("spec-review", ticket.getId(), revision), prompt);
-        AutonomyResultParser.Review parsed = parser.parseReview(output);
+    ) throws PassFailedException {
+        try {
+            String prompt = promptBuilder.buildReview(
+                new AutonomySpecReviewPromptBuilder.Request(ticket, documents));
+            String output = runner.run(
+                ticket, passTitle("spec-review", ticket.getId(), revision), prompt);
+            AutonomyResultParser.Review parsed = parser.parseReview(output);
 
-        List<Map<String, Object>> findings = new ArrayList<>();
-        for (AutonomyResultParser.Finding finding : parsed.findings()) {
-            findings.add(findingBody(finding));
+            List<Map<String, Object>> findings = new ArrayList<>();
+            for (AutonomyResultParser.Finding finding : parsed.findings()) {
+                findings.add(findingBody(finding));
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("specRevision", revision);
+            body.put("verdict", parsed.verdict());
+            body.put("findings", findings);
+            putIdentity(body, "reviewer", agentId, model);
+            apiService.recordSpecReview(ticket.getId(), body);
+            log.info("Recorded spec review for ticket {}: {} ({} finding(s))",
+                ticket.getId(), parsed.verdict(), findings.size());
+            return parsed;
+        } catch (IOException | RuntimeException error) {
+            throw new PassFailedException("spec review pass failed", error);
         }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("specRevision", revision);
-        body.put("verdict", parsed.verdict());
-        body.put("findings", findings);
-        putIdentity(body, "reviewer", agentId, model);
-        apiService.recordSpecReview(ticket.getId(), body);
-        log.info("Recorded spec review for ticket {}: {} ({} finding(s))",
-            ticket.getId(), parsed.verdict(), findings.size());
-        return parsed;
     }
 
     private void runAssessment(
         Ticket ticket,
         List<String> documents,
         String revision
-    ) throws IOException {
-        String prompt = promptBuilder.buildAssessment(
-            new AutonomySpecReviewPromptBuilder.Request(ticket, documents));
-        String output = runner.run(
-            ticket, passTitle("spec-assessment", ticket.getId(), revision), prompt);
-        AutonomyResultParser.Assessment parsed = parser.parseAssessment(output);
+    ) throws PassFailedException {
+        try {
+            String prompt = promptBuilder.buildAssessment(
+                new AutonomySpecReviewPromptBuilder.Request(ticket, documents));
+            String output = runner.run(
+                ticket, passTitle("spec-assessment", ticket.getId(), revision), prompt);
+            AutonomyResultParser.Assessment parsed = parser.parseAssessment(output);
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("specRevision", revision);
-        body.put("effort", parsed.effort());
-        body.put("risk", parsed.risk());
-        body.put("confidence", parsed.confidence());
-        body.put("signals", redactSignals(parsed.signals()));
-        body.put("missingInfo", parsed.missingInfo().stream().map(redactor::redact).toList());
-        body.put("rationale", redactor.redact(parsed.rationale()));
-        putIdentity(body, "estimator", agentId, model);
-        apiService.recordAutonomyAssessment(ticket.getId(), body);
-        log.info("Recorded assessment for ticket {}: effort={} risk={} confidence={} "
-                + "missingInfo={}",
-            ticket.getId(), parsed.effort(), parsed.risk(), parsed.confidence(),
-            parsed.missingInfo().size());
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("specRevision", revision);
+            body.put("effort", parsed.effort());
+            body.put("risk", parsed.risk());
+            body.put("confidence", parsed.confidence());
+            body.put("signals", redactSignals(parsed.signals()));
+            body.put("missingInfo", parsed.missingInfo().stream().map(redactor::redact).toList());
+            body.put("rationale", redactor.redact(parsed.rationale()));
+            putIdentity(body, "estimator", agentId, model);
+            apiService.recordAutonomyAssessment(ticket.getId(), body);
+            log.info("Recorded assessment for ticket {}: effort={} risk={} confidence={} "
+                    + "missingInfo={}",
+                ticket.getId(), parsed.effort(), parsed.risk(), parsed.confidence(),
+                parsed.missingInfo().size());
+        } catch (IOException | RuntimeException error) {
+            throw new PassFailedException("assessment pass failed", error);
+        }
     }
 
     private Map<String, Object> findingBody(AutonomyResultParser.Finding finding) {
@@ -247,8 +265,12 @@ public final class SpecReviewWorker {
     }
 
     private Object redactValue(Object value, int depth) {
-        if (value == null || depth > MAX_REDACTION_DEPTH) {
-            return value;
+        if (value == null) {
+            return null;
+        }
+        if (depth > MAX_REDACTION_DEPTH) {
+            // Fail closed instead of persisting an unredacted deep subtree.
+            return "[REDACTED]";
         }
         if (value instanceof String text) {
             return redactor.redact(text);
@@ -377,5 +399,12 @@ public final class SpecReviewWorker {
     @FunctionalInterface
     interface PassRunner {
         String run(Ticket ticket, String title, String prompt) throws IOException;
+    }
+
+    /** A model pass was attempted; the per-cycle budget must count it. */
+    static final class PassFailedException extends IOException {
+        PassFailedException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 }
