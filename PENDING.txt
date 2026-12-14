@@ -31,7 +31,7 @@ Deliver these, in order, and postpone everything else except bugfixes:
    assessment, spec-review storage and shadow decision backend) merged in #541
    (`44302c3c`); slice 2 (independent spec-review/estimator passes) merged in
    #546 (`87bb837d`); slice 3 (autonomy UI) merged in #545. Slice 4 (D11
-   final-diff re-score) is in review in #552; the merge actor and D9 rollout
+   final-diff re-score) is in review in #554; the merge actor and D9 rollout
    remain. Defer canary rollout, threshold/gate/quota overrides, dashboards and
    estimated-vs-actual calibration.
 
