@@ -19,6 +19,7 @@ vi.mock('@/stores/auth', () => ({
     user: { value: { id: 'u1', role: 'project_admin' } },
     canUpdateTicket: () => authState.canUpdate,
     canDeleteTicket: () => true,
+    hasPermission: () => true,
     hasRole: () => false,
   }),
 }))
@@ -59,6 +60,18 @@ vi.mock('@/api/client', () => ({
 
 vi.mock('@/api/templates', () => ({
   listTemplates: vi.fn(),
+}))
+
+vi.mock('@/api/autonomy', () => ({
+  fetchTicketAutonomy: vi.fn(() => Promise.resolve({
+    specRevision: null,
+    review: null,
+    assessment: null,
+    policy: { projectId: 'p1', mode: 'off', killSwitch: false, additionalDenyPaths: [] },
+    decisions: [],
+  })),
+  decideTicketAutonomy: vi.fn(),
+  vetoTicketAutonomy: vi.fn(),
 }))
 
 vi.mock('@/api/traceability', () => ({
@@ -126,6 +139,14 @@ describe('TicketDetail', () => {
     expect(deleteButton.attributes('disabled')).toBeDefined()
     expect(wrapper.find('.delete-ticket-action').attributes('title')).toContain('Backlog')
     expect(wrapper.find('.delete-hint').text()).toContain('Move this ticket to Backlog')
+  })
+
+  it('renders the autonomy panel on the ticket', async () => {
+    const wrapper = await mountDetail(baseTicket())
+    await flushPromises()
+
+    expect(wrapper.find('.autonomy-panel').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Autonomy')
   })
 
   it('allows deleting a backlog ticket', async () => {

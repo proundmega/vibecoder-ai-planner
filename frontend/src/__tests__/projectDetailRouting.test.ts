@@ -73,6 +73,20 @@ const harnessApi = vi.hoisted(() => ({
 vi.mock('@/api/mergeQueue', () => mergeQueueApi)
 vi.mock('@/api/harnessObservability', () => harnessApi)
 
+const autonomyApi = vi.hoisted(() => ({
+  fetchProjectAutonomyPolicy: vi.fn(),
+  updateProjectAutonomyPolicy: vi.fn(),
+  fetchGlobalAutonomyControl: vi.fn(),
+  updateGlobalAutonomyControl: vi.fn(),
+}))
+vi.mock('@/api/autonomy', () => autonomyApi)
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    hasPermission: () => true,
+    isSuperAdmin: () => false,
+  }),
+}))
+
 import ProjectDetail from '@/views/ProjectDetail.vue'
 
 const GitChild = { template: '<div class="git-child">Git child</div>' }
@@ -117,6 +131,9 @@ describe('ProjectDetail child routes', () => {
     mergeQueueApi.fetchMergeQueue.mockResolvedValue([])
     mergeQueueApi.fetchMergeForceLimit.mockResolvedValue({ maxRequests: 10, windowSeconds: 60 })
     harnessApi.getHarnessProjectEvents.mockResolvedValue([])
+    autonomyApi.fetchProjectAutonomyPolicy.mockResolvedValue({
+      projectId: 1, mode: 'off', killSwitch: false, additionalDenyPaths: [],
+    })
   })
 
   it('renders the Git child route when Manage Git is clicked', async () => {
@@ -183,6 +200,17 @@ describe('ProjectDetail child routes', () => {
     expect(wrapper.text()).toContain('Branches')
     expect(wrapper.text()).toContain('Create Branch')
     expect(wrapper.text()).toContain('Reviews')
+  })
+
+  it('renders the autonomy panel on the Autonomy tab', async () => {
+    const { wrapper } = await mountAt('/projects/1')
+    const autonomyTab = wrapper.findAll('button').find(button => button.text() === 'Autonomy')
+    expect(autonomyTab).toBeTruthy()
+    await autonomyTab!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.autonomy-policy').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Autonomy policy')
   })
 
   it('renders the merge queue panel on the Merge Queue tab', async () => {

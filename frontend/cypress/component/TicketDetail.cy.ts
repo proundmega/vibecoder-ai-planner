@@ -99,6 +99,21 @@ describe('TicketDetail.vue', () => {
     cy.intercept('GET', '/api/v1/tickets/1/planning', { success: true, data: [] }).as('planning');
     cy.intercept('GET', '/api/v1/tickets/1/planning/usage', { success: true, data: planningUsage }).as('planningUsage');
     cy.intercept('GET', '/api/v1/approvals/ticket/1', { success: true, data: [] }).as('approvals');
+    cy.intercept('GET', '/api/v1/tickets/1/autonomy', {
+      success: true,
+      data: {
+        specRevision: null,
+        review: null,
+        assessment: null,
+        policy: {
+          projectId: '1',
+          mode: 'off',
+          killSwitch: false,
+          additionalDenyPaths: [],
+        },
+        decisions: [],
+      },
+    }).as('autonomy');
 
     cy.intercept('GET', '/api/v1/projects/1/users', {
       statusCode: 200,
