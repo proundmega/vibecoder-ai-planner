@@ -4,7 +4,7 @@ const { pool } = require('../db');
 const AgentTokenService = require('./AgentTokenService');
 const { encrypt, decrypt } = require('../utils/crypto');
 
-const ROLES = ['worker', 'reviewer', 'planner'];
+const ROLES = ['worker', 'reviewer', 'planner', 'merger'];
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'max'];
 
 class AgentNodeError extends Error {

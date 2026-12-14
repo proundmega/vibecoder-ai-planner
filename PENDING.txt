@@ -35,7 +35,7 @@ Deliver these, in order, and postpone everything else except bugfixes:
    delivery is closed; the auto-merge milestone (merge actor D16, canary D9)
    follows. Defer threshold/gate/quota overrides, dashboards and
    estimated-vs-actual calibration.
-4. **fg-139** — auto-merge milestone (planned): closes the deferred fg-52
+4. **fg-139** — auto-merge milestone (in progress, slice 1 backend): closes the deferred fg-52
    auto-merge work — merge actor D16, canary D9, queue/revert D6/D7, backend
    actor separation D13, live shadow smoke D14 and spec-pass backoff D15, with
    the pre-canary calibration/security evidence gate. Starts after this planning
@@ -237,7 +237,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-139** | `fg-139-auto-merge-milestone` | P1 | fg-52, fg-36, fg-45, fg-51 (fg-37 soft) | **Planned.** Closes the fg-52 deferred auto-merge work: independent merge actor + merge-only client (D16), `auto_approve`/`auto_merge_low_risk` canary (D9), fg-36 merge-queue and revert consumption (D6/D7), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass failure backoff (D15) and the pre-canary calibration/security evidence gate. Defaults remain `off`; security-sensitive paths stay human-only; fg-52 D10/D12/D2 remain in the fg-52 register. |
+| **fg-139** | `fg-139-auto-merge-milestone` | P1 | fg-52, fg-36, fg-45, fg-51 (fg-37 soft) | **In progress (slice 1 backend).** Closes the fg-52 deferred auto-merge work: independent merge actor + merge-only client (D16), `auto_approve`/`auto_merge_low_risk` canary (D9), fg-36 merge-queue and revert consumption (D6/D7), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass failure backoff (D15) and the pre-canary calibration/security evidence gate. Defaults remain `off`; security-sensitive paths stay human-only; fg-52 D10/D12/D2 remain in the fg-52 register. |
 
 ## Security and Access (fg-53)
 

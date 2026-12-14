@@ -1,7 +1,7 @@
 ---
 id: "fg-139"
 title: "Auto-Merge Milestone: Merge Actor, Canary and Pre-Canary Gates"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -10,7 +10,7 @@ risk: "high"
 created: "2026-12-14"
 updated: "2026-12-14"
 pr: null
-branch: null
+branch: "feat/fg-139-role-enums-backend"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
 ---
 

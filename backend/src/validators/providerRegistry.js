@@ -1,6 +1,6 @@
 const Joi = require('joi');
 
-const ROLE = Joi.string().valid('worker', 'reviewer', 'planner');
+const ROLE = Joi.string().valid('worker', 'reviewer', 'planner', 'merger');
 const EFFORT = Joi.string().valid('minimal', 'low', 'medium', 'high', 'max');
 
 const credentialCreateSchema = Joi.object({
