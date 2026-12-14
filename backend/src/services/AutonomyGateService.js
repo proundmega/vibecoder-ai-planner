@@ -34,7 +34,7 @@ function testFile(path) {
  * missing diff, check state or reviewed SHA fails closed; the caller cannot
  * hide a baseline path or assert a green CI.
  */
-async function loadEvidence(ticket) {
+async function collectEvidence(ticket) {
   const diff = await GitProjectService.getReviewDiff(ticket.project_id, ticket.id);
   const files = Array.isArray(diff?.files) ? diff.files : [];
   if (files.length === 0) {
@@ -125,6 +125,40 @@ function evaluateTraceability(trace, reviewedSha = null) {
   return { ok: true, counts: trace.counts };
 }
 
+/**
+ * D11: compare the actual diff with the estimate/spec signals. A larger diff,
+ * an undeclared sensitive category or a staler assessment downgrades the
+ * decision even when the ordinary gates pass.
+ */
+function finalDiffReasons(evidence, assessment, pathHits) {
+  const reasons = [];
+  if (!evidence || evidence.unavailable || !assessment) return reasons;
+  const signals = assessment.signals || {};
+  const estimatedFiles = Number(signals.files);
+  if (Number.isFinite(estimatedFiles) && estimatedFiles >= 0) {
+    const allowance = Math.max(estimatedFiles + 2, Math.ceil(estimatedFiles * 1.5));
+    if (evidence.changedFiles > allowance) {
+      reasons.push({
+        code: 'diff_grew',
+        message: `diff has ${evidence.changedFiles} files; estimate declared ${estimatedFiles}`,
+      });
+    }
+  }
+  const categories = new Set(pathHits.map((hit) => hit.category));
+  for (const category of ['auth', 'billing', 'migrations', 'secrets', 'deploy', 'dependency']) {
+    const signal = signals[category];
+    const declared = signal === true || (Number.isFinite(Number(signal)) && Number(signal) > 0);
+    if (categories.has(category) && !declared) {
+      reasons.push({
+        code: 'unexpected_category',
+        category,
+        message: `the diff touches ${category} but the assessment did not declare it`,
+      });
+    }
+  }
+  return reasons;
+}
+
 async function decide(ticketId, input = {}, {
   actorType = 'system',
   actorId = null,
@@ -151,7 +185,7 @@ async function decide(ticketId, input = {}, {
   }
   let evidence = null;
   try {
-    evidence = await loadEvidence(ticket);
+    evidence = await collectEvidence(ticket);
   } catch (error) {
     evidence = { unavailable: 'diff_unavailable', detail: error.message };
   }
@@ -282,6 +316,10 @@ async function decide(ticketId, input = {}, {
         });
       }
     }
+  }
+
+  if (input.finalDiff === true) {
+    reasons.push(...finalDiffReasons(evidence, assessment, pathHits));
   }
 
   if (evidence && !evidence.unavailable) {
@@ -427,6 +465,8 @@ async function veto(ticketId, { reason = null } = {}, {
 
 module.exports = {
   decide,
+  collectEvidence,
+  finalDiffReasons,
   listDecisions,
   veto,
   evaluateReadiness,

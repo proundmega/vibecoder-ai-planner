@@ -208,6 +208,17 @@ describe('fg-52 autonomy routes', () => {
     );
   });
 
+  test('records a final-diff re-score', async () => {
+    const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/final-diff`)
+      .send({});
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyGateService.decide).toHaveBeenCalledWith(
+      TICKET_ID,
+      { finalDiff: true },
+      expect.objectContaining({ actorType: 'agent' })
+    );
+  });
+
   test('reads the autonomy state including the effective kill switch', async () => {
     SpecReviewService.currentRevision.mockResolvedValue(SHA);
     SpecReviewService.latestReview.mockResolvedValue({ verdict: 'approve' });

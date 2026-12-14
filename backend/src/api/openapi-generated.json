@@ -8500,6 +8500,23 @@
         }
       }
     },
+    "/tickets/{ticketId}/autonomy/final-diff": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Re-score the actual diff before merge (D11)",
+        "description": "Re-reads the provider diff, compares its size and sensitive categories with the assessment signals, and records a final shadow decision. A larger diff or an undeclared sensitive category downgrades to human.\n",
+        "responses": {
+          "200": {
+            "description": "Final-diff decision"
+          },
+          "404": {
+            "description": "Ticket not found"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/autonomy/veto": {
       "post": {
         "tags": [

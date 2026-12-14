@@ -130,6 +130,22 @@ export class AutonomyService {
         });
     }
     /**
+     * Re-score the actual diff before merge (D11)
+     * Re-reads the provider diff, compares its size and sensitive categories with the assessment signals, and records a final shadow decision. A larger diff or an undeclared sensitive category downgrades to human.
+     *
+     * @returns any Final-diff decision
+     * @throws ApiError
+     */
+    public static postTicketsAutonomyFinalDiff(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/autonomy/final-diff',
+            errors: {
+                404: `Ticket not found`,
+            },
+        });
+    }
+    /**
      * Veto autonomy for a ticket (human)
      * @returns any Veto recorded
      * @throws ApiError

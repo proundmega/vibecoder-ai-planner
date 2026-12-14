@@ -219,6 +219,32 @@ describe('AutonomyGateService', () => {
       expect.arrayContaining([expect.objectContaining({ code: 'traceability_capped' })]));
   });
 
+  test('final-diff re-score accepts a diff within the estimate', async () => {
+    AssessmentService.latestAssessment.mockResolvedValue(
+      assessment({ signals: { files: 2 } }));
+    const result = await Gate.decide(TICKET_ID, { finalDiff: true });
+    expect(result.decision).toBe('would_merge');
+    expect(result.reasons).toEqual([]);
+  });
+
+  test('final-diff re-score flags a larger diff and undeclared categories', () => {
+    expect(Gate.finalDiffReasons(
+      { changedFiles: 8 },
+      { signals: { files: 2 } },
+      []
+    )).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'diff_grew' }),
+    ]));
+
+    expect(Gate.finalDiffReasons(
+      { changedFiles: 2 },
+      { signals: { files: 2, auth: false } },
+      [{ category: 'auth', source: 'baseline' }]
+    )).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unexpected_category', category: 'auth' }),
+    ]));
+  });
+
   test('a human veto blocks a later shadow decision', async () => {
     pool.query.mockReset();
     mockPool({ veto: [{ id: 'veto-1' }] });
