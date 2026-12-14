@@ -114,7 +114,7 @@ register or a follow-up ticket, not an endless round.
 | 2026-12-14 | `8a4dd810` | PR #548 builds #5–#14 (2-shard control) | 10/10 SUCCESS. All-build avg 625.0 s, wall 991.6 s; first 7 builds avg 507.3 s, last 3 avg 899.5 s. The wave was staggered by background Cypress jobs, so this is not a clean 4-vs-2 comparison; 4 stays the default and D11 reruns the control on an idle host. |
 | 2026-12-14 | `8a4dd810` + `62d3e7dd` | Jenkins `test/bp-137-forced-failure` #1 | FAILURE as intended: shard 4 failed `zzForcedFailure` (1 failed, 8 passed), `Failed in branch shard-4`, stage exit 1, and the post cleanup completed for the Compose project; no false green. |
 | 2026-12-14 | `8a4dd810` | shell/local | Review finding: full/`--only` skipped the curl phase. Fixed; the new assertion fails on the old dispatch (`FAIL: --only did not reach the curl phase`) and passes on the fix. |
-| pending | `8a4dd810` | Jenkins | Final PR build on the docs head. |
+| 2026-12-14 | `d178a551` | PR #548 | Merged; final docs head `c65b675b` build #15 green (453.1 s) with the limits probe and exact totals; independent review APPROVE. |
 
 ## Performance (NFR1/NFR3)
 
