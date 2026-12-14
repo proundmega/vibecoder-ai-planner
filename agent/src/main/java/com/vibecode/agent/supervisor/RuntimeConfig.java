@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  *
  * <p>The file contains one or more {@code [runtime "<name>"]} sections. Each
  * section declares a closed role ({@code worker}, {@code reviewer},
- * {@code planner}), a model reference of the form
+ * {@code planner}, {@code merger}), a model reference of the form
  * {@code <credential-name>/<model>}, a positive child {@code count}, and an
  * optional reasoning {@code effort} and project. No secret may appear in the
  * file: keys that look like credentials and values that look like tokens are
@@ -253,6 +253,7 @@ public final class RuntimeConfig {
         WORKER("worker"),
         REVIEWER("reviewer"),
         PLANNER("planner"),
+        MERGER("merger"),
         /**
          * A light poller is sized and declared separately but runs as a
          * worker child: the server role enum stays closed.
@@ -281,7 +282,8 @@ public final class RuntimeConfig {
                 }
             }
             throw new IllegalArgumentException(
-                "role must be one of worker, reviewer, planner, light (got '" + raw + "')");
+                "role must be one of worker, reviewer, planner, merger, light (got '"
+                    + raw + "')");
         }
     }
 

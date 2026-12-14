@@ -638,16 +638,21 @@ public final class SupervisorMain {
     }
 
     /**
-     * Track A's declare-runtimes contract requires a project for every worker.
-     * Reject it before a child can start (and crash-loop) without one.
+     * Track A's declare-runtimes contract requires a project for every worker
+     * and for a merger (its grant is project-scoped, fg-139). Reject it before
+     * a child can start (and crash-loop) without one.
      */
     static void validateDeclaration(RuntimeConfig config) {
         for (RuntimeConfig.DeclaredRuntime runtime : config.runtimes()) {
-            if ((runtime.role() == RuntimeConfig.Role.WORKER
-                    || runtime.role() == RuntimeConfig.Role.LIGHT)
+            boolean projectRequired = runtime.role() == RuntimeConfig.Role.WORKER
+                || runtime.role() == RuntimeConfig.Role.LIGHT
+                || runtime.role() == RuntimeConfig.Role.MERGER;
+            if (projectRequired
                     && (runtime.project() == null || runtime.project().isBlank())) {
+                String kind = runtime.role() == RuntimeConfig.Role.MERGER
+                    ? "merger" : "worker";
                 throw new IllegalArgumentException(
-                    "worker runtime '" + runtime.name() + "' requires project");
+                    kind + " runtime '" + runtime.name() + "' requires project");
             }
         }
     }

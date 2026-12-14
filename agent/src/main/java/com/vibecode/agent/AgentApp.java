@@ -2,6 +2,7 @@ package com.vibecode.agent;
 
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.config.RepoCoordinates;
+import com.vibecode.agent.harness.AutoMergeClient;
 import com.vibecode.agent.harness.FixWorker;
 import com.vibecode.agent.harness.HarnessConfig;
 import com.vibecode.agent.harness.RedactionRegistry;
@@ -61,6 +62,8 @@ public class AgentApp {
     private volatile ReviewWorker reviewWorker;
     /** fg-52: independent spec-review/estimator passes; null when disabled. */
     private volatile SpecReviewWorker specReviewWorker;
+    /** fg-139: merge-only client for a merger runtime; null on other roles. */
+    private volatile AutoMergeClient autoMergeClient;
     private final ReviewMode reviewMode;
     private volatile long lastProviderRefreshAt = 0;
     /** Minimum interval between provider-config reads (audit volume). */
@@ -107,10 +110,33 @@ public class AgentApp {
         this.runtimeApi = authManager != null
             ? new com.vibecode.agent.service.RuntimeApi(config, authManager)
             : null;
+        this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
         // #182 gates repository/token reads on a running runtime. Report
         // running before the constructor reads the project repository; the
         // supervisor declares the runtime as pending before spawning us.
         reportRuntimeRunningBeforeStartup();
+        if (config.isMerger()) {
+            // fg-139 FR2: a merger is merge-only. Do not fetch repo/token or
+            // build any edit/push/review worker; only the narrow client exists.
+            this.providerRefreshIntervalMs = providerRefreshIntervalMs();
+            this.providerRefreshJitterMs = providerRefreshJitterMs(config.getRuntimeId());
+            this.lastProviderRefreshAt = System.currentTimeMillis();
+            this.providerSettings = null;
+            this.githubTokenProvider = null;
+            this.githubAccessToken = null;
+            this.gitHubService = null;
+            this.ticketWorker = null;
+            this.reviewProcessor = null;
+            this.reviewWorker = null;
+            this.specReviewWorker = null;
+            this.fixWorker = null;
+            this.profileValidationProcessor = null;
+            this.mergeSmokeProcessor = null;
+            this.autoMergeClient = new AutoMergeClient(config, apiService);
+            log.info("Merger runtime {}: build and review loops disabled",
+                config.getRuntimeId());
+            return;
+        }
         applyServerRepoConfig();
         this.providerSettings = resolveProviderSettings();
         this.providerRefreshIntervalMs = providerRefreshIntervalMs();
@@ -158,7 +184,6 @@ public class AgentApp {
                 ? harnessConfig.modelOverride()
                 : providerSettings.model());
 
-        this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
         configureReviewers(providerSettings, aiProvider, wiring);
         if (this.reviewMode.legacyShadow()) {
             log.info("Legacy reviewer shadow mode: comments only, no status writes");
@@ -350,7 +375,7 @@ public class AgentApp {
      * `auto` keeps the legacy env-pair signal; `review` never builds.
      */
     private void applyServerRepoConfig() {
-        if (config.isReviewMode()) {
+        if (config.isReviewMode() || config.isMerger()) {
             log.info("Runtime role {}: build ticket processing disabled, repository not loaded", config.getRole());
             return;
         }
@@ -374,7 +399,7 @@ public class AgentApp {
     static void resolveRepoConfig(
             AgentConfig config,
             java.util.concurrent.Callable<Map<String, Object>> loader) {
-        if (config.isReviewMode()) return;
+        if (config.isReviewMode() || config.isMerger()) return;
         boolean buildMode = config.isBuildMode();
 
         Map<String, Object> repo;
@@ -512,6 +537,9 @@ public class AgentApp {
      * tickets, where no harness client is active.
      */
     void refreshProviderSettingsIfDue() {
+        if (config.isMerger()) {
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastProviderRefreshAt < providerRefreshIntervalMs + providerRefreshJitterMs) {
             return;
@@ -820,6 +848,10 @@ public class AgentApp {
     }
 
     private void processCycle() throws IOException {
+        if (config.isMerger()) {
+            processMergerCycle();
+            return;
+        }
         refreshProviderSettingsIfDue();
         recoverStartupOnce();
 
@@ -892,6 +924,42 @@ public class AgentApp {
         // starve the build queue in the same poll cycle.
         pollProfileValidation();
         pollMergeSmoke();
+    }
+
+    /**
+     * fg-139 merger cycle: ask the merge-only client about review tickets. The
+     * client only calls the backend decision read, final-diff and merge routes;
+     * blocked attempts make no merge request.
+     */
+    void processMergerCycle() {
+        AutoMergeClient client = autoMergeClient;
+        if (client == null) {
+            return;
+        }
+        List<Ticket> tickets;
+        try {
+            tickets = apiService.listReviewTickets();
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not list tickets for auto-merge: {}", error.getMessage());
+            return;
+        }
+        log.info("Found {} review ticket(s) for auto-merge", tickets.size());
+        for (Ticket ticket : tickets) {
+            if (ticket == null || ticket.getId() == null) {
+                continue;
+            }
+            if (ticket.getPrUrl() == null || ticket.getPrUrl().isBlank()) {
+                continue;
+            }
+            AutoMergeClient.AttemptResult result = client.attemptMerge(ticket.getId());
+            if (result.blocked()) {
+                log.debug("Auto-merge blocked for ticket {}: {}",
+                    ticket.getId(), result.reason());
+            } else {
+                log.info("Auto-merge {} for ticket {} (reviewedSha={})",
+                    result.status(), ticket.getId(), result.reviewedSha());
+            }
+        }
     }
 
     /**

@@ -112,6 +112,56 @@ class RuntimeConfigTest {
     }
 
     @Test
+    void aMergerSectionParsesWithAModelAndProjectGrant() {
+        assertEquals(RuntimeConfig.Role.MERGER, RuntimeConfig.Role.fromWire("merger"));
+
+        RuntimeConfig config = RuntimeConfig.parse("""
+            [runtime "mergers"]
+            role = merger
+            model = acme/merger-model
+            count = 1
+            project = 42
+            """);
+
+        RuntimeConfig.DeclaredRuntime runtime = config.runtimes().get(0);
+        assertEquals(RuntimeConfig.Role.MERGER, runtime.role());
+        assertEquals("merger", runtime.role().wireName());
+        assertEquals("acme/merger-model", runtime.modelRef());
+        assertDoesNotThrow(() -> SupervisorMain.validateDeclaration(config));
+        java.util.Map<String, Object> row = SupervisorMain.declarationRow(runtime);
+        assertEquals("merger", row.get("role"));
+        assertEquals("acme/merger-model", row.get("modelRef"));
+        assertEquals("42", row.get("projectId"));
+    }
+
+    @Test
+    void aMergerSectionStillRequiresAModel() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+            () -> RuntimeConfig.parse("""
+                [runtime "mergers"]
+                role = merger
+                count = 1
+                project = 42
+                """));
+        assertTrue(error.getMessage().contains("missing required key 'model'"),
+            error.getMessage());
+    }
+
+    @Test
+    void aMergerSectionRequiresAProjectGrant() {
+        RuntimeConfig config = RuntimeConfig.parse("""
+            [runtime "mergers"]
+            role = merger
+            model = acme/merger-model
+            count = 1
+            """);
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+            () -> SupervisorMain.validateDeclaration(config));
+        assertTrue(error.getMessage().contains("merger runtime"), error.getMessage());
+        assertTrue(error.getMessage().contains("requires project"), error.getMessage());
+    }
+
+    @Test
     void parsesAFile() throws IOException {
         Path file = tempDir.resolve("agent.ini");
         Files.writeString(file, VALID);
