@@ -558,7 +558,7 @@ EOF
                             LIMITS=$(DOCKER_HOST=$DOCKER_HOST docker inspect --format 'NanoCpus={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' "$PROBE_ID")
                             DOCKER_HOST=$DOCKER_HOST docker rm -f "$PROBE_ID" >/dev/null
                             echo "Shard container limits: $LIMITS"
-                            echo "$LIMITS" | grep -q 'NanoCpus=1000000000 Memory=536870912'
+                            echo "$LIMITS" | grep -qx 'NanoCpus=1000000000 Memory=536870912'
                         '''
 
                         // Shard the Jest integration suite across N isolated databases.

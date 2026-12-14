@@ -17,13 +17,17 @@ chmod +x "$TMP/bin/npx"
 
 # Keep the pre-implementation red run hermetic: the old run.sh ignores the new
 # flags and may take the full legacy path.
-for tool in docker curl; do
-  cat > "$TMP/bin/$tool" <<'FAKE'
+cat > "$TMP/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 exit 0
 FAKE
-  chmod +x "$TMP/bin/$tool"
-done
+chmod +x "$TMP/bin/docker"
+cat > "$TMP/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$CURL_ARGS"
+exit 0
+FAKE
+chmod +x "$TMP/bin/curl"
 
 run_with_fake_npx() {
   PATH="$TMP/bin:$PATH" NPX_ARGS="$TMP/npx.args" \
@@ -74,5 +78,19 @@ for arg in 0/4 5/4 1/0 1 x/y; do
     exit 1
   }
 done
+
+# FR3/NFR7: --only must keep the post-Jest curl phase. The fake curl returns no
+# token, so the run stops at the seed/login step; reaching that login proves the
+# dispatch did not exit after Jest.
+: > "$TMP/curl.args"
+set +e
+PATH="$TMP/bin:$PATH" NPX_ARGS="$TMP/npx.args" CURL_ARGS="$TMP/curl.args" \
+  bash "$ROOT/integration-test/run.sh" --only >/dev/null 2>&1
+code=$?
+set -e
+grep -q -- '/api/auth/login' "$TMP/curl.args" || {
+  echo "FAIL: --only did not reach the curl phase (exit $code)" >&2
+  exit 1
+}
 
 echo "run_sharding.test.sh: PASS"

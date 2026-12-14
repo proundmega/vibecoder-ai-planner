@@ -226,8 +226,7 @@ main() {
   wait_for_api
 
   if [[ "$mode" == "full" ]]; then
-    run_jest ""
-    exit $?
+    run_jest "" || exit $?
   fi
 
   # MODE=curl-only: the Jest bootstrap/schema reset already happened.
