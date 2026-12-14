@@ -36,6 +36,19 @@ function actor(req) {
   };
 }
 
+/**
+ * pg serializes NUMERIC as a string. The assessment contract is numeric
+ * (`confidence` in [0,1]), so normalize it at the API boundary for both the
+ * state read and the assessment write response.
+ */
+function serializeAssessment(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    confidence: row.confidence == null ? null : Number(row.confidence),
+  };
+}
+
 async function requireProjectPolicyAccess(req, res, next) {
   try {
     const projectId = Number(req.params.projectId);
@@ -182,8 +195,71 @@ router.put(
  *   get:
  *     tags: [Autonomy]
  *     summary: Read the current spec review, assessment and decisions
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
  *     responses:
- *       200: { description: Autonomy state }
+ *       200:
+ *         description: Autonomy state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     specRevision: { type: string, nullable: true }
+ *                     review:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id: { type: string }
+ *                         spec_revision: { type: string }
+ *                         round: { type: integer }
+ *                         verdict: { type: string, enum: [approve, request_changes] }
+ *                         findings: { type: array, items: { type: object } }
+ *                         reviewer_agent: { type: string, nullable: true }
+ *                         reviewer_model: { type: string, nullable: true }
+ *                         created_at: { type: string, format: date-time }
+ *                     assessment:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id: { type: string }
+ *                         spec_revision: { type: string }
+ *                         effort: { type: integer }
+ *                         risk: { type: integer }
+ *                         confidence:
+ *                           type: number
+ *                           description: Normalized to a number by the API
+ *                         band: { type: string, enum: [low, medium, high] }
+ *                         signals: { type: object }
+ *                         missing_info: { type: array, items: { type: string } }
+ *                         rationale: { type: string }
+ *                         estimator_agent: { type: string, nullable: true }
+ *                         estimator_model: { type: string, nullable: true }
+ *                         created_at: { type: string, format: date-time }
+ *                     policy:
+ *                       type: object
+ *                       description: Effective project autonomy policy
+ *                     killSwitch:
+ *                       type: object
+ *                       description: >
+ *                         Effective kill switch. `active` is the OR of the
+ *                         environment, platform-global and project switches.
+ *                       properties:
+ *                         active: { type: boolean }
+ *                         env: { type: boolean }
+ *                         global: { type: boolean }
+ *                         project: { type: boolean }
+ *                     decisions:
+ *                       type: array
+ *                       items: { type: object }
+ *       404: { description: Ticket not found }
  */
 router.get(
   '/tickets/:ticketId/autonomy',
@@ -224,7 +300,7 @@ router.get(
         data: {
           specRevision: revision,
           review,
-          assessment,
+          assessment: serializeAssessment(assessment),
           policy: projectPolicy,
           killSwitch,
           decisions,
@@ -288,7 +364,7 @@ router.post(
     try {
       const data = await AssessmentService.recordAssessment(
         req.params.ticketId, req.body);
-      return res.status(201).json({ success: true, data });
+      return res.status(201).json({ success: true, data: serializeAssessment(data) });
     } catch (error) {
       return next(error);
     }
