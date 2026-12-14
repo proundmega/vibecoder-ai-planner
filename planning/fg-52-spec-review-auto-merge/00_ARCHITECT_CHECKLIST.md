@@ -7,7 +7,7 @@ effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-14"
-pr: 551
+pr: 552
 branch: "feat/fg-52-final-diff"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
@@ -42,7 +42,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
 | Slice 2 | independent spec-review and estimator passes merged (#546, `87bb837d`) | ☑ |
 | Slice 3 | ticket/project autonomy UI panels merged (#545, `b84711df`) | ☑ |
-| Slice 4 | final-diff re-score (D11) in review (#551) | ☐ |
+| Slice 4 | final-diff re-score (D11) in review (#552) | ☐ |
 
 ## Why this ticket exists
 
@@ -78,7 +78,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-52 follow-up | open — deferred (FR7) |
-| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | in review (#551) — shadow re-score ships; the merge actor still consumes it |
+| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | in review (#552) — shadow re-score ships; the merge actor still consumes it |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 
 ## Important design decisions
