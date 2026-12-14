@@ -85,7 +85,7 @@ States: `open`, `scheduled`, `done`, `dropped`.
 |---|---|---|---|---|
 | 1 | Default shard count | 4 / 2 / 1 | 4 | 4 (user, 2026-12-11) |
 | 2 | Per-shard memory limit | 512 MB / 1 GB | 512 MB | 512 MB (user, 2026-12-11) |
-| 3 | 10-way fallback | 4 / 2 | Keep 4 unless the 10-way pilot regresses | Pilot decides; 4 stays default |
+| 3 | 10-way fallback | 4 / 2 | Keep 4 unless the 10-way pilot regresses | 4 stayed default: 10-way avg 538.8 s vs 544.9 s baseline; 2 remains the fallback (2026-12-14) |
 
 No other decisions require user input; the design follows the existing
 Jenkins/Docker Compose and `run.sh` patterns.

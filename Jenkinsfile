@@ -550,6 +550,17 @@ EOF
                         // Start test container (no auto-run command, tests run via exec)
                         sh "DOCKER_HOST=\$DOCKER_HOST docker compose -f \${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml up -d test"
 
+                        // FR5 guard: confirm docker compose run applies the test service's
+                        // 1 CPU / 512 MB limits to one-off shard containers.
+                        sh '''
+                            set +x
+                            PROBE_ID=$(DOCKER_HOST=$DOCKER_HOST docker compose -f ${DOCKER_COMPOSE_FILE} -f docker-compose.test.yml run -d --rm -T test sleep 30 2>/dev/null | tail -1)
+                            LIMITS=$(DOCKER_HOST=$DOCKER_HOST docker inspect --format 'NanoCpus={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' "$PROBE_ID")
+                            DOCKER_HOST=$DOCKER_HOST docker rm -f "$PROBE_ID" >/dev/null
+                            echo "Shard container limits: $LIMITS"
+                            echo "$LIMITS" | grep -q 'NanoCpus=1000000000 Memory=536870912'
+                        '''
+
                         // Shard the Jest integration suite across N isolated databases.
                         // Empty defaults to 4; 2 is the fallback for the 10-way pilot.
                         def integrationShards = (params.INTEGRATION_SHARDS ?: '4').trim()

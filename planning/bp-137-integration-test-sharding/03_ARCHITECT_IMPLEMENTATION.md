@@ -100,5 +100,28 @@ register or a follow-up ticket, not an endless round.
 | 2026-12-13 | `4cff410e` | Jenkins #1/#2 | FAILURE before integration: the Backend-stage shell test needs `jq`, which the Jenkins agent does not have. Fixed in `a0c92c78` by running it in the test container and suppressing xtrace around the shard DB URL. |
 | 2026-12-13 | `a0c92c78` | Jenkins #3 | FAILURE before integration: the branch/workspace path contained `integration`, so Jest's unanchored `testPathIgnorePatterns` ignored every backend test ("No tests found"). Renamed the branch to `feat/bp-137-ci-shards`; recorded D8. |
 | 2026-12-13 | `b5a91a31` | Jenkins #1 (4 shards) | Integration stage reached: 4 shard DBs, 4 one-off branches, shell test PASS, and shard totals exactly 37 passed + 1 skipped suites / 311 passed + 1 skipped tests. Curl phase failed because the refactor made the seeded token a lowercase local; the sourced suites read global `ADMIN_TOKEN`. Fixed in `d2226c26`. |
-| 2026-12-13 | `d2226c26` | Jenkins #2 (4 shards) | SUCCESS in 447 s. Four `vibecode_shard_1..4` branches; 37 passed + 1 skipped suites / 311 passed + 1 skipped tests; curl suite ran once (169 passed, 0 failed); `INTEGRATION_SHARDS=4`; no OOM/exit 137. The parse probe's `db=vibecode` line is from the shell test, not a Jest shard; later builds give it a distinct `vibecode_shard_test` value. |
-| pending | `d2226c26` | Jenkins | 2-shard and 1-shard validation, 3-shard rejection, then the 1/5/10 pilot. |
+| 2026-12-13 | `d2226c26` | Jenkins #2 (4 shards) | SUCCESS in 447 s. Four `vibecode_shard_1..4` branches; 37 passed + 1 skipped suites / 311 passed + 1 skipped tests; curl suite ran once (169 passed, 0 failed); `INTEGRATION_SHARDS=4`; no OOM/exit 137. |
+| 2026-12-13 | `6a71b2c1` | Jenkins #3 (2 shards) | SUCCESS in 464 s. Two `vibecode_shard_1..2` branches; shard suites 18 passed + 1 skipped of 19 and 19 passed of 19 (37 passed + 1 skipped total); 311 passed + 1 skipped tests; curl once (169 passed). |
+| 2026-12-13 | `6a71b2c1` | Jenkins #4 (1 shard) | SUCCESS in 510 s. One `vibecode_shard_1` branch; 37 passed + 1 skipped suites / 311 passed + 1 skipped tests; curl once (169 passed). |
+| 2026-12-13 | `6a71b2c1` | Jenkins #6 (3 shards) | FAILURE before DB creation with `INTEGRATION_SHARDS must be 1, 2 or 4 (empty defaults to 4), got '3'`; no shard DB was created. |
+| 2026-12-13 | `6a71b2c1` | local config | `docker compose -f docker-compose.yml -f docker-compose.test.yml config --format json` → test service `deploy.resources.limits` = `{cpus: 1, memory: "536870912"}`. |
+| 2026-12-14 | `6a71b2c1` | Jenkins #7–#10 (5-way) | Four explicit 4-shard builds: 461.9 s, 460.1 s, 465.4 s, 454.8 s (avg 460.6 s); all green with the same 37 + 1 / 311 + 1 totals and 169 curl tests. |
+| 2026-12-14 | `6a71b2c1` | Jenkins #11 (empty) | `INTEGRATION_SHARDS` empty resolved to 4: four `createdb` calls, four `vibecode_shard_1..4` branches, 37 + 1 / 311 + 1 totals, 169 curl tests, 467.6 s. |
+| 2026-12-14 | `6a71b2c1` | Jenkins #12–#21 (10-way) | 10/10 SUCCESS. avg 538.8 s, wall 631.4 s, Integration stage avg 156.1 s; every build 37 passed + 1 skipped suites / 311 passed + 1 skipped tests and 169 curl tests. Baseline 544.9 s / 634.6 s → 4 shards stays the default; no 2-shard control needed. No OOM/exit 137 observed. Peak shard RSS was not sampled because the agent's Docker socket is not reachable from the workspace; the 512 MB cap is enforced by the new `docker compose run` probe. |
+| pending | final head | Jenkins | PR build for the final code. |
+
+## Performance (NFR1/NFR3)
+
+Single-build stage timings from the build logs; the 10-way baseline is the
+prior `jenkins-builder-1` measurement (avg/wall over ten concurrent builds).
+
+| Run | Builds | Shards | Total avg | Wall | Integration stage avg | Notes |
+|---|---|---|---|---|---|---|
+| Z440 10-way baseline | 10 | 1 | 544.9 s | 634.6 s | n/a | prior single-shard stage; comparison target |
+| #2 | 1 | 4 | 447 s | 447 s | 156 s | first green 4-shard smoke |
+| #3 | 1 | 2 | 464 s | 464 s | 173 s | 2-shard fallback |
+| #4 | 1 | 1 | 510 s | 510 s | 217 s | 1-shard rollback path |
+| #5 | 1 | 4 | 446 s | 446 s | 147 s | auto 4-shard repeat |
+| 5-way | 5 | 4 | 462.0 s | 507.6 s | 144 s | four explicit + one empty; all four shards |
+| 10-way | 10 | 4 | 538.8 s | 631.4 s | 156.1 s | 10/10 green; beats the 544.9 s / 634.6 s baseline |
+| 10-way 2-shard | 10 | 2 | not run | not run | not run | 4 shards did not regress; 2 shards remains the fallback |
