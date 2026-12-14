@@ -41,7 +41,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Implementation merged | pending | ☐ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
 | Slice 2 | independent spec-review and estimator passes merged (#546, `87bb837d`) | ☑ |
-| Slice 3 | ticket/project autonomy UI panels in review (#545) | ☐ |
+| Slice 3 | ticket/project autonomy UI panels merged (#545, `b84711df`) | ☑ |
 
 ## Why this ticket exists
 
