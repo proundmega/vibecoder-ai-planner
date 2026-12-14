@@ -71,6 +71,7 @@
 | `backend/src/__tests__/agentFleetMigration.test.js` | MODIFY | 085 widens the 056 role constraints; rollback restores them. |
 | `backend/src/__tests__/agentNodeService.test.js` | MODIFY | Merger grant/runtime declaration with a `merger`-tagged model. |
 | `backend/src/__tests__/providerRegistry.test.js` | MODIFY | `merger` accepted in provider-model roles; validator/service errors updated. |
+| `backend/src/__tests__/providerService.test.js` | MODIFY | `roleForTicket` never treats `merger` as a ticket role. |
 | `agent/src/test/java/com/vibecode/agent/harness/AutoMergeClientTest.java` | CREATE | FR2 merge-only client contract. |
 | `agent/src/test/java/com/vibecode/agent/harness/SpecReviewWorkerTest.java` | MODIFY | FR7 backoff and rotation. |
 | `agent/src/test/java/com/vibecode/agent/config/AgentConfigRoleTest.java` | MODIFY | `AgentConfig.parseRole` accepts `merger` and keeps build/review loops off. |
@@ -82,7 +83,7 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend | `backend/src/__tests__/autonomyMergeActor.test.js` | shared identity rejected; missing identity downgrades to human; distinct merger allowed; 085 widens the 056 role checks and rollback restores them | `npm test -- autonomyMergeActor.test.js` |
+| FR1 | Backend | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/agentFleetMigration.test.js` | shared identity rejected; missing identity downgrades to human; distinct merger allowed; 085 widens the 056 role checks and rollback restores them | `npm test -- autonomyMergeActor.test.js agentFleetMigration.test.js` |
 | FR2 | Agent | `agent/src/test/java/com/vibecode/agent/harness/AutoMergeClientTest.java` | merger denied edit/push/approve/review; merge allowed only after `allow` | `mvn -q -Dtest=AutoMergeClientTest test` |
 | FR3 | Backend integration | `backend/src/__tests__/integration/autonomyMerge.test.js` | enqueue with expected head, provider merge, post-merge failure reverts and reopens | `npm run test:integration -- autonomyMerge.test.js` |
 | FR4 | Backend | `backend/src/__tests__/autonomyRoutes.test.js` | allow final-diff merges; `downgraded`/error/stale SHA returns 409 and no queue entry | `npm test -- autonomyRoutes.test.js` |
@@ -92,7 +93,7 @@
 | NFR1 | Backend | `backend/src/__tests__/autonomyPolicy.test.js` | unset/invalid stage and env kill switch deny; global switch beats project tier/allowlist | `npm test -- autonomyPolicy.test.js` |
 | NFR2 | Backend | `backend/src/__tests__/autonomyRoutes.test.js` | decision/queue/merge/revert audit fields present and linked | `npm test -- autonomyRoutes.test.js` |
 | NFR3 | Backend | `backend/src/__tests__/autonomyGate.test.js` | baseline paths still human-only on a canary project with empty additional deny paths | `npm test -- autonomyGate.test.js` |
-| NFR4 | Backend + Agent | `backend/src/__tests__/autonomyMergeActor.test.js` | forged role/grant headers denied; validators/services and Java `Role`/`AgentConfig` accept `merger`; node identity authoritative and project-scoped | `npm test -- autonomyMergeActor.test.js` + `mvn -q -Dtest=RuntimeConfigTest,AgentConfigRoleTest test` |
+| NFR4 | Backend + Agent | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/agentNodeService.test.js`, `backend/src/__tests__/providerRegistry.test.js`, `backend/src/__tests__/providerService.test.js`, `agent/src/test/java/com/vibecode/agent/config/AgentConfigRoleTest.java`, `agent/src/test/java/com/vibecode/agent/supervisor/RuntimeConfigTest.java` | forged role/grant headers denied; validators/services accept `merger`; Java `Role`/`AgentConfig` accept `merger`; node identity authoritative and project-scoped | `npm test -- autonomyMergeActor.test.js agentNodeService.test.js providerRegistry.test.js providerService.test.js` + `mvn -q -Dtest=RuntimeConfigTest,AgentConfigRoleTest test` |
 | NFR5 | Backend | `backend/src/__tests__/autonomyCanary.test.js` | daily cap blocks enqueue until window resets; one call per poll unchanged | `npm test -- autonomyCanary.test.js` |
 | NFR6 | Backend integration | `backend/src/__tests__/integration/autonomyMerge.test.js` | kill switch stops queued/future merges; failure emits revert + alert event | `npm run test:integration -- autonomyMerge.test.js` |
 | NFR7 | Process | `03` matrix + fg-51 trace API | every requirement traced at reviewed SHA; gate green or scoped waiver | `node planning/check-claims.js --strict` |
