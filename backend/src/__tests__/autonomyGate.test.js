@@ -227,22 +227,49 @@ describe('AutonomyGateService', () => {
     expect(result.reasons).toEqual([]);
   });
 
-  test('final-diff re-score flags a larger diff and undeclared categories', () => {
+  test('final-diff re-score fails closed without a valid file signal', () => {
+    for (const signals of [{}, { files: -1 }, { files: null }, { files: '3' }]) {
+      expect(Gate.finalDiffReasons({ changedFiles: 9 }, { signals }))
+        .toEqual(expect.arrayContaining([
+          expect.objectContaining({ code: 'final_diff_unscored' }),
+        ]));
+    }
+  });
+
+  test('final-diff re-score compares file and line growth', () => {
     expect(Gate.finalDiffReasons(
-      { changedFiles: 8 },
-      { signals: { files: 2 } },
-      []
+      { changedFiles: 8 }, { signals: { files: 2 } }
     )).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'diff_grew' }),
     ]));
-
     expect(Gate.finalDiffReasons(
-      { changedFiles: 2 },
-      { signals: { files: 2, auth: false } },
-      [{ category: 'auth', source: 'baseline' }]
+      { changedFiles: 2, changedLines: 390 },
+      { signals: { files: 2, lines: 30 } }
     )).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'unexpected_category', category: 'auth' }),
+      expect.objectContaining({ code: 'diff_lines_grew' }),
     ]));
+  });
+
+  test('a full decide downgrades a grown final diff', async () => {
+    pool.query.mockReset();
+    mockPool();
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ maxFiles: 20 }));
+    AssessmentService.latestAssessment.mockResolvedValue(
+      assessment({ signals: { files: 2 } }));
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: Array.from({ length: 12 }, (_, index) => ({
+        filename: index === 0
+          ? 'backend/src/__tests__/autonomyGate.test.js'
+          : `backend/src/services/File${index}.js`,
+        status: 'modified',
+        changes: 3,
+      })),
+    });
+
+    const result = await Gate.decide(TICKET_ID, { finalDiff: true });
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'diff_grew' })]));
   });
 
   test('a human veto blocks a later shadow decision', async () => {

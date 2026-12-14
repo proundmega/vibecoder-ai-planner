@@ -411,6 +411,11 @@ router.post(
  *       Re-reads the provider diff, compares its size and sensitive categories
  *       with the assessment signals, and records a final shadow decision. A
  *       larger diff or an undeclared sensitive category downgrades to human.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
  *     responses:
  *       200: { description: Final-diff decision }
  *       404: { description: Ticket not found }

@@ -133,13 +133,19 @@ export class AutonomyService {
      * Re-score the actual diff before merge (D11)
      * Re-reads the provider diff, compares its size and sensitive categories with the assessment signals, and records a final shadow decision. A larger diff or an undeclared sensitive category downgrades to human.
      *
+     * @param ticketId
      * @returns any Final-diff decision
      * @throws ApiError
      */
-    public static postTicketsAutonomyFinalDiff(): CancelablePromise<any> {
+    public static postTicketsAutonomyFinalDiff(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/tickets/{ticketId}/autonomy/final-diff',
+            path: {
+                'ticketId': ticketId,
+            },
             errors: {
                 404: `Ticket not found`,
             },

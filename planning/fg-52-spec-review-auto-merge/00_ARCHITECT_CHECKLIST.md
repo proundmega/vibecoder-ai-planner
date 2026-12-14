@@ -78,7 +78,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-52 follow-up | open — deferred (FR7) |
-| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | in review (#552) — shadow re-score ships; the merge actor still consumes it |
+| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | in review (#552) — shadow re-score ships; the reviewer-granted endpoint is for the reviewer/merge actor slice, which owns the merger role and must call /final-diff |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 
 ## Important design decisions
