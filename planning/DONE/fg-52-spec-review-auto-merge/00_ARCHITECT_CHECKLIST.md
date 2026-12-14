@@ -20,8 +20,9 @@ dependency only and is not in `depends_on`: the core does not need the
 evaluation harness. Scoped out of the first delivery and owned by the Deferred
 register below: canary rollout and the non-shadow tiers (**D9**),
 threshold/required-gate/quota overrides (**D10**; additive deny paths ship in
-the first delivery), final-diff re-score (**D11**), dashboards (**D12**) and
-estimated-vs-actual calibration (**D2**). This suite is in the current
+the first delivery), final-diff re-score (**D11**), the independent merge
+actor (**D16**), dashboards (**D12**) and estimated-vs-actual calibration
+(**D2**). This suite is in the current
 three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 
 **Operational note.** `AUTONOMY_GLOBAL_KILL_SWITCH` defaults to `true`
@@ -104,7 +105,9 @@ deferred scope are owned by this document; `01`–`04` link here.
 - **Runtime permissions are not fg-52.** Tool/command allow/ask/deny, protected-path action approval and sandbox rules remain the `fg-30` harness permission policy and `fg-34` sandbox rules. `fg-52` consumes only merge-time signals.
 - **No duplicate implementation.** A later ticket that needs autonomy policy extends `fg-52` rather than adding a parallel engine.
 
-**fg-36 dependency scope:** `fg-36`'s core merge lifecycle (base branch, CI gate, merge queue, rollback path) is a hard dependency. `off`, `auto_approve` and `shadow` may start once that baseline lands. `auto_merge_low_risk` stays disabled until D6 (fg-52 consumes the queue API) and D7 (fg-52 consumes automatic revert) are resolved.
+**fg-36 dependency scope:** `fg-36`'s core merge lifecycle (base branch, CI gate, merge queue, rollback path) is a hard dependency. `off` and `shadow` may start once that baseline lands. `auto_approve` and
+`auto_merge_low_risk` are deferred to **D9**; `auto_merge_low_risk` also needs
+D6 (fg-52 consumes the queue API) and D7 (fg-52 consumes automatic revert).
 
 ## Known unknowns
 
