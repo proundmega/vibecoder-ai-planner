@@ -88,6 +88,7 @@ agent (see `planning/README.md` §Review policy); the second pass is `fg-47`.
 |---|---|---|---|---|
 | 0 | primary (separate session) | 5 blocking: empty-shard contradiction; shell-test coverage/exit code; compose-config expectation; cleanup-script path; dependency graph. 9 non-blocking. | Updated `00`–`05` in PR #544; see the review changes. | pending |
 | 1 | primary (separate session) | 1 blocking: dropped second `wait_for_api`; 6 non-blocking: test-first hermeticity, updated date, review-focus URL, shell-test case-ID claim, missing unknown/`--only`/`--verbose` cases, rollback wording. | Updated `00`–`05`; see this review. | pending |
+| impl-1 | independent read-only session (PR #548) | 1 blocking: full/`--only` exited after Jest, silently skipping `seed_user` and all curl suites; 6 non-blocking: full-path test gap, FR7/NFR7 evidence gaps, synthetic probe/exact match, NFR3 RSS not sampled, status hash, DB URL in argv. | Fixed in `8a4dd810`: fall through to `run_curl_suite`; full-path regression assertion fails on the old dispatch and passes on the fix; probe uses `grep -qx`. | APPROVE (no blocking findings) |
 
 Only blocking findings gate. Non-blocking findings belong in the deferred
 register or a follow-up ticket, not an endless round.
@@ -108,7 +109,12 @@ register or a follow-up ticket, not an endless round.
 | 2026-12-14 | `6a71b2c1` | Jenkins #7–#10 (5-way) | Four explicit 4-shard builds: 461.9 s, 460.1 s, 465.4 s, 454.8 s (avg 460.6 s); all green with the same 37 + 1 / 311 + 1 totals and 169 curl tests. |
 | 2026-12-14 | `6a71b2c1` | Jenkins #11 (empty) | `INTEGRATION_SHARDS` empty resolved to 4: four `createdb` calls, four `vibecode_shard_1..4` branches, 37 + 1 / 311 + 1 totals, 169 curl tests, 467.6 s. |
 | 2026-12-14 | `6a71b2c1` | Jenkins #12–#21 (10-way) | 10/10 SUCCESS. avg 538.8 s, wall 631.4 s, Integration stage avg 156.1 s; every build 37 passed + 1 skipped suites / 311 passed + 1 skipped tests and 169 curl tests. Baseline 544.9 s / 634.6 s → 4 shards stays the default; no 2-shard control needed. No OOM/exit 137 observed. Peak shard RSS was not sampled because the agent's Docker socket is not reachable from the workspace; the 512 MB cap is enforced by the new `docker compose run` probe. |
-| pending | final head | Jenkins | PR build for the final code. |
+| 2026-12-14 | `6a489fa6` | PR #548 build #1 | SUCCESS in 468.9 s. `Shard container limits: NanoCpus=1000000000 Memory=536870912`; four `vibecode_shard_1..4` branches; 37 passed + 1 skipped / 311 passed + 1 skipped; curl once (169 passed); Integration stage 160 s; GitHub status pass. |
+| 2026-12-14 | `8a4dd810` | PR #548 builds #2–#4 | Three green 4-shard builds on the blocking fix (460.2 s, 463.5 s, 449.2 s); each prints the limits probe and the exact 37 + 1 / 311 + 1 totals with 169 curl tests. |
+| 2026-12-14 | `8a4dd810` | PR #548 builds #5–#14 (2-shard control) | 10/10 SUCCESS. All-build avg 625.0 s, wall 991.6 s; first 7 builds avg 507.3 s, last 3 avg 899.5 s. The wave was staggered by background Cypress jobs, so this is not a clean 4-vs-2 comparison; 4 stays the default and D11 reruns the control on an idle host. |
+| 2026-12-14 | `8a4dd810` + `62d3e7dd` | Jenkins `test/bp-137-forced-failure` #1 | FAILURE as intended: shard 4 failed `zzForcedFailure` (1 failed, 8 passed), `Failed in branch shard-4`, stage exit 1, and the post cleanup completed for the Compose project; no false green. |
+| 2026-12-14 | `8a4dd810` | shell/local | Review finding: full/`--only` skipped the curl phase. Fixed; the new assertion fails on the old dispatch (`FAIL: --only did not reach the curl phase`) and passes on the fix. |
+| pending | `8a4dd810` | Jenkins | Final PR build on the docs head. |
 
 ## Performance (NFR1/NFR3)
 
@@ -124,4 +130,11 @@ prior `jenkins-builder-1` measurement (avg/wall over ten concurrent builds).
 | #5 | 1 | 4 | 446 s | 446 s | 147 s | auto 4-shard repeat |
 | 5-way | 5 | 4 | 462.0 s | 507.6 s | 144 s | four explicit + one empty; all four shards |
 | 10-way | 10 | 4 | 538.8 s | 631.4 s | 156.1 s | 10/10 green; beats the 544.9 s / 634.6 s baseline |
-| 10-way 2-shard | 10 | 2 | not run | not run | not run | 4 shards did not regress; 2 shards remains the fallback |
+| 10-way 2-shard | 10 | 2 | 625.0 s | 991.6 s | n/a (staggered) | all green; first 7 avg 507.3 s, last 3 avg 899.5 s under background load; D11 rerun |
+
+## Accepted verification deviations
+
+- **NFR3 / peak RSS:** the agent's Docker socket is not reachable from the workspace, so per-shard RSS was not sampled. The 512 MB cap is enforced and asserted by the probe; 10/10 10-way builds had no OOM or exit 137. Follow-up D10.
+- **NFR7 / local `--only`:** the hermetic regression proves the full path reaches the post-Jest seed/login step, and the CI `--curl-only` run covers the 169 curl assertions. A real local `--only` smoke was not run to avoid disturbing the local pilot stack. Follow-up D9.
+- **FR5 / probe shape:** the probe is a synthetic one-off from the same `test` service, not the first actual shard; it proves `docker compose run` applies `NanoCpus=1000000000` / `Memory=536870912`.
+- **NFR5 / argv:** the shard `DATABASE_URL` is passed with `docker compose run -e`; `set +x` keeps it out of Jenkins logs and the credential is the existing test password.

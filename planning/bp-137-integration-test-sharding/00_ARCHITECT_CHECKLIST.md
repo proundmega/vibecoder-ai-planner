@@ -54,7 +54,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #544 | ☑ |
-| Implementation in review | PR #548 (`6c4dd8f6`) | ☑ |
+| Implementation in review | PR #548 (`8a4dd810`) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` Results: 4/2/1, 3-shard rejection, empty→4, 5-way, 10-way | ☑ |
 
@@ -76,6 +76,9 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | D6 | Run multiple Jest workers in one container (requires >1 CPU and per-worker databases/schemas). | self | Performance | bp-137 follow-up | open |
 | D7 | Commit a reusable 1/5/10 integration-shard benchmark job/script; the first pilot uses the existing external runner and records results in `03`. | self | Testing | bp-137 follow-up | open |
 | D8 | Anchor `jest.config` `testPathIgnorePatterns` (e.g. `<rootDir>/src/__tests__/integration/`) so a branch or workspace path containing `integration` cannot hide the backend unit suite; this ticket's first branch name hit the substring ignore and failed with "No tests found". | self | Testing | bp-137 follow-up | open |
+| D9 | Add a real local `--only` smoke (or a fake-token path that exercises the curl suites); the hermetic regression only proves the post-Jest seed/login phase is reached. | self | Testing | bp-137 follow-up | open |
+| D10 | Capture per-shard peak RSS during the 10-way pilot (cgroup `memory.peak` or `docker stats`); current NFR3 evidence is the enforced 512 MB cap plus no OOM/exit 137. | self | Observability | bp-137 follow-up | open |
+| D11 | Rerun the 2-shard 10-way control on an idle host; the first run was staggered by background Cypress jobs (first 7 avg 507 s, last 3 avg 900 s), so the clean 4-vs-2 comparison is incomplete. | self | Performance | bp-137 follow-up | open |
 
 States: `open`, `scheduled`, `done`, `dropped`.
 
