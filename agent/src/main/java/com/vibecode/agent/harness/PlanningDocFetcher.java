@@ -55,9 +55,17 @@ public final class PlanningDocFetcher {
                     return docs;
                 }
                 for (JsonNode file : files) {
-                    String fileKey = file.path("file_key").asText("");
+                    // The API serializes the row as `key`; accept the storage
+                    // column name too so a contract change does not silently
+                    // drop every document name.
+                    String fileKey = file.path("key").asText("");
+                    if (fileKey.isBlank()) {
+                        fileKey = file.path("file_key").asText("");
+                    }
                     String content = file.path("content").asText("");
-                    docs.add("=== " + fileKey + " ===\n" + content);
+                    docs.add("=== "
+                        + (fileKey.isBlank() ? "planning document" : fileKey)
+                        + " ===\n" + content);
                 }
             }
         } catch (Exception e) {

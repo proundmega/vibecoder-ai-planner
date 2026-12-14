@@ -28,6 +28,7 @@ class AgentAppReviewRefreshTest {
     static class ModeConfig extends AgentConfig {
         @Override public boolean isReviewMode() { return true; }
         @Override public boolean isBuildMode() { return false; }
+        @Override public boolean isReviewer() { return true; }
     }
 
     static class RotatingApi extends ApiService {
@@ -83,8 +84,10 @@ class AgentAppReviewRefreshTest {
 
         ReviewProcessor before = (ReviewProcessor) field(app, "reviewProcessor");
         Object workerBefore = field(app, "reviewWorker");
+        Object specBefore = field(app, "specReviewWorker");
         assertNotNull(before);
         assertNotNull(workerBefore);
+        assertNotNull(specBefore, "fg-52 spec passes are enabled on the reviewer runtime");
         assertFalse((Boolean) field(before, "writeStatus"));
         assertTrue((Boolean) field(before, "phaseScoped"));
 
@@ -98,6 +101,7 @@ class AgentAppReviewRefreshTest {
 
         ReviewProcessor after = (ReviewProcessor) field(app, "reviewProcessor");
         Object workerAfter = field(app, "reviewWorker");
+        Object specAfter = field(app, "specReviewWorker");
         assertNotSame(before, after, "the legacy processor must be rebuilt");
         assertFalse((Boolean) field(after, "writeStatus"),
             "shadow must not regain status writes after a refresh");
@@ -106,6 +110,9 @@ class AgentAppReviewRefreshTest {
         assertNotNull(workerAfter);
         assertNotSame(workerBefore, workerAfter, "the harness must be rebuilt");
         assertEquals("model/two", field(workerAfter, "model"));
+        assertNotNull(specAfter, "the spec passes must survive a refresh");
+        assertNotSame(specBefore, specAfter, "the spec passes must use the refreshed model");
+        assertEquals("model/two", field(specAfter, "model"));
     }
 
     @Test
@@ -127,6 +134,8 @@ class AgentAppReviewRefreshTest {
 
         assertEquals(null, field(app, "reviewWorker"),
             "plain legacy never builds a harness reviewer");
+        assertNotNull(field(app, "specReviewWorker"),
+            "fg-52 spec passes do not depend on REVIEW_HARNESS_MODE");
         ReviewProcessor after = (ReviewProcessor) field(app, "reviewProcessor");
         assertTrue((Boolean) field(after, "writeStatus"),
             "plain legacy keeps its status writes after a refresh");

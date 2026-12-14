@@ -73,6 +73,7 @@ class ApiServiceHarnessTest {
         AgentConfig config = mock(AgentConfig.class);
         when(config.getApiUrl())
             .thenReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1");
+        when(config.getProjectId()).thenReturn("5");
         AgentAuthManager authManager = mock(AgentAuthManager.class);
         when(authManager.ensureValidAccessToken()).thenReturn("test-agent-key");
         api = new ApiService(config, authManager);
@@ -576,6 +577,99 @@ class ApiServiceHarnessTest {
             List.of(Map.of(
                 "severity", "warning", "file", "src/old.js", "line", 4, "message", "old")),
             decision.get("previousFindings"));
+    }
+
+    @Test
+    void planningTicketsUseThePhaseScopedList() throws Exception {
+        respond("/api/v1/tickets/project/5", 200, ok("[]"));
+
+        assertTrue(api.listPhasePlanningTickets().isEmpty());
+
+        List<String> queries = requests.stream()
+            .filter(request -> "/api/v1/tickets/project/5".equals(request.path()))
+            .map(RecordedRequest::query)
+            .toList();
+        assertEquals(
+            List.of("status=backlog&phase=planning", "status=backlog&phase=plan_approved"),
+            queries);
+    }
+
+    @Test
+    void planningTicketsAreMergedAndDeduplicated() throws Exception {
+        respond("/api/v1/tickets/project/5", 200, ok("""
+            [{"id":1,"title":"one"},{"id":2,"title":"two"}]
+            """));
+
+        List<com.vibecode.agent.model.Ticket> tickets = api.listPhasePlanningTickets();
+
+        assertEquals(2, tickets.size());
+    }
+
+    @Test
+    void autonomyStateParsesTheBackendState() throws Exception {
+        respond("/api/v1/tickets/42/autonomy", 200, ok("""
+            {"specRevision":"abc","review":{"verdict":"approve"},
+             "assessment":null,"policy":{"mode":"shadow","killSwitch":false},
+             "decisions":[]}
+            """));
+
+        Map<String, Object> state = api.getAutonomyState(42L);
+
+        assertEquals("abc", state.get("specRevision"));
+        assertEquals("shadow", ((Map<?, ?>) state.get("policy")).get("mode"));
+        assertEquals("GET", lastRequest().method());
+        assertEquals("/api/v1/tickets/42/autonomy", lastRequest().path());
+    }
+
+    @Test
+    void recordSpecReviewPostsTheStructuredBody() throws Exception {
+        respond("/api/v1/tickets/42/autonomy/spec-reviews", 201,
+            ok("{\"id\":\"r1\",\"verdict\":\"approve\"}"));
+
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("specRevision", "abc");
+        body.put("verdict", "approve");
+        body.put("findings", List.of());
+        Map<String, Object> saved = api.recordSpecReview(42L, body);
+
+        assertEquals("r1", saved.get("id"));
+        RecordedRequest request = lastRequest();
+        assertEquals("POST", request.method());
+        assertEquals("/api/v1/tickets/42/autonomy/spec-reviews", request.path());
+        assertTrue(request.body().contains("\"specRevision\":\"abc\""), request.body());
+    }
+
+    @Test
+    void recordAutonomyAssessmentPostsTheScores() throws Exception {
+        respond("/api/v1/tickets/42/autonomy/assessments", 201,
+            ok("{\"id\":\"a1\",\"effort\":12}"));
+
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("specRevision", "abc");
+        body.put("effort", 12);
+        body.put("risk", 8);
+        body.put("confidence", 0.9);
+        body.put("signals", Map.of("files", 1));
+        body.put("missingInfo", List.of());
+        body.put("rationale", "One file");
+        Map<String, Object> saved = api.recordAutonomyAssessment(42L, body);
+
+        assertEquals("a1", saved.get("id"));
+        RecordedRequest request = lastRequest();
+        assertEquals("/api/v1/tickets/42/autonomy/assessments", request.path());
+        assertTrue(request.body().contains("\"effort\":12"), request.body());
+    }
+
+    @Test
+    void autonomyCallsSurfaceBackendErrors() {
+        respond("/api/v1/tickets/42/autonomy", 500, error("BACKEND_DOWN"));
+        respond("/api/v1/tickets/42/autonomy/spec-reviews", 500, error("BACKEND_DOWN"));
+        respond("/api/v1/tickets/42/autonomy/assessments", 500, error("BACKEND_DOWN"));
+
+        assertThrows(IOException.class, () -> api.getAutonomyState(42L));
+        assertThrows(IOException.class, () -> api.recordSpecReview(42L, Map.of()));
+        assertThrows(IOException.class,
+            () -> api.recordAutonomyAssessment(42L, Map.of()));
     }
 
 }

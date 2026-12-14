@@ -6,9 +6,9 @@ priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
-updated: "2026-12-11"
-pr: null
-branch: null
+updated: "2026-12-13"
+pr: 546
+branch: "feat/fg-52-spec-passes"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -39,6 +39,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Plan merged | planning suite merged before implementation | ☑ |
 | Implementation merged | pending | ☐ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
+| Slice 2 | independent spec-review and estimator passes in review (#546) | ☐ |
 
 ## Why this ticket exists
 
@@ -71,6 +72,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D8 | First-class `ticket_specs` store (this phase uses ticket planning files as the canonical spec) | self | Storage | fg-52 follow-up | open |
 | D9 | Canary rollout of `auto_merge_low_risk` plus enabling `auto_approve` beyond the first `off`/`shadow` delivery | self | Rollout | fg-52 follow-up | open — deferred (FR6/FR13; after shadow evidence and D6/D7) |
 | D13 | Backend role separation for author/reviewer/estimator/implementer | self | Safety | fg-52 follow-up | open — the agent slice enforces separate contexts; the backend records identities but does not yet reject a shared actor |
+| D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
 | D10 | Per-project threshold, deny-path, required-gate and quota overrides beyond tier selection | self | Administration | fg-52 follow-up | open — deferred (FR7) |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | open — deferred (FR10) |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
@@ -112,9 +114,9 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 
 ## Testing checklist
 
-- [ ] Spec author and reviewer are separate contexts; reviewer findings are structured.
-- [ ] Assessment records effort, risk, confidence, signals, missing info, rationale and provenance.
-- [ ] A spec change invalidates the assessment and blocks auto-approve until re-scored.
+- [x] Spec author and reviewer are separate contexts; reviewer findings are structured.
+- [x] Assessment records effort, risk, confidence, signals, missing info, rationale and provenance.
+- [x] A spec change invalidates the assessment and blocks auto-approve until re-scored.
 - [ ] Policy defaults to off and requires an authorized, audited change.
 - [ ] Each tier (`off`, `shadow`, `auto_approve`, `auto_merge_low_risk`) behaves as designed; `auto_approve` skips approval but not review or human merge.
 - [ ] Deterministic gates override a favourable estimate.
@@ -134,4 +136,4 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 - [ ] Shadow mode records would-merge decisions without calling GitHub merge.
 - [ ] Rollback/revert path and alerting are tested.
 - [ ] Audit history is immutable and queryable per project/ticket.
-- [ ] Cost/latency bounds for the extra review/estimate passes are documented.
+- [x] Cost/latency bounds for the extra review/estimate passes are documented.

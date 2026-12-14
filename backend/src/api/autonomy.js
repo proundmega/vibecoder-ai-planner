@@ -204,8 +204,11 @@ router.get(
         AutonomyGateService.listDecisions(ticketId, { limit: 20 }),
       ]);
       if (!policy.rows[0]) throw new NotFoundError('Ticket not found');
-      const projectPolicy = await AutonomyPolicyService.getProjectPolicy(
-        policy.rows[0].project_id);
+      const projectId = policy.rows[0].project_id;
+      const projectPolicy = await AutonomyPolicyService.getProjectPolicy(projectId);
+      // The agent must see the effective switch, not only the project row:
+      // the env and platform-global stops also halt autonomy work.
+      const killSwitch = await AutonomyPolicyService.killSwitchState(projectId);
       let revision = null;
       let review = null;
       let assessment = null;
@@ -223,6 +226,7 @@ router.get(
           review,
           assessment,
           policy: projectPolicy,
+          killSwitch,
           decisions,
         },
       });

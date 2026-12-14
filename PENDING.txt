@@ -28,9 +28,9 @@ Deliver these, in order, and postpone everything else except bugfixes:
    deferred. The fg-31 reviewer cycle is wired (fg-138), so the runner consumes
    it.
 3. **fg-52** — spec review and policy-gated auto-merge. Slice 1 (policy,
-   assessment, spec-review storage and shadow decision backend) is merged in
-   #541 (`44302c3c`). Remaining: independent reviewer/estimator passes, UI,
-   merge actor.
+   assessment, spec-review storage and shadow decision backend) merged in #541
+   (`44302c3c`); the independent spec-review/estimator passes are in review in
+   #546. Remaining: UI and merge actor.
    Defer canary rollout, per-project overrides, final-diff re-score, dashboards
    and estimated-vs-actual calibration.
 
