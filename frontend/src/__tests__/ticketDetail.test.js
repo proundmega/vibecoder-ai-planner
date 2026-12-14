@@ -141,6 +141,14 @@ describe('TicketDetail', () => {
     expect(wrapper.find('.delete-hint').text()).toContain('Move this ticket to Backlog')
   })
 
+  it('renders the autonomy panel on the ticket', async () => {
+    const wrapper = await mountDetail(baseTicket())
+    await flushPromises()
+
+    expect(wrapper.find('.autonomy-panel').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Autonomy')
+  })
+
   it('allows deleting a backlog ticket', async () => {
     const wrapper = await mountDetail(baseTicket({ status: 'backlog' }))
     const deleteButton = findButton(wrapper, 'Delete Ticket')

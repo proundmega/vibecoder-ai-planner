@@ -16,6 +16,7 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
+const globalError = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
 const mode = ref<AutonomyMode>('off')
@@ -36,13 +37,18 @@ async function load() {
     mode.value = policy.mode
     killSwitch.value = policy.killSwitch
     denyPaths.value = (policy.additionalDenyPaths || []).join('\n')
-    if (isSuperAdmin.value) {
-      globalControl.value = await fetchGlobalAutonomyControl()
-    }
   } catch (err) {
     error.value = (err as Error)?.message || 'Could not load the autonomy policy'
   } finally {
     loading.value = false
+  }
+  if (isSuperAdmin.value) {
+    globalError.value = null
+    try {
+      globalControl.value = await fetchGlobalAutonomyControl()
+    } catch (err) {
+      globalError.value = (err as Error)?.message || 'Could not load the global control'
+    }
   }
 }
 
@@ -70,13 +76,13 @@ async function save() {
 
 async function saveGlobal(kill: boolean) {
   globalBusy.value = true
-  error.value = null
+  globalError.value = null
   notice.value = null
   try {
     globalControl.value = await updateGlobalAutonomyControl(kill)
     notice.value = `Global kill switch ${kill ? 'enabled' : 'disabled'}.`
   } catch (err) {
-    error.value = (err as Error)?.message || 'Could not update the global kill switch'
+    globalError.value = (err as Error)?.message || 'Could not update the global kill switch'
   } finally {
     globalBusy.value = false
   }
@@ -144,6 +150,7 @@ watch(() => props.projectId, load)
         <p class="muted">
           This stops autonomy for every project before its own policy is evaluated.
         </p>
+        <p v-if="globalError" class="error">{{ globalError }}</p>
         <p>
           Environment default:
           <strong>{{ globalControl?.envKillSwitch ? 'on (fail closed)' : 'off' }}</strong>
@@ -175,4 +182,20 @@ watch(() => props.projectId, load)
 .global-control { margin-top: 1.25rem; border-top: 1px solid var(--border-color, #eee); padding-top: 0.75rem; }
 .error { color: #9b1c1c; }
 .success { color: #1e6b35; }
+.btn-primary, .btn-danger, .btn-secondary, .btn-small {
+  cursor: pointer;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  padding: 0.4rem 0.8rem;
+  background: #fff;
+  font: inherit;
+}
+.btn-primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.btn-danger { background: #b42318; border-color: #b42318; color: #fff; }
+.btn-secondary { background: #f3f4f6; }
+.btn-small { font-size: 0.85rem; }
+.btn-primary:disabled, .btn-danger:disabled, .btn-secondary:disabled, .btn-small:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 </style>

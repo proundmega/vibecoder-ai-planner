@@ -521,6 +521,7 @@ async function handleTabSwitch(tabId) {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   border-bottom: 2px solid #e5e7eb;
   margin-bottom: 24px;

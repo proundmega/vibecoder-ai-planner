@@ -50,9 +50,9 @@ function autonomy(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function mountPanel(canVeto = false) {
+function mountPanel(canVeto = false, canEvaluate = false) {
   return mount(TicketAutonomyPanel, {
-    props: { ticketId: '42', canVeto },
+    props: { ticketId: '42', canVeto, canEvaluate },
   })
 }
 
@@ -88,15 +88,31 @@ describe('TicketAutonomyPanel', () => {
     expect(wrapper.text()).toContain('Autonomy vetoed')
   })
 
-  it('evaluates a shadow decision', async () => {
-    const wrapper = mountPanel()
+  it('evaluates a shadow decision and reports the returned decision', async () => {
+    const wrapper = mountPanel(false, true)
     await flushPromises()
     const button = wrapper.findAll('button').find(b => b.text().includes('Evaluate'))
     await button!.trigger('click')
     await flushPromises()
 
     expect(api.decideTicketAutonomy).toHaveBeenCalledWith('42')
-    expect(wrapper.text()).toContain('Shadow decision recorded')
+    expect(wrapper.text()).toContain('Decision recorded: Would merge')
+  })
+
+  it('shows the effective kill switch', async () => {
+    api.fetchTicketAutonomy.mockResolvedValueOnce(autonomy({
+      killSwitch: { active: true, env: true, global: false, project: false },
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Kill switch on')
+  })
+
+  it('hides the evaluate action without TICKET_STATUS_CHANGE', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Evaluate shadow decision')
   })
 
   it('shows a load error instead of stale data', async () => {

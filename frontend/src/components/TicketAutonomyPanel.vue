@@ -11,8 +11,10 @@ import {
 const props = withDefaults(defineProps<{
   ticketId: string
   canVeto?: boolean
+  canEvaluate?: boolean
 }>(), {
   canVeto: false,
+  canEvaluate: false,
 })
 
 const state = ref<TicketAutonomy | null>(null)
@@ -51,8 +53,16 @@ async function evaluate() {
   error.value = null
   notice.value = null
   try {
-    await decideTicketAutonomy(props.ticketId)
-    notice.value = 'Shadow decision recorded.'
+    const result = await decideTicketAutonomy(props.ticketId)
+    const label = {
+      would_merge: 'Would merge',
+      downgraded: 'Downgraded to human',
+      human: 'Human review',
+      vetoed: 'Vetoed',
+      merged: 'Merged',
+      auto_approve: 'Auto-approved',
+    }[result.decision] || result.decision
+    notice.value = `Decision recorded: ${label}.`
     await load()
   } catch (err) {
     error.value = (err as Error)?.message || 'Could not evaluate autonomy'
@@ -162,7 +172,13 @@ watch(() => props.ticketId, load)
       <div class="decisions">
         <div class="panel-heading">
           <h4>Recent decisions</h4>
-          <button type="button" class="btn-small" :disabled="busy" @click="evaluate">
+          <button
+            v-if="canEvaluate"
+            type="button"
+            class="btn-small"
+            :disabled="busy"
+            @click="evaluate"
+          >
             {{ busy ? 'Working…' : 'Evaluate shadow decision' }}
           </button>
         </div>
@@ -220,5 +236,16 @@ watch(() => props.ticketId, load)
 .error { color: #9b1c1c; }
 .success { color: #1e6b35; margin: 0.5rem 0; }
 .warn-text { color: #8a5a00; }
-.btn-small, .btn-danger { cursor: pointer; }
+.btn-small, .btn-danger, .btn-secondary {
+  cursor: pointer;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  padding: 0.35rem 0.7rem;
+  background: #fff;
+  font: inherit;
+}
+.btn-small { font-size: 0.85rem; }
+.btn-danger { background: #b42318; border-color: #b42318; color: #fff; }
+.btn-secondary { background: #f3f4f6; }
+.btn-small:disabled, .btn-danger:disabled, .btn-secondary:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>

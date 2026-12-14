@@ -8,11 +8,13 @@ const api = vi.hoisted(() => ({
   updateGlobalAutonomyControl: vi.fn(),
 }))
 
+const authState = vi.hoisted(() => ({ superAdmin: false }))
+
 vi.mock('@/api/autonomy', () => api)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     hasPermission: () => true,
-    isSuperAdmin: () => false,
+    isSuperAdmin: () => authState.superAdmin,
   }),
 }))
 
@@ -33,8 +35,17 @@ function policy(overrides: Record<string, unknown> = {}) {
 describe('ProjectAutonomyPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    authState.superAdmin = false
     api.fetchProjectAutonomyPolicy.mockResolvedValue(policy())
     api.updateProjectAutonomyPolicy.mockResolvedValue(policy({ mode: 'shadow' }))
+    api.fetchGlobalAutonomyControl.mockResolvedValue({
+      killSwitch: false,
+      envKillSwitch: true,
+    })
+    api.updateGlobalAutonomyControl.mockResolvedValue({
+      killSwitch: true,
+      envKillSwitch: true,
+    })
   })
 
   it('loads the current policy', async () => {
@@ -70,5 +81,31 @@ describe('ProjectAutonomyPanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('maxEffort is deferred to D10')
+  })
+
+  it('shows the global control for super_admin and toggles it', async () => {
+    authState.superAdmin = true
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    expect(api.fetchGlobalAutonomyControl).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Platform-global kill switch')
+    const button = wrapper.findAll('button').find(b => b.text().includes('Enable global kill switch'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(api.updateGlobalAutonomyControl).toHaveBeenCalledWith(true)
+    expect(wrapper.text()).toContain('Global kill switch enabled')
+  })
+
+  it('keeps the project form usable when the global control fails', async () => {
+    authState.superAdmin = true
+    api.fetchGlobalAutonomyControl.mockRejectedValueOnce(new Error('global unavailable'))
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('global unavailable')
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Human only (off)')
   })
 })

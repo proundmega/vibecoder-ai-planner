@@ -88,8 +88,14 @@ export function fetchTicketAutonomy(ticketId: string): Promise<TicketAutonomy> {
   return get<TicketAutonomy>(`/api/v1/tickets/${ticketId}/autonomy`)
 }
 
-export function decideTicketAutonomy(ticketId: string): Promise<unknown> {
-  return post(`/api/v1/tickets/${ticketId}/autonomy/decide`, {})
+export interface AutonomyDecisionResult {
+  decision: AutonomyDecision['decision']
+  mode: AutonomyMode
+  reasons: AutonomyDecision['reasons']
+}
+
+export function decideTicketAutonomy(ticketId: string): Promise<AutonomyDecisionResult> {
+  return post<AutonomyDecisionResult>(`/api/v1/tickets/${ticketId}/autonomy/decide`, {})
 }
 
 export function vetoTicketAutonomy(ticketId: string, reason?: string): Promise<AutonomyDecision> {

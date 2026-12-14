@@ -514,6 +514,7 @@ async function handleShowTemplateSelect() {
         v-if="ticket"
         :ticket-id="ticketId"
         :can-veto="canVetoAutonomy()"
+        :can-evaluate="canVetoAutonomy()"
       />
 
       <TraceabilityPanel v-if="ticket" :ticket-id="ticketId" />
