@@ -184,12 +184,17 @@ describe('fg-52 autonomy routes', () => {
       TICKET_ID, expect.objectContaining({ verdict: 'approve' }));
   });
 
-  test('records an assessment from a reviewer runtime', async () => {
+  test('records an assessment from a reviewer runtime with numeric confidence', async () => {
+    AssessmentService.recordAssessment.mockResolvedValueOnce({
+      id: 'assessment-1', effort: 10, risk: 10, confidence: '0.90', band: 'low',
+    });
     const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/assessments`)
       .send({ effort: 10, risk: 10, confidence: 0.9, rationale: 'small' });
     expect(response.statusCode).toBe(201);
     expect(AssessmentService.recordAssessment).toHaveBeenCalledWith(
       TICKET_ID, expect.objectContaining({ effort: 10 }));
+    expect(response.body.data.confidence).toBe(0.9);
+    expect(typeof response.body.data.confidence).toBe('number');
   });
 
   test('records a shadow decision', async () => {
@@ -206,7 +211,9 @@ describe('fg-52 autonomy routes', () => {
   test('reads the autonomy state including the effective kill switch', async () => {
     SpecReviewService.currentRevision.mockResolvedValue(SHA);
     SpecReviewService.latestReview.mockResolvedValue({ verdict: 'approve' });
-    AssessmentService.latestAssessment.mockResolvedValue({ effort: 10 });
+    AssessmentService.latestAssessment.mockResolvedValue({
+      effort: 10, risk: 5, confidence: '0.90', band: 'low',
+    });
     AutonomyPolicyService.killSwitchState.mockResolvedValue({
       active: true, env: false, global: true, project: false,
     });
@@ -216,6 +223,8 @@ describe('fg-52 autonomy routes', () => {
       .set('X-Agent-Runtime', '3');
     expect(response.statusCode).toBe(200);
     expect(response.body.data.specRevision).toBe(SHA);
+    expect(response.body.data.assessment.confidence).toBe(0.9);
+    expect(typeof response.body.data.assessment.confidence).toBe('number');
     expect(AutonomyPolicyService.killSwitchState).toHaveBeenCalledWith(5);
     expect(response.body.data.killSwitch).toEqual({
       active: true, env: false, global: true, project: false,

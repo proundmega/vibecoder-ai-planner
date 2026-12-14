@@ -6,7 +6,7 @@ priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
-updated: "2026-12-13"
+updated: "2026-12-14"
 pr: 546
 branch: "feat/fg-52-spec-passes"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]

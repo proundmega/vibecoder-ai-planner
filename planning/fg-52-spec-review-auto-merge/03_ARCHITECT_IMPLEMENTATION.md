@@ -32,8 +32,8 @@
 | `backend/src/services/GitHubService.js` | PENDING | Narrow merge API/permission path if needed. |
 | `backend/src/api/autonomy.js` | CREATE | Policy, global control, spec-review, assessment, decision, state and veto routes. Slice 2 consumes the state/review/assessment routes; no new route. |
 | `backend/src/api/v1/index.js` | MODIFY | Mount the autonomy router. |
-| `backend/src/api/openapi-spec.js` | PENDING | Document the new assessment/decision fields, policy endpoints and error codes. |
-| `frontend/src/api/generated/**` | PENDING | Regenerate client types after the OpenAPI update. |
+| `backend/src/api/openapi-spec.js` | PARTIAL | #547 documents the autonomy-state response, `killSwitch` and `ticketId`; the remaining autonomy routes stay minimal. |
+| `frontend/src/api/generated/**` | DONE | #547 regenerated `AutonomyService` with `ticketId`, the typed state and `killSwitch`. |
 | `agent/src/main/java/com/vibecode/agent/harness/SpecReviewWorker.java` | CREATE | Reviewer-runtime cycle: shadow/effective-kill-switch/revision gating; one model call per poll (review, then the estimator on the next poll). |
 | `agent/src/main/java/com/vibecode/agent/harness/AutonomySpecReviewPromptBuilder.java` | CREATE | Read-only review and estimator prompts; untrusted delimiting, budgets, author-effort stripping. |
 | `agent/src/main/java/com/vibecode/agent/harness/AutonomyResultParser.java` | CREATE | Strict structured review/assessment parsing; malformed output persists nothing. |

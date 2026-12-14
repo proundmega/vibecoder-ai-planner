@@ -56,6 +56,9 @@ export class AutonomyService {
                 spec_revision?: string;
                 effort?: number;
                 risk?: number;
+                /**
+                 * Normalized to a number by the API
+                 */
                 confidence?: number;
                 band?: 'low' | 'medium' | 'high';
                 signals?: Record<string, any>;

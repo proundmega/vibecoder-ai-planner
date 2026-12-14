@@ -36,6 +36,19 @@ function actor(req) {
   };
 }
 
+/**
+ * pg serializes NUMERIC as a string. The assessment contract is numeric
+ * (`confidence` in [0,1]), so normalize it at the API boundary for both the
+ * state read and the assessment write response.
+ */
+function serializeAssessment(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    confidence: row.confidence == null ? null : Number(row.confidence),
+  };
+}
+
 async function requireProjectPolicyAccess(req, res, next) {
   try {
     const projectId = Number(req.params.projectId);
@@ -220,7 +233,9 @@ router.put(
  *                         spec_revision: { type: string }
  *                         effort: { type: integer }
  *                         risk: { type: integer }
- *                         confidence: { type: number }
+ *                         confidence:
+ *                           type: number
+ *                           description: Normalized to a number by the API
  *                         band: { type: string, enum: [low, medium, high] }
  *                         signals: { type: object }
  *                         missing_info: { type: array, items: { type: string } }
@@ -285,7 +300,7 @@ router.get(
         data: {
           specRevision: revision,
           review,
-          assessment,
+          assessment: serializeAssessment(assessment),
           policy: projectPolicy,
           killSwitch,
           decisions,
@@ -349,7 +364,7 @@ router.post(
     try {
       const data = await AssessmentService.recordAssessment(
         req.params.ticketId, req.body);
-      return res.status(201).json({ success: true, data });
+      return res.status(201).json({ success: true, data: serializeAssessment(data) });
     } catch (error) {
       return next(error);
     }

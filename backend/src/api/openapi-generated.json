@@ -8383,7 +8383,8 @@
                               "type": "integer"
                             },
                             "confidence": {
-                              "type": "number"
+                              "type": "number",
+                              "description": "Normalized to a number by the API"
                             },
                             "band": {
                               "type": "string",
