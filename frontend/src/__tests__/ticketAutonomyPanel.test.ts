@@ -122,4 +122,12 @@ describe('TicketAutonomyPanel', () => {
 
     expect(wrapper.text()).toContain('policy unavailable')
   })
+
+  it('rejects a malformed autonomy response', async () => {
+    api.fetchTicketAutonomy.mockResolvedValueOnce([])
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Unexpected autonomy response')
+  })
 })

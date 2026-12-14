@@ -39,7 +39,11 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    state.value = await fetchTicketAutonomy(props.ticketId)
+    const data = await fetchTicketAutonomy(props.ticketId)
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !data.policy) {
+      throw new Error('Unexpected autonomy response')
+    }
+    state.value = data
   } catch (err) {
     error.value = (err as Error)?.message || 'Could not load autonomy state'
     state.value = null
