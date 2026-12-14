@@ -112,7 +112,7 @@ watch(() => props.ticketId, load)
     <template v-else-if="state">
       <div class="summary-row">
         <span class="badge" :class="state.policy.mode">{{ modeLabel }}</span>
-        <span v-if="state.policy.killSwitch" class="badge danger">Kill switch on</span>
+        <span v-if="state.killSwitch?.active || state.policy.killSwitch" class="badge danger">Kill switch on</span>
         <span v-if="state.specRevision" class="muted mono">
           spec {{ state.specRevision.slice(0, 12) }}
         </span>

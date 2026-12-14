@@ -69,6 +69,12 @@ export interface TicketAutonomy {
   review: SpecReview | null
   assessment: Assessment | null
   policy: AutonomyPolicy
+  killSwitch?: {
+    active: boolean
+    env: boolean
+    global: boolean
+    project: boolean
+  }
   decisions: AutonomyDecision[]
 }
 
