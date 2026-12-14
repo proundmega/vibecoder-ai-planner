@@ -34,7 +34,7 @@
 | `backend/src/api/v1/index.js` | MODIFY | Mount the autonomy router. |
 | `backend/src/api/openapi-spec.js` | PENDING | Document the new assessment/decision fields, policy endpoints and error codes. |
 | `frontend/src/api/generated/**` | PENDING | Regenerate client types after the OpenAPI update. |
-| `agent/src/main/java/com/vibecode/agent/harness/SpecReviewWorker.java` | CREATE | Reviewer-runtime cycle: shadow/kill-switch/revision gating, review then estimator pass, bounded per poll. |
+| `agent/src/main/java/com/vibecode/agent/harness/SpecReviewWorker.java` | CREATE | Reviewer-runtime cycle: shadow/effective-kill-switch/revision gating; one model call per poll (review, then the estimator on the next poll). |
 | `agent/src/main/java/com/vibecode/agent/harness/AutonomySpecReviewPromptBuilder.java` | CREATE | Read-only review and estimator prompts; untrusted delimiting, budgets, author-effort stripping. |
 | `agent/src/main/java/com/vibecode/agent/harness/AutonomyResultParser.java` | CREATE | Strict structured review/assessment parsing; malformed output persists nothing. |
 | `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | MODIFY | Planning-phase list, autonomy state read, spec-review and assessment writes. |
@@ -100,7 +100,10 @@ review stops the cycle until the author publishes a new revision, so the
 reviewer cannot loop on the same spec. The worker also honours the effective
 kill switch (environment, platform-global or project) returned with the
 autonomy state. The reviewer and estimator reuse the reviewer runtime's
-configured model; independent pass budgets are an fg-38 concern.
+configured model; independent pass budgets are an fg-38 concern. A ticket
+whose pass fails every poll still consumes the per-poll call and can starve
+later planning tickets; per-ticket failure backoff/rotation is deferred to
+D15.
 
 ## Results
 
@@ -110,4 +113,4 @@ configured model; independent pass budgets are an fg-38 concern.
 | 2026-12-11 | `8727ea95` | backend 223 suites / 3190 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: `RequirementTraceService.getLatest` now exposes `capped`, `parseFailed` and parse errors from the computed event, and the gate downgrades all three; deleted test files produce `tests_deleted` instead of counting as coverage; review evidence uses provider-neutral `git getReviewDiff`; a unique `(ticket_id, spec_revision, round)` index plus 23505 handling makes the review-round bound race-safe. |
 | 2026-12-11 | `e55670bd` | backend 223 suites / 3182 tests; real-PG migration test 1/1; lint 0 errors | Review fixes: renamed the 084 explicit scope constraint (fresh-DB apply works), added a real-PostgreSQL apply/rollback/re-apply test, derived paths/diff stats/CI/test/SHA evidence from the provider instead of the caller, fail on waived/capped/SHA-mismatched traceability, a veto now blocks later decisions, nested Dockerfiles/compose files are baseline, policy updates are restricted to `mode`/`killSwitch`/additive deny paths (D10), and spec-review rounds are derived monotonically from stored reviews. |
 | 2026-12-11 | `f2c9b561` | backend 223 suites / 3177 tests; frontend 748/75; lint 0 errors | Slice 1: migration 084 adds spec reviews, assessments, per-project policy, global control, decisions and append-only policy changes. `SpecReviewService` binds reviews to a canonical planning hash and bounds rounds; `AssessmentService` validates effort/risk/confidence and band provenance; `AutonomyPolicyService` owns the fixed additive baseline, kill switches and audit; `AutonomyGateService` records shadow `would_merge`/`downgraded` decisions without merging. Spec-review/assessment agent passes, UI and the merge actor follow. |
-| 2026-12-13 | `55879b8a` (PR #546) | agent 1458 tests (43 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean | Slice 2: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass on the next poll. Shadow/effective-kill-switch/revision gating, strict parsing, deep redaction, one model call per poll (including failed attempts) and resumed assessment are covered. UI and merge actor remain. |
+| 2026-12-13 | `87bb837d` (merged #546; review fixes in `55879b8a`) | agent 1458 tests (43 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean; Jenkins PR-546 #4/#5 | Slice 2 merged: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass on the next poll. Shadow/effective-kill-switch/revision gating, strict parsing, deep redaction, one model call per poll (including failed attempts) and resumed assessment are covered. UI and merge actor remain. |

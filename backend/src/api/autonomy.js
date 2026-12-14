@@ -182,8 +182,69 @@ router.put(
  *   get:
  *     tags: [Autonomy]
  *     summary: Read the current spec review, assessment and decisions
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
  *     responses:
- *       200: { description: Autonomy state }
+ *       200:
+ *         description: Autonomy state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     specRevision: { type: string, nullable: true }
+ *                     review:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id: { type: string }
+ *                         spec_revision: { type: string }
+ *                         round: { type: integer }
+ *                         verdict: { type: string, enum: [approve, request_changes] }
+ *                         findings: { type: array, items: { type: object } }
+ *                         reviewer_agent: { type: string, nullable: true }
+ *                         reviewer_model: { type: string, nullable: true }
+ *                         created_at: { type: string, format: date-time }
+ *                     assessment:
+ *                       type: object
+ *                       nullable: true
+ *                       properties:
+ *                         id: { type: string }
+ *                         spec_revision: { type: string }
+ *                         effort: { type: integer }
+ *                         risk: { type: integer }
+ *                         confidence: { type: number }
+ *                         band: { type: string, enum: [low, medium, high] }
+ *                         signals: { type: object }
+ *                         missing_info: { type: array, items: { type: string } }
+ *                         rationale: { type: string }
+ *                         estimator_agent: { type: string, nullable: true }
+ *                         estimator_model: { type: string, nullable: true }
+ *                         created_at: { type: string, format: date-time }
+ *                     policy:
+ *                       type: object
+ *                       description: Effective project autonomy policy
+ *                     killSwitch:
+ *                       type: object
+ *                       description: >
+ *                         Effective kill switch. `active` is the OR of the
+ *                         environment, platform-global and project switches.
+ *                       properties:
+ *                         active: { type: boolean }
+ *                         env: { type: boolean }
+ *                         global: { type: boolean }
+ *                         project: { type: boolean }
+ *                     decisions:
+ *                       type: array
+ *                       items: { type: object }
+ *       404: { description: Ticket not found }
  */
 router.get(
   '/tickets/:ticketId/autonomy',

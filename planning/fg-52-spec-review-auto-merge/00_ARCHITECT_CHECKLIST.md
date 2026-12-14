@@ -39,7 +39,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Plan merged | planning suite merged before implementation | ☑ |
 | Implementation merged | pending | ☐ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
-| Slice 2 | independent spec-review and estimator passes in review (#546) | ☐ |
+| Slice 2 | independent spec-review and estimator passes merged (#546, `87bb837d`) | ☑ |
 
 ## Why this ticket exists
 
@@ -73,6 +73,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D9 | Canary rollout of `auto_merge_low_risk` plus enabling `auto_approve` beyond the first `off`/`shadow` delivery | self | Rollout | fg-52 follow-up | open — deferred (FR6/FR13; after shadow evidence and D6/D7) |
 | D13 | Backend role separation for author/reviewer/estimator/implementer | self | Safety | fg-52 follow-up | open — the agent slice enforces separate contexts; the backend records identities but does not yet reject a shared actor |
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
+| D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D10 | Per-project threshold, deny-path, required-gate and quota overrides beyond tier selection | self | Administration | fg-52 follow-up | open — deferred (FR7) |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | open — deferred (FR10) |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |

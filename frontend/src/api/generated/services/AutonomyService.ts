@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { NumericId } from '../models/NumericId';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -30,13 +31,66 @@ export class AutonomyService {
     }
     /**
      * Read the current spec review, assessment and decisions
+     * @param ticketId
      * @returns any Autonomy state
      * @throws ApiError
      */
-    public static getTicketsAutonomy(): CancelablePromise<any> {
+    public static getTicketsAutonomy(
+        ticketId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            specRevision?: string | null;
+            review?: {
+                id?: string;
+                spec_revision?: string;
+                round?: number;
+                verdict?: 'approve' | 'request_changes';
+                findings?: Array<Record<string, any>>;
+                reviewer_agent?: string | null;
+                reviewer_model?: string | null;
+                created_at?: string;
+            } | null;
+            assessment?: {
+                id?: string;
+                spec_revision?: string;
+                effort?: number;
+                risk?: number;
+                confidence?: number;
+                band?: 'low' | 'medium' | 'high';
+                signals?: Record<string, any>;
+                missing_info?: Array<string>;
+                rationale?: string;
+                estimator_agent?: string | null;
+                estimator_model?: string | null;
+                created_at?: string;
+            } | null;
+            /**
+             * Effective project autonomy policy
+             */
+            policy?: Record<string, any>;
+            /**
+             * Effective kill switch. `active` is the OR of the environment, platform-global and project switches.
+             *
+             */
+            killSwitch?: {
+                active?: boolean;
+                env?: boolean;
+                global?: boolean;
+                project?: boolean;
+            };
+            decisions?: Array<Record<string, any>>;
+        };
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/tickets/{ticketId}/autonomy',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                404: `Ticket not found`,
+            },
         });
     }
     /**
