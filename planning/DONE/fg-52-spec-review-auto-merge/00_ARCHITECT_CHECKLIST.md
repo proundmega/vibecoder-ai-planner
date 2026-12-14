@@ -23,7 +23,7 @@ threshold/required-gate/quota overrides (**D10**; additive deny paths ship in
 the first delivery), the independent merge actor (**D16**), dashboards
 (**D12**) and estimated-vs-actual calibration (**D2**). The D11 final-diff
 re-score merged as a follow-up slice (#555). This suite is in the current
-three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
+four-suite delivery scope (`fg-31`, `fg-47`, `fg-52`, `fg-139`).
 
 **Operational note.** `AUTONOMY_GLOBAL_KILL_SWITCH` defaults to `true`
 (fail closed). Set it to `false` explicitly to allow shadow decisions; the
@@ -63,6 +63,10 @@ The implementer, estimator, reviewer and merger are separate roles. Effort is on
 
 Every deliberate omission and follow-up lives here exactly once. Status and
 deferred scope are owned by this document; `01`–`04` link here.
+
+**Scheduled follow-up:** `planning/fg-139-auto-merge-milestone/` consumes D6,
+D7, D9, D13, D14, D15 and D16; D10, D12 and D2 remain unscheduled here, and
+D11 shipped in #555 (`757d599c`).
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
