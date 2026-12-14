@@ -57,7 +57,7 @@ invalidates the review/assessment.
 | `risk` | 0–100 | Blast radius, reversibility, sensitivity |
 | `confidence` | 0–1 | Estimator confidence in the scores |
 | `band` | `low`/`medium`/`high` | Derived from effort/risk |
-| `signals` | JSONB | files, migrations, auth, billing, secrets, test burden, external deps |
+| `signals` | JSONB | files, lines (optional), migrations, auth, billing, secrets, test burden, external deps |
 | `missing_info` | TEXT[] | Unknowns that block autonomy |
 | `rationale` | TEXT | Cited explanation, not a vibe |
 | `spec_revision` | TEXT | Hash of the reviewed spec |

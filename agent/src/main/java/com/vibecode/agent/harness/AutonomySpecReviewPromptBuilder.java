@@ -122,7 +122,7 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("affected areas are incomplete, or repository evidence is missing. List ");
         prompt.append("those unknowns in `missingInfo`; they can block autonomy.\n\n");
         prompt.append("Report `signals` as a JSON object with the concrete evidence you used, ");
-        prompt.append("for example `{\"files\":3,\"migrations\":1,\"auth\":false,\"tests\":\"unit\"}`. ");
+        prompt.append("for example `{\"files\":3,\"lines\":120,\"migrations\":1,\"auth\":false,\"tests\":\"unit\"}`. ");
         prompt.append("Do not guess: an absent signal must be reported in `missingInfo`.\n\n");
 
         prompt.append("## Output schema\n\n");
@@ -131,7 +131,7 @@ public final class AutonomySpecReviewPromptBuilder {
         prompt.append("  \"effort\": 40,\n");
         prompt.append("  \"risk\": 20,\n");
         prompt.append("  \"confidence\": 0.8,\n");
-        prompt.append("  \"signals\": {\"files\": 3, \"migrations\": 0},\n");
+        prompt.append("  \"signals\": {\"files\": 3, \"lines\": 120, \"migrations\": 0},\n");
         prompt.append("  \"missingInfo\": [\"The test plan does not name the commands\"],\n");
         prompt.append("  \"rationale\": \"Cited explanation, not a vibe\"\n");
         prompt.append("}\n\n");

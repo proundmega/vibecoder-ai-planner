@@ -208,6 +208,31 @@ describe('fg-52 autonomy routes', () => {
     );
   });
 
+  test('records a final-diff re-score', async () => {
+    const response = await agentRequest(`/tickets/${TICKET_ID}/autonomy/final-diff`)
+      .send({});
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyGateService.decide).toHaveBeenCalledWith(
+      TICKET_ID,
+      { finalDiff: true },
+      expect.objectContaining({ actorType: 'agent' })
+    );
+  });
+
+  test('documents the final-diff ticket path for the generated client', () => {
+    const spec = require('../api/openapi-generated.json');
+    const operation = spec.paths['/tickets/{ticketId}/autonomy/final-diff'].post;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ in: 'path', name: 'ticketId', required: true }),
+    ]));
+    const generated = require('fs').readFileSync(
+      require('path').join(__dirname, '../../../frontend/src/api/generated/services/AutonomyService.ts'),
+      'utf8'
+    );
+    expect(generated).toContain('postTicketsAutonomyFinalDiff(');
+    expect(generated).toContain('ticketId: NumericId');
+  });
+
   test('reads the autonomy state including the effective kill switch', async () => {
     SpecReviewService.currentRevision.mockResolvedValue(SHA);
     SpecReviewService.latestReview.mockResolvedValue({ verdict: 'approve' });

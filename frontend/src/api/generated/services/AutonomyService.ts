@@ -130,6 +130,28 @@ export class AutonomyService {
         });
     }
     /**
+     * Re-score the actual diff before merge (D11)
+     * Re-reads the provider diff, compares its file and line size with the assessment estimate signals, and records a final shadow decision. A larger diff or an unscored estimate downgrades to human; sensitive categories are still enforced by the unconditional baseline.
+     *
+     * @param ticketId
+     * @returns any Final-diff decision
+     * @throws ApiError
+     */
+    public static postTicketsAutonomyFinalDiff(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/autonomy/final-diff',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                404: `Ticket not found`,
+            },
+        });
+    }
+    /**
      * Veto autonomy for a ticket (human)
      * @returns any Veto recorded
      * @throws ApiError
