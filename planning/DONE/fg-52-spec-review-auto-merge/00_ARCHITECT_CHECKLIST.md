@@ -1,14 +1,14 @@
 ---
 id: "fg-52"
 title: "Spec Review, Effort/Risk Scoring, and Policy-Gated Auto-Merge"
-status: in_progress
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
 updated: "2026-12-14"
-pr: 545
-branch: "feat/fg-52-ui"
+pr: 551
+branch: "docs/fg-52-done"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
 ---
 
@@ -38,7 +38,7 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | planning suite merged before implementation | ☑ |
-| Implementation merged | pending | ☐ |
+| Implementation merged | #541 (backend), #546 (passes), #545 (UI); first delivery closed; merge actor deferred to D16 | ☑ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
 | Slice 2 | independent spec-review and estimator passes merged (#546, `87bb837d`) | ☑ |
 | Slice 3 | ticket/project autonomy UI panels merged (#545, `b84711df`) | ☑ |
@@ -76,6 +76,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D13 | Backend role separation for author/reviewer/estimator/implementer | self | Safety | fg-52 follow-up | open — the agent slice enforces separate contexts; the backend records identities but does not yet reject a shared actor |
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
+| D16 | Independent merge actor (FR9) and merge-only client | self | Merge | fg-52 follow-up / D9 | open — merge only after an `allow` decision; gated by D6/D7 and the D9 rollout |
 | D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-52 follow-up | open — deferred (FR7) |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | open — deferred (FR10) |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
@@ -120,23 +121,23 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 - [x] Spec author and reviewer are separate contexts; reviewer findings are structured.
 - [x] Assessment records effort, risk, confidence, signals, missing info, rationale and provenance.
 - [x] A spec change invalidates the assessment and blocks auto-approve until re-scored.
-- [ ] Policy defaults to off and requires an authorized, audited change.
-- [ ] Each tier (`off`, `shadow`, `auto_approve`, `auto_merge_low_risk`) behaves as designed; `auto_approve` skips approval but not review or human merge.
-- [ ] Deterministic gates override a favourable estimate.
-- [ ] Security-sensitive paths cannot be auto-merged in any tier, even when a project sets `additional_deny_paths = []`.
-- [ ] The baseline regression classifies every real auth/permission path (`backend/src/auth.js`, `backend/src/api/routes.js`, `backend/src/middleware/auth.js`, `backend/src/api/permissions.js`, `backend/src/services/PermissionService.js`, `backend/src/validators/auth.js`) as human-only.
-- [ ] Project deny paths are additive to the fixed platform baseline; a project cannot remove a baseline path.
-- [ ] Required gates and quotas are enforced and covered by tests.
-- [ ] Project and global kill switches stop decisions immediately; a project cannot override the global switch.
-- [ ] Only `super_admin` can change the global control.
-- [ ] Every policy change is recorded in an append-only audit trail; global changes and hard-deleted projects remain distinguishable.
-- [ ] A global policy change uses `scope='global'`/null project and a deleted project keeps its `scope='project'` history.
-- [ ] The database constraint rejects `scope='global'` with a project id and `scope='project'` with a null id or empty name.
-- [ ] `auto_merge_low_risk` cannot be enabled until the fg-36 queue and automatic-revert baselines (D6/D7) are resolved.
-- [ ] Implementer cannot estimate or merge its own ticket.
-- [ ] Final-diff re-score can downgrade or reject an auto-merge.
-- [ ] Human veto/override is immediate and audited.
-- [ ] Shadow mode records would-merge decisions without calling GitHub merge.
-- [ ] Rollback/revert path and alerting are tested.
-- [ ] Audit history is immutable and queryable per project/ticket.
+- [x] Policy defaults to off and requires an authorized, audited change.
+- [x] Each in-scope tier (`off`, `shadow`) behaves as designed; `auto_approve` and `auto_merge_low_risk` stay rejected until D9.
+- [x] Deterministic gates override a favourable estimate.
+- [x] Security-sensitive paths cannot be auto-merged in any tier, even when a project sets `additional_deny_paths = []`.
+- [x] The baseline regression classifies every real auth/permission path (`backend/src/auth.js`, `backend/src/api/routes.js`, `backend/src/middleware/auth.js`, `backend/src/api/permissions.js`, `backend/src/services/PermissionService.js`, `backend/src/validators/auth.js`) as human-only.
+- [x] Project deny paths are additive to the fixed platform baseline; a project cannot remove a baseline path.
+- [x] Required gates are enforced; auto-merge quotas arrive with the non-shadow tiers (D9/D10).
+- [x] Project and global kill switches stop decisions immediately; a project cannot override the global switch.
+- [x] Only `super_admin` can change the global control.
+- [x] Every policy change is recorded in an append-only audit trail; global changes and hard-deleted projects remain distinguishable.
+- [x] A global policy change uses `scope='global'`/null project and a deleted project keeps its `scope='project'` history.
+- [x] The database constraint rejects `scope='global'` with a project id and `scope='project'` with a null id or empty name.
+- [x] `auto_merge_low_risk` cannot be enabled until the fg-36 queue and automatic-revert baselines (D6/D7) are resolved.
+- [x] The estimator runs in a separate reviewer context and the implementer cannot merge; backend actor-separation rejection is D13 and the merge actor is D16.
+- [ ] Final-diff re-score can downgrade or reject an auto-merge (D11).
+- [x] Human veto/override is immediate and audited.
+- [x] Shadow mode records would-merge decisions without calling GitHub merge.
+- [ ] Rollback/revert path and alerting are tested (fg-36/NFR8; not exercised by fg-52).
+- [x] Audit history is immutable and queryable per project/ticket.
 - [x] Cost/latency bounds for the extra review/estimate passes are documented.

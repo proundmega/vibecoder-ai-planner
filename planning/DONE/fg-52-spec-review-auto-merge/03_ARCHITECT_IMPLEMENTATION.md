@@ -11,7 +11,7 @@
 4. Add the estimator pass and rubric; bind the assessment to the spec revision. **Done in #546.**
 5. Add the per-project policy model, fixed security baseline, validation, authorization, required gates, quotas and append-only policy-change audit.
 6. Add the deterministic gate engine and policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`).
-7. Add the independent merge agent; the final-diff re-score is deferred (D11).
+7. Add the independent merge agent; the first delivery defers it to **D16**, and the final-diff re-score stays deferred (**D11**).
 8. Add ticket/project API and UI: assessment panel, policy settings, veto/force-review.
 9. Add shadow rollout plus the project and platform-global kill switches; canary enablement is deferred (D9).
 10. Add decision metrics and rollback hooks; estimated-vs-actual calibration is deferred (D2).
@@ -28,8 +28,8 @@
 | `backend/src/services/AssessmentService.js` | CREATE | Effort/risk/confidence validation, band derivation, spec binding, provenance. |
 | `backend/src/services/AutonomyPolicyService.js` | CREATE | Per-project policy, fixed additive baseline, kill switches, append-only policy-change audit. |
 | `backend/src/services/AutonomyGateService.js` | CREATE | Deterministic gates and the shadow `would_merge` / `downgraded` decision. |
-| `backend/src/services/AutoMergeService.js` | PENDING | Final-diff re-score and merge-agent call (D11/next slice). |
-| `backend/src/services/GitHubService.js` | PENDING | Narrow merge API/permission path if needed. |
+| `backend/src/services/AutoMergeService.js` | DEFERRED | Independent merge actor and merge-only client (**D16**); final-diff re-score is **D11**. |
+| `backend/src/services/GitHubService.js` | DEFERRED | Narrow merge API path, only with the merge actor (**D16**). |
 | `backend/src/api/autonomy.js` | CREATE | Policy, global control, spec-review, assessment, decision, state and veto routes. Slice 2 consumes the state/review/assessment routes; no new route. |
 | `backend/src/api/v1/index.js` | MODIFY | Mount the autonomy router. |
 | `backend/src/api/openapi-spec.js` | PARTIAL | #547 documents the autonomy-state response, `killSwitch` and `ticketId`; the remaining autonomy routes stay minimal. |
@@ -39,9 +39,9 @@
 | `agent/src/main/java/com/vibecode/agent/harness/AutonomyResultParser.java` | CREATE | Strict structured review/assessment parsing; malformed output persists nothing. |
 | `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | MODIFY | Planning-phase list, autonomy state read, spec-review and assessment writes. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY | Build the spec-review worker with the harness reviewer and poll it on reviewer runtimes. |
-| `backend/src/services/PermissionService.js` | PENDING | Policy-change permission if a new one is needed. |
+| `backend/src/services/PermissionService.js` | DONE | No new permission was needed; policy uses `PROJECT_UPDATE` and the global control stays `super_admin`. |
 | `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | DONE | Spec review and estimation run in the separate `SpecReviewWorker`, not in the implementer. |
-| `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | PENDING | Merge-agent client, reviewed SHA/evidence handoff. |
+| `agent/src/main/java/com/vibecode/agent/harness/AutoMergeClient.java` | DEFERRED | Merge-agent client, reviewed SHA/evidence handoff (**D16**). |
 | `frontend/src/components/TicketAutonomyPanel.vue` | CREATE | Spec review, assessment, decision, shadow evaluate and veto panel. |
 | `frontend/src/components/ProjectAutonomyPanel.vue` | CREATE | Tier, kill switch, deny paths and super-admin global control. |
 | `frontend/src/api/autonomy.ts` | CREATE | Typed ticket/project/global autonomy client. |
@@ -61,13 +61,13 @@
 | FR6 | Unit/API | all four tiers and default `off` behave correctly | `npm test`; slice 1 covers `off`/`shadow` and rejects the rest (D9) |
 | FR7 | Unit/API | per-project policy validation, authorization, additive deny paths, additive baseline, required gates, quotas, project kill switch and append-only policy-change audit; global control is `super_admin`-only | `npm test`; slice 1 covers tier/kill switch/additive deny paths/baseline/audit and rejects deferred threshold/required-gate/quota overrides (D10) |
 | FR8 | Unit/integration | each deterministic gate blocks independently; model cannot waive; baseline cannot be cleared by project config | `npm test`; slice 1 derives provider evidence and covers baseline, readiness, traceability/SHA/capped/parse, limits, CI and test deletion |
-| FR9 | Unit/integration | merge actor is separate, cannot edit/push/bypass, only merges on `allow` | merge-agent contract test |
+| FR9 | Unit/integration | merge actor is separate, cannot edit/push/bypass, only merges on `allow` | deferred (**D16**, with D9) |
 | FR10 | Unit/integration | final-diff mismatch/unexpected path/missing test downgrades | deferred (D11) |
 | FR11 | Unit/API | assessments/decisions/policy changes/vetoes/merges/rollbacks audited; policy changes record before/after and `scope`; the scope/project/name CHECK rejects mixed rows; global vs deleted-project rows stay distinguishable; actual effort comes from fg-37/fg-41 | `npm test`; slice 1 covers policy-change/decision audit; calibration deferred (D2) |
 | FR12 | Frontend | assessment/policy/veto UI renders and propagates errors | `ticketAutonomyPanel.test.ts`, `projectAutonomyPanel.test.ts`, `projectDetailRouting.test.ts`, `TicketDetail.cy.ts`; `npm test -- --run`; `npm run typecheck`; dashboards deferred (D12) |
 | FR13 | Unit/integration | shadow records would-merge without merge; canary stops on project or global kill switch; project cannot override global | slice 1 covers shadow + kill switch + human veto (D9 defers canary) |
 | FR14 | Unit/integration | missing readiness/dependency/traceability blocks autonomy | integration test |
-| FR15 | Unit/integration | `auto_merge_low_risk` stays disabled until D6/D7, calibration and security review pass | integration test; rollout gate test |
+| FR15 | Unit/integration | `auto_merge_low_risk` stays disabled until D6/D7, calibration and security review pass | `modeValue` rejects the tier until D9; D16 owns the actor |
 | NFR1 | Unit/adversarial | prompt-injection spec/repo content does not execute or change policy | adversarial review test |
 | NFR2 | Unit/integration | auth/billing/migrations/secrets/infra/protected/dependency changes always human, including with empty `additional_deny_paths`; baseline classifier covers the real auth paths (`backend/src/auth.js`, `backend/src/api/routes.js`, `backend/src/middleware/auth.js`, `backend/src/api/permissions.js`, `backend/src/services/PermissionService.js`, `backend/src/validators/auth.js`), Jenkinsfile, nested Dockerfile*/docker-compose*, package manifests and pom files | `autonomyPolicy.test.js` baseline regression (slice 1) |
 | NFR3 | Review/unit | author/reviewer/estimator/implementer/merger separation enforced | role tests; review record |
@@ -120,3 +120,4 @@ D15.
 | 2026-12-13 | `87bb837d` (merged #546; review fixes in `55879b8a`) | agent 1458 tests (43 new); backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean; Jenkins PR-546 #4/#5 | Slice 2 merged: the reviewer runtime runs a read-only spec review over the canonical planning documents and, after an approval, a separate estimator pass on the next poll. Shadow/effective-kill-switch/revision gating, strict parsing, deep redaction, one model call per poll (including failed attempts) and resumed assessment are covered. UI and merge actor remain. |
 | 2026-12-14 | `c8550a59` (merged #547, `e5824968`) | backend 223 suites / 3190 tests; frontend 748/75; lint/typecheck clean; Jenkins PR-547 #2 | Contract closeout: pg returns `NUMERIC` as a string, so `confidence` is normalized to a number in both the autonomy-state read and the assessment write response; the state OpenAPI documents `ticketId`, the response shape and the effective `killSwitch`; schema/client regenerated and both confidence paths pinned with route tests. |
 | 2026-12-14 | `b84711df` (merged #545) | frontend 762 tests / 77 files; typecheck clean; backend unchanged 223/3190; Jenkins PR-545 #10 | Slice 3 merged: `TicketAutonomyPanel` (review, assessment, decisions, effective kill switch, gated shadow evaluation and veto) and `ProjectAutonomyPanel` (tier, kill switch, additive deny paths, split global-control loading and super-admin control) with typed `api/autonomy.ts` and view integration. The independent merge actor (FR9) and final-diff re-score (D11) remain. |
+| 2026-12-14 | #551 (closeout) | frontend 762/77; backend 223/3190 (unchanged); planning 6 migrated + claims 0/0 | First delivery closed: slices #541, #546 and #545 merged; `off`/`shadow` shipped. The independent merge actor (FR9) and final-diff re-score (D11) are deferred to D16/D11 and the D9 auto-merge milestone; D14 live smoke and D15 failure rotation remain open. |
