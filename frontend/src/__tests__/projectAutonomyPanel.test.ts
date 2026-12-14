@@ -107,5 +107,7 @@ describe('ProjectAutonomyPanel', () => {
     expect(wrapper.text()).toContain('global unavailable')
     expect(wrapper.find('form').exists()).toBe(true)
     expect(wrapper.text()).toContain('Human only (off)')
+    expect(wrapper.text()).not.toContain('Enable global kill switch')
+    expect(wrapper.text()).not.toContain('Disable global kill switch')
   })
 })

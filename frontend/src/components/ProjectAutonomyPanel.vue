@@ -75,6 +75,7 @@ async function save() {
 }
 
 async function saveGlobal(kill: boolean) {
+  if (!globalControl.value) return
   globalBusy.value = true
   globalError.value = null
   notice.value = null
@@ -151,6 +152,7 @@ watch(() => props.projectId, load)
           This stops autonomy for every project before its own policy is evaluated.
         </p>
         <p v-if="globalError" class="error">{{ globalError }}</p>
+        <template v-else-if="globalControl">
         <p>
           Environment default:
           <strong>{{ globalControl?.envKillSwitch ? 'on (fail closed)' : 'off' }}</strong>
@@ -165,6 +167,8 @@ watch(() => props.projectId, load)
         >
           {{ globalControl?.killSwitch ? 'Disable global kill switch' : 'Enable global kill switch' }}
         </button>
+        </template>
+        <p v-else class="muted">Loading global control…</p>
       </div>
     </template>
   </section>

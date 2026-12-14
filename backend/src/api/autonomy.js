@@ -403,6 +403,47 @@ router.post(
 
 /**
  * @openapi
+ * /tickets/{ticketId}/autonomy/final-diff:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Re-score the actual diff before merge (D11)
+ *     description: >
+ *       Re-reads the provider diff, compares its file and line size with the
+ *       assessment estimate signals, and records a final shadow decision. A
+ *       larger diff or an unscored estimate downgrades to human; sensitive
+ *       categories are still enforced by the unconditional baseline.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200: { description: Final-diff decision }
+ *       404: { description: Ticket not found }
+ */
+router.post(
+  '/tickets/:ticketId/autonomy/final-diff',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: decisionSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyGateService.decide(
+        req.params.ticketId, { finalDiff: true }, actor(req));
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
  * /tickets/{ticketId}/autonomy/veto:
  *   post:
  *     tags: [Autonomy]
