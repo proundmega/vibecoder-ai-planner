@@ -30,8 +30,8 @@ Deliver these, in order, and postpone everything else except bugfixes:
 3. **fg-52** — spec review and policy-gated auto-merge. Slice 1 (policy,
    assessment, spec-review storage and shadow decision backend) merged in #541
    (`44302c3c`); slice 2 (independent spec-review/estimator passes) merged in
-   #546 (`87bb837d`). Slice 3 (autonomy UI) is in review in #545; the merge
-   actor remains. Defer canary rollout, threshold/gate/quota overrides,
+   #546 (`87bb837d`); slice 3 (autonomy UI) merged in #545 (`b84711df`). The
+   merge actor remains. Defer canary rollout, threshold/gate/quota overrides,
    final-diff re-score, dashboards and estimated-vs-actual calibration.
 
 `fg-37` is postponed. fg-47/fg-52 **core does not depend on it**: `fg-37` is only
