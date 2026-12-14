@@ -22,7 +22,7 @@ register below: canary rollout and the non-shadow tiers (**D9**),
 threshold/required-gate/quota overrides (**D10**; additive deny paths ship in
 the first delivery), the independent merge actor (**D16**), dashboards
 (**D12**) and estimated-vs-actual calibration (**D2**). The D11 final-diff
-re-score ships as a follow-up slice (#555). This suite is in the current
+re-score merged as a follow-up slice (#555). This suite is in the current
 three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 
 **Operational note.** `AUTONOMY_GLOBAL_KILL_SWITCH` defaults to `true`
@@ -39,11 +39,11 @@ three-suite delivery scope (`fg-31`, `fg-47`, `fg-52`).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | planning suite merged before implementation | ☑ |
-| Implementation merged | #541 (backend), #546 (passes), #545 (UI); first delivery closed; merge actor deferred to D16; D11 final-diff re-score in review (#555) | ☑ |
+| Implementation merged | #541 (backend), #546 (passes), #545 (UI); first delivery closed; merge actor deferred to D16; D11 final-diff re-score merged (#555, `757d599c`) | ☑ |
 | Slice 1 | policy, assessment, spec-review storage and shadow decision backend merged (#541, `44302c3c`) | ☑ |
 | Slice 2 | independent spec-review and estimator passes merged (#546, `87bb837d`) | ☑ |
 | Slice 3 | ticket/project autonomy UI panels merged (#545, `b84711df`) | ☑ |
-| Slice 4 | final-diff re-score (D11) in review (#555) | ☐ |
+| Slice 4 | final-diff re-score (D11) merged (#555, `757d599c`) | ☑ |
 
 ## Why this ticket exists
 
@@ -80,7 +80,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D16 | Independent merge actor (FR9) and merge-only client | self | Merge | fg-52 follow-up / D9 | open — merge only after an `allow` decision; gated by D6/D7 and the D9 rollout |
 | D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-52 follow-up | open — deferred (FR7) |
-| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | in review (#555) — shadow re-score ships; the reviewer-granted endpoint is for the merge actor slice (D16), which owns the merger role and must call /final-diff |
+| D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | done (#555, `757d599c`) — shadow re-score merged; the reviewer-granted endpoint is for the merge actor slice (D16), which owns the merger role and must call /final-diff |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 
 ## Important design decisions
@@ -139,7 +139,7 @@ Resolved: `auto_approve` skips only the human **approval** step (the `human_appr
 - [x] The database constraint rejects `scope='global'` with a project id and `scope='project'` with a null id or empty name.
 - [x] `auto_merge_low_risk` cannot be enabled until the fg-36 queue and automatic-revert baselines (D6/D7) are resolved.
 - [x] The estimator runs in a separate reviewer context and the implementer cannot merge; backend actor-separation rejection is D13 and the merge actor is D16.
-- [ ] Final-diff re-score can downgrade or reject an auto-merge (D11).
+- [x] Final-diff re-score can downgrade or reject an auto-merge (D11).
 - [x] Human veto/override is immediate and audited.
 - [x] Shadow mode records would-merge decisions without calling GitHub merge.
 - [ ] Rollback/revert path and alerting are tested (fg-36/NFR8; not exercised by fg-52).
