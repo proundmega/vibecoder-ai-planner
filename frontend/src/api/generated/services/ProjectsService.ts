@@ -306,4 +306,93 @@ export class ProjectsService {
             url: '/projects/{projectId}/autonomy-policy',
         });
     }
+    /**
+     * Read the project's canary stage, allowlist and evidence readiness
+     * @param projectId
+     * @returns any Canary readiness including the effective kill switch
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyCanary(
+        projectId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            projectId?: number;
+            rolloutStage?: 'off' | 'auto_approve' | 'low_risk';
+            allowlisted?: boolean;
+            killSwitch?: boolean;
+            evidence?: Record<string, any>;
+            missingEvidence?: Array<string>;
+            keysAllowed?: {
+                auto_approve?: boolean;
+                auto_merge_low_risk?: boolean;
+            };
+            allowed?: {
+                auto_approve?: boolean;
+                auto_merge_low_risk?: boolean;
+            };
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/canary',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * List a project's canary evidence and completeness gate
+     * @param projectId
+     * @returns any Evidence rows and the gate
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyCanaryEvidence(
+        projectId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            evidence?: Array<Record<string, any>>;
+            gate?: Record<string, any>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/canary-evidence',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * Record canary evidence for a project (human-recorded summary)
+     * Evidence is a human-recorded summary of the shadow smoke, calibration or security review. Evidence is append-only and expires; a canary tier cannot be enabled without one current row of each kind. A security_review requires a super_admin approver.
+     *
+     * @param projectId
+     * @param requestBody
+     * @returns any Evidence recorded
+     * @throws ApiError
+     */
+    public static postProjectsAutonomyCanaryEvidence(
+        projectId: NumericId,
+        requestBody: {
+            kind: 'shadow_smoke' | 'calibration' | 'security_review';
+            evidence: Record<string, any>;
+            expiresAt: string;
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/autonomy/canary-evidence',
+            path: {
+                'projectId': projectId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `security_review requires a super_admin approver`,
+            },
+        });
+    }
 }

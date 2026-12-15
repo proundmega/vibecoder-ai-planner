@@ -14,7 +14,21 @@ const policySchema = Joi.object({
 });
 
 const globalControlSchema = Joi.object({
-  killSwitch: Joi.boolean().required(),
+  killSwitch: Joi.boolean().optional(),
+  rolloutStage: Joi.string().valid('off', 'auto_approve', 'low_risk').optional(),
+  reason: Joi.string().max(500).optional().allow(null, ''),
+}).or('killSwitch', 'rolloutStage');
+
+const canaryProjectSchema = Joi.object({
+  enabled: Joi.boolean().required(),
+  reason: Joi.string().max(500).optional().allow(null, ''),
+});
+
+const canaryEvidenceSchema = Joi.object({
+  projectId: Joi.number().integer().positive().optional().allow(null),
+  kind: Joi.string().valid('shadow_smoke', 'calibration', 'security_review').required(),
+  evidence: Joi.object().required(),
+  expiresAt: Joi.date().iso().required(),
   reason: Joi.string().max(500).optional().allow(null, ''),
 });
 
@@ -56,6 +70,8 @@ const vetoSchema = Joi.object({
 module.exports = {
   policySchema,
   globalControlSchema,
+  canaryProjectSchema,
+  canaryEvidenceSchema,
   specReviewSchema,
   assessmentSchema,
   decisionSchema,

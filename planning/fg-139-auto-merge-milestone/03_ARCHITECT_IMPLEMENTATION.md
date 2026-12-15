@@ -62,9 +62,11 @@
 | `frontend/src/components/TicketAutonomyPanel.vue` | MODIFY | Merger actor, merge/revert outcome. |
 | `frontend/src/api/autonomy.ts` | MODIFY | Typed stage/allowlist/evidence calls. |
 | `frontend/src/api/generated/services/AutonomyService.ts` | MODIFY | Regenerated client. |
+| `frontend/src/api/generated/services/ProjectsService.ts` | MODIFY | Regenerated client (project evidence routes). |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
 | `backend/src/__tests__/autonomyMergeActor.test.js` | CREATE | FR1/NFR4 actor separation and role enforcement. |
 | `backend/src/__tests__/autonomyCanary.test.js` | CREATE | FR5/FR6/NFR1/NFR5 stage, allowlist, cap and evidence gate. |
+| `backend/src/__tests__/autonomyPolicy.test.js` | MODIFY | Stage/allowlist/evidence gating and canary state. |
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR4/NFR3 final-diff gate and baseline regression. |
 | `backend/src/__tests__/autonomyRoutes.test.js` | MODIFY | FR2/FR4/NFR2 merge route, final-diff block, audit fields. |
 | `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR3/NFR6 queue, revert, kill switch and alert. |
@@ -113,3 +115,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-14 | #558 (`66681410`) | backend 223 suites / 3205 tests; lint clean; Jenkins PR-558 #2 (fleet clean cut) | Migration 085 (056 role checks widened for `merger`, canary storage, decision links), `085_autonomy_canary_rollback.sql`, `apply.js` registration; backend validators/services accept `merger`; real-PG apply/rollback/re-apply test added; Java role parsing delegated to #560 (no merger runtime until it lands). |
+| 2026-12-14 | #561 (`c9b9db46`) | backend 224 suites / 3219 tests; frontend 762/77 + typecheck; lint clean | Canary rollout stage + super-admin allowlist + human-recorded evidence gate (services, routes, OpenAPI/client); gate decides `auto_approve`/`would_merge` when keys pass and falls back to `human` with `canary_not_enabled` otherwise; canary readiness route includes kill switch; `security_review` is super_admin-only; typed wrappers and contract tests added. |
