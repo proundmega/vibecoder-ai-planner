@@ -78,10 +78,59 @@ export interface TicketAutonomy {
   decisions: AutonomyDecision[]
 }
 
+export type AutonomyRolloutStage = 'off' | 'auto_approve' | 'low_risk'
+export type CanaryEvidenceKind = 'shadow_smoke' | 'calibration' | 'security_review'
+
 export interface GlobalAutonomyControl {
   killSwitch: boolean
   envKillSwitch: boolean
+  rolloutStage?: AutonomyRolloutStage
   updatedAt?: string | null
+}
+
+export interface CanaryProject {
+  projectId: number
+  projectName?: string | null
+  enabledBy?: number | null
+  createdAt?: string
+}
+
+export interface CanaryEvidence {
+  id: string
+  projectId: number | null
+  kind: CanaryEvidenceKind
+  status: 'active' | 'superseded' | 'rejected'
+  evidence: Record<string, unknown>
+  actorType: 'system' | 'agent' | 'human'
+  actorId?: string | null
+  recordedBy?: number | null
+  recordedAt?: string
+  expiresAt: string
+}
+
+export interface CanaryEvidenceGate {
+  ok: boolean
+  missing: CanaryEvidenceKind[]
+  evidence: Partial<Record<CanaryEvidenceKind, CanaryEvidence>>
+}
+
+export interface CanaryState {
+  projectId: number | string
+  rolloutStage: AutonomyRolloutStage
+  allowlisted: boolean
+  killSwitch: boolean
+  evidence: Partial<Record<CanaryEvidenceKind, CanaryEvidence>>
+  missingEvidence: CanaryEvidenceKind[]
+  keysAllowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
+  allowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
+}
+
+export interface CanaryEvidencePayload {
+  kind: CanaryEvidenceKind
+  evidence: Record<string, unknown>
+  expiresAt: string
+  reason?: string
+  projectId?: number | null
 }
 
 export function fetchTicketAutonomy(ticketId: string): Promise<TicketAutonomy> {
@@ -133,5 +182,78 @@ export function updateGlobalAutonomyControl(
   return put<GlobalAutonomyControl>('/api/v1/autonomy/global-control', {
     killSwitch,
     reason: reason?.trim() || undefined,
+  })
+}
+
+export function updateGlobalRolloutStage(
+  rolloutStage: AutonomyRolloutStage,
+  reason?: string,
+): Promise<GlobalAutonomyControl> {
+  return put<GlobalAutonomyControl>('/api/v1/autonomy/global-control', {
+    rolloutStage,
+    reason: reason?.trim() || undefined,
+  })
+}
+
+export function fetchCanaryProjects(): Promise<CanaryProject[]> {
+  return get<CanaryProject[]>('/api/v1/autonomy/canary-projects')
+}
+
+export function updateCanaryProject(
+  projectId: string,
+  enabled: boolean,
+  reason?: string,
+): Promise<{ projectId: number; canary: boolean }> {
+  return put<{ projectId: number; canary: boolean }>(
+    `/api/v1/autonomy/canary-projects/${projectId}`,
+    { enabled, reason: reason?.trim() || undefined },
+  )
+}
+
+export function fetchProjectCanaryState(projectId: string): Promise<CanaryState> {
+  return get<CanaryState>(`/api/v1/projects/${projectId}/autonomy/canary`)
+}
+
+export function fetchProjectCanaryEvidence(
+  projectId: string,
+): Promise<{ evidence: CanaryEvidence[]; gate: CanaryEvidenceGate }> {
+  return get<{ evidence: CanaryEvidence[]; gate: CanaryEvidenceGate }>(
+    `/api/v1/projects/${projectId}/autonomy/canary-evidence`,
+  )
+}
+
+export function recordProjectCanaryEvidence(
+  projectId: string,
+  payload: CanaryEvidencePayload,
+): Promise<CanaryEvidence> {
+  return post<CanaryEvidence>(
+    `/api/v1/projects/${projectId}/autonomy/canary-evidence`,
+    {
+      kind: payload.kind,
+      evidence: payload.evidence,
+      expiresAt: payload.expiresAt,
+      reason: payload.reason?.trim() || undefined,
+    },
+  )
+}
+
+export function fetchPlatformCanaryEvidence(): Promise<{
+  evidence: CanaryEvidence[]
+  gate: CanaryEvidenceGate
+}> {
+  return get<{ evidence: CanaryEvidence[]; gate: CanaryEvidenceGate }>(
+    '/api/v1/autonomy/canary-evidence',
+  )
+}
+
+export function recordPlatformCanaryEvidence(
+  payload: CanaryEvidencePayload,
+): Promise<CanaryEvidence> {
+  return post<CanaryEvidence>('/api/v1/autonomy/canary-evidence', {
+    projectId: payload.projectId ?? null,
+    kind: payload.kind,
+    evidence: payload.evidence,
+    expiresAt: payload.expiresAt,
+    reason: payload.reason?.trim() || undefined,
   })
 }

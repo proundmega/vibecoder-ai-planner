@@ -153,7 +153,8 @@ describe('AutonomyPolicyService', () => {
       .rejects.toMatchObject({ code: 'CANARY_EVIDENCE_MISSING' });
   });
 
-  test('reports the canary state for a project', async () => {
+  test('reports the canary state for a project including the kill switch', async () => {
+    process.env.AUTONOMY_GLOBAL_KILL_SWITCH = 'false';
     pool.query.mockImplementation((sql) => {
       if (sql.includes('FROM autonomy_global_control')) {
         return Promise.resolve({
@@ -172,7 +173,33 @@ describe('AutonomyPolicyService', () => {
     await expect(AutonomyPolicyService.canaryState(5)).resolves.toMatchObject({
       rolloutStage: 'low_risk',
       allowlisted: true,
+      killSwitch: false,
+      keysAllowed: { auto_approve: true, auto_merge_low_risk: true },
       allowed: { auto_approve: true, auto_merge_low_risk: true },
+    });
+  });
+
+  test('canary state disallows canary modes while the kill switch is active', async () => {
+    process.env.AUTONOMY_GLOBAL_KILL_SWITCH = 'false';
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM autonomy_global_control')) {
+        return Promise.resolve({
+          rows: [{ kill_switch: true, rollout_stage: 'low_risk' }],
+        });
+      }
+      if (sql.includes('FROM autonomy_canary_projects')) {
+        return Promise.resolve({ rows: [{ project_id: 5 }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    CanaryEvidenceService.gate.mockResolvedValue({
+      ok: true, missing: [], evidence: {},
+    });
+
+    await expect(AutonomyPolicyService.canaryState(5)).resolves.toMatchObject({
+      killSwitch: true,
+      keysAllowed: { auto_approve: true, auto_merge_low_risk: true },
+      allowed: { auto_approve: false, auto_merge_low_risk: false },
     });
   });
 

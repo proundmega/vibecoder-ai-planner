@@ -87,6 +87,13 @@ function requireSuperAdmin(req, res, next) {
   return next();
 }
 
+function requireSecurityReviewApprover(req, res, next) {
+  if (req.body?.kind === 'security_review' && req.user?.role !== 'super_admin') {
+    return next(new ForbiddenError('security_review requires a super_admin approver'));
+  }
+  return next();
+}
+
 /**
  * @openapi
  * /projects/{projectId}/autonomy-policy:
@@ -170,9 +177,20 @@ router.get(
  * /autonomy/global-control:
  *   put:
  *     tags: [Autonomy]
- *     summary: Update the platform-global kill switch (super_admin only)
+ *     summary: Update the platform-global kill switch or rollout stage (super_admin only)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               killSwitch: { type: boolean }
+ *               rolloutStage: { type: string, enum: [off, auto_approve, low_risk] }
+ *               reason: { type: string, nullable: true }
  *     responses:
  *       200: { description: Updated global control }
+ *       409: { description: Canary evidence is missing or expired }
  */
 router.put(
   '/autonomy/global-control',
@@ -202,7 +220,23 @@ router.put(
  *     tags: [Autonomy]
  *     summary: List projects on the auto-merge canary allowlist (super_admin only)
  *     responses:
- *       200: { description: Canary projects }
+ *       200:
+ *         description: Canary projects
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       projectId: { type: integer }
+ *                       projectName: { type: string, nullable: true }
+ *                       enabledBy: { type: integer, nullable: true }
+ *                       createdAt: { type: string, format: date-time }
  */
 router.get(
   '/autonomy/canary-projects',
@@ -227,6 +261,21 @@ router.get(
  *     description: >
  *       Adding a project requires current shadow-smoke, calibration and
  *       security-review evidence. Removing it is immediate.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [enabled]
+ *             properties:
+ *               enabled: { type: boolean }
+ *               reason: { type: string, nullable: true }
  *     responses:
  *       200: { description: Updated canary membership }
  *       409: { description: Canary evidence is missing or expired }
@@ -258,7 +307,19 @@ router.put(
  *     tags: [Autonomy]
  *     summary: List platform-wide canary evidence (super_admin only)
  *     responses:
- *       200: { description: Evidence rows and the completeness gate }
+ *       200:
+ *         description: Evidence rows and the completeness gate
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     evidence: { type: array, items: { type: object } }
+ *                     gate: { type: object }
  */
 router.get(
   '/autonomy/canary-evidence',
@@ -283,6 +344,19 @@ router.get(
  *   post:
  *     tags: [Autonomy]
  *     summary: Record platform-wide canary evidence (super_admin only)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [kind, evidence, expiresAt]
+ *             properties:
+ *               projectId: { type: integer, nullable: true }
+ *               kind: { type: string, enum: [shadow_smoke, calibration, security_review] }
+ *               evidence: { type: object }
+ *               expiresAt: { type: string, format: date-time }
+ *               reason: { type: string, nullable: true }
  *     responses:
  *       201: { description: Evidence recorded }
  */
@@ -311,12 +385,84 @@ router.post(
 
 /**
  * @openapi
+ * /projects/{projectId}/autonomy/canary:
+ *   get:
+ *     tags: [Projects]
+ *     summary: Read the project's canary stage, allowlist and evidence readiness
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Canary readiness including the effective kill switch
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     projectId: { type: integer }
+ *                     rolloutStage: { type: string, enum: [off, auto_approve, low_risk] }
+ *                     allowlisted: { type: boolean }
+ *                     killSwitch: { type: boolean }
+ *                     evidence: { type: object }
+ *                     missingEvidence: { type: array, items: { type: string } }
+ *                     keysAllowed:
+ *                       type: object
+ *                       properties:
+ *                         auto_approve: { type: boolean }
+ *                         auto_merge_low_risk: { type: boolean }
+ *                     allowed:
+ *                       type: object
+ *                       properties:
+ *                         auto_approve: { type: boolean }
+ *                         auto_merge_low_risk: { type: boolean }
+ */
+router.get(
+  '/projects/:projectId/autonomy/canary',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.canaryState(req.params.projectId);
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
  * /projects/{projectId}/autonomy/canary-evidence:
  *   get:
  *     tags: [Projects]
  *     summary: List a project's canary evidence and completeness gate
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
  *     responses:
- *       200: { description: Evidence rows and the gate }
+ *       200:
+ *         description: Evidence rows and the gate
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     evidence: { type: array, items: { type: object } }
+ *                     gate: { type: object }
  */
 router.get(
   '/projects/:projectId/autonomy/canary-evidence',
@@ -341,13 +487,32 @@ router.get(
  * /projects/{projectId}/autonomy/canary-evidence:
  *   post:
  *     tags: [Projects]
- *     summary: Record canary evidence for a project
+ *     summary: Record canary evidence for a project (human-recorded summary)
  *     description: >
- *       A security review requires a human approver. Evidence is append-only
- *       and expires; a canary tier cannot be enabled without one current row
- *       of each kind.
+ *       Evidence is a human-recorded summary of the shadow smoke, calibration
+ *       or security review. Evidence is append-only and expires; a canary tier
+ *       cannot be enabled without one current row of each kind. A
+ *       security_review requires a super_admin approver.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [kind, evidence, expiresAt]
+ *             properties:
+ *               kind: { type: string, enum: [shadow_smoke, calibration, security_review] }
+ *               evidence: { type: object }
+ *               expiresAt: { type: string, format: date-time }
+ *               reason: { type: string, nullable: true }
  *     responses:
  *       201: { description: Evidence recorded }
+ *       403: { description: security_review requires a super_admin approver }
  */
 router.post(
   '/projects/:projectId/autonomy/canary-evidence',
@@ -356,6 +521,7 @@ router.post(
   validatePathParams({ projectId: pathParams.projectId }),
   requireProjectPolicyAccess,
   validate({ body: canaryEvidenceSchema }),
+  requireSecurityReviewApprover,
   async (req, res, next) => {
     try {
       const data = await CanaryEvidenceService.record(

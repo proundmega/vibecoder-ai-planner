@@ -8284,10 +8284,40 @@
         "tags": [
           "Autonomy"
         ],
-        "summary": "Update the platform-global kill switch (super_admin only)",
+        "summary": "Update the platform-global kill switch or rollout stage (super_admin only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "killSwitch": {
+                    "type": "boolean"
+                  },
+                  "rolloutStage": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "auto_approve",
+                      "low_risk"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated global control"
+          },
+          "409": {
+            "description": "Canary evidence is missing or expired"
           }
         }
       }
@@ -8300,7 +8330,42 @@
         "summary": "List projects on the auto-merge canary allowlist (super_admin only)",
         "responses": {
           "200": {
-            "description": "Canary projects"
+            "description": "Canary projects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "projectId": {
+                            "type": "integer"
+                          },
+                          "projectName": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "enabledBy": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -8312,6 +8377,38 @@
         ],
         "summary": "Add or remove a project from the canary allowlist (super_admin only)",
         "description": "Adding a project requires current shadow-smoke, calibration and security-review evidence. Removing it is immediate.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Updated canary membership"
@@ -8330,7 +8427,33 @@
         "summary": "List platform-wide canary evidence (super_admin only)",
         "responses": {
           "200": {
-            "description": "Evidence rows and the completeness gate"
+            "description": "Evidence rows and the completeness gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "evidence": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "gate": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -8339,9 +8462,137 @@
           "Autonomy"
         ],
         "summary": "Record platform-wide canary evidence (super_admin only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "evidence",
+                  "expiresAt"
+                ],
+                "properties": {
+                  "projectId": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "shadow_smoke",
+                      "calibration",
+                      "security_review"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "object"
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Evidence recorded"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/canary": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Read the project's canary stage, allowlist and evidence readiness",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Canary readiness including the effective kill switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "projectId": {
+                          "type": "integer"
+                        },
+                        "rolloutStage": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "auto_approve",
+                            "low_risk"
+                          ]
+                        },
+                        "allowlisted": {
+                          "type": "boolean"
+                        },
+                        "killSwitch": {
+                          "type": "boolean"
+                        },
+                        "evidence": {
+                          "type": "object"
+                        },
+                        "missingEvidence": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "keysAllowed": {
+                          "type": "object",
+                          "properties": {
+                            "auto_approve": {
+                              "type": "boolean"
+                            },
+                            "auto_merge_low_risk": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "allowed": {
+                          "type": "object",
+                          "properties": {
+                            "auto_approve": {
+                              "type": "boolean"
+                            },
+                            "auto_merge_low_risk": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -8352,9 +8603,45 @@
           "Projects"
         ],
         "summary": "List a project's canary evidence and completeness gate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Evidence rows and the gate"
+            "description": "Evidence rows and the gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "evidence": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "gate": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -8362,11 +8649,60 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Record canary evidence for a project",
-        "description": "A security review requires a human approver. Evidence is append-only and expires; a canary tier cannot be enabled without one current row of each kind.\n",
+        "summary": "Record canary evidence for a project (human-recorded summary)",
+        "description": "Evidence is a human-recorded summary of the shadow smoke, calibration or security review. Evidence is append-only and expires; a canary tier cannot be enabled without one current row of each kind. A security_review requires a super_admin approver.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "evidence",
+                  "expiresAt"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "shadow_smoke",
+                      "calibration",
+                      "security_review"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "object"
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Evidence recorded"
+          },
+          "403": {
+            "description": "security_review requires a super_admin approver"
           }
         }
       }

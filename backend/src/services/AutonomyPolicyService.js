@@ -563,22 +563,35 @@ async function setCanaryProject(projectId, enabled, {
 
 async function canaryState(projectId) {
   const id = positiveId(projectId, 'projectId');
-  const [control, allowlisted, evidence] = await Promise.all([
+  const [control, allowlisted, evidence, projectKill] = await Promise.all([
     getGlobalControl(),
     isCanaryProject(id),
     CanaryEvidenceService.gate(id),
+    pool.query(
+      'SELECT kill_switch FROM project_autonomy_policies WHERE project_id = $1',
+      [id]
+    ),
   ]);
   const stageRank = STAGE_RANK[normalizeStage(control.rolloutStage)];
   const evidenceOk = evidence.ok;
+  const keysAllowed = {
+    auto_approve: allowlisted && stageRank >= STAGE_RANK.auto_approve && evidenceOk,
+    auto_merge_low_risk: allowlisted && stageRank >= STAGE_RANK.low_risk && evidenceOk,
+  };
+  const killSwitch = Boolean(
+    control.envKillSwitch || control.killSwitch || projectKill.rows[0]?.kill_switch
+  );
   return {
     projectId: id,
     rolloutStage: control.rolloutStage,
     allowlisted,
+    killSwitch,
     evidence: evidence.evidence,
     missingEvidence: evidence.missing,
+    keysAllowed,
     allowed: {
-      auto_approve: allowlisted && stageRank >= STAGE_RANK.auto_approve && evidenceOk,
-      auto_merge_low_risk: allowlisted && stageRank >= STAGE_RANK.low_risk && evidenceOk,
+      auto_approve: keysAllowed.auto_approve && !killSwitch,
+      auto_merge_low_risk: keysAllowed.auto_merge_low_risk && !killSwitch,
     },
   };
 }

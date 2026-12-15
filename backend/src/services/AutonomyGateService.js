@@ -381,15 +381,37 @@ async function decide(ticketId, input = {}, {
     reasons.push({ code: 'traceability_error', message: error.message });
   }
 
+  const canaryMode = policy.mode === 'auto_approve' || policy.mode === 'auto_merge_low_risk';
+  let canaryKeysOk = true;
+  if (canaryMode) {
+    const state = await AutonomyPolicyService.canaryState(ticket.project_id);
+    const key = policy.mode === 'auto_approve' ? 'auto_approve' : 'auto_merge_low_risk';
+    canaryKeysOk = Boolean(state.keysAllowed && state.keysAllowed[key]);
+    if (!canaryKeysOk) {
+      reasons.push({
+        code: 'canary_not_enabled',
+        message: `mode '${policy.mode}' is disabled by the rollout stage, allowlist or evidence gate`,
+      });
+    }
+  }
+
   let decision;
   if (policy.mode === 'off') {
     decision = 'human';
   } else if (policy.mode === 'shadow') {
     decision = reasons.length === 0 ? 'would_merge' : 'downgraded';
+  } else if (canaryMode) {
+    if (!canaryKeysOk) {
+      decision = 'human';
+    } else if (reasons.length === 0) {
+      decision = policy.mode === 'auto_approve' ? 'auto_approve' : 'would_merge';
+    } else {
+      decision = 'downgraded';
+    }
   } else {
     reasons.push({
       code: 'mode_not_enabled',
-      message: `mode '${policy.mode}' is not enabled in the first delivery`,
+      message: `mode '${policy.mode}' is not enabled`,
     });
     decision = 'human';
   }

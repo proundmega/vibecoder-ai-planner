@@ -19,14 +19,26 @@ export class AutonomyService {
         });
     }
     /**
-     * Update the platform-global kill switch (super_admin only)
+     * Update the platform-global kill switch or rollout stage (super_admin only)
+     * @param requestBody
      * @returns any Updated global control
      * @throws ApiError
      */
-    public static putAutonomyGlobalControl(): CancelablePromise<any> {
+    public static putAutonomyGlobalControl(
+        requestBody: {
+            killSwitch?: boolean;
+            rolloutStage?: 'off' | 'auto_approve' | 'low_risk';
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/autonomy/global-control',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                409: `Canary evidence is missing or expired`,
+            },
         });
     }
     /**
@@ -34,7 +46,15 @@ export class AutonomyService {
      * @returns any Canary projects
      * @throws ApiError
      */
-    public static getAutonomyCanaryProjects(): CancelablePromise<any> {
+    public static getAutonomyCanaryProjects(): CancelablePromise<{
+        success?: boolean;
+        data?: Array<{
+            projectId?: number;
+            projectName?: string | null;
+            enabledBy?: number | null;
+            createdAt?: string;
+        }>;
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/autonomy/canary-projects',
@@ -44,13 +64,26 @@ export class AutonomyService {
      * Add or remove a project from the canary allowlist (super_admin only)
      * Adding a project requires current shadow-smoke, calibration and security-review evidence. Removing it is immediate.
      *
+     * @param projectId
+     * @param requestBody
      * @returns any Updated canary membership
      * @throws ApiError
      */
-    public static putAutonomyCanaryProjects(): CancelablePromise<any> {
+    public static putAutonomyCanaryProjects(
+        projectId: NumericId,
+        requestBody: {
+            enabled: boolean;
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'PUT',
             url: '/autonomy/canary-projects/{projectId}',
+            path: {
+                'projectId': projectId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 409: `Canary evidence is missing or expired`,
             },
@@ -61,7 +94,13 @@ export class AutonomyService {
      * @returns any Evidence rows and the completeness gate
      * @throws ApiError
      */
-    public static getAutonomyCanaryEvidence(): CancelablePromise<any> {
+    public static getAutonomyCanaryEvidence(): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            evidence?: Array<Record<string, any>>;
+            gate?: Record<string, any>;
+        };
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/autonomy/canary-evidence',
@@ -69,13 +108,24 @@ export class AutonomyService {
     }
     /**
      * Record platform-wide canary evidence (super_admin only)
+     * @param requestBody
      * @returns any Evidence recorded
      * @throws ApiError
      */
-    public static postAutonomyCanaryEvidence(): CancelablePromise<any> {
+    public static postAutonomyCanaryEvidence(
+        requestBody: {
+            projectId?: number | null;
+            kind: 'shadow_smoke' | 'calibration' | 'security_review';
+            evidence: Record<string, any>;
+            expiresAt: string;
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/autonomy/canary-evidence',
+            body: requestBody,
+            mediaType: 'application/json',
         });
     }
     /**

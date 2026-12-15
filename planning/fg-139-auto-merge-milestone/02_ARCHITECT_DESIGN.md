@@ -91,7 +91,10 @@ Effective behavior by project tier:
 `off` stays the deployment default. When a canary tier's keys do not all agree,
 a policy write rejects it with `409 CANARY_NOT_ENABLED`, and a decision/merge
 request falls back to `off`/human with a `canary_not_enabled` reason — never
-silently to `shadow`.
+silently to `shadow`. `canaryState` exposes the stage, allowlist, evidence
+readiness, `keysAllowed` and the effective kill switch (`allowed` is false while
+any kill switch is active); the ticket/project UI reads it from
+`GET /projects/:projectId/autonomy/canary`.
 
 ### Approval, merge and final-diff path
 
@@ -100,6 +103,11 @@ silently to `shadow`.
   transitions the ticket to `human_approval` with an audit actor
   (`auto_approve` decision). A human still performs the merge; review and gates
   are unchanged.
+- **Gate decisions:** an allowed `auto_approve` decision records
+  `auto_approve`; an allowed `auto_merge_low_risk` decision records
+  `would_merge` until the merge actor records `merged`. A failed deterministic
+  gate downgrades to `downgraded`; failed canary keys record `human` with
+  `canary_not_enabled`.
 - **`auto_merge_low_risk`:** a merger requests
   `POST /git/:ticketId/review/merge`. The backend re-verifies, in order: role
   grant, effective tier/stage/allowlist, kill switches, actor separation,
@@ -124,9 +132,11 @@ A new append-only `autonomy_canary_evidence` table stores records keyed by
 project (or `NULL` for platform-wide): `kind` in
 `shadow_smoke|calibration|security_review`, status, evidence JSON (decision
 counts, would-merge vs human/downgraded, false positives, sampling method,
-reviewer/approver), `recorded_by`, timestamps and an expiry. A canary tier
+reviewer/approver), `recorded_by`, timestamps and an expiry. Evidence is a
+human-recorded summary posted through the authenticated routes; the reviewer
+runtime's live shadow smoke is summarized by the operator. A canary tier
 (`auto_approve`/`auto_merge_low_risk`) requires one current record of each
-kind; `security_review` must be a human approver. Missing, expired or
+kind; `security_review` requires a `super_admin` approver. Missing, expired or
 incomplete evidence returns `409 CANARY_EVIDENCE_MISSING` when enabling a
 canary tier or advancing the stage (FR6). The live shadow
 smoke (D14) runs a real reviewer runtime against a shadow project and records
@@ -144,8 +154,10 @@ stuck ticket cannot starve later planning tickets (FR7).
 - `GET/PUT /api/v1/autonomy/global-control` — add `rolloutStage`
   (`off|auto_approve|low_risk`); super-admin only; audited.
 - `GET/PUT /api/v1/autonomy/canary-projects` — super-admin allowlist list/update.
+- `GET /api/v1/projects/:projectId/autonomy/canary` — canary readiness
+  (stage, allowlist, evidence, kill switch, `keysAllowed`/`allowed`).
 - `GET/POST /api/v1/projects/:projectId/autonomy/canary-evidence` — list/record
-  evidence; human approver required for `security_review`.
+  human-recorded evidence; `security_review` requires a `super_admin`.
 - `POST /api/v1/git/:ticketId/review/merge` — accepts the merger role when the
   effective tier is `auto_merge_low_risk`; human path unchanged.
 - `POST /api/v1/tickets/:ticketId/autonomy/final-diff` — D11 merged in #555
@@ -189,9 +201,9 @@ stuck ticket cannot starve later planning tickets (FR7).
 - **Defense in depth:** deterministic gates and the fixed additive human-only
   baseline run before the evidence gate; a model opinion or canary flag cannot
   waive them. Security-sensitive scopes are never auto-merged.
-- **Human control:** super-admin owns stage/allowlist; project tier remains an
-  opt-in inside those bounds; veto and both kill switches are immediate and
-  audited.
+- **Human control:** super-admin owns stage/allowlist and the security-review
+  evidence; project tier remains an opt-in inside those bounds; veto and both
+  kill switches are immediate and audited.
 - **Audit integrity:** append-only decisions, evidence and policy changes;
   actor/role/model, reviewed SHA, final-diff result, queue/merge/revert links
   are queryable per project/ticket (NFR2).

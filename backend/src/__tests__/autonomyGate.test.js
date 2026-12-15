@@ -5,6 +5,7 @@ jest.mock('../db', () => ({
 jest.mock('../services/AutonomyPolicyService', () => ({
   getProjectPolicy: jest.fn(),
   killSwitchState: jest.fn(),
+  canaryState: jest.fn(),
   classifyPaths: jest.fn(() => []),
 }));
 
@@ -98,6 +99,14 @@ describe('AutonomyGateService', () => {
     AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy());
     AutonomyPolicyService.killSwitchState.mockResolvedValue({
       active: false, env: false, global: false, project: false,
+    });
+    AutonomyPolicyService.canaryState.mockResolvedValue({
+      rolloutStage: 'low_risk',
+      allowlisted: true,
+      killSwitch: false,
+      missingEvidence: [],
+      keysAllowed: { auto_approve: true, auto_merge_low_risk: true },
+      allowed: { auto_approve: true, auto_merge_low_risk: true },
     });
     AutonomyPolicyService.classifyPaths.mockReturnValue([]);
     SpecReviewService.currentRevision.mockResolvedValue(REVISION);
@@ -348,5 +357,51 @@ describe('AutonomyGateService', () => {
       counts: { verified: 1 },
       requirements: [{ requirement_id: 'FR1' }],
     }, REVIEWED_SHA)).toMatchObject({ ok: false, reason: 'traceability_sha_mismatch' });
+  });
+
+  test('auto_approve records an auto_approve decision when canary keys pass', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('auto_approve');
+    expect(result.reasons).toEqual([]);
+    expect(AutonomyPolicyService.canaryState).toHaveBeenCalledWith(5);
+  });
+
+  test('auto_merge_low_risk records would_merge when canary keys pass', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ mode: 'auto_merge_low_risk' }));
+    AssessmentService.latestAssessment.mockResolvedValue(
+      assessment({ signals: { files: 2 } }));
+    const result = await Gate.decide(TICKET_ID, { finalDiff: true });
+    expect(result.decision).toBe('would_merge');
+    expect(result.reasons).toEqual([]);
+  });
+
+  test('canary modes fall back to human with canary_not_enabled when keys fail', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ mode: 'auto_merge_low_risk' }));
+    AutonomyPolicyService.canaryState.mockResolvedValue({
+      rolloutStage: 'off',
+      allowlisted: false,
+      killSwitch: false,
+      missingEvidence: ['shadow_smoke', 'calibration', 'security_review'],
+      keysAllowed: { auto_approve: false, auto_merge_low_risk: false },
+      allowed: { auto_approve: false, auto_merge_low_risk: false },
+    });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('human');
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'canary_not_enabled' }),
+    ]));
+  });
+
+  test('canary mode downgrades when a deterministic gate fails', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+    GitProjectService.getReviewDiff.mockResolvedValue({ files: [] });
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'diff_empty' }),
+    ]));
   });
 });
