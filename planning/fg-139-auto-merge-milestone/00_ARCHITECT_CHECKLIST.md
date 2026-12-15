@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-14"
 updated: "2026-12-14"
-pr: 558
-branch: "feat/fg-139-role-enums-backend"
+pr: 561
+branch: "feat/fg-139-canary-backend"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
 ---
 
@@ -51,19 +51,20 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 |---|---|---|
 | Plan merged | PR #556 | ☑ |
 | Implementation completed | pending | ☐ |
-| Slice 1 | PR #558 | ☐ |
-| Verification results | 03 Results row | ☐ |
+| Slice 1 | PR #558 | ☑ |
+| Slice 2 | PR #561 | ☑ |
+| Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
 
-- [ ] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
-- [ ] The closed role enums are widened in the plan: 056 DB constraints, backend validators/services and the Java role enum/parser/supervisor/storage policy (the merger runtime still declares a model tagged `merger`).
-- [ ] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
+- [x] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
+- [ ] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1); the Java role enum/parser/supervisor/storage policy is still pending **#560**.
+- [x] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
 - [ ] An enrolled reviewer runtime can run the live shadow smoke (D14).
-- [ ] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
-- [ ] Failure modes and security considerations are complete in `02`.
-- [ ] Dependent suites are reconciled (fg-52 note; fg-36/fg-45/fg-51 contracts unchanged).
-- [ ] No implementation starts before the planning PR merges and the human gate approves.
+- [x] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
+- [x] Failure modes and security considerations are complete in `02`.
+- [x] Dependent suites are reconciled (fg-52 note; fg-36/fg-45/fg-51 contracts unchanged).
+- [x] No implementation starts before the planning PR merges and the human gate approves.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
