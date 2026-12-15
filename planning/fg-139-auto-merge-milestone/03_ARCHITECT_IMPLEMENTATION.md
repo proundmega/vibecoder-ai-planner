@@ -34,7 +34,9 @@
 |---|---|---|
 | `backend/src/migrations/085_autonomy_canary.sql` | CREATE | Widen the three 056 role CHECK constraints (`agent_node_grants.role`, `provider_models.roles`, `agent_runtimes.role`) to include `merger`; rollout stage + audit, canary project allowlist, canary evidence, decision queue/merge links (`model_id` stays NOT NULL). |
 | `backend/src/migrations/085_autonomy_canary_rollback.sql` | CREATE | Drop the new tables/columns and restore the 056 role CHECK constraints. |
-| `backend/src/migrations/apply.js` | MODIFY | Register `085_autonomy_canary.sql` in `SQL_FILES` array order after 084. |
+| `backend/src/migrations/086_autonomy_allow_decision.sql` | CREATE | Add the explicit `allow` decision value for canary auto-merge. |
+| `backend/src/migrations/086_autonomy_allow_decision_rollback.sql` | CREATE | Restore the fg-52 decision vocabulary. |
+| `backend/src/migrations/apply.js` | MODIFY | Register `085_autonomy_canary.sql` after 084 and `086_autonomy_allow_decision.sql` after 085. |
 | `backend/src/services/AutonomyPolicyService.js` | MODIFY | Effective tier resolution from stage/allowlist/kill switch; stage/allowlist updates with audit. |
 | `backend/src/services/AutonomyGateService.js` | MODIFY | Actor-separation check, `auto_approve`/`merged`/`downgraded` decisions, canary evidence gate hook. |
 | `backend/src/services/AutoMergeService.js` | CREATE | Backend merge orchestration: re-check keys/identity/final-diff/cap, enqueue, record result, invoke revert on failure. |
@@ -63,6 +65,7 @@
 | `frontend/src/api/autonomy.ts` | MODIFY | Typed stage/allowlist/evidence calls. |
 | `frontend/src/api/generated/services/AutonomyService.ts` | MODIFY | Regenerated client. |
 | `frontend/src/api/generated/services/ProjectsService.ts` | MODIFY | Regenerated client (project evidence routes). |
+| `frontend/src/api/generated/services/GitService.ts` | MODIFY | Regenerated merge route security contract. |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
 | `backend/src/__tests__/autonomyMergeActor.test.js` | CREATE | FR1/NFR4 actor separation and role enforcement. |
 | `backend/src/__tests__/autonomyCanary.test.js` | CREATE | FR5/FR6/NFR1/NFR5 stage, allowlist, cap and evidence gate. |
@@ -70,7 +73,7 @@
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR4/NFR3 final-diff gate and baseline regression. |
 | `backend/src/__tests__/autonomyRoutes.test.js` | MODIFY | FR2/FR4/NFR2 merge route, final-diff block, audit fields. |
 | `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR3/NFR6 queue, revert, kill switch and alert. |
-| `backend/src/__tests__/integration/autonomyCanaryMigration.integration.test.js` | CREATE | 085 applies, rolls back and re-applies on real PostgreSQL. |
+| `backend/src/__tests__/integration/autonomyCanaryMigration.integration.test.js` | CREATE | 085/086 apply, roll back and re-apply on real PostgreSQL. |
 | `backend/src/__tests__/agentFleetMigration.test.js` | MODIFY | 085 widens the 056 role constraints; rollback restores them. |
 | `backend/src/__tests__/agentNodes.test.js` | MODIFY | Grant route accepts `merger` and rejects an unknown role. |
 | `backend/src/__tests__/agentNodeService.test.js` | MODIFY | Merger grant/runtime declaration with a `merger`-tagged model. |

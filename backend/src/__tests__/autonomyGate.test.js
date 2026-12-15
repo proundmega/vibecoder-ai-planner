@@ -367,13 +367,26 @@ describe('AutonomyGateService', () => {
     expect(AutonomyPolicyService.canaryState).toHaveBeenCalledWith(5);
   });
 
-  test('auto_merge_low_risk records would_merge when canary keys pass', async () => {
+  test('auto_merge_low_risk records allow when canary keys pass', async () => {
     AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
       policy({ mode: 'auto_merge_low_risk' }));
     AssessmentService.latestAssessment.mockResolvedValue(
       assessment({ signals: { files: 2 } }));
     const result = await Gate.decide(TICKET_ID, { finalDiff: true });
-    expect(result.decision).toBe('would_merge');
+    expect(result.decision).toBe('allow');
+    expect(result.reasons).toEqual([]);
+    expect(result.reviewedSha).toBe(REVIEWED_SHA);
+  });
+
+  test('canary auto_merge_low_risk accepts human_approval phase', async () => {
+    pool.query.mockReset();
+    mockPool({ ticket: ticketRow({ phase: 'human_approval' }) });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ mode: 'auto_merge_low_risk' }));
+    AssessmentService.latestAssessment.mockResolvedValue(
+      assessment({ signals: { files: 2 } }));
+    const result = await Gate.decide(TICKET_ID, { finalDiff: true });
+    expect(result.decision).toBe('allow');
     expect(result.reasons).toEqual([]);
   });
 

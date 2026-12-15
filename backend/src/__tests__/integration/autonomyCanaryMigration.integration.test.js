@@ -137,3 +137,40 @@ describe('fg-139 migration 085 on real PostgreSQL', () => {
     }
   });
 });
+
+const ALLOW_MIGRATION = path.join(__dirname, '../../migrations/086_autonomy_allow_decision.sql');
+const ALLOW_ROLLBACK = path.join(
+  __dirname, '../../migrations/086_autonomy_allow_decision_rollback.sql');
+
+describe('fg-139 migration 086 on real PostgreSQL', () => {
+  test('allows the allow decision and restores the vocabulary on rollback', async () => {
+    const migration = fs.readFileSync(ALLOW_MIGRATION, 'utf8');
+    const rollback = fs.readFileSync(ALLOW_ROLLBACK, 'utf8');
+    const client = await global.db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(rollback);
+      await client.query(migration);
+      const def = async () => {
+        const { rows } = await client.query(
+          `SELECT pg_get_constraintdef(oid) AS definition
+             FROM pg_constraint
+            WHERE conname = 'autonomy_decisions_decision_check'`
+        );
+        return rows[0]?.definition || '';
+      };
+      expect(await def()).toContain("'allow'");
+      await client.query(rollback);
+      expect(await def()).not.toContain("'allow'");
+      await client.query(migration);
+      expect(await def()).toContain("'allow'");
+      await client.query(rollback);
+      await client.query('ROLLBACK');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+});
