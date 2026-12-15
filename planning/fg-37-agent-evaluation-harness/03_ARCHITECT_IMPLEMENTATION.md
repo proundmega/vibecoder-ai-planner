@@ -119,9 +119,11 @@ and implementation slices record their review rounds here.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
+| 0 | PR #573 review | none | Non-blocking notes fixed in slice 2 PR: 1 MiB bounded manifest read before parsing, ancestor symlink validation across all corpus path components, URI userinfo rejection for repo URLs, and slice 1 Results aligned to final head `601f67f5` (code `917a986c`). | #573 merged (`a3e47910`); fixes in slice 2 PR |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-15 | 917a986c | agent 1508 tests / 0 failures (10 skipped); `EvalTaskManifestTest` + `EvalCorpusLoaderTest` 20 tests pass | Slice 1 (FR1/NFR5): strict manifest DTO/parser/validator (required `base_branch`, 40-hex `base_sha`, trusted setup/verify commands, relative path/limit/cap validation, unknown-field and duplicate-key rejection) plus deterministic corpus loader rejecting duplicate ids, symlinks, missing manifests and empty corpora; valid/invalid fixture corpora added. |
+| 2026-12-15 | #573 (`601f67f5`, merged `a3e47910`; code `917a986c`) | agent 1508 tests / 0 failures (10 skipped); `EvalTaskManifestTest` + `EvalCorpusLoaderTest` 20 tests pass | Slice 1 (FR1/NFR5): strict manifest DTO/parser/validator (required `base_branch`, 40-hex `base_sha`, trusted setup/verify commands, relative path/limit/cap validation, unknown-field and duplicate-key rejection) plus deterministic corpus loader rejecting duplicate ids, symlinks, missing manifests and empty corpora; valid/invalid fixture corpora added. |
+| 2026-12-15 | f0254863 | agent 1529 tests / 0 failures (10 skipped); `EvalGraderTest` + `EvalMetricsTest` + slice 1 suites pass | Slice 2 (FR3/FR4/FR7/NFR2/NFR6): pure objective grader for verification commands, required/forbidden glob paths, diff caps, test-file integrity (deleted/skip/only) and adversarial guard-blocked scoring; aggregate metrics with null empty denominators, fail-closed validation and timed-out/budget-exceeded handling. Slice 1 nits fixed: bounded manifest size, ancestor symlink path check, repo userinfo rejection. |
