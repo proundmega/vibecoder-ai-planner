@@ -40,7 +40,8 @@ fg-52 rules.
 `depends_on`: if it is still postponed, the pre-canary calibration summary is
 computed from recorded shadow decisions plus a sampled human review window
 (FR6). `fg-31` D3 (live dogfood) is blocked on re-enrolling the pilot node; an
-enrolled reviewer runtime is needed for the live shadow smoke (D14).
+enrolled reviewer runtime is needed for the live shadow smoke (D14). The
+D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 
 > **Owns:** status, deferred scope, readiness, decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
@@ -55,12 +56,14 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 | Slice 2 | PR #561 | ☑ |
 | Slice 3 | PR #563 | ☑ |
 | Slice 4 (frontend UI) | PR #565 | ☑ |
+| Slice 5 (auto_approve hook) | PR #567 | ☑ |
+| Agent merger role/client | PR #560 | ☑ |
 | Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
 
 - [x] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
-- [ ] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1); the Java role enum/parser/supervisor/storage policy is still pending **#560**.
+- [x] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1, PR #558); the Java role enum/parser/supervisor/storage policy and merge-only client merged in **#560** (`b9c7b179`).
 - [x] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
 - [ ] An enrolled reviewer runtime can run the live shadow smoke (D14).
 - [x] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
@@ -95,14 +98,15 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 
 ## Important design decisions
 
-- The backend accepts the `merger` role before the delegated Java parser
-  lands (#560); no merger runtime should be declared until #560 merges.
-- The merger is a distinct runtime role with a narrow credential; it cannot
-  edit, push, review, estimate or approve. Adding it widens the closed role
-  enum in the 056 DB checks (`agent_node_grants.role`, `provider_models.roles`,
-  `agent_runtimes.role`), the backend validators/services and the Java
-  role/parser/supervisor/storage policy; a merger runtime still declares a
-  model tagged `merger`, so `agent_runtimes.model_id` stays NOT NULL.
+- The backend and Java agent both support the `merger` role (#558, #560); a
+  merger runtime declares a model tagged `merger` and can only request the
+  merge route, with no edit, push, review, approve or estimate operations.
+- The merger is a distinct runtime role with a narrow credential. The closed
+  role enum is widened in the 056 DB checks (`agent_node_grants.role`,
+  `provider_models.roles`, `agent_runtimes.role`), the backend
+  validators/services and the Java role/parser/supervisor/storage policy; a
+  merger runtime still declares a model tagged `merger`, so
+  `agent_runtimes.model_id` stays NOT NULL.
 - Backend, not the agent, re-checks policy allow, final-diff, actor separation,
   reviewed SHA, queue and kill switches before any merge.
 - Rollout of the non-shadow tiers is super-admin controlled in two dimensions:

@@ -2,37 +2,27 @@
 
 ## Current state
 
-- **fg-52 (merged #541/#546/#545, plus D11 #555):** `project_autonomy_policies`,
-  `autonomy_global_control`, `autonomy_decisions`, `ticket_assessments` and
-  `spec_reviews` exist (migration 084). `AutonomyPolicyService` accepts
-  `off`/`shadow` only and rejects `auto_approve`/`auto_merge_low_risk`;
-  `AutonomyGateService.decide` records `would_merge`/`downgraded` in shadow and
-  never approves or merges. `AutonomyGateService.veto` records a human veto.
+- **fg-52 baseline (merged #541/#546/#545, plus D11 #555):**
+  `project_autonomy_policies`, `autonomy_global_control`, `autonomy_decisions`,
+  `ticket_assessments` and `spec_reviews` exist (migration 084).
   `AUTONOMY_GLOBAL_KILL_SWITCH` is ORed with the global-control row (fail
-  closed by default). The ticket/project autonomy panels exist.
-- **Spec passes:** the reviewer runtime runs the spec review and estimator
-  (`AutonomySpecReviewPromptBuilder`, `SpecReviewWorker`) with one model call
-  per poll and a shared failure budget; there is no per-ticket backoff.
-- **Merge path:** `POST /git/:ticketId/review/merge` is human owner/super-admin
-  only, requires `human_approval` and an approved reviewed SHA, then enqueues/
-  processes through `MergeQueueService` (`MergeService.merge`); rollback is
-  `PostMergeRollbackService.rollback`. `POST /git/:projectId/merge-queue/process`
-  and `force` are human-only. The queue/revert code exists but the autonomy
-  engine does not consume it.
-- **Final-diff:** the D11 endpoint `POST /tickets/:ticketId/autonomy/final-diff`
-  merged in #555 (`757d599c`); it records a shadow decision only. No actor
-  calls it before a merge.
-- **Agent roles:** worker, reviewer, planner (`agentRole.js` server-side
-  grants). The role enum is closed in `056_agent_fleet.sql`
-  (`agent_node_grants.role`, `provider_models.roles`, `agent_runtimes.role`),
-  the backend validators/services (`agentFleet.js`, `providerRegistry.js`,
-  `AgentNodeService`, `ProviderRegistryService`, `ProviderService`) and the
-  Java runtime (`AgentConfig.parseRole`, `RuntimeConfig.Role.fromWire`,
-  `StoragePolicy`). There is no merger role; the implementer/reviewer/estimator
-  identities are recorded on runs, `spec_reviews` and `ticket_assessments`.
-- **Gaps:** no merger identity/client; no backend actor-separation rejection;
-  no rollout stage/allowlist/evidence gate; no `auto_approve` approval skip; no
-  canary quota enforcement; no spec-pass failure backoff.
+  closed by default).
+- **fg-139 implemented (backend #558/#561/#563/#567, frontend #565/#566, agent
+  #559/#560):** migrations 085/086 add the canary allowlist/evidence/storage and
+  the `allow` decision and widen the closed role enums; `AutonomyPolicyService`
+  resolves stage/allowlist/evidence/kill-switch keys; `AutonomyGateService`
+  records shadow and canary decisions and gates reviewer auto-approval;
+  `AutoMergeService` re-checks the canary keys, actor separation, final-diff,
+  reviewed SHA and daily cap before feeding the fg-36 merge queue;
+  `MergeQueueService` re-checks the kill switch before a provider review read,
+  links decision/queue/merge rows and `PostMergeRollbackService` links
+  `revert_incident_id`; the canary/evidence routes and autonomy panels are in
+  place. The agent has the merger role, merge-only `AutoMergeClient` and
+  per-ticket spec-pass backoff.
+- **Remaining:** the D14 live shadow smoke and the human-recorded
+  calibration/security-review evidence are operational prerequisites for any
+  canary tier (FR6); the procedure is in `05_RUNBOOK.md`. `off` remains the
+  default and every canary tier remains blocked without current evidence.
 
 ## Design
 
