@@ -8,6 +8,7 @@ import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,8 @@ class AgentAppMergerTest {
     static class MergerStubApi extends ApiService {
         final List<String> calls = new ArrayList<>();
         List<Ticket> reviewTickets = List.of();
+        int mergeFailuresRemaining = 0;
+        boolean mergeReturnsMerged = false;
         Map<String, Object> state = Map.of(
             "policy", Map.of("mode", "auto_merge_low_risk"),
             "killSwitch", Map.of("active", false),
@@ -81,9 +84,18 @@ class AgentAppMergerTest {
         }
 
         @Override
-        public Map<String, Object> requestReviewMerge(long ticketId, String expectedHeadSha) {
+        public Map<String, Object> requestReviewMerge(long ticketId, String expectedHeadSha)
+                throws IOException {
             calls.add("merge:" + ticketId + ":" + expectedHeadSha);
-            return Map.of("queued", true);
+            if (mergeFailuresRemaining > 0) {
+                mergeFailuresRemaining--;
+                throw new IOException("Failed to request the review merge: FORBIDDEN: role denied");
+            }
+            return mergeReturnsMerged ? Map.of("merged", true) : Map.of("queued", true);
+        }
+
+        long mergeCalls() {
+            return calls.stream().filter(call -> call.startsWith("merge:")).count();
         }
     }
 
@@ -178,5 +190,117 @@ class AgentAppMergerTest {
         app.processMergerCycle();
 
         assertEquals(List.of("heartbeat:running", "listReview"), api.calls);
+    }
+
+    @Test
+    void mergerCycleDoesNotRepeatQueuedRequestsUntilTheRetryInterval() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        api.reviewTickets = List.of(ticket(42L));
+        long[] now = {1_000_000L};
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+            () -> now[0]);
+
+        app.processMergerCycle();
+        app.processMergerCycle();
+
+        assertEquals(1, api.mergeCalls(),
+            "a queued ticket must not re-run the merge gate on the next poll");
+
+        now[0] += AgentApp.MERGER_RETRY_INTERVAL_MS;
+        app.processMergerCycle();
+
+        assertEquals(2, api.mergeCalls(),
+            "the ticket is retried after the retry interval");
+    }
+
+    @Test
+    void mergerCycleDoesNotRepeatBlockedRequestsUntilTheRetryInterval() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        api.reviewTickets = List.of(ticket(42L));
+        api.mergeFailuresRemaining = 2;
+        long[] now = {1_000_000L};
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+            () -> now[0]);
+
+        app.processMergerCycle();
+        app.processMergerCycle();
+
+        assertEquals(1, api.mergeCalls(),
+            "a blocked ticket must not re-run the merge gate on the next poll");
+
+        now[0] += AgentApp.MERGER_RETRY_INTERVAL_MS;
+        app.processMergerCycle();
+        app.processMergerCycle();
+
+        assertEquals(2, api.mergeCalls());
+    }
+
+    @Test
+    void mergerCycleRetriesImmediatelyWhenTheReviewedShaChanges() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        api.reviewTickets = List.of(ticket(42L));
+        long[] now = {1_000_000L};
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+            () -> now[0]);
+        app.processMergerCycle();
+
+        Ticket updated = ticket(42L);
+        updated.setReviewedSha("0000000000000000000000000000000000000001");
+        api.reviewTickets = List.of(updated);
+        app.processMergerCycle();
+
+        assertEquals(2, api.mergeCalls(),
+            "a moved reviewed SHA is a new merge attempt");
+        assertTrue(api.calls.contains(
+            "merge:42:0000000000000000000000000000000000000001"), api.calls.toString());
+    }
+
+    @Test
+    void mergerCyclePrunesStateForTicketsThatLeaveTheReviewList() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        api.reviewTickets = List.of(ticket(42L));
+        long[] now = {1_000_000L};
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+            () -> now[0]);
+        app.processMergerCycle();
+
+        api.reviewTickets = List.of();
+        app.processMergerCycle();
+        api.reviewTickets = List.of(ticket(42L));
+        app.processMergerCycle();
+
+        assertEquals(2, api.mergeCalls(),
+            "a re-listed ticket starts with fresh state after pruning");
+    }
+
+    @Test
+    void mergerCycleDoesNotRetryAMergedTicketWhileItRemainsListed() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        api.reviewTickets = List.of(ticket(42L));
+        api.mergeReturnsMerged = true;
+        long[] now = {1_000_000L};
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+            () -> now[0]);
+        app.processMergerCycle();
+
+        now[0] += AgentApp.MERGER_RETRY_INTERVAL_MS * 10;
+        app.processMergerCycle();
+
+        assertEquals(1, api.mergeCalls());
     }
 }
