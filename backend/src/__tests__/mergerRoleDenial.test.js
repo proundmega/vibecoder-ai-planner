@@ -89,6 +89,7 @@ describe('merger runtime route denial (fg-139 FR2/NFR4)', () => {
     const audit = pool.query.mock.calls.find(([sql]) =>
       String(sql).includes('INSERT INTO agent_node_auth_events'));
     expect(audit).toBeTruthy();
+    expect(audit[1][2]).toBe('auth.role_denied');
     expect(audit[1][3]).toBe('runtime');
     expect(audit[1][4]).toBe('3');
     expect(audit[1][6]).toContain('merger');
