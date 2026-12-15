@@ -17,7 +17,6 @@ const MERGE_SHA = 'c'.repeat(40);
 const REVERT_SHA = 'd'.repeat(40);
 const BASE_SHA = 'b'.repeat(40);
 const REVIEW_ID = '11111111-1111-4111-8111-111111111111';
-const ASSESSMENT_ID = '22222222-2222-4222-8222-222222222222';
 const REVISION = 'rev-1';
 
 async function createFixture() {
@@ -92,11 +91,12 @@ async function createFixture() {
      VALUES ($1, $2, 0, 'approve', '[]'::jsonb, 'reviewer-2')`,
     [ticketId, REVISION]
   );
-  await global.db.query(
+  const assessment = await global.db.query(
     `INSERT INTO ticket_assessments
        (ticket_id, spec_revision, effort, risk, confidence, band, signals,
         missing_info, rationale, estimator_agent)
-     VALUES ($1, $2, 10, 5, 0.90, 'low', $3::jsonb, '{}', 'small', 'estimator-3')`,
+     VALUES ($1, $2, 10, 5, 0.90, 'low', $3::jsonb, '{}', 'small', 'estimator-3')
+     RETURNING id`,
     [ticketId, REVISION, JSON.stringify({ files: 2, lines: 10 })]
   );
   return {
@@ -105,6 +105,7 @@ async function createFixture() {
     ticketId,
     nodeId: node.rows[0].id,
     credentialId: credential.rows[0].id,
+    assessmentId: assessment.rows[0].id,
   };
 }
 
@@ -112,6 +113,7 @@ async function dropFixture(fixture) {
   if (!fixture) return;
   await global.db.query('DELETE FROM projects WHERE id = $1', [fixture.projectId]);
   await global.db.query('DELETE FROM agent_nodes WHERE id = $1', [fixture.nodeId]);
+  await global.db.query('DELETE FROM provider_models WHERE credential_id = $1', [fixture.credentialId]);
   await global.db.query('DELETE FROM provider_credentials WHERE id = $1', [fixture.credentialId]);
   await global.db.query('DELETE FROM users WHERE id = $1', [fixture.userId]);
   await global.db.query(
@@ -157,7 +159,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
       round: 0, verdict: 'approve', findings: [],
     });
     spy(AssessmentService, 'latestAssessment', {
-      id: ASSESSMENT_ID, ticket_id: fixture.ticketId, spec_revision: REVISION,
+      id: fixture.assessmentId, ticket_id: fixture.ticketId, spec_revision: REVISION,
       effort: 10, risk: 5, confidence: '0.90', band: 'low',
       signals: { files: 2, lines: 10 }, missing_info: [], rationale: 'small',
     });
@@ -220,7 +222,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
     expect(result.merge.mergeCommitSha).toBe(MERGE_SHA);
     expect(mergeSpy).toHaveBeenCalledWith(
       fixture.projectId,
-      fixture.ticketId,
+      Number(fixture.ticketId),
       expect.objectContaining({
         expectedHeadSha: HEAD,
         mergeQueueId: expect.any(String),
@@ -270,7 +272,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
           actor_id, reviewed_sha, merge_queue_id)
        VALUES ($1, $2, 'auto_merge_low_risk', 'allow', '[]'::jsonb, 'agent',
                '9', $3, $4)`,
-      [fixture.ticketId, ASSESSMENT_ID, HEAD, queueId]
+      [fixture.ticketId, fixture.assessmentId, HEAD, queueId]
     );
     await pool.query(
       'UPDATE project_autonomy_policies SET kill_switch = TRUE WHERE project_id = $1',
@@ -312,7 +314,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
           actor_id, reviewed_sha, merge_queue_id, merge_commit_sha)
        VALUES ($1, $2, 'auto_merge_low_risk', 'merged', '[]'::jsonb, 'agent',
                '9', $3, $4, $5)`,
-      [fixture.ticketId, ASSESSMENT_ID, HEAD, queueId, MERGE_SHA]
+      [fixture.ticketId, fixture.assessmentId, HEAD, queueId, MERGE_SHA]
     );
     const incident = await pool.query(
       `INSERT INTO merge_incidents
