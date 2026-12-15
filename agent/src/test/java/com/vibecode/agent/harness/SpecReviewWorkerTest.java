@@ -1,9 +1,13 @@
 package com.vibecode.agent.harness;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -11,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -368,6 +373,227 @@ class SpecReviewWorkerTest {
     @SuppressWarnings("unchecked")
     private static ArgumentCaptor<Map<String, Object>> mapCaptor() {
         return ArgumentCaptor.forClass((Class<Map<String, Object>>) (Class<?>) Map.class);
+    }
+
+    private SpecReviewWorker workerWithClock(
+        LongSupplierClock clock,
+        SpecReviewWorker.PassRunner runner
+    ) {
+        return new SpecReviewWorker(
+            api,
+            ticketId -> List.of("spec"),
+            runner,
+            SecretRedactor.patternsOnly(),
+            "runtime-9",
+            "review/model",
+            clock::get
+        );
+    }
+
+    /** Small mutable clock so backoff expiry is deterministic in tests. */
+    private static final class LongSupplierClock {
+        private final AtomicLong now = new AtomicLong(1_000_000L);
+
+        long get() {
+            return now.get();
+        }
+
+        void advance(long delta) {
+            now.addAndGet(delta);
+        }
+    }
+
+    private ListAppender<ILoggingEvent> captureSpecWorkerLogs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        return appender;
+    }
+
+    @Test
+    void aFailingTicketBacksOffEmitsAnEventAndDoesNotStarveOtherTickets() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(42L), ticket(43L), ticket(44L)));
+        when(api.getAutonomyState(anyLong()))
+            .thenReturn(state("shadow", null, null));
+        LongSupplierClock clock = new LongSupplierClock();
+        ListAppender<ILoggingEvent> appender = captureSpecWorkerLogs();
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        AtomicInteger calls = new AtomicInteger();
+        SpecReviewWorker worker = workerWithClock(clock, (ticket, title, prompt) -> {
+            calls.incrementAndGet();
+            if (Long.valueOf(42L).equals(ticket.getId())) {
+                throw new IOException("model unavailable");
+            }
+            return "{\"verdict\":\"request_changes\",\"findings\":[]}";
+        });
+        try {
+            worker.pollOnce();
+
+            assertEquals(1, calls.get());
+            verify(api, never()).recordSpecReview(org.mockito.ArgumentMatchers.eq(42L), anyMap());
+            List<String> logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("ticket=42")),
+                logs.toString());
+
+            // The next poll skips the backed-off ticket without consuming the
+            // single-call budget; the next ticket runs in the same poll.
+            worker.pollOnce();
+
+            assertEquals(2, calls.get());
+            verify(api).recordSpecReview(
+                org.mockito.ArgumentMatchers.eq(43L), anyMap());
+            verify(api, never()).recordSpecReview(org.mockito.ArgumentMatchers.eq(42L), anyMap());
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void backoffExpiresWithBoundedExponentialGrowth() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket(42L)));
+        when(api.getAutonomyState(42L)).thenReturn(state("shadow", null, null));
+        LongSupplierClock clock = new LongSupplierClock();
+        ListAppender<ILoggingEvent> appender = captureSpecWorkerLogs();
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        AtomicInteger calls = new AtomicInteger();
+        SpecReviewWorker worker = workerWithClock(clock, (ticket, title, prompt) -> {
+            calls.incrementAndGet();
+            throw new IOException("model unavailable");
+        });
+        try {
+            worker.pollOnce();
+            assertEquals(1, calls.get());
+
+            clock.advance(SpecReviewWorker.BASE_BACKOFF_MS - 1);
+            worker.pollOnce();
+            assertEquals(1, calls.get(), "the ticket must be skipped during backoff");
+
+            clock.advance(1);
+            worker.pollOnce();
+            assertEquals(2, calls.get(), "the ticket retries once the backoff expires");
+
+            // Second failure backs off for 2x the base interval.
+            clock.advance(SpecReviewWorker.BASE_BACKOFF_MS * 2 - 1);
+            worker.pollOnce();
+            assertEquals(2, calls.get());
+            clock.advance(1);
+            worker.pollOnce();
+            assertEquals(3, calls.get());
+
+            List<String> logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("failures=1")
+                    && line.contains("retryInMs=" + SpecReviewWorker.BASE_BACKOFF_MS)),
+                logs.toString());
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("failures=2")
+                    && line.contains("retryInMs=" + (SpecReviewWorker.BASE_BACKOFF_MS * 2))),
+                logs.toString());
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void aSuccessfulPassClearsTheFailureCounter() throws Exception {
+        when(api.listPhasePlanningTickets()).thenReturn(List.of(ticket(42L)));
+        when(api.getAutonomyState(42L)).thenReturn(state("shadow", null, null));
+        LongSupplierClock clock = new LongSupplierClock();
+        ListAppender<ILoggingEvent> appender = captureSpecWorkerLogs();
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        AtomicInteger calls = new AtomicInteger();
+        SpecReviewWorker worker = workerWithClock(clock, (ticket, title, prompt) -> {
+            calls.incrementAndGet();
+            if (calls.get() == 1) {
+                throw new IOException("transient model error");
+            }
+            if (calls.get() == 2) {
+                return "{\"verdict\":\"request_changes\",\"findings\":[]}";
+            }
+            throw new IOException("model unavailable again");
+        });
+        try {
+            worker.pollOnce();
+            clock.advance(SpecReviewWorker.BASE_BACKOFF_MS);
+            worker.pollOnce();
+            assertEquals(2, calls.get());
+            // The successful pass must reset the counter. Clear the first
+            // failure's log so the next assertion cannot pass on stale output.
+            appender.list.clear();
+            clock.advance(10);
+            worker.pollOnce();
+            assertEquals(3, calls.get());
+
+            List<String> logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("failures=1")
+                    && line.contains("ticket=42")),
+                logs.toString());
+            assertTrue(logs.stream().noneMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("failures=2")),
+                "a successful pass must reset the failure counter: " + logs);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void malformedModelOutputBacksOffAndEmitsTheEvent() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(42L), ticket(43L)));
+        when(api.getAutonomyState(anyLong())).thenReturn(state("shadow", null, null));
+        LongSupplierClock clock = new LongSupplierClock();
+        ListAppender<ILoggingEvent> appender = captureSpecWorkerLogs();
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        AtomicInteger calls = new AtomicInteger();
+        SpecReviewWorker worker = workerWithClock(clock, (ticket, title, prompt) -> {
+            calls.incrementAndGet();
+            if (Long.valueOf(42L).equals(ticket.getId())) {
+                return "not json";
+            }
+            return "{\"verdict\":\"request_changes\",\"findings\":[]}";
+        });
+        try {
+            worker.pollOnce();
+            assertEquals(1, calls.get());
+
+            worker.pollOnce();
+            assertEquals(2, calls.get(), "the backed-off ticket must not consume the next poll");
+            verify(api).recordSpecReview(
+                org.mockito.ArgumentMatchers.eq(43L), anyMap());
+
+            List<String> logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("ticket=42")),
+                logs.toString());
+            verify(api, never()).recordSpecReview(
+                org.mockito.ArgumentMatchers.eq(42L), anyMap());
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void backoffDelayIsCappedAtOneHour() {
+        assertEquals(SpecReviewWorker.BASE_BACKOFF_MS,
+            SpecReviewWorker.backoffDelayMs(1));
+        assertEquals(SpecReviewWorker.BASE_BACKOFF_MS * 2,
+            SpecReviewWorker.backoffDelayMs(2));
+        assertEquals(SpecReviewWorker.MAX_BACKOFF_MS,
+            SpecReviewWorker.backoffDelayMs(30));
+        assertEquals(SpecReviewWorker.MAX_BACKOFF_MS,
+            SpecReviewWorker.backoffDelayMs(Integer.MAX_VALUE));
     }
 
     @Test

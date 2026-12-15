@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -35,6 +37,10 @@ public final class SpecReviewWorker {
     private static final Logger log = LoggerFactory.getLogger(SpecReviewWorker.class);
     static final int MAX_PASSES_PER_CYCLE = 1;
     static final int MAX_REDACTION_DEPTH = 64;
+    static final String BACKOFF_EVENT = "spec_pass.backoff";
+    static final long BASE_BACKOFF_MS = 60_000L;
+    static final long MAX_BACKOFF_MS = 60 * 60_000L;
+    private static final int MAX_FAILURE_COUNT = 30;
 
     private final ApiService apiService;
     private final Function<Long, List<String>> planningDocs;
@@ -44,6 +50,8 @@ public final class SpecReviewWorker {
     private final SecretRedactor redactor;
     private final String agentId;
     private final String model;
+    private final LongSupplier clockMillis;
+    private final Map<Long, TicketBackoff> backoffs = new ConcurrentHashMap<>();
 
     /** Production wiring; the runner owns the OpenCode lifecycle. */
     public SpecReviewWorker(
@@ -59,7 +67,8 @@ public final class SpecReviewWorker {
             openCodeRunner(harnessConfig, provider, config, githubToken),
             new SecretRedactor(knownSecrets(config, provider, githubToken)),
             config.getRuntimeId(),
-            provider == null ? null : provider.model()
+            provider == null ? null : provider.model(),
+            System::currentTimeMillis
         );
     }
 
@@ -71,6 +80,23 @@ public final class SpecReviewWorker {
         SecretRedactor redactor,
         String agentId,
         String model
+    ) {
+        this(apiService, planningDocs, runner, redactor, agentId, model,
+            System::currentTimeMillis);
+    }
+
+    /**
+     * Test seam with an injected clock for the per-ticket failure backoff
+     * (fg-139 FR7). Production always uses the system clock.
+     */
+    SpecReviewWorker(
+        ApiService apiService,
+        Function<Long, List<String>> planningDocs,
+        PassRunner runner,
+        SecretRedactor redactor,
+        String agentId,
+        String model,
+        LongSupplier clockMillis
     ) {
         if (apiService == null) {
             throw new IllegalArgumentException("ApiService is required");
@@ -86,6 +112,7 @@ public final class SpecReviewWorker {
         this.redactor = redactor == null ? SecretRedactor.patternsOnly() : redactor;
         this.agentId = agentId;
         this.model = model;
+        this.clockMillis = clockMillis == null ? System::currentTimeMillis : clockMillis;
     }
 
     /**
@@ -106,22 +133,76 @@ public final class SpecReviewWorker {
             if (attempts >= MAX_PASSES_PER_CYCLE) {
                 break;
             }
+            Long ticketId = ticket == null ? null : ticket.getId();
+            if (ticketId != null && isBackedOff(ticketId)) {
+                // A backed-off ticket does not consume the single-call budget,
+                // so later planning tickets still get this poll.
+                log.debug("Ticket {} is in spec-pass backoff; skipping this poll",
+                    ticketId);
+                continue;
+            }
             try {
                 if (processTicket(ticket)) {
                     attempts++;
                 }
+                // A benign skip (not shadow, no docs yet, waiting for a new
+                // revision) clears stale failure state. Backed-off tickets were
+                // handled above and never reach this branch.
+                clearBackoff(ticketId);
             } catch (PassFailedException error) {
                 // The model ran (or its result was being persisted) before the
                 // failure. Count the attempt so repeated malformed output
                 // cannot bypass the per-cycle cost guard.
                 attempts++;
+                recordFailure(ticketId, error);
                 log.warn("Spec pass failed for ticket {}: {}",
-                    ticket == null ? null : ticket.getId(), safe(error));
+                    ticketId, safe(error));
             } catch (IOException | RuntimeException error) {
+                recordFailure(ticketId, error);
                 log.warn("Spec review skipped for ticket {}: {}",
-                    ticket == null ? null : ticket.getId(), safe(error));
+                    ticketId, safe(error));
             }
         }
+    }
+
+    /** fg-139 FR7: a failed ticket is skipped until its bounded backoff expires. */
+    boolean isBackedOff(long ticketId) {
+        TicketBackoff state = backoffs.get(ticketId);
+        return state != null && clockMillis.getAsLong() < state.retryAtMs();
+    }
+
+    private void recordFailure(Long ticketId, Throwable error) {
+        if (ticketId == null) {
+            return;
+        }
+        long now = clockMillis.getAsLong();
+        TicketBackoff previous = backoffs.get(ticketId);
+        int failures = Math.min(MAX_FAILURE_COUNT,
+            (previous == null ? 0 : previous.failures()) + 1);
+        long delayMs = backoffDelayMs(failures);
+        long retryAtMs = now + delayMs;
+        backoffs.put(ticketId, new TicketBackoff(failures, retryAtMs));
+        log.warn("{} ticket={} failures={} retryInMs={} error={}",
+            BACKOFF_EVENT, ticketId, failures, delayMs, safe(error));
+    }
+
+    private void clearBackoff(Long ticketId) {
+        if (ticketId != null) {
+            backoffs.remove(ticketId);
+        }
+    }
+
+    /** Bounded exponential backoff: 60s, 2m, 4m … capped at one hour. */
+    static long backoffDelayMs(int failures) {
+        if (failures <= 1) {
+            return BASE_BACKOFF_MS;
+        }
+        int shift = Math.min(failures - 1, 6);
+        return Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS << shift);
+    }
+
+    /** Per-ticket failure counter and retry deadline. */
+    record TicketBackoff(int failures, long retryAtMs) {
     }
 
     /**
