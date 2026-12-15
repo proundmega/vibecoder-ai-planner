@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,12 +26,18 @@ import java.util.Map;
  * clean {@code allow} final-diff result for the same reviewed SHA. Any error,
  * downgrade, missing SHA or moved head fails closed and leaves the ticket to a
  * human.</p>
+ *
+ * <p><b>Integration status:</b> dormant scaffolding until the backend fg-139
+ * slice accepts the merger role on the autonomy/merge routes and the D11
+ * final-diff response returns the reviewed SHA. The client deliberately fails
+ * closed in the meantime.</p>
  */
 public final class AutoMergeClient {
 
     private static final Logger log = LoggerFactory.getLogger(AutoMergeClient.class);
 
     static final String ALLOW = "allow";
+    static final String LOW_RISK_MODE = "auto_merge_low_risk";
 
     private final ApiService apiService;
 
@@ -93,6 +100,11 @@ public final class AutoMergeClient {
         if (killSwitch != null && Boolean.TRUE.equals(killSwitch.get("active"))) {
             return AttemptResult.blocked("kill_switch");
         }
+        Map<String, Object> policy = asMap(state == null ? null : state.get("policy"));
+        String mode = text(policy == null ? null : policy.get("mode"));
+        if (!LOW_RISK_MODE.equalsIgnoreCase(mode == null ? "" : mode)) {
+            return AttemptResult.blocked("mode_not_low_risk");
+        }
         Map<String, Object> decision = latestDecision(state);
         String decisionValue = text(decision.get("decision"));
         if (!ALLOW.equalsIgnoreCase(decisionValue == null ? "" : decisionValue)) {
@@ -131,7 +143,16 @@ public final class AutoMergeClient {
             finalDiff == null ? null : finalDiff.get("reviewed_sha"),
             finalDiff == null ? null : finalDiff.get("headSha"),
             finalDiff == null ? null : finalDiff.get("head_sha"));
-        if (finalSha != null && !finalSha.equalsIgnoreCase(reviewedSha)) {
+        if (finalSha == null) {
+            // The backend D11 response must echo the reviewed SHA. Without it
+            // a moved head cannot be detected, so fail closed rather than
+            // assuming the earlier decision SHA is still current.
+            return AttemptResult.blocked("final_diff_sha_missing")
+                .withDecision(decision)
+                .withReviewedSha(reviewedSha)
+                .withFinalDiff(finalDiff);
+        }
+        if (!finalSha.equalsIgnoreCase(reviewedSha)) {
             return AttemptResult.blocked("final_diff_sha_mismatch")
                 .withDecision(decision)
                 .withReviewedSha(reviewedSha)
@@ -185,16 +206,44 @@ public final class AutoMergeClient {
         }
         Object decisions = state.get("decisions");
         if (decisions instanceof List<?> list) {
+            Map<String, Object> first = null;
+            Map<String, Object> newest = null;
+            Instant newestAt = null;
             for (Object item : list) {
-                if (item instanceof Map<?, ?> map) {
-                    Map<String, Object> row = asMap(map);
-                    if (row != null && text(row.get("decision")) != null) {
-                        return row;
-                    }
+                if (!(item instanceof Map<?, ?> map)) {
+                    continue;
+                }
+                Map<String, Object> row = asMap(map);
+                if (row == null || text(row.get("decision")) == null) {
+                    continue;
+                }
+                if (first == null) {
+                    first = row;
+                }
+                Instant createdAt = instant(row.get("created_at"));
+                if (createdAt != null
+                        && (newestAt == null || createdAt.isAfter(newestAt))) {
+                    newest = row;
+                    newestAt = createdAt;
                 }
             }
+            if (newest != null) {
+                return newest;
+            }
+            return first == null ? Map.of() : first;
         }
         return Map.of();
+    }
+
+    private static Instant instant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(String.valueOf(value).trim());
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     private static Map<String, Object> asMap(Object value) {
@@ -231,9 +280,9 @@ public final class AutoMergeClient {
             return "unknown error";
         }
         String message = error.getMessage();
-        return message == null || message.isBlank()
+        return RedactionRegistry.redact(message == null || message.isBlank()
             ? error.getClass().getSimpleName()
-            : message;
+            : message);
     }
 
     public enum Status {

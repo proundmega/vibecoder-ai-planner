@@ -35,6 +35,7 @@ class AgentAppMergerTest {
         final List<String> calls = new ArrayList<>();
         List<Ticket> reviewTickets = List.of();
         Map<String, Object> state = Map.of(
+            "policy", Map.of("mode", "auto_merge_low_risk"),
             "killSwitch", Map.of("active", false),
             "decisions", List.of(Map.of("decision", "allow", "reviewed_sha", SHA)));
 

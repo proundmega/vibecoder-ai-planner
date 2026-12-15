@@ -940,7 +940,8 @@ public class AgentApp {
         try {
             tickets = apiService.listReviewTickets();
         } catch (IOException | RuntimeException error) {
-            log.warn("Could not list tickets for auto-merge: {}", error.getMessage());
+            log.warn("Could not list tickets for auto-merge: {}",
+                RedactionRegistry.redact(String.valueOf(error.getMessage())));
             return;
         }
         log.info("Found {} review ticket(s) for auto-merge", tickets.size());

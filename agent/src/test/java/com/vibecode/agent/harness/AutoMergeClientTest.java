@@ -230,6 +230,84 @@ class AutoMergeClientTest {
     }
 
     @Test
+    void aFinalDiffWithoutAReviewedShaBlocksTheMerge() {
+        allowAll();
+        respond("/api/v1/tickets/42/autonomy/final-diff", 200,
+            ok("{\"decision\":\"allow\"}"));
+
+        AutoMergeClient.AttemptResult result = client.attemptMerge(42L);
+
+        assertEquals(AutoMergeClient.Status.BLOCKED, result.status());
+        assertEquals("final_diff_sha_missing", result.reason());
+        assertEquals(2, requests.size());
+        assertFalse(requests.stream().anyMatch(request ->
+            request.path().endsWith("/review/merge")));
+    }
+
+    @Test
+    void mergeRequestErrorsBlockWithoutReportingSuccess() {
+        allowAll();
+        respond("/api/v1/git/42/review/merge", 500,
+            "{\"success\":false,\"error\":{\"code\":\"MERGE_FAILED\","
+                + "\"message\":\"provider unavailable\"}}");
+
+        AutoMergeClient.AttemptResult result = client.attemptMerge(42L);
+
+        assertEquals(AutoMergeClient.Status.BLOCKED, result.status());
+        assertEquals("merge_error", result.reason());
+        assertEquals(3, requests.size());
+    }
+
+    @Test
+    void invalidTicketIdsAndNullStateFailClosed() {
+        AutoMergeClient.AttemptResult invalid = client.attemptMerge(0L);
+        assertEquals(AutoMergeClient.Status.BLOCKED, invalid.status());
+        assertEquals("invalid_ticket", invalid.reason());
+        assertTrue(requests.isEmpty());
+
+        respond("/api/v1/tickets/42/autonomy", 200, "{\"success\":true,\"data\":null}");
+        AutoMergeClient.AttemptResult nullState = client.attemptMerge(42L);
+        assertEquals(AutoMergeClient.Status.BLOCKED, nullState.status());
+        assertEquals("mode_not_low_risk", nullState.reason());
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    void aNonLowRiskPolicyModeBlocksBeforeFinalDiff() {
+        respond("/api/v1/tickets/42/autonomy", 200,
+            ok("{\"policy\":{\"mode\":\"shadow\"},"
+                + "\"killSwitch\":{\"active\":false},"
+                + "\"decisions\":[{\"decision\":\"allow\",\"reviewed_sha\":\""
+                + SHA + "\"}]}"));
+
+        AutoMergeClient.AttemptResult result = client.attemptMerge(42L);
+
+        assertEquals(AutoMergeClient.Status.BLOCKED, result.status());
+        assertEquals("mode_not_low_risk", result.reason());
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    void latestDecisionSelectsTheNewestRowByTimestamp() {
+        allowAll();
+        respond("/api/v1/tickets/42/autonomy", 200,
+            ok("{\"policy\":{\"mode\":\"auto_merge_low_risk\"},"
+                + "\"killSwitch\":{\"active\":false},"
+                + "\"decisions\":["
+                + "{\"decision\":\"allow\",\"reviewed_sha\":\"" + SHA + "\","
+                + "\"created_at\":\"2026-12-14T10:00:00Z\"},"
+                + "{\"decision\":\"downgraded\",\"reviewed_sha\":\"" + SHA + "\","
+                + "\"created_at\":\"2026-12-14T11:00:00Z\"}]}"));
+
+        AutoMergeClient.AttemptResult result = client.attemptMerge(42L);
+
+        assertEquals(AutoMergeClient.Status.BLOCKED, result.status());
+        assertEquals("decision_not_allow", result.reason(),
+            "the newer downgraded decision must win even if the allow row is listed first");
+        assertEquals(1, requests.size());
+    }
+
+    @Test
     void aMissingReviewedShaBlocksBeforeAnyFinalDiffOrMerge() {
         respond("/api/v1/tickets/42/autonomy", 200, stateWithDecision("allow", null));
 
