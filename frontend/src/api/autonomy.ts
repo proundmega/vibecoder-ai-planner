@@ -57,10 +57,14 @@ export interface Assessment {
 export interface AutonomyDecision {
   id: string
   mode: AutonomyMode
-  decision: 'human' | 'auto_approve' | 'would_merge' | 'merged' | 'downgraded' | 'vetoed'
+  decision: 'human' | 'auto_approve' | 'allow' | 'would_merge' | 'merged' | 'downgraded' | 'vetoed'
   reasons: Array<{ code: string; message: string; path?: string; category?: string }>
   actor_type?: string
+  actor_id?: string | null
   reviewed_sha?: string | null
+  merge_queue_id?: string | null
+  merge_commit_sha?: string | null
+  revert_incident_id?: string | null
   created_at?: string
 }
 

@@ -4,9 +4,15 @@ import { useAuthStore } from '@/stores/auth'
 import {
   fetchGlobalAutonomyControl,
   fetchProjectAutonomyPolicy,
+  fetchProjectCanaryState,
+  updateCanaryProject,
   updateGlobalAutonomyControl,
+  updateGlobalRolloutStage,
   updateProjectAutonomyPolicy,
   type AutonomyMode,
+  type AutonomyRolloutStage,
+  type CanaryEvidenceKind,
+  type CanaryState,
   type GlobalAutonomyControl,
 } from '@/api/autonomy'
 
@@ -17,6 +23,7 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const globalError = ref<string | null>(null)
+const canaryError = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
 const mode = ref<AutonomyMode>('off')
@@ -24,9 +31,45 @@ const killSwitch = ref(false)
 const denyPaths = ref('')
 const globalControl = ref<GlobalAutonomyControl | null>(null)
 const globalBusy = ref(false)
+const rolloutStage = ref<AutonomyRolloutStage>('off')
+const canary = ref<CanaryState | null>(null)
+const canaryBusy = ref(false)
+
+const evidenceKinds: CanaryEvidenceKind[] = [
+  'shadow_smoke',
+  'calibration',
+  'security_review',
+]
+const evidenceLabels: Record<CanaryEvidenceKind, string> = {
+  shadow_smoke: 'Live shadow smoke',
+  calibration: 'Calibration summary',
+  security_review: 'Security review',
+}
+const stageLabels: Record<AutonomyRolloutStage, string> = {
+  off: 'off',
+  auto_approve: 'auto_approve',
+  low_risk: 'low_risk',
+}
 
 const canEdit = computed(() => authStore.hasPermission('PROJECT_UPDATE') || authStore.isSuperAdmin())
 const isSuperAdmin = computed(() => authStore.isSuperAdmin())
+
+function canaryOptionDisabled(value: AutonomyMode): boolean {
+  if (value === 'auto_approve' || value === 'auto_merge_low_risk') {
+    return !canary.value?.allowed?.[value] && mode.value !== value
+  }
+  return false
+}
+
+async function loadCanary() {
+  canaryError.value = null
+  try {
+    canary.value = await fetchProjectCanaryState(props.projectId)
+  } catch (err) {
+    canaryError.value = (err as Error)?.message || 'Could not load canary readiness'
+    canary.value = null
+  }
+}
 
 async function load() {
   if (!props.projectId) return
@@ -42,10 +85,12 @@ async function load() {
   } finally {
     loading.value = false
   }
+  await loadCanary()
   if (isSuperAdmin.value) {
     globalError.value = null
     try {
       globalControl.value = await fetchGlobalAutonomyControl()
+      rolloutStage.value = globalControl.value.rolloutStage || 'off'
     } catch (err) {
       globalError.value = (err as Error)?.message || 'Could not load the global control'
     }
@@ -82,10 +127,47 @@ async function saveGlobal(kill: boolean) {
   try {
     globalControl.value = await updateGlobalAutonomyControl(kill)
     notice.value = `Global kill switch ${kill ? 'enabled' : 'disabled'}.`
+    await loadCanary()
   } catch (err) {
     globalError.value = (err as Error)?.message || 'Could not update the global kill switch'
   } finally {
     globalBusy.value = false
+  }
+}
+
+async function saveStage() {
+  if (!isSuperAdmin.value) return
+  globalBusy.value = true
+  globalError.value = null
+  notice.value = null
+  try {
+    globalControl.value = await updateGlobalRolloutStage(rolloutStage.value)
+    rolloutStage.value = globalControl.value.rolloutStage || rolloutStage.value
+    notice.value = `Rollout stage updated to ${stageLabels[rolloutStage.value]}.`
+    await loadCanary()
+  } catch (err) {
+    globalError.value = (err as Error)?.message || 'Could not update the rollout stage'
+  } finally {
+    globalBusy.value = false
+  }
+}
+
+async function toggleCanary() {
+  if (!isSuperAdmin.value || !canary.value) return
+  const enabled = !canary.value.allowlisted
+  canaryBusy.value = true
+  canaryError.value = null
+  notice.value = null
+  try {
+    await updateCanaryProject(props.projectId, enabled)
+    notice.value = enabled
+      ? 'Project added to the canary allowlist.'
+      : 'Project removed from the canary allowlist.'
+    await loadCanary()
+  } catch (err) {
+    canaryError.value = (err as Error)?.message || 'Could not update the canary allowlist'
+  } finally {
+    canaryBusy.value = false
   }
 }
 
@@ -107,8 +189,10 @@ watch(() => props.projectId, load)
     <template v-else>
       <div v-if="notice" class="success">{{ notice }}</div>
       <p class="description">
-        The first delivery supports <strong>off</strong> and <strong>shadow</strong>.
-        Shadow records “would merge” decisions without merging. Thresholds, quotas and
+        <strong>Off</strong> is human-only and <strong>shadow</strong> records would-merge
+        decisions without merging. The canary tiers (<strong>auto_approve</strong> and
+        <strong>auto_merge_low_risk</strong>) require the global rollout stage, the
+        super-admin allowlist and current pre-canary evidence. Thresholds, quotas and
         per-project gate overrides are deferred.
       </p>
 
@@ -118,6 +202,18 @@ watch(() => props.projectId, load)
           <select v-model="mode" :disabled="!canEdit || saving">
             <option value="off">Human only (off)</option>
             <option value="shadow">Shadow (record only)</option>
+            <option
+              value="auto_approve"
+              :disabled="canaryOptionDisabled('auto_approve')"
+            >
+              Auto-approve (canary)
+            </option>
+            <option
+              value="auto_merge_low_risk"
+              :disabled="canaryOptionDisabled('auto_merge_low_risk')"
+            >
+              Low-risk auto-merge (canary)
+            </option>
           </select>
         </label>
 
@@ -146,6 +242,81 @@ watch(() => props.projectId, load)
         </button>
       </form>
 
+      <div class="canary-state">
+        <h4>Canary rollout</h4>
+        <p v-if="canaryError" class="error">{{ canaryError }}</p>
+        <p v-else-if="!canary" class="muted">Loading canary readiness…</p>
+        <template v-else>
+          <dl class="canary-facts">
+            <div>
+              <dt>Rollout stage</dt>
+              <dd>{{ stageLabels[canary.rolloutStage] || 'off' }}</dd>
+            </div>
+            <div>
+              <dt>Allowlist</dt>
+              <dd>{{ canary.allowlisted ? 'allowlisted' : 'not allowlisted' }}</dd>
+            </div>
+            <div>
+              <dt>Effective kill switch</dt>
+              <dd>{{ canary.killSwitch ? 'on' : 'off' }}</dd>
+            </div>
+          </dl>
+
+          <div class="evidence-readiness">
+            <h5>Pre-canary evidence</h5>
+            <ul>
+              <li v-for="kind in evidenceKinds" :key="kind">
+                <span>{{ evidenceLabels[kind] }}</span>
+                <span
+                  class="badge"
+                  :class="canary.evidence?.[kind] ? 'good' : 'warn'"
+                >
+                  {{ canary.evidence?.[kind] ? 'current' : 'missing' }}
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="key-readiness">
+            <h5>Canary tiers</h5>
+            <ul>
+              <li>
+                <span>Auto-approve</span>
+                <span
+                  class="badge"
+                  :class="canary.allowed?.auto_approve ? 'good' : 'neutral'"
+                >
+                  {{ canary.allowed?.auto_approve ? 'allowed' : 'blocked' }}
+                </span>
+              </li>
+              <li>
+                <span>Low-risk auto-merge</span>
+                <span
+                  class="badge"
+                  :class="canary.allowed?.auto_merge_low_risk ? 'good' : 'neutral'"
+                >
+                  {{ canary.allowed?.auto_merge_low_risk ? 'allowed' : 'blocked' }}
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <button
+            v-if="isSuperAdmin"
+            type="button"
+            :class="canary.allowlisted ? 'btn-secondary' : 'btn-primary'"
+            :disabled="canaryBusy"
+            @click="toggleCanary"
+          >
+            {{
+              canary.allowlisted
+                ? 'Remove from canary allowlist'
+                : 'Add to canary allowlist'
+            }}
+          </button>
+        </template>
+      </div>
+
       <div v-if="isSuperAdmin" class="global-control">
         <h4>Platform-global kill switch</h4>
         <p class="muted">
@@ -153,20 +324,39 @@ watch(() => props.projectId, load)
         </p>
         <p v-if="globalError" class="error">{{ globalError }}</p>
         <template v-else-if="globalControl">
-        <p>
-          Environment default:
-          <strong>{{ globalControl?.envKillSwitch ? 'on (fail closed)' : 'off' }}</strong>
-          · Database row:
-          <strong>{{ globalControl?.killSwitch ? 'on' : 'off' }}</strong>
-        </p>
-        <button
-          type="button"
-          :class="globalControl?.killSwitch ? 'btn-secondary' : 'btn-danger'"
-          :disabled="globalBusy"
-          @click="saveGlobal(!globalControl?.killSwitch)"
-        >
-          {{ globalControl?.killSwitch ? 'Disable global kill switch' : 'Enable global kill switch' }}
-        </button>
+          <p>
+            Environment default:
+            <strong>{{ globalControl?.envKillSwitch ? 'on (fail closed)' : 'off' }}</strong>
+            · Database row:
+            <strong>{{ globalControl?.killSwitch ? 'on' : 'off' }}</strong>
+          </p>
+          <button
+            type="button"
+            :class="globalControl?.killSwitch ? 'btn-secondary' : 'btn-danger'"
+            :disabled="globalBusy"
+            @click="saveGlobal(!globalControl?.killSwitch)"
+          >
+            {{ globalControl?.killSwitch ? 'Disable global kill switch' : 'Enable global kill switch' }}
+          </button>
+
+          <div class="global-stage">
+            <label>
+              Rollout stage
+              <select v-model="rolloutStage" :disabled="globalBusy">
+                <option value="off">Off</option>
+                <option value="auto_approve">Auto-approve</option>
+                <option value="low_risk">Low risk</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              class="btn-secondary"
+              :disabled="globalBusy"
+              @click="saveStage"
+            >
+              Update rollout stage
+            </button>
+          </div>
         </template>
         <p v-else class="muted">Loading global control…</p>
       </div>
@@ -181,9 +371,41 @@ watch(() => props.projectId, load)
 .policy-form { display: grid; gap: 0.75rem; margin-top: 0.75rem; }
 .policy-form label { display: grid; gap: 0.3rem; font-weight: 500; }
 .policy-form .checkbox { display: flex; align-items: center; gap: 0.5rem; }
-.policy-form select, .policy-form textarea { padding: 0.45rem; border: 1px solid var(--border-color, #ccc); border-radius: 4px; font: inherit; }
+.policy-form select, .policy-form textarea, .global-stage select {
+  padding: 0.45rem;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  font: inherit;
+}
 .description, .muted { color: var(--text-muted, #666); font-size: 0.9rem; }
-.global-control { margin-top: 1.25rem; border-top: 1px solid var(--border-color, #eee); padding-top: 0.75rem; }
+.canary-state, .global-control {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--border-color, #eee);
+  padding-top: 0.75rem;
+}
+.canary-state h4, .global-control h4, .canary-state h5 { margin: 0 0 0.5rem; }
+.canary-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.canary-facts dt { color: var(--text-muted, #666); font-size: 0.75rem; }
+.canary-facts dd { margin: 0; font-weight: 600; }
+.evidence-readiness ul, .key-readiness ul {
+  list-style: none;
+  margin: 0.35rem 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.evidence-readiness li, .key-readiness li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: #eee; }
+.badge.good { background: #e6f4ea; color: #1e6b35; }
+.badge.warn { background: #fde8e8; color: #9b1c1c; }
+.global-stage { display: flex; align-items: end; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.global-stage label { display: grid; gap: 0.3rem; font-weight: 500; }
 .error { color: #9b1c1c; }
 .success { color: #1e6b35; }
 .btn-primary, .btn-danger, .btn-secondary, .btn-small {

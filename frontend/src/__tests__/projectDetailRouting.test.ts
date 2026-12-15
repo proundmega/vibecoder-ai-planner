@@ -78,6 +78,9 @@ const autonomyApi = vi.hoisted(() => ({
   updateProjectAutonomyPolicy: vi.fn(),
   fetchGlobalAutonomyControl: vi.fn(),
   updateGlobalAutonomyControl: vi.fn(),
+  fetchProjectCanaryState: vi.fn(),
+  updateGlobalRolloutStage: vi.fn(),
+  updateCanaryProject: vi.fn(),
 }))
 vi.mock('@/api/autonomy', () => autonomyApi)
 vi.mock('@/stores/auth', () => ({
@@ -133,6 +136,16 @@ describe('ProjectDetail child routes', () => {
     harnessApi.getHarnessProjectEvents.mockResolvedValue([])
     autonomyApi.fetchProjectAutonomyPolicy.mockResolvedValue({
       projectId: 1, mode: 'off', killSwitch: false, additionalDenyPaths: [],
+    })
+    autonomyApi.fetchProjectCanaryState.mockResolvedValue({
+      projectId: 1,
+      rolloutStage: 'off',
+      allowlisted: false,
+      killSwitch: false,
+      evidence: {},
+      missingEvidence: ['shadow_smoke', 'calibration', 'security_review'],
+      keysAllowed: { auto_approve: false, auto_merge_low_risk: false },
+      allowed: { auto_approve: false, auto_merge_low_risk: false },
     })
   })
 
