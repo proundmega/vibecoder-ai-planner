@@ -8,10 +8,15 @@ const TicketService = require('../services/TicketService');
 const PermissionService = require('../services/PermissionService');
 const phaseService = require('../services/PhaseService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
-const { ConflictError, TraceabilityGateError } = require('../errors/HttpError');
+const AutonomyGateService = require('../services/AutonomyGateService');
+const { TraceabilityGateError } = require('../errors/HttpError');
 
 jest.mock('../services/ReviewAttemptStore', () => ({
   findById: jest.fn(),
+}));
+
+jest.mock('../services/AutonomyGateService', () => ({
+  reviewApprovalGate: jest.fn(),
 }));
 
 jest.mock('../db', () => ({
@@ -55,6 +60,7 @@ describe('POST /tickets/:id/review/approve', () => {
       toPhase: 'human_approval',
       status: 'review',
     });
+    AutonomyGateService.reviewApprovalGate.mockResolvedValue({ applies: false });
     mockReviewerRuntime();
     pool.query.mockImplementation((sql) => {
       if (sql.includes('SELECT status FROM tickets')) {
@@ -99,6 +105,146 @@ describe('POST /tickets/:id/review/approve', () => {
       '42', 'human_approval', 'human', 7,
       { source: 'review_harness', attemptId: null }
     );
+    expect(AutonomyGateService.reviewApprovalGate).not.toHaveBeenCalled();
+  });
+
+  test('auto-approves a reviewer transition only when the canary gates pass', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    const reviewedSha = 'a'.repeat(40);
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
+    AutonomyGateService.reviewApprovalGate.mockResolvedValue({
+      applies: true,
+      approved: true,
+      decision: 'auto_approve',
+      reasons: [],
+      decisionId: 'decision-1',
+      reviewedSha,
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyGateService.reviewApprovalGate).toHaveBeenCalledWith(
+      '42', { actorType: 'agent', actorId: 3 }
+    );
+    expect(phaseService.transition).toHaveBeenCalledWith(
+      '42', 'human_approval', 'agent', 3,
+      {
+        source: 'auto_approve',
+        attemptId,
+        autonomyDecisionId: 'decision-1',
+        autonomyDecision: 'auto_approve',
+        reviewedSha,
+      }
+    );
+    expect(response.body.data.autonomy).toEqual({
+      decisionId: 'decision-1',
+      decision: 'auto_approve',
+      reviewedSha,
+    });
+  });
+
+  test('allows the reviewer transition for an allow decision on auto_merge_low_risk', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    const reviewedSha = 'b'.repeat(40);
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
+    AutonomyGateService.reviewApprovalGate.mockResolvedValue({
+      applies: true,
+      approved: true,
+      decision: 'allow',
+      reasons: [],
+      decisionId: 'decision-2',
+      reviewedSha,
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(200);
+    expect(phaseService.transition).toHaveBeenCalledWith(
+      '42', 'human_approval', 'agent', 3,
+      expect.objectContaining({
+        source: 'auto_approve',
+        autonomyDecision: 'allow',
+        autonomyDecisionId: 'decision-2',
+      })
+    );
+  });
+
+  test('blocks the reviewer transition when a canary key denies auto-approval', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
+    AutonomyGateService.reviewApprovalGate.mockResolvedValue({
+      applies: true,
+      approved: false,
+      decision: 'human',
+      reasons: [{
+        code: 'canary_not_enabled',
+        message: 'mode auto_approve is disabled by the rollout stage, allowlist or evidence gate',
+      }],
+      decisionId: 'decision-3',
+      reviewedSha: 'a'.repeat(40),
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error.code).toBe('CANARY_NOT_ENABLED');
+    expect(response.body.error.details).toMatchObject({
+      decision: 'human',
+      reasons: [expect.objectContaining({ code: 'canary_not_enabled' })],
+    });
+    expect(phaseService.transition).not.toHaveBeenCalled();
+  });
+
+  test('blocks the reviewer transition when a deterministic gate downgrades', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+    });
+    AutonomyGateService.reviewApprovalGate.mockResolvedValue({
+      applies: true,
+      approved: false,
+      decision: 'downgraded',
+      reasons: [{ code: 'tests_missing', message: 'The diff adds or modifies no test files' }],
+      decisionId: 'decision-4',
+      reviewedSha: 'a'.repeat(40),
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error.code).toBe('AUTO_APPROVE_BLOCKED');
+    expect(response.body.error.details).toMatchObject({
+      decision: 'downgraded',
+      reasons: [expect.objectContaining({ code: 'tests_missing' })],
+    });
+    expect(phaseService.transition).not.toHaveBeenCalled();
   });
 
   test('requires an attempt id for a reviewer agent', async () => {

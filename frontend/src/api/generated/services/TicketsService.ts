@@ -1040,7 +1040,7 @@ export class TicketsService {
     }
     /**
      * Approve a reviewed ticket into human approval
-     * Moves a `status=review`, `phase=review` ticket to `human_approval` after the harness reviewer approved it. Agents can never transition to `done`; a human still approves and merges. The fg-51 traceability gate applies like any other entry to `human_approval`.
+     * Moves a `status=review`, `phase=review` ticket to `human_approval` after the harness reviewer approved it. Agents can never transition to `done`; a human still approves and merges. The fg-51 traceability gate applies like any other entry to `human_approval`. For a reviewer-agent caller on an `auto_approve` or `auto_merge_low_risk` project, the backend records the autonomy decision and only auto-transitions when the canary stage, allowlist, evidence gate and deterministic gates pass (`auto_approve`/`allow`); otherwise it returns 409 and leaves the ticket in review for human approval. Human callers and `off`/`shadow` projects keep the existing behavior.
      *
      * @param ticketId
      * @param requestBody
@@ -1064,7 +1064,7 @@ export class TicketsService {
             errors: {
                 400: `The agent caller omitted \`attempt_id\``,
                 404: `Ticket not found`,
-                409: `The ticket status or phase is not review, the attempt is not a completed approve, or the traceability gate blocks`,
+                409: `The ticket status or phase is not review, the attempt is not a completed approve, the traceability gate blocks, or a canary auto-approval gate blocked the agent transition (\`CANARY_NOT_ENABLED\`/\`AUTO_APPROVE_BLOCKED\`)`,
             },
         });
     }
