@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   fetchGlobalAutonomyControl: vi.fn(),
   updateGlobalAutonomyControl: vi.fn(),
   fetchProjectCanaryState: vi.fn(),
+  fetchPlatformCanaryEvidence: vi.fn(),
   updateGlobalRolloutStage: vi.fn(),
   updateCanaryProject: vi.fn(),
 }))
@@ -66,6 +67,10 @@ describe('ProjectAutonomyPanel', () => {
       rolloutStage: 'off',
     })
     api.fetchProjectCanaryState.mockResolvedValue(canaryState())
+    api.fetchPlatformCanaryEvidence.mockResolvedValue({
+      evidence: [],
+      gate: { ok: true, missing: [], evidence: {} },
+    })
     api.updateGlobalRolloutStage.mockResolvedValue({
       killSwitch: false,
       envKillSwitch: true,
@@ -107,6 +112,7 @@ describe('ProjectAutonomyPanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('maxEffort is deferred to D10')
+    expect(wrapper.find('form').exists()).toBe(true)
   })
 
   it('shows the global control for super_admin and toggles it', async () => {
@@ -201,6 +207,108 @@ describe('ProjectAutonomyPanel', () => {
     expect(api.updateGlobalRolloutStage).toHaveBeenCalledWith('auto_approve')
     expect(wrapper.text()).toContain('Rollout stage updated to auto_approve')
     expect(api.fetchProjectCanaryState).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows platform-wide evidence readiness and disables stage advance until complete', async () => {
+    authState.superAdmin = true
+    api.fetchPlatformCanaryEvidence.mockResolvedValueOnce({
+      evidence: [],
+      gate: {
+        ok: false,
+        missing: ['shadow_smoke', 'calibration', 'security_review'],
+        evidence: {
+          shadow_smoke: {
+            id: 'p1',
+            projectId: null,
+            kind: 'shadow_smoke',
+            status: 'active',
+            evidence: {},
+            actorType: 'human',
+            expiresAt: '2027-01-01T00:00:00Z',
+          },
+        },
+      },
+    })
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Platform-wide pre-canary evidence')
+    expect(wrapper.text()).toContain('Advancing the global rollout stage')
+    const stageSelect = wrapper.findAll('select').find(select =>
+      select.findAll('option').some(option => option.text() === 'Low risk'))!
+    await stageSelect.setValue('auto_approve')
+    const button = wrapper.findAll('button').find(b => b.text().includes('Update rollout stage'))
+    expect(button?.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain(
+      'Platform-wide canary evidence is required before advancing the rollout stage',
+    )
+  })
+
+  it('omits an unchanged blocked canary tier when saving other policy fields', async () => {
+    api.fetchProjectAutonomyPolicy.mockResolvedValueOnce(policy({ mode: 'auto_approve' }))
+    api.fetchProjectCanaryState.mockResolvedValueOnce(canaryState({
+      rolloutStage: 'off',
+      allowlisted: false,
+      allowed: { auto_approve: false, auto_merge_low_risk: false },
+    }))
+    api.updateProjectAutonomyPolicy.mockResolvedValueOnce(
+      policy({ mode: 'auto_approve', killSwitch: true }),
+    )
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('auto_approve')
+    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.updateProjectAutonomyPolicy).toHaveBeenCalledWith('1', {
+      killSwitch: true,
+      additionalDenyPaths: [],
+    })
+    const payload = api.updateProjectAutonomyPolicy.mock.calls[0][1]
+    expect(payload).not.toHaveProperty('mode')
+  })
+
+  it('keeps the loaded canary state when the allowlist action fails', async () => {
+    authState.superAdmin = true
+    api.updateCanaryProject.mockRejectedValueOnce(new Error('evidence expired'))
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find(b => b.text().includes('Add to canary allowlist'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('evidence expired')
+    expect(text).toContain('Canary rollout')
+    expect(text).toContain('Rollout stage')
+    expect(text).toContain('Pre-canary evidence')
+    expect(wrapper.findAll('button').some(b => b.text().includes('Add to canary allowlist'))).toBe(true)
+  })
+
+  it('keeps the global controls when saving the rollout stage fails', async () => {
+    authState.superAdmin = true
+    api.updateGlobalRolloutStage.mockRejectedValueOnce(new Error('stage update rejected'))
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    const stageSelect = wrapper.findAll('select').find(select =>
+      select.findAll('option').some(option => option.text() === 'Low risk'))!
+    await stageSelect.setValue('auto_approve')
+    const button = wrapper.findAll('button').find(b => b.text().includes('Update rollout stage'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('stage update rejected')
+    expect(text).toContain('Enable global kill switch')
+    const stageSelectAfter = wrapper.findAll('select').find(select =>
+      select.findAll('option').some(option => option.text() === 'Low risk'))
+    expect(stageSelectAfter).toBeTruthy()
+    expect((stageSelectAfter!.element as HTMLSelectElement).value).toBe('auto_approve')
+    expect(wrapper.findAll('button').some(b => b.text().includes('Update rollout stage'))).toBe(true)
   })
 
   it('lets a super_admin add the project to the canary allowlist', async () => {

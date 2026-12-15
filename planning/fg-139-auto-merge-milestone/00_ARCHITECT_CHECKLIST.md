@@ -54,6 +54,7 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 | Slice 1 | PR #558 | ☑ |
 | Slice 2 | PR #561 | ☑ |
 | Slice 3 | PR #563 | ☑ |
+| Slice 4 (frontend UI) | PR #565 | ☑ |
 | Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
