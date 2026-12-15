@@ -33,6 +33,30 @@ function forceRateLimiter(req, res, next) {
 }
 
 /**
+ * The merge route accepts either a human with TICKET_STATUS_CHANGE or a
+ * merger-role node runtime with a project/ticket grant. Legacy agent keys and
+ * other runtime roles fail closed.
+ */
+function mergerOrHumanMergePermission(req, res, next) {
+  if (!req.agent) {
+    return requireAnyPermission('TICKET_STATUS_CHANGE')(req, res, next);
+  }
+  if (!req.runtime) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: 'FORBIDDEN',
+        message: 'Merger runtime credential required',
+      },
+    });
+  }
+  return requireRuntime('running')(req, res, (error) => {
+    if (error) return next(error);
+    return requireTicketGrant('merger')(req, res, next);
+  });
+}
+
+/**
  * @openapi
  * /git/webhooks/{projectId}/{provider}:
  *   post:
@@ -1015,7 +1039,10 @@ router.get(
  *       `202` with the queued entry. When a newer approved head replaces a
  *       still-queued entry, the replaced row is returned in `superseded`; an
  *       unapproved head never cancels a valid queued merge. The merge is
- *       audited and the ticket moves to `done`.
+ *       audited and the ticket moves to `done`. A `merger` runtime can call
+ *       this route only for an allowlisted `auto_merge_low_risk` project; the
+ *       backend re-checks policy, kill switch, actor separation, final-diff,
+ *       daily cap and queue before any provider merge.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -1036,6 +1063,7 @@ router.get(
  *                 maximum: 1000
  *                 description: Queue priority; higher is processed first
  *     security:
+ *       - ApiKeyAuth: []
  *       - BearerAuth: []
  *     responses:
  *       200:
@@ -1089,10 +1117,10 @@ router.get(
  */
 router.post(
   '/:ticketId/review/merge',
-  verifyToken,
+  verifyTokenOrAgent,
   validatePathParams({ ticketId: idPathParam }),
-  requireAnyPermission('TICKET_STATUS_CHANGE'),
   validate(mergeReviewSchema),
+  mergerOrHumanMergePermission,
   gitController.mergeReview
 );
 

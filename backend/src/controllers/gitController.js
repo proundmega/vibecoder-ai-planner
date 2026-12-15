@@ -7,6 +7,7 @@ const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
+const AutoMergeService = require('../services/AutoMergeService');
 const PostMergeVerificationService = require('../services/PostMergeVerificationService');
 const PostMergeRollbackService = require('../services/PostMergeRollbackService');
 const GitWebhookService = require('../services/GitWebhookService');
@@ -492,31 +493,42 @@ async function getReviewChecks(req, res, next) {
 
 async function mergeReview(req, res, next) {
   try {
+    let result;
     if (req.agent) {
-      throw new ForbiddenError('Only a human can merge a review');
-    }
-    const projectId = await projectForTicket(req.params.ticketId);
-    await requireProjectAccess(
-      req,
-      projectId,
-      'Only the project owner or a super admin can merge a review'
-    );
-    const result = await MergeQueueService.request(
-      projectId,
-      req.params.ticketId,
-      {
-        method: req.body?.method,
+      result = await AutoMergeService.requestMerge({
+        ticketId: req.params.ticketId,
         expectedHeadSha: req.body?.expectedHeadSha,
+        method: req.body?.method,
         priority: req.body?.priority,
         provider: requestedProvider(req),
-        actorId: req.user?.userId ?? req.user?.id ?? null,
-      }
-    );
+        runtime: req.runtime,
+        agentId: req.runtime?.id ?? req.agent?.id ?? null,
+      });
+    } else {
+      const projectId = await projectForTicket(req.params.ticketId);
+      await requireProjectAccess(
+        req,
+        projectId,
+        'Only the project owner or a super admin can merge a review'
+      );
+      result = await MergeQueueService.request(
+        projectId,
+        req.params.ticketId,
+        {
+          method: req.body?.method,
+          expectedHeadSha: req.body?.expectedHeadSha,
+          priority: req.body?.priority,
+          provider: requestedProvider(req),
+          actorId: req.user?.userId ?? req.user?.id ?? null,
+        }
+      );
+    }
     if (result.queued) {
       send(res, {
         queued: true,
         entry: result.entry,
         superseded: result.superseded || null,
+        ...(result.autonomy ? { autonomy: result.autonomy } : {}),
       }, 202);
       return;
     }
@@ -536,6 +548,7 @@ async function mergeReview(req, res, next) {
       queueEntry: result.entry,
       verification: result.verification || null,
       superseded: result.superseded || null,
+      ...(result.autonomy ? { autonomy: result.autonomy } : {}),
     });
   } catch (error) {
     next(error);

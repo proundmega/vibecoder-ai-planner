@@ -178,6 +178,7 @@ async function decide(ticketId, input = {}, {
 } = {}) {
   const ticket = await ticketContext(ticketId);
   const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
+  const canaryMode = policy.mode === 'auto_approve' || policy.mode === 'auto_merge_low_risk';
   const kill = await AutonomyPolicyService.killSwitchState(ticket.project_id);
   const reasons = [];
   const veto = await pool.query(
@@ -218,10 +219,13 @@ async function decide(ticketId, input = {}, {
   if (kill.active) {
     reasons.push({ code: 'kill_switch', message: 'A project or global kill switch is active' });
   }
-  if (ticket.status !== 'review' || ticket.phase !== 'review') {
+  const allowedPhase = ticket.phase === 'review'
+    || (canaryMode && ticket.phase === 'human_approval');
+  if (ticket.status !== 'review' || !allowedPhase) {
     reasons.push({
       code: 'ticket_not_in_review',
-      message: `ticket is ${ticket.status}/${ticket.phase}, not review/review`,
+      message: `ticket is ${ticket.status}/${ticket.phase}, not review/review`
+        + (canaryMode ? ' or review/human_approval' : ''),
     });
   }
   if (evidence?.unavailable) {
@@ -381,7 +385,6 @@ async function decide(ticketId, input = {}, {
     reasons.push({ code: 'traceability_error', message: error.message });
   }
 
-  const canaryMode = policy.mode === 'auto_approve' || policy.mode === 'auto_merge_low_risk';
   let canaryKeysOk = true;
   if (canaryMode) {
     const state = await AutonomyPolicyService.canaryState(ticket.project_id);
@@ -404,7 +407,7 @@ async function decide(ticketId, input = {}, {
     if (!canaryKeysOk) {
       decision = 'human';
     } else if (reasons.length === 0) {
-      decision = policy.mode === 'auto_approve' ? 'auto_approve' : 'would_merge';
+      decision = policy.mode === 'auto_approve' ? 'auto_approve' : 'allow';
     } else {
       decision = 'downgraded';
     }
@@ -452,6 +455,7 @@ async function decide(ticketId, input = {}, {
     baselineHits: pathHits.filter((hit) => hit.source === 'baseline'),
     projectHits: pathHits.filter((hit) => hit.source === 'project'),
     policy,
+    reviewedSha: ticket.reviewed_sha || null,
     decisionId: rows[0].id,
   };
 }

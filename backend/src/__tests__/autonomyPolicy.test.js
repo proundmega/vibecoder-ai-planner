@@ -53,6 +53,24 @@ describe('fg-52 migration 084', () => {
   });
 });
 
+describe('fg-139 migration 086', () => {
+  test('allows the explicit allow decision and rollback restores the vocabulary', () => {
+    const names = SQL_FILES.map(file => path.basename(file));
+    expect(names).toContain('086_autonomy_allow_decision.sql');
+    expect(names.indexOf('086_autonomy_allow_decision.sql')).toBeGreaterThan(
+      names.indexOf('085_autonomy_canary.sql')
+    );
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../migrations/086_autonomy_allow_decision.sql'), 'utf8');
+    const rollback = fs.readFileSync(
+      path.join(__dirname, '../migrations/086_autonomy_allow_decision_rollback.sql'), 'utf8');
+    expect(sql).toContain("'allow'");
+    expect(sql).toContain('autonomy_decisions_decision_check');
+    expect(rollback).not.toContain("'allow'");
+    expect(rollback).toContain('autonomy_decisions_decision_check');
+  });
+});
+
 describe('AutonomyPolicyService', () => {
   afterEach(() => {
     jest.clearAllMocks();

@@ -57,6 +57,9 @@ jest.mock('../services/MergeQueueService', () => ({
   processNext: jest.fn(),
   forceNow: jest.fn(),
 }));
+jest.mock('../services/AutoMergeService', () => ({
+  requestMerge: jest.fn(),
+}));
 jest.mock('../services/MergeService', () => ({
   checks: jest.fn(),
   merge: jest.fn(),
@@ -83,6 +86,7 @@ const BranchUpdateService = require('../services/BranchUpdateService');
 const ConflictHandoffService = require('../services/ConflictHandoffService');
 const MergeService = require('../services/MergeService');
 const MergeQueueService = require('../services/MergeQueueService');
+const AutoMergeService = require('../services/AutoMergeService');
 const PostMergeVerificationService = require('../services/PostMergeVerificationService');
 const PostMergeRollbackService = require('../services/PostMergeRollbackService');
 const {
@@ -683,13 +687,72 @@ describe('Generic Git routes', () => {
     });
   });
 
-  it('rejects an agent merge attempt', async () => {
+  it('rejects a legacy agent merge attempt', async () => {
     const res = await request(app)
       .post('/api/v1/git/42/review/merge')
       .set('X-API-Key', 'test-agent-key')
       .send({});
 
     expect([401, 403]).toContain(res.statusCode);
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+  });
+
+  it('lets a granted merger runtime request an auto-merge', async () => {
+    mockGrantedPoolNode();
+    AgentNodeService.getRuntimeForNode.mockResolvedValue({
+      id: 5,
+      role: 'merger',
+      status: 'running',
+      current_project_id: 1,
+    });
+    AutoMergeService.requestMerge.mockResolvedValue({
+      queued: false,
+      entry: { id: 'queue-1', status: 'merged' },
+      merge: {
+        merged: true,
+        method: 'squash',
+        mergeCommitSha: 'c'.repeat(40),
+      },
+      autonomy: {
+        decisionId: 'decision-1',
+        reviewedSha: 'a'.repeat(40),
+        merged: true,
+        queueEntryId: 'queue-1',
+      },
+    });
+
+    const res = await request(app)
+      .post('/api/v1/git/42/review/merge')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({ expectedHeadSha: 'a'.repeat(40) });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({
+      merged: true,
+      queueEntry: { id: 'queue-1', status: 'merged' },
+      autonomy: { decisionId: 'decision-1', merged: true },
+    });
+    expect(AutoMergeService.requestMerge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ticketId: '42',
+        expectedHeadSha: 'a'.repeat(40),
+        runtime: expect.objectContaining({ id: 5, role: 'merger' }),
+      })
+    );
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+  });
+
+  it('rejects a merger request from another runtime role', async () => {
+    mockGrantedPoolNode();
+    const res = await request(app)
+      .post('/api/v1/git/42/review/merge')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({ expectedHeadSha: 'a'.repeat(40) });
+
+    expect(res.statusCode).toBe(403);
+    expect(AutoMergeService.requestMerge).not.toHaveBeenCalled();
     expect(MergeQueueService.request).not.toHaveBeenCalled();
   });
 
