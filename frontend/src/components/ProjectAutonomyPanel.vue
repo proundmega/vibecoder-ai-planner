@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import {
   fetchGlobalAutonomyControl,
+  fetchPlatformCanaryEvidence,
   fetchProjectAutonomyPolicy,
   fetchProjectCanaryState,
   updateCanaryProject,
@@ -10,7 +11,9 @@ import {
   updateGlobalRolloutStage,
   updateProjectAutonomyPolicy,
   type AutonomyMode,
+  type AutonomyPolicyUpdate,
   type AutonomyRolloutStage,
+  type CanaryEvidenceGate,
   type CanaryEvidenceKind,
   type CanaryState,
   type GlobalAutonomyControl,
@@ -22,16 +25,20 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
+const saveError = ref<string | null>(null)
 const globalError = ref<string | null>(null)
 const canaryError = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
 const mode = ref<AutonomyMode>('off')
+const originalMode = ref<AutonomyMode>('off')
 const killSwitch = ref(false)
 const denyPaths = ref('')
 const globalControl = ref<GlobalAutonomyControl | null>(null)
 const globalBusy = ref(false)
 const rolloutStage = ref<AutonomyRolloutStage>('off')
+const platformEvidence = ref<CanaryEvidenceGate | null>(null)
+const platformEvidenceError = ref<string | null>(null)
 const canary = ref<CanaryState | null>(null)
 const canaryBusy = ref(false)
 
@@ -50,9 +57,36 @@ const stageLabels: Record<AutonomyRolloutStage, string> = {
   auto_approve: 'auto_approve',
   low_risk: 'low_risk',
 }
+const stageRank: Record<AutonomyRolloutStage, number> = {
+  off: 0,
+  auto_approve: 1,
+  low_risk: 2,
+}
 
 const canEdit = computed(() => authStore.hasPermission('PROJECT_UPDATE') || authStore.isSuperAdmin())
 const isSuperAdmin = computed(() => authStore.isSuperAdmin())
+const currentRolloutStage = computed<AutonomyRolloutStage>(
+  () => globalControl.value?.rolloutStage || 'off',
+)
+const stageAdvanceNeedsEvidence = computed(() => (
+  stageRank[rolloutStage.value] > stageRank[currentRolloutStage.value]
+))
+const stageActionDisabled = computed(() => (
+  globalBusy.value
+  || (stageAdvanceNeedsEvidence.value && !platformEvidence.value?.ok)
+))
+
+async function loadPlatformEvidence() {
+  if (!isSuperAdmin.value) return
+  platformEvidenceError.value = null
+  try {
+    const data = await fetchPlatformCanaryEvidence()
+    platformEvidence.value = data?.gate || null
+  } catch (err) {
+    platformEvidenceError.value = (err as Error)?.message || 'Could not load platform-wide evidence'
+    platformEvidence.value = null
+  }
+}
 
 function canaryOptionDisabled(value: AutonomyMode): boolean {
   if (value === 'auto_approve' || value === 'auto_merge_low_risk') {
@@ -75,9 +109,11 @@ async function load() {
   if (!props.projectId) return
   loading.value = true
   error.value = null
+  saveError.value = null
   try {
     const policy = await fetchProjectAutonomyPolicy(props.projectId)
     mode.value = policy.mode
+    originalMode.value = policy.mode
     killSwitch.value = policy.killSwitch
     denyPaths.value = (policy.additionalDenyPaths || []).join('\n')
   } catch (err) {
@@ -93,27 +129,32 @@ async function load() {
       rolloutStage.value = globalControl.value.rolloutStage || 'off'
     } catch (err) {
       globalError.value = (err as Error)?.message || 'Could not load the global control'
+      globalControl.value = null
     }
+    await loadPlatformEvidence()
   }
 }
 
 async function save() {
   saving.value = true
-  error.value = null
+  saveError.value = null
   notice.value = null
   try {
-    await updateProjectAutonomyPolicy(props.projectId, {
-      mode: mode.value,
+    const patch: AutonomyPolicyUpdate = {
       killSwitch: killSwitch.value,
       additionalDenyPaths: denyPaths.value
         .split('\n')
         .map(line => line.trim())
         .filter(Boolean),
-    })
+    }
+    // Omit an unchanged tier: a canary tier can stay selected while its keys
+    // are currently blocked, and re-sending it would fail the canary gate.
+    if (mode.value !== originalMode.value) patch.mode = mode.value
+    await updateProjectAutonomyPolicy(props.projectId, patch)
     notice.value = 'Autonomy policy saved.'
     await load()
   } catch (err) {
-    error.value = (err as Error)?.message || 'Could not save the autonomy policy'
+    saveError.value = (err as Error)?.message || 'Could not save the autonomy policy'
   } finally {
     saving.value = false
   }
@@ -137,6 +178,10 @@ async function saveGlobal(kill: boolean) {
 
 async function saveStage() {
   if (!isSuperAdmin.value) return
+  if (stageAdvanceNeedsEvidence.value && !platformEvidence.value?.ok) {
+    globalError.value = 'Platform-wide canary evidence is required before advancing the rollout stage'
+    return
+  }
   globalBusy.value = true
   globalError.value = null
   notice.value = null
@@ -188,6 +233,7 @@ watch(() => props.projectId, load)
     <div v-else-if="error" class="error">{{ error }}</div>
     <template v-else>
       <div v-if="notice" class="success">{{ notice }}</div>
+      <p v-if="saveError" class="error">{{ saveError }}</p>
       <p class="description">
         <strong>Off</strong> is human-only and <strong>shadow</strong> records would-merge
         decisions without merging. The canary tiers (<strong>auto_approve</strong> and
@@ -245,8 +291,8 @@ watch(() => props.projectId, load)
       <div class="canary-state">
         <h4>Canary rollout</h4>
         <p v-if="canaryError" class="error">{{ canaryError }}</p>
-        <p v-else-if="!canary" class="muted">Loading canary readiness…</p>
-        <template v-else>
+        <p v-if="!canary && !canaryError" class="muted">Loading canary readiness…</p>
+        <template v-if="canary">
           <dl class="canary-facts">
             <div>
               <dt>Rollout stage</dt>
@@ -323,7 +369,7 @@ watch(() => props.projectId, load)
           This stops autonomy for every project before its own policy is evaluated.
         </p>
         <p v-if="globalError" class="error">{{ globalError }}</p>
-        <template v-else-if="globalControl">
+        <template v-if="globalControl">
           <p>
             Environment default:
             <strong>{{ globalControl?.envKillSwitch ? 'on (fail closed)' : 'off' }}</strong>
@@ -351,14 +397,37 @@ watch(() => props.projectId, load)
             <button
               type="button"
               class="btn-secondary"
-              :disabled="globalBusy"
+              :disabled="stageActionDisabled"
               @click="saveStage"
             >
               Update rollout stage
             </button>
           </div>
+          <p v-if="stageAdvanceNeedsEvidence && !platformEvidence?.ok" class="muted">
+            Platform-wide canary evidence is required before advancing the rollout stage.
+          </p>
+
+          <div class="platform-evidence">
+            <h5>Platform-wide pre-canary evidence</h5>
+            <p class="muted">
+              Advancing the global rollout stage above off requires current platform-wide records.
+            </p>
+            <p v-if="platformEvidenceError" class="error">{{ platformEvidenceError }}</p>
+            <p v-else-if="!platformEvidence" class="muted">Loading platform-wide evidence…</p>
+            <ul v-else>
+              <li v-for="kind in evidenceKinds" :key="kind">
+                <span>{{ evidenceLabels[kind] }}</span>
+                <span
+                  class="badge"
+                  :class="platformEvidence.evidence?.[kind] ? 'good' : 'warn'"
+                >
+                  {{ platformEvidence.evidence?.[kind] ? 'current' : 'missing' }}
+                </span>
+              </li>
+            </ul>
+          </div>
         </template>
-        <p v-else class="muted">Loading global control…</p>
+        <p v-else-if="!globalError" class="muted">Loading global control…</p>
       </div>
     </template>
   </section>
@@ -383,24 +452,25 @@ watch(() => props.projectId, load)
   border-top: 1px solid var(--border-color, #eee);
   padding-top: 0.75rem;
 }
-.canary-state h4, .global-control h4, .canary-state h5 { margin: 0 0 0.5rem; }
+.canary-state h4, .global-control h4, .canary-state h5, .platform-evidence h5 { margin: 0 0 0.5rem; }
 .canary-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
 .canary-facts dt { color: var(--text-muted, #666); font-size: 0.75rem; }
 .canary-facts dd { margin: 0; font-weight: 600; }
-.evidence-readiness ul, .key-readiness ul {
+.evidence-readiness ul, .key-readiness ul, .platform-evidence ul {
   list-style: none;
   margin: 0.35rem 0 0.75rem;
   padding: 0;
   display: grid;
   gap: 0.3rem;
 }
-.evidence-readiness li, .key-readiness li {
+.evidence-readiness li, .key-readiness li, .platform-evidence li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.9rem;
 }
+.platform-evidence { margin-top: 0.9rem; }
 .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: #eee; }
 .badge.good { background: #e6f4ea; color: #1e6b35; }
 .badge.warn { background: #fde8e8; color: #9b1c1c; }

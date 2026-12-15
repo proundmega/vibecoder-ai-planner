@@ -79,6 +79,7 @@ const autonomyApi = vi.hoisted(() => ({
   fetchGlobalAutonomyControl: vi.fn(),
   updateGlobalAutonomyControl: vi.fn(),
   fetchProjectCanaryState: vi.fn(),
+  fetchPlatformCanaryEvidence: vi.fn(),
   updateGlobalRolloutStage: vi.fn(),
   updateCanaryProject: vi.fn(),
 }))
