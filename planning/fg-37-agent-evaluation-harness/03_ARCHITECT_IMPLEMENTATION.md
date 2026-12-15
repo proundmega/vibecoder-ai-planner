@@ -124,3 +124,4 @@ and implementation slices record their review rounds here.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
+| 2026-12-15 | 917a986c | agent 1508 tests / 0 failures (10 skipped); `EvalTaskManifestTest` + `EvalCorpusLoaderTest` 20 tests pass | Slice 1 (FR1/NFR5): strict manifest DTO/parser/validator (required `base_branch`, 40-hex `base_sha`, trusted setup/verify commands, relative path/limit/cap validation, unknown-field and duplicate-key rejection) plus deterministic corpus loader rejecting duplicate ids, symlinks, missing manifests and empty corpora; valid/invalid fixture corpora added. |
