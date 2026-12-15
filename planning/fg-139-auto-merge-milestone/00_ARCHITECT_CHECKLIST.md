@@ -1,0 +1,125 @@
+---
+id: "fg-139"
+title: "Auto-Merge Milestone: Merge Actor, Canary and Pre-Canary Gates"
+status: planned
+priority: "P1"
+effort: "Large"
+scope: "Both"
+template: full
+risk: "high"
+created: "2026-12-14"
+updated: "2026-12-14"
+pr: null
+branch: null
+depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
+---
+
+# 00 — Auto-Merge Milestone: Merge Actor, Canary and Pre-Canary Gates (fg-139)
+
+The fg-52 first delivery ships spec review, assessment, the `off`/`shadow`
+tiers and the D11 final-diff re-score (#555, `757d599c`)
+(`planning/DONE/fg-52-spec-review-auto-merge/`). This suite is the scheduled
+follow-up that closes the deferred auto-merge work: the independent merge actor
+(**fg-52 D16**), merge-queue and automatic-revert consumption (**D6/D7**), the
+`auto_approve` and `auto_merge_low_risk` canary (**D9**), backend merge-path
+actor separation (**D13**), the live shadow smoke (**D14**), per-ticket
+spec-pass failure backoff (**D15**) and the pre-canary calibration/security
+gate (fg-52 FR15/NFR7). The final-diff re-score (**D11**) merged in #555
+(`757d599c`) and is consumed here; D10 (threshold/gate/quota overrides), D12
+(dashboards) and fg-52 D2 (estimated-vs-actual calibration) stay in the fg-52
+register outside this suite.
+
+**Scope boundary.** This suite never changes the platform baseline, never
+auto-merges security-sensitive paths (fixed additive human-only baseline), and
+keeps `off` as the default. A project cannot override the global kill switch
+or the global rollout stage; the stage and allowlist gate only the non-shadow
+canary tiers (`auto_approve`, `auto_merge_low_risk`), while `shadow` keeps its
+fg-52 rules.
+
+**Dependency note.** `fg-37` is a **soft** dependency only and is not in
+`depends_on`: if it is still postponed, the pre-canary calibration summary is
+computed from recorded shadow decisions plus a sampled human review window
+(FR6). `fg-31` D3 (live dogfood) is blocked on re-enrolling the pilot node; an
+enrolled reviewer runtime is needed for the live shadow smoke (D14).
+
+> **Owns:** status, deferred scope, readiness, decisions.
+> **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | pending | ☐ |
+| Implementation completed | pending | ☐ |
+| Verification results | pending | ☐ |
+
+## Readiness gate (before implementation)
+
+- [ ] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
+- [ ] The closed role enums are widened in the plan: 056 DB constraints, backend validators/services and the Java role enum/parser/supervisor/storage policy (the merger runtime still declares a model tagged `merger`).
+- [ ] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
+- [ ] An enrolled reviewer runtime can run the live shadow smoke (D14).
+- [ ] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
+- [ ] Failure modes and security considerations are complete in `02`.
+- [ ] Dependent suites are reconciled (fg-52 note; fg-36/fg-45/fg-51 contracts unchanged).
+- [ ] No implementation starts before the planning PR merges and the human gate approves.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Deferred register (canonical)
+
+Every deliberate omission and follow-up owned by this suite lives here exactly
+once. Items inherited from fg-52 stay owned by
+`planning/DONE/fg-52-spec-review-auto-merge/00_ARCHITECT_CHECKLIST.md` and are
+not duplicated; this suite closes D6, D7, D9, D13, D14, D15 and D16. The `D1`/`D2`
+IDs in this register are fg-139-local; inherited items are always written
+with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is provider parity).
+
+| ID | Item | Source | Category | Follow-up | State |
+|---|---|---|---|---|---|
+| D1 | Canary expansion beyond the first allowlisted project(s) (percentage/cohort rollout, multi-tenant scheduling) | self | Rollout | fg-139 follow-up | open — only after the first canary passes its exit criteria |
+| D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — canary starts with providers whose merge API is already wired; local/SSH stays branch-only |
+
+## Decisions needed from the user
+
+- **Canary provider scope (non-blocking):** proposed canary on providers whose
+  merge API is already wired (GitHub first); GitLab/Forgejo/local parity is fg-139 D2.
+- **Canary target project (before canary enablement):** one allowlisted
+  project for `auto_approve`, then one for `auto_merge_low_risk`; the human
+  gate names it when FR6 evidence is recorded.
+
+## Important design decisions
+
+- The merger is a distinct runtime role with a narrow credential; it cannot
+  edit, push, review, estimate or approve. Adding it widens the closed role
+  enum in the 056 DB checks (`agent_node_grants.role`, `provider_models.roles`,
+  `agent_runtimes.role`), the backend validators/services and the Java
+  role/parser/supervisor/storage policy; a merger runtime still declares a
+  model tagged `merger`, so `agent_runtimes.model_id` stays NOT NULL.
+- Backend, not the agent, re-checks policy allow, final-diff, actor separation,
+  reviewed SHA, queue and kill switches before any merge.
+- Rollout of the non-shadow tiers is super-admin controlled in two dimensions:
+  a global stage (`off` → `auto_approve` → `low_risk`) and a project allowlist;
+  `auto_approve` and `auto_merge_low_risk` require both plus the project's own
+  tier. `shadow` keeps its fg-52 rules and is not gated by stage or allowlist.
+  Defaults are `off` and empty.
+- `auto_approve` skips only the human approval gate; a human still merges.
+  `auto_merge_low_risk` uses the merger only after the evidence gate (FR6).
+- Every auto-merge goes through the fg-36 merge queue with an expected head
+  SHA and uses the existing post-merge verification/revert path.
+- No canary tier is enabled until the live shadow smoke, the calibration
+  summary and the security review are recorded and current (FR6).
+
+## Completion gate
+
+- [ ] Every `FR*`/`NFR*` requirement is met and traced in `03`.
+- [ ] `03` Results has a dated, non-placeholder row with the reviewed SHA.
+- [ ] `auto_approve` and `auto_merge_low_risk` remain rejected unless the
+  global stage, project allowlist, project tier and FR6 evidence all allow it.
+- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [ ] `status: done` only after the implementation PR merges, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [ ] fg-52 D6/D7/D9/D13/D14/D15/D16 states are updated when this suite closes
+  them (a note, not a rewrite of fg-52 history).
+
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

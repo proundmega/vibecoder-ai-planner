@@ -1,15 +1,15 @@
 # Harness Roadmap
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-14
 **Status:** planning index - no production code
 
 This index groups the autonomous coding harness work. It links the execution plans, the review loop, and the cross-cutting hardening tickets.
 
 **Status vocabulary:** `Planned` = docs complete, not started; `Plan merged (#N); implementation pending` = the planning PR merged; `Merged (#N)` = the implementation merged. A planning-only PR is never `Merged`.
 
-## Current delivery scope (2026-12-11)
+## Current delivery scope (2026-12-14)
 
-Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are the only exception.
+Deliver **fg-31**, **fg-47**, **fg-52** and then the **fg-139** auto-merge milestone (planned; in that order); bugfixes are the only exception.
 
 - **fg-31** components are merged (fg-31a-d #227/#231/#235/#238) and the
   reviewer cycle is wired via fg-138 (#526-#531, `8331217d`): `AgentApp`
@@ -22,11 +22,15 @@ Deliver only **fg-31**, **fg-47** and **fg-52** (in that order); bugfixes are th
   (ticket/project autonomy UI) #545 (`b84711df`). Slice 4 (D11 final-diff
   re-score) merged #555 (`757d599c`); the auto-merge milestone (D9 canary, merge
   actor D16) follows.
+- **fg-139** (planned) — auto-merge milestone: merge actor D16, queue/revert
+  D6/D7, canary D9, backend actor separation D13, live shadow smoke D14 and
+  spec-pass backoff D15, with the pre-canary calibration/security evidence
+  gate.
 
 `fg-37` is postponed and is a **soft** dependency only: fg-47/fg-52 core excludes
 calibration and estimated-vs-actual tuning. Postponed otherwise: `fg-34`
 (D12/D24–D26), `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4
-and deferred D-items outside the three suites.
+and deferred D-items outside the four suites (fg-31, fg-47, fg-52, fg-139).
 
 ## Suites
 
@@ -50,6 +54,7 @@ and deferred D-items outside the three suites.
 | fg-50 | `DONE/fg-50-planning-template-hygiene` | Merged (#482, #485) | Move completed suites to `DONE/`, `00`–`04` repo/product template drift test (risk sections + lightweight `00`), retired-wording checks for migrated active suites/root templates (legacy reported), index validation, execution-only `04` | fg-48, fg-49 |
 | fg-51 | `DONE/fg-51-requirement-traceability` | Merged (#507, `4c8feced`; merge gate #511, `4c8b9f61`) | Requirement → code → test → verification evidence, per-requirement gap report, gate before human approval/merge, scoped waivers; consumed by `fg-32` fix requests and the `fg-36` stale-SHA merge gate | fg-31, fg-32, fg-36, fg-45, fg-48 |
 | fg-52 | `DONE/fg-52-spec-review-auto-merge` | Done — first `off`/`shadow` delivery merged (#541, #546, #545); slice 4 D11 final-diff re-score merged (#555, `757d599c`); auto-merge milestone (D9, D16) follows | Spec review, effort/risk/confidence scoring, per-project autonomy tiers, deterministic gates and policy-gated auto-approve/auto-merge (single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge) | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51; fg-37 soft (calibration postponed) |
+| fg-139 | `fg-139-auto-merge-milestone` | Planned | Auto-merge milestone: merger role/client (D16), fg-36 merge-queue and revert consumption (D6/D7), `auto_approve`/`auto_merge_low_risk` canary stage + allowlist (D9), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass backoff (D15), pre-canary calibration/security evidence gate | fg-52, fg-36, fg-45, fg-51; fg-37 soft |
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
 | fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 closed by fg-137 (#523) and fg-138 (`8331217d`); D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |
