@@ -116,7 +116,7 @@
 |---|---|---|---|---|
 | 0 | PR #563 review | none | Non-blocking notes recorded: daily-cap check-then-enqueue race → `00` D3; queued kill-switch check reordered before the provider review read; Results SHA/Jenkins evidence and Slice 3 closed out. | merged in #563; follow-up fix and closeout in #564 |
 | 1 | PR #565 review | none | Non-blocking notes fixed in follow-up PR #566: action errors keep loaded canary/global/policy state; super-admin panel surfaces platform-wide evidence readiness and disables stage advance until complete; unchanged tier omitted from policy saves while blocked; #565 closeout evidence updated. | merged in #565; follow-up fix in #566 |
-| 2 | PR #560 review | `prUrl` was not deserialized from the backend's camelCase payload, so the merger cycle skipped real review tickets | Fixed in `d9d6b587` with camelCase `prUrl`/`reviewedSha` mapping plus snake_case aliases and backend-shaped JSON coverage; phase filter added. Non-blocking notes fixed in follow-up PR: merger retry cooldown for queued/blocked tickets and explicit backend merger denial route test. | #560 merged `b9c7b179`; follow-up PR |
+| 2 | PR #560 review | `prUrl` was not deserialized from the backend's camelCase payload, so the merger cycle skipped real review tickets | Fixed in `d9d6b587` with camelCase `prUrl`/`reviewedSha` mapping plus snake_case aliases and backend-shaped JSON coverage; phase filter added. Non-blocking notes fixed in follow-up PR #568: merger retry cooldown for queued/blocked tickets and explicit backend merger denial route test. | #560 merged `b9c7b179`; follow-up PR #568 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
