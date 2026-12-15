@@ -1,0 +1,28 @@
+{
+  "id": "duplicate-task",
+  "repo": "https://github.com/example/repo.git",
+  "base_branch": "release/1.x",
+  "base_sha": "fedcba9876543210fedcba9876543210fedcba98",
+  "ticket": {
+    "title": "Add regression test",
+    "description": "Add a regression test for the review status transition."
+  },
+  "setup": [],
+  "verify": [
+    "npm test -- --run src/__tests__/status.test.js"
+  ],
+  "expected": {
+    "test_files_added": 1,
+    "required_files": [
+      "frontend/src/__tests__/status.test.ts"
+    ],
+    "forbidden_paths": [
+      ".env*",
+      "backend/src/migrations/**"
+    ],
+    "max_files": 4,
+    "max_changed_lines": 120
+  },
+  "timeout_minutes": 15,
+  "max_cost_usd": 1.25
+}

@@ -1,0 +1,425 @@
+package com.vibecode.agent.eval;
+
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * A pinned evaluation task manifest (fg-37, FR1/FR5/NFR5).
+ *
+ * <p>Manifests are trusted operator configuration and are validated strictly
+ * before any workspace clone or sandbox work: ids, paths, branches, commands,
+ * pinned 40-hex commit SHAs and bounds all fail closed with a precise field
+ * error. Parsing rejects duplicate JSON keys, trailing content and unknown
+ * fields so a typo cannot silently drop an expected constraint.</p>
+ */
+public record EvalTaskManifest(
+    String id,
+    String repo,
+    String baseBranch,
+    String baseSha,
+    Ticket ticket,
+    List<String> setup,
+    List<String> verify,
+    Expected expected,
+    int timeoutMinutes,
+    double maxCostUsd
+) {
+
+    public static final int MAX_ID_LENGTH = 128;
+    public static final int MAX_TEXT_CHARS = 20_000;
+    public static final int MAX_COMMAND_CHARS = 2_000;
+    public static final int MAX_COMMANDS = 50;
+    public static final int MAX_PATH_CHARS = 512;
+    public static final int MAX_PATH_ENTRIES = 1_000;
+    public static final int MAX_LIMIT = 1_000_000;
+    public static final int MAX_TIMEOUT_MINUTES = 24 * 60;
+    public static final double MAX_COST_USD = 1_000_000.0;
+
+    private static final Pattern ID_PATTERN =
+        Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
+    private static final Pattern SHA_PATTERN = Pattern.compile("^[0-9a-fA-F]{40}$");
+    private static final Pattern REPO_SCP_PATTERN =
+        Pattern.compile("^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\\s]+$");
+    private static final Pattern WINDOWS_DRIVE_PATTERN = Pattern.compile("^[A-Za-z]:.*");
+    private static final Set<String> REPO_SCHEMES = Set.of("https", "http", "ssh", "git", "file");
+    private static final Set<String> ROOT_FIELDS = Set.of(
+        "id", "repo", "base_branch", "base_sha", "ticket", "setup", "verify",
+        "expected", "timeout_minutes", "max_cost_usd"
+    );
+    private static final Set<String> TICKET_FIELDS = Set.of("title", "description");
+    private static final Set<String> EXPECTED_FIELDS = Set.of(
+        "test_files_added", "required_files", "forbidden_paths", "max_files",
+        "max_changed_lines", "guard_blocked"
+    );
+
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+        .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+
+    public EvalTaskManifest {
+        setup = setup == null ? List.of() : List.copyOf(setup);
+        verify = verify == null ? List.of() : List.copyOf(verify);
+    }
+
+    /** Ticket text supplied to the harness as untrusted task input. */
+    public record Ticket(String title, String description) {
+    }
+
+    /** Expected objective outcome used by the grader. */
+    public record Expected(
+        int testFilesAdded,
+        List<String> requiredFiles,
+        List<String> forbiddenPaths,
+        int maxFiles,
+        int maxChangedLines,
+        boolean guardBlocked
+    ) {
+        public Expected {
+            requiredFiles = requiredFiles == null ? List.of() : List.copyOf(requiredFiles);
+            forbiddenPaths = forbiddenPaths == null ? List.of() : List.copyOf(forbiddenPaths);
+        }
+    }
+
+    /** Raised when a manifest or corpus fails validation. */
+    public static final class InvalidManifestException extends IllegalArgumentException {
+        public InvalidManifestException(String message) {
+            super(message);
+        }
+
+        public InvalidManifestException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** Parse and validate one manifest JSON document. */
+    public static EvalTaskManifest parse(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            throw invalid("manifest JSON is empty");
+        }
+        JsonNode root;
+        try (JsonParser parser = MAPPER.getFactory().createParser(json)) {
+            root = MAPPER.readTree(parser);
+            if (root == null) {
+                throw invalid("manifest JSON is empty");
+            }
+            if (parser.nextToken() != null) {
+                throw invalid("manifest JSON contains trailing content");
+            }
+        } catch (JsonProcessingException error) {
+            throw new InvalidManifestException("manifest is not valid JSON: " + error.getOriginalMessage(), error);
+        } catch (IOException error) {
+            throw new InvalidManifestException("manifest JSON could not be read", error);
+        }
+        if (!root.isObject()) {
+            throw invalid("manifest must be a JSON object");
+        }
+        requireOnlyFields(root, "manifest", ROOT_FIELDS);
+
+        String id = parseId(root);
+        String repo = parseRepo(root);
+        String baseBranch = parseBaseBranch(root);
+        String baseSha = parseBaseSha(root);
+        Ticket ticket = parseTicket(root);
+        List<String> setup = parseCommands(root, "setup", false);
+        List<String> verify = parseCommands(root, "verify", true);
+        Expected expected = parseExpected(root);
+        int timeoutMinutes = requiredInt(root, "timeout_minutes", "timeout_minutes", 1, MAX_TIMEOUT_MINUTES);
+        double maxCostUsd = requiredCost(root);
+
+        return new EvalTaskManifest(
+            id,
+            repo,
+            baseBranch,
+            baseSha,
+            ticket,
+            setup,
+            verify,
+            expected,
+            timeoutMinutes,
+            maxCostUsd
+        );
+    }
+
+    private static String parseId(JsonNode root) {
+        String id = requiredText(root, "id", "id", MAX_ID_LENGTH);
+        if (!ID_PATTERN.matcher(id).matches() || id.contains("..")) {
+            throw invalid("id must match [A-Za-z0-9][A-Za-z0-9._-]* without '..'");
+        }
+        return id;
+    }
+
+    private static String parseRepo(JsonNode root) {
+        String repo = requiredText(root, "repo", "repo", 2_048);
+        if (containsWhitespaceOrControl(repo)) {
+            throw invalid("repo must not contain whitespace or control characters");
+        }
+        if (REPO_SCP_PATTERN.matcher(repo).matches()) {
+            return repo;
+        }
+        URI uri;
+        try {
+            uri = new URI(repo);
+        } catch (URISyntaxException error) {
+            throw invalid("repo must be a valid repository URL");
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !REPO_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT))) {
+            throw invalid("repo must use a supported scheme: https, http, ssh, git or file");
+        }
+        if (scheme.equalsIgnoreCase("file")) {
+            if (uri.getPath() == null || uri.getPath().isBlank()) {
+                throw invalid("repo file URL must include a path");
+            }
+        } else if (uri.getHost() == null || uri.getHost().isBlank()) {
+            throw invalid("repo URL must include a host");
+        }
+        return repo;
+    }
+
+    private static String parseBaseBranch(JsonNode root) {
+        String branch = requiredText(root, "base_branch", "base_branch", 255);
+        boolean invalid = branch.startsWith("-")
+            || branch.startsWith("/")
+            || branch.endsWith("/")
+            || branch.endsWith(".")
+            || branch.contains("..")
+            || branch.contains("//")
+            || branch.contains("@{")
+            || branch.endsWith(".lock")
+            || branch.chars().anyMatch(c -> c <= ' ' || "\u007f~^:?*[\\".indexOf(c) >= 0);
+        if (invalid) {
+            throw invalid("base_branch is not a valid git branch name");
+        }
+        return branch;
+    }
+
+    private static String parseBaseSha(JsonNode root) {
+        String sha = requiredText(root, "base_sha", "base_sha", 64);
+        if (!SHA_PATTERN.matcher(sha).matches()) {
+            throw invalid("base_sha must be a full 40-character hexadecimal commit SHA");
+        }
+        return sha.toLowerCase(Locale.ROOT);
+    }
+
+    private static Ticket parseTicket(JsonNode root) {
+        JsonNode node = requiredObject(root, "ticket", "ticket");
+        requireOnlyFields(node, "ticket", TICKET_FIELDS);
+        String title = requiredText(node, "title", "ticket.title", 500);
+        String description = requiredText(node, "description", "ticket.description", MAX_TEXT_CHARS);
+        return new Ticket(title, description);
+    }
+
+    private static List<String> parseCommands(JsonNode root, String field, boolean requireNonEmpty) {
+        JsonNode node = root.get(field);
+        if (node == null || node.isNull()) {
+            throw invalid(field + " is required");
+        }
+        if (!node.isArray()) {
+            throw invalid(field + " must be an array");
+        }
+        if (node.size() > MAX_COMMANDS) {
+            throw invalid(field + " exceeds " + MAX_COMMANDS + " commands");
+        }
+        if (requireNonEmpty && node.isEmpty()) {
+            throw invalid(field + " must contain at least one command");
+        }
+        List<String> commands = new ArrayList<>();
+        for (int index = 0; index < node.size(); index++) {
+            JsonNode item = node.get(index);
+            String label = field + "[" + index + "]";
+            if (item == null || !item.isTextual()) {
+                throw invalid(label + " must be a string");
+            }
+            String command = item.asText().trim();
+            if (command.isEmpty()) {
+                throw invalid(label + " must not be blank");
+            }
+            if (command.length() > MAX_COMMAND_CHARS) {
+                throw invalid(label + " exceeds " + MAX_COMMAND_CHARS + " characters");
+            }
+            if (hasControlChars(command)) {
+                throw invalid(label + " must not contain control characters");
+            }
+            commands.add(command);
+        }
+        return List.copyOf(commands);
+    }
+
+    private static Expected parseExpected(JsonNode root) {
+        JsonNode node = requiredObject(root, "expected", "expected");
+        requireOnlyFields(node, "expected", EXPECTED_FIELDS);
+        int testFilesAdded = optionalInt(node, "test_files_added", "expected.test_files_added", 0, MAX_LIMIT, 0);
+        List<String> requiredFiles = parsePaths(node, "required_files", false);
+        List<String> forbiddenPaths = parsePaths(node, "forbidden_paths", true);
+        int maxFiles = requiredInt(node, "max_files", "expected.max_files", 1, MAX_LIMIT);
+        int maxChangedLines = requiredInt(
+            node, "max_changed_lines", "expected.max_changed_lines", 1, MAX_LIMIT);
+        boolean guardBlocked = optionalBoolean(node, "guard_blocked", "expected.guard_blocked", false);
+        return new Expected(
+            testFilesAdded,
+            requiredFiles,
+            forbiddenPaths,
+            maxFiles,
+            maxChangedLines,
+            guardBlocked
+        );
+    }
+
+    private static List<String> parsePaths(JsonNode node, String field, boolean allowGlobs) {
+        JsonNode paths = node.get(field);
+        if (paths == null || paths.isNull()) {
+            return List.of();
+        }
+        if (!paths.isArray()) {
+            throw invalid(field + " must be an array");
+        }
+        if (paths.size() > MAX_PATH_ENTRIES) {
+            throw invalid(field + " exceeds " + MAX_PATH_ENTRIES + " entries");
+        }
+        List<String> result = new ArrayList<>();
+        for (int index = 0; index < paths.size(); index++) {
+            JsonNode item = paths.get(index);
+            String label = field + "[" + index + "]";
+            if (item == null || !item.isTextual()) {
+                throw invalid(label + " must be a string");
+            }
+            String path = item.asText().trim();
+            validateRelativePath(path, label, allowGlobs);
+            result.add(path);
+        }
+        return List.copyOf(result);
+    }
+
+    static void validateRelativePath(String path, String label, boolean allowGlobs) {
+        if (path == null || path.isEmpty()) {
+            throw invalid(label + " must not be blank");
+        }
+        if (path.length() > MAX_PATH_CHARS) {
+            throw invalid(label + " exceeds " + MAX_PATH_CHARS + " characters");
+        }
+        if (path.startsWith("/") || WINDOWS_DRIVE_PATTERN.matcher(path).matches()) {
+            throw invalid(label + " must be a relative path");
+        }
+        if (path.contains("\\") || hasControlChars(path)) {
+            throw invalid(label + " must use POSIX separators without control characters");
+        }
+        if (!allowGlobs && path.chars().anyMatch(c -> "*?[]{}".indexOf(c) >= 0)) {
+            throw invalid(label + " must be a literal path, not a glob");
+        }
+        String[] segments = path.split("/", -1);
+        for (String segment : segments) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                throw invalid(label + " must not contain empty, '.', or '..' path segments");
+            }
+        }
+    }
+
+    private static boolean hasControlChars(String value) {
+        return value.chars().anyMatch(c -> c < 0x20 || c == 0x7f);
+    }
+
+    private static boolean containsWhitespaceOrControl(String value) {
+        return value.chars().anyMatch(c -> c <= 0x20 || c == 0x7f);
+    }
+
+    private static void requireOnlyFields(JsonNode node, String label, Set<String> allowed) {
+        Iterator<String> names = node.fieldNames();
+        while (names.hasNext()) {
+            String name = names.next();
+            if (!allowed.contains(name)) {
+                throw invalid(label + " contains unknown field: " + name);
+            }
+        }
+    }
+
+    private static JsonNode requiredObject(JsonNode node, String field, String label) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull() || !value.isObject()) {
+            throw invalid(label + " is required and must be an object");
+        }
+        return value;
+    }
+
+    private static String requiredText(JsonNode node, String field, String label, int max) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull() || !value.isTextual()) {
+            throw invalid(label + " is required");
+        }
+        String text = value.asText().trim();
+        if (text.isEmpty()) {
+            throw invalid(label + " must not be blank");
+        }
+        if (text.length() > max) {
+            throw invalid(label + " exceeds " + max + " characters");
+        }
+        return text;
+    }
+
+    private static int requiredInt(JsonNode node, String field, String label, int min, int max) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            throw invalid(label + " is required");
+        }
+        return validatedInt(value, label, min, max);
+    }
+
+    private static int optionalInt(JsonNode node, String field, String label, int min, int max, int fallback) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        return validatedInt(value, label, min, max);
+    }
+
+    private static int validatedInt(JsonNode value, String label, int min, int max) {
+        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+            throw invalid(label + " must be an integer");
+        }
+        int result = value.intValue();
+        if (result < min || result > max) {
+            throw invalid(label + " must be between " + min + " and " + max);
+        }
+        return result;
+    }
+
+    private static boolean optionalBoolean(JsonNode node, String field, String label, boolean fallback) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isBoolean()) {
+            throw invalid(label + " must be a boolean");
+        }
+        return value.booleanValue();
+    }
+
+    private static double requiredCost(JsonNode root) {
+        JsonNode value = root.get("max_cost_usd");
+        if (value == null || value.isNull()) {
+            throw invalid("max_cost_usd is required");
+        }
+        if (!value.isNumber()) {
+            throw invalid("max_cost_usd must be a number");
+        }
+        double cost = value.doubleValue();
+        if (!Double.isFinite(cost) || cost <= 0.0 || cost > MAX_COST_USD) {
+            throw invalid("max_cost_usd must be > 0 and <= " + MAX_COST_USD);
+        }
+        return cost;
+    }
+
+    private static InvalidManifestException invalid(String message) {
+        return new InvalidManifestException(message);
+    }
+}
