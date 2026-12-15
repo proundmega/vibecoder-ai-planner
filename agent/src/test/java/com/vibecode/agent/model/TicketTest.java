@@ -1,5 +1,6 @@
 package com.vibecode.agent.model;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -103,6 +104,19 @@ class TicketTest {
 
         ticket.setStatus("backlog");
         assertFalse(ticket.isInProgress());
+    }
+
+    @Test
+    void readsTheReviewedShaFromCamelCaseAndSnakeCasePayloads() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+
+        Ticket camel = mapper.readValue(
+            "{\"id\":42,\"reviewedSha\":\"abcdef0123456789\"}", Ticket.class);
+        Ticket snake = mapper.readValue(
+            "{\"id\":42,\"reviewed_sha\":\"abcdef0123456789\"}", Ticket.class);
+
+        assertEquals("abcdef0123456789", camel.getReviewedSha());
+        assertEquals("abcdef0123456789", snake.getReviewedSha());
     }
 
     @Test

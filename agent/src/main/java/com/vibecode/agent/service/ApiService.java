@@ -1523,25 +1523,10 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
-     * fg-52 D11 / fg-139: re-score the actual diff for the reviewed SHA before
-     * a merger requests the merge. The backend owns the decision and records
-     * it; the client only receives the decision payload.
-     */
-    public Map<String, Object> runFinalDiff(long ticketId) throws IOException {
-        String url = baseUrl + "/tickets/" + ticketId + "/autonomy/final-diff";
-        ApiResponse<Map<String, Object>> response = executePost(
-            url, new HashMap<>(), new TypeReference<ApiResponse<Map<String, Object>>>() {});
-
-        if (response.hasError()) {
-            throw new IOException("Failed to run the final-diff re-score: " + response.getError());
-        }
-        return response.getData() != null ? response.getData() : Collections.emptyMap();
-    }
-
-    /**
-     * fg-139 FR2/FR3: request a merge through the backend merge queue. The body
-     * pins the reviewed head SHA; the backend re-checks the autonomy allow
-     * decision, actor separation, policy and queue before merging.
+     * fg-139 FR2/FR3/FR4: request a merge through the backend merge queue. The
+     * body pins the reviewed head SHA; the backend re-checks the autonomy
+     * allow decision, final-diff re-score, actor separation, policy and queue
+     * before merging.
      */
     public Map<String, Object> requestReviewMerge(
         long ticketId,

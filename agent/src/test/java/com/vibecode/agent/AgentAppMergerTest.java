@@ -80,12 +80,6 @@ class AgentAppMergerTest {
         }
 
         @Override
-        public Map<String, Object> runFinalDiff(long ticketId) {
-            calls.add("finalDiff:" + ticketId);
-            return Map.of("decision", "allow", "reviewedSha", SHA);
-        }
-
-        @Override
         public Map<String, Object> requestReviewMerge(long ticketId, String expectedHeadSha) {
             calls.add("merge:" + ticketId + ":" + expectedHeadSha);
             return Map.of("queued", true);
@@ -103,6 +97,7 @@ class AgentAppMergerTest {
         ticket.setId(id);
         ticket.setStatus("review");
         ticket.setPrUrl("https://github.com/org/repo/pull/1");
+        ticket.setReviewedSha(SHA);
         return ticket;
     }
 
@@ -142,7 +137,24 @@ class AgentAppMergerTest {
 
         app.processMergerCycle();
 
-        assertEquals(List.of("heartbeat:running", "listReview", "state:42",
-            "finalDiff:42", "merge:42:" + SHA), api.calls);
+        assertEquals(List.of("heartbeat:running", "listReview",
+            "merge:42:" + SHA), api.calls);
+        assertFalse(api.calls.contains("state:42"), api.calls.toString());
+    }
+
+    @Test
+    void mergerCycleSkipsReviewTicketsWithoutAReviewedSha() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        Ticket ticket = ticket(42L);
+        ticket.setReviewedSha(null);
+        api.reviewTickets = List.of(ticket);
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+
+        app.processMergerCycle();
+
+        assertEquals(List.of("heartbeat:running", "listReview"), api.calls);
     }
 }

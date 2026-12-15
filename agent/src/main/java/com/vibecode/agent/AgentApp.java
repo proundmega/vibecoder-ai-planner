@@ -928,8 +928,9 @@ public class AgentApp {
 
     /**
      * fg-139 merger cycle: ask the merge-only client about review tickets. The
-     * client only calls the backend decision read, final-diff and merge routes;
-     * blocked attempts make no merge request.
+     * client only calls the backend merge route pinned to the reviewed SHA;
+     * the backend re-checks the allow decision and final-diff re-score before
+     * any provider merge.
      */
     void processMergerCycle() {
         AutoMergeClient client = autoMergeClient;
@@ -952,7 +953,14 @@ public class AgentApp {
             if (ticket.getPrUrl() == null || ticket.getPrUrl().isBlank()) {
                 continue;
             }
-            AutoMergeClient.AttemptResult result = client.attemptMerge(ticket.getId());
+            String reviewedSha = ticket.getReviewedSha();
+            if (reviewedSha == null || reviewedSha.isBlank()) {
+                log.debug("Auto-merge blocked for ticket {}: reviewed_sha_missing",
+                    ticket.getId());
+                continue;
+            }
+            AutoMergeClient.AttemptResult result =
+                client.attemptMerge(ticket.getId(), reviewedSha);
             if (result.blocked()) {
                 log.debug("Auto-merge blocked for ticket {}: {}",
                     ticket.getId(), result.reason());
