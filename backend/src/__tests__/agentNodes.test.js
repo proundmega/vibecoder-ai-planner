@@ -293,6 +293,36 @@ describe('Agent node routes (FR1, FR3, FR20, FR21, NFR1)', () => {
     expect(allowed.statusCode).toBe(201);
   });
 
+  it('accepts the merger role on a grant and rejects an unknown role', async () => {
+    jest.spyOn(AgentNodeService, 'createGrant').mockResolvedValue({ id: 3, role: 'merger' });
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM agent_nodes')) {
+        return Promise.resolve({ rows: [{ id: 12, owner_id: 7 }] });
+      }
+      if (sql.includes('FROM projects p')) {
+        return Promise.resolve({ rows: [{ project_id: 5 }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const accepted = await request(app)
+      .post('/api/v1/agent-nodes/12/grants')
+      .set('Authorization', 'Bearer mock-token')
+      .send({ projectId: 5, role: 'merger' });
+    expect(accepted.statusCode).toBe(201);
+    expect(AgentNodeService.createGrant).toHaveBeenCalledWith(
+      12, 5, 'merger', expect.objectContaining({ actorId: '7' })
+    );
+
+    AgentNodeService.createGrant.mockClear();
+    const rejected = await request(app)
+      .post('/api/v1/agent-nodes/12/grants')
+      .set('Authorization', 'Bearer mock-token')
+      .send({ projectId: 5, role: 'approver' });
+    expect(rejected.statusCode).toBe(400);
+    expect(AgentNodeService.createGrant).not.toHaveBeenCalled();
+  });
+
   it('rejects a grant id that does not belong to the node', async () => {
     pool.query.mockImplementation((sql) => {
       if (sql.includes('FROM agent_nodes')) {

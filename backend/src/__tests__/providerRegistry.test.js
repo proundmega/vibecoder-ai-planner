@@ -104,6 +104,24 @@ describe('ProviderRegistryService (FR5-FR9, FR18, FR19)', () => {
     ).rejects.toMatchObject({ code: 'INVALID_ROLE' });
   });
 
+  it('accepts the merger role when adding and patching a model', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM provider_credentials')) {
+        return Promise.resolve({ rows: [{ id: 1, owner_id: 7, project_id: null }] });
+      }
+      if (sql.includes('INSERT INTO provider_models')) {
+        return Promise.resolve({ rows: [{ id: 22, model: 'm', roles: ['merger'] }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const added = await ProviderRegistryService.addModel(user, 1, {
+      model: 'm', roles: ['merger'],
+    });
+    expect(added.roles).toEqual(['merger']);
+    const insert = pool.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO provider_models'));
+    expect(insert[1][3]).toEqual(['merger']);
+  });
+
   it('marks a model verified when the provider test succeeds', async () => {
     pool.query
       .mockResolvedValueOnce({

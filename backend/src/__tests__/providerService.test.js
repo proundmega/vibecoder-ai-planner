@@ -162,5 +162,10 @@ describe('ProviderService', () => {
 
       expect(pool.query.mock.calls[0][1]).toEqual([1, 7, 'worker']);
     });
+
+    it('never treats merger as a ticket role', () => {
+      expect(ProviderService.roleForTicket({ role: 'merger', phase: 'review' })).toBe('reviewer');
+      expect(ProviderService.roleForTicket({ role: 'merger' })).toBe('worker');
+    });
   });
 });

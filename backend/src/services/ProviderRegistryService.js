@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const dns = require('dns');
 const net = require('net');
 
-const ROLES = ['worker', 'reviewer', 'planner'];
+const ROLES = ['worker', 'reviewer', 'planner', 'merger'];
 const EFFORTS = ['minimal', 'low', 'medium', 'high', 'max'];
 const PROVIDER_TYPES = [
   'claude', 'anthropic', 'openai', 'opencode', 'opencode-go',
@@ -322,7 +322,7 @@ class ProviderRegistryService {
     await this.assertScope(user, credential);
     if (!model) throw fail(400, 'MODEL_REQUIRED', 'model is required');
     if (!Array.isArray(roles) || roles.some((role) => !ROLES.includes(role))) {
-      throw fail(400, 'INVALID_ROLE', 'roles must be worker/reviewer/planner');
+      throw fail(400, 'INVALID_ROLE', 'roles must be worker/reviewer/planner/merger');
     }
     if (!EFFORTS.includes(effort)) throw fail(400, 'INVALID_EFFORT', 'Invalid effort');
     try {
@@ -353,7 +353,7 @@ class ProviderRegistryService {
       project_id: model.project_id,
     });
     if (roles !== undefined && (!Array.isArray(roles) || roles.some((r) => !ROLES.includes(r)))) {
-      throw fail(400, 'INVALID_ROLE', 'roles must be worker/reviewer/planner');
+      throw fail(400, 'INVALID_ROLE', 'roles must be worker/reviewer/planner/merger');
     }
     if (status !== undefined && !['unverified', 'verified', 'disabled'].includes(status)) {
       throw fail(400, 'INVALID_STATUS', 'Invalid status');

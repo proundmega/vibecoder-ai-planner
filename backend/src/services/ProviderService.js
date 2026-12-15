@@ -2,6 +2,9 @@ const { pool } = require('../db');
 const { decrypt } = require('../utils/crypto');
 const { resolveProviderEndpoint, defaultTemperature } = require('../utils/providerDefaults');
 
+// `merger` is an agent runtime role but never a ticket role; it never claims a ticket.
+const TICKET_ROLES = Object.freeze(['worker', 'reviewer', 'planner']);
+
 class ProviderService {
   constructor() {
     this.cache = new Map();
@@ -91,7 +94,7 @@ class ProviderService {
   }
 
   roleForTicket(ticketInfo = {}) {
-    if (['worker', 'reviewer', 'planner'].includes(ticketInfo.role)) {
+    if (TICKET_ROLES.includes(ticketInfo.role)) {
       return ticketInfo.role;
     }
     switch (ticketInfo.phase) {

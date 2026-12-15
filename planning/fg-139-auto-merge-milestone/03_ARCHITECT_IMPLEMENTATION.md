@@ -68,7 +68,9 @@
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR4/NFR3 final-diff gate and baseline regression. |
 | `backend/src/__tests__/autonomyRoutes.test.js` | MODIFY | FR2/FR4/NFR2 merge route, final-diff block, audit fields. |
 | `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR3/NFR6 queue, revert, kill switch and alert. |
+| `backend/src/__tests__/integration/autonomyCanaryMigration.integration.test.js` | CREATE | 085 applies, rolls back and re-applies on real PostgreSQL. |
 | `backend/src/__tests__/agentFleetMigration.test.js` | MODIFY | 085 widens the 056 role constraints; rollback restores them. |
+| `backend/src/__tests__/agentNodes.test.js` | MODIFY | Grant route accepts `merger` and rejects an unknown role. |
 | `backend/src/__tests__/agentNodeService.test.js` | MODIFY | Merger grant/runtime declaration with a `merger`-tagged model. |
 | `backend/src/__tests__/providerRegistry.test.js` | MODIFY | `merger` accepted in provider-model roles; validator/service errors updated. |
 | `backend/src/__tests__/providerService.test.js` | MODIFY | `roleForTicket` never treats `merger` as a ticket role. |
@@ -110,4 +112,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Not started; planning PR only. |
+| 2026-12-14 | #558 (`66681410`) | backend 223 suites / 3205 tests; lint clean; Jenkins PR-558 #2 (fleet clean cut) | Migration 085 (056 role checks widened for `merger`, canary storage, decision links), `085_autonomy_canary_rollback.sql`, `apply.js` registration; backend validators/services accept `merger`; real-PG apply/rollback/re-apply test added; Java role parsing delegated to #560 (no merger runtime until it lands). |

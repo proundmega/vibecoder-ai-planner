@@ -353,4 +353,35 @@ describe('AgentNodeService (FR1, FR2, FR3, FR19, FR20, NFR1)', () => {
       expect(sql).not.toMatch(/api_key_encrypted/i);
     }
   });
+
+  it('accepts a merger grant and a merger runtime tagged for the merger role', async () => {
+    const grantClient = mockClient([
+      ['INSERT INTO agent_node_grants', {
+        rows: [{ id: 9, node_id: 12, project_id: 5, role: 'merger', revoked_at: null }],
+      }],
+    ]);
+    pool.connect.mockResolvedValueOnce(grantClient);
+    const grant = await AgentNodeService.createGrant(12, 5, 'merger');
+    expect(grant.role).toBe('merger');
+    expect(
+      grantClient.query.mock.calls.some(([sql, params]) =>
+        sql.includes('INSERT INTO agent_node_grants') && params[2] === 'merger'
+      )
+    ).toBe(true);
+
+    const runtimeClient = mockClient([
+      ['SELECT id FROM agent_nodes WHERE id = $1 FOR UPDATE', { rows: [{ id: 12 }] }],
+      ['FROM agent_node_grants', { rows: [{ id: 9 }] }],
+      ['INSERT INTO agent_runtimes', (params) => ({ rows: [{ id: 31, role: params[2] }] })],
+    ]);
+    pool.connect.mockResolvedValueOnce(runtimeClient);
+    jest.spyOn(AgentNodeService, 'resolveModel').mockResolvedValue({
+      id: 8, model: 'm', roles: ['merger'],
+    });
+    const rows = await AgentNodeService.declareRuntimes(
+      { id: 12, owner_id: 7 },
+      [{ role: 'merger', modelRef: 'cred/m', projectId: 5, name: 'merger-1' }]
+    );
+    expect(rows[0].role).toBe('merger');
+  });
 });
