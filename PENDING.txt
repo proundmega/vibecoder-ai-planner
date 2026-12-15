@@ -40,7 +40,8 @@ Deliver these, in order, and postpone everything else except bugfixes:
    actor separation D13, live shadow smoke D14 and spec-pass backoff D15, with
    the pre-canary calibration/security evidence gate. Starts after this planning
    PR merges; #555 (D11) is merged. Canary stays disabled until the live shadow
-   smoke (D14), calibration summary and security review are recorded (FR6).
+   smoke (D14), calibration summary and security review are recorded (FR6);
+   procedure in `planning/fg-139-auto-merge-milestone/05_RUNBOOK.md`.
 
 `fg-37` is postponed. fg-47/fg-52 **core does not depend on it**: `fg-37` is only
 needed for reviewer calibration, false-positive tuning and estimated-vs-actual

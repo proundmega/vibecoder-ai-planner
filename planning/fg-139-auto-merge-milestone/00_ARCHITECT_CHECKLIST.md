@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-14"
 updated: "2026-12-15"
-pr: 563
-branch: "feat/fg-139-merge-path-backend"
+pr: 569
+branch: "docs/fg-139-implementation-closeout"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
 ---
 
@@ -40,7 +40,8 @@ fg-52 rules.
 `depends_on`: if it is still postponed, the pre-canary calibration summary is
 computed from recorded shadow decisions plus a sampled human review window
 (FR6). `fg-31` D3 (live dogfood) is blocked on re-enrolling the pilot node; an
-enrolled reviewer runtime is needed for the live shadow smoke (D14).
+enrolled reviewer runtime is needed for the live shadow smoke (D14). The
+D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 
 > **Owns:** status, deferred scope, readiness, decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
