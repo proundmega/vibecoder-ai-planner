@@ -111,7 +111,7 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | PR #563 review | none | Non-blocking notes recorded: daily-cap check-then-enqueue race → `00` D3; queued kill-switch check reordered before the provider review read; Results SHA/Jenkins evidence and Slice 3 closed out. | merged in #563; follow-up fix PR pending |
+| 0 | PR #563 review | none | Non-blocking notes recorded: daily-cap check-then-enqueue race → `00` D3; queued kill-switch check reordered before the provider review read; Results SHA/Jenkins evidence and Slice 3 closed out. | merged in #563; follow-up fix and closeout in #564 |
 
 Only blocking findings gate; non-blocking items go to `00` → Deferred register.
 
