@@ -417,4 +417,108 @@ describe('AutonomyGateService', () => {
       expect.objectContaining({ code: 'diff_empty' }),
     ]));
   });
+
+  test('reviewApprovalGate skips non-canary projects without recording a decision', async () => {
+    pool.query.mockReset();
+    pool.query.mockResolvedValueOnce({ rows: [ticketRow()] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'shadow' }));
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent', actorId: 9,
+    });
+
+    expect(result).toEqual({ applies: false });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+
+  test('reviewApprovalGate allows auto_approve on a green canary ticket', async () => {
+    pool.query.mockReset();
+    pool.query
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'decision-1' }] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent', actorId: 9,
+    });
+
+    expect(result).toMatchObject({
+      applies: true,
+      approved: true,
+      decision: 'auto_approve',
+      decisionId: 'decision-1',
+      reviewedSha: REVIEWED_SHA,
+    });
+  });
+
+  test('reviewApprovalGate allows auto_merge_low_risk when the decision is allow', async () => {
+    pool.query.mockReset();
+    pool.query
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'decision-2' }] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ mode: 'auto_merge_low_risk' }));
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent', actorId: 9,
+    });
+
+    expect(result).toMatchObject({
+      applies: true,
+      approved: true,
+      decision: 'allow',
+      decisionId: 'decision-2',
+    });
+  });
+
+  test('reviewApprovalGate leaves the ticket for human approval when keys fail', async () => {
+    pool.query.mockReset();
+    pool.query
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'decision-3' }] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+    AutonomyPolicyService.canaryState.mockResolvedValue({
+      rolloutStage: 'off',
+      allowlisted: false,
+      killSwitch: false,
+      missingEvidence: ['shadow_smoke', 'calibration', 'security_review'],
+      keysAllowed: { auto_approve: false, auto_merge_low_risk: false },
+      allowed: { auto_approve: false, auto_merge_low_risk: false },
+    });
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent', actorId: 9,
+    });
+
+    expect(result).toMatchObject({ applies: true, approved: false, decision: 'human' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'canary_not_enabled' }),
+    ]));
+  });
+
+  test('reviewApprovalGate blocks an auto_approve ticket when a deterministic gate fails', async () => {
+    pool.query.mockReset();
+    pool.query
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [ticketRow()] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'decision-4' }] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+    GitProjectService.getReviewDiff.mockResolvedValue({ files: [] });
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent', actorId: 9,
+    });
+
+    expect(result).toMatchObject({ applies: true, approved: false, decision: 'downgraded' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'diff_empty' }),
+    ]));
+  });
 });

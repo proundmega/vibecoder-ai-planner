@@ -26,6 +26,7 @@ const phaseService = require('../services/PhaseService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const FixEscalationService = require('../services/FixEscalationService');
+const AutonomyGateService = require('../services/AutonomyGateService');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -826,7 +827,13 @@ router.get(
  *       Moves a `status=review`, `phase=review` ticket to `human_approval`
  *       after the harness reviewer approved it. Agents can never transition to
  *       `done`; a human still approves and merges. The fg-51 traceability gate
- *       applies like any other entry to `human_approval`.
+ *       applies like any other entry to `human_approval`. For a reviewer-agent
+ *       caller on an `auto_approve` or `auto_merge_low_risk` project, the
+ *       backend records the autonomy decision and only auto-transitions when
+ *       the canary stage, allowlist, evidence gate and deterministic gates
+ *       pass (`auto_approve`/`allow`); otherwise it returns 409 and leaves the
+ *       ticket in review for human approval. Human callers and `off`/`shadow`
+ *       projects keep the existing behavior.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -847,7 +854,7 @@ router.get(
  *       404:
  *         description: Ticket not found
  *       409:
- *         description: The ticket status or phase is not review, the attempt is not a completed approve, or the traceability gate blocks
+ *         description: The ticket status or phase is not review, the attempt is not a completed approve, the traceability gate blocks, or a canary auto-approval gate blocked the agent transition (`CANARY_NOT_ENABLED`/`AUTO_APPROVE_BLOCKED`)
  */
 router.post(
   '/:ticketId/review/approve',
@@ -895,13 +902,50 @@ router.post(
           );
         }
       }
+      const approvalGate = actorType === 'agent'
+        ? await AutonomyGateService.reviewApprovalGate(
+          req.params.ticketId, { actorType, actorId })
+        : { applies: false };
+      if (approvalGate.applies && !approvalGate.approved) {
+        const reasons = Array.isArray(approvalGate.reasons) ? approvalGate.reasons : [];
+        const codes = new Set(reasons.map((reason) => reason.code));
+        const canaryBlocked = codes.has('canary_not_enabled');
+        const error = new ConflictError(
+          canaryBlocked
+            ? 'The canary rollout keys do not enable auto-approval'
+            : 'The auto-approval gates blocked the reviewer transition'
+        );
+        error.code = canaryBlocked ? 'CANARY_NOT_ENABLED' : 'AUTO_APPROVE_BLOCKED';
+        error.details = {
+          decision: approvalGate.decision,
+          reasons,
+          reviewedSha: approvalGate.reviewedSha || null,
+        };
+        throw error;
+      }
+      const metadata = approvalGate.applies
+        ? {
+          source: 'auto_approve',
+          attemptId,
+          autonomyDecisionId: approvalGate.decisionId || null,
+          autonomyDecision: approvalGate.decision,
+          reviewedSha: approvalGate.reviewedSha || null,
+        }
+        : { source: 'review_harness', attemptId };
       const result = await phaseService.transition(
         req.params.ticketId,
         'human_approval',
         actorType,
         actorId,
-        { source: 'review_harness', attemptId }
+        metadata
       );
+      if (approvalGate.applies) {
+        result.autonomy = {
+          decisionId: approvalGate.decisionId || null,
+          decision: approvalGate.decision,
+          reviewedSha: approvalGate.reviewedSha || null,
+        };
+      }
       return res.json({ success: true, data: result });
     } catch (error) {
       return next(error);

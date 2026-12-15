@@ -460,6 +460,35 @@ async function decide(ticketId, input = {}, {
   };
 }
 
+/**
+ * fg-139: gate the reviewer-agent transition into `human_approval` for the
+ * canary tiers. `off`/`shadow` keep the existing harness approval flow; for
+ * `auto_approve`/`auto_merge_low_risk` the backend records the autonomy
+ * decision first and only allows the automatic transition when the canary
+ * keys and deterministic gates produce directly then approve it. A failed gate
+ * leaves the ticket in `review` for human approval.
+ */
+async function reviewApprovalGate(ticketId, {
+  actorType = 'agent',
+  actorId = null,
+} = {}) {
+  const ticket = await ticketContext(ticketId);
+  const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
+  if (policy.mode !== 'auto_approve' && policy.mode !== 'auto_merge_low_risk') {
+    return { applies: false };
+  }
+  const result = await decide(ticketId, {}, { actorType, actorId });
+  const approved = result.decision === 'auto_approve' || result.decision === 'allow';
+  return {
+    applies: true,
+    approved,
+    decision: result.decision,
+    reasons: result.reasons,
+    decisionId: result.decisionId,
+    reviewedSha: result.reviewedSha,
+  };
+}
+
 async function listDecisions(ticketId, { limit = 20 } = {}) {
   const id = positiveId(ticketId, 'ticketId');
   const parsed = Number(limit);
@@ -504,6 +533,7 @@ async function veto(ticketId, { reason = null } = {}, {
 
 module.exports = {
   decide,
+  reviewApprovalGate,
   finalDiffReasons,
   listDecisions,
   veto,
