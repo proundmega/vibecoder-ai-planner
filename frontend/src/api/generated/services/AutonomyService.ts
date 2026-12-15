@@ -30,6 +30,55 @@ export class AutonomyService {
         });
     }
     /**
+     * List projects on the auto-merge canary allowlist (super_admin only)
+     * @returns any Canary projects
+     * @throws ApiError
+     */
+    public static getAutonomyCanaryProjects(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/autonomy/canary-projects',
+        });
+    }
+    /**
+     * Add or remove a project from the canary allowlist (super_admin only)
+     * Adding a project requires current shadow-smoke, calibration and security-review evidence. Removing it is immediate.
+     *
+     * @returns any Updated canary membership
+     * @throws ApiError
+     */
+    public static putAutonomyCanaryProjects(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/autonomy/canary-projects/{projectId}',
+            errors: {
+                409: `Canary evidence is missing or expired`,
+            },
+        });
+    }
+    /**
+     * List platform-wide canary evidence (super_admin only)
+     * @returns any Evidence rows and the completeness gate
+     * @throws ApiError
+     */
+    public static getAutonomyCanaryEvidence(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/autonomy/canary-evidence',
+        });
+    }
+    /**
+     * Record platform-wide canary evidence (super_admin only)
+     * @returns any Evidence recorded
+     * @throws ApiError
+     */
+    public static postAutonomyCanaryEvidence(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/autonomy/canary-evidence',
+        });
+    }
+    /**
      * Read the current spec review, assessment and decisions
      * @param ticketId
      * @returns any Autonomy state

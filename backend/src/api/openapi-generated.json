@@ -8292,6 +8292,85 @@
         }
       }
     },
+    "/autonomy/canary-projects": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "List projects on the auto-merge canary allowlist (super_admin only)",
+        "responses": {
+          "200": {
+            "description": "Canary projects"
+          }
+        }
+      }
+    },
+    "/autonomy/canary-projects/{projectId}": {
+      "put": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Add or remove a project from the canary allowlist (super_admin only)",
+        "description": "Adding a project requires current shadow-smoke, calibration and security-review evidence. Removing it is immediate.\n",
+        "responses": {
+          "200": {
+            "description": "Updated canary membership"
+          },
+          "409": {
+            "description": "Canary evidence is missing or expired"
+          }
+        }
+      }
+    },
+    "/autonomy/canary-evidence": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "List platform-wide canary evidence (super_admin only)",
+        "responses": {
+          "200": {
+            "description": "Evidence rows and the completeness gate"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Record platform-wide canary evidence (super_admin only)",
+        "responses": {
+          "201": {
+            "description": "Evidence recorded"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/canary-evidence": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List a project's canary evidence and completeness gate",
+        "responses": {
+          "200": {
+            "description": "Evidence rows and the gate"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Record canary evidence for a project",
+        "description": "A security review requires a human approver. Evidence is append-only and expires; a canary tier cannot be enabled without one current row of each kind.\n",
+        "responses": {
+          "201": {
+            "description": "Evidence recorded"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/autonomy": {
       "get": {
         "tags": [

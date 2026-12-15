@@ -29,6 +29,16 @@ jest.mock('../services/AutonomyPolicyService', () => ({
   getGlobalControl: jest.fn(),
   updateGlobalControl: jest.fn(),
   killSwitchState: jest.fn(),
+  listCanaryProjects: jest.fn(),
+  setCanaryProject: jest.fn(),
+  canaryState: jest.fn(),
+}));
+
+jest.mock('../services/CanaryEvidenceService', () => ({
+  record: jest.fn(),
+  list: jest.fn(),
+  gate: jest.fn(),
+  requireComplete: jest.fn(),
 }));
 
 jest.mock('../services/SpecReviewService', () => ({
@@ -55,6 +65,7 @@ const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const AutonomyGateService = require('../services/AutonomyGateService');
+const CanaryEvidenceService = require('../services/CanaryEvidenceService');
 
 const TICKET_ID = '42';
 const PROJECT_ID = '5';
@@ -124,6 +135,11 @@ describe('fg-52 autonomy routes', () => {
     AutonomyGateService.decide.mockResolvedValue({ decision: 'would_merge', reasons: [] });
     AutonomyGateService.listDecisions.mockResolvedValue([]);
     AutonomyGateService.veto.mockResolvedValue({ id: 'decision-1', decision: 'vetoed' });
+    AutonomyPolicyService.listCanaryProjects.mockResolvedValue([]);
+    AutonomyPolicyService.setCanaryProject.mockResolvedValue({ projectId: 5, canary: true });
+    CanaryEvidenceService.record.mockResolvedValue({ id: 'evidence-1', kind: 'shadow_smoke' });
+    CanaryEvidenceService.list.mockResolvedValue([]);
+    CanaryEvidenceService.gate.mockResolvedValue({ ok: false, missing: ['security_review'], evidence: {} });
   });
 
   test('reads and updates the project policy', async () => {
@@ -173,6 +189,68 @@ describe('fg-52 autonomy routes', () => {
     expect(AutonomyPolicyService.updateGlobalControl).toHaveBeenCalledWith(
       { killSwitch: true },
       expect.objectContaining({ reason: 'incident' })
+    );
+  });
+
+  test('updates the global rollout stage', async () => {
+    const write = await request(app)
+      .put('/api/v1/autonomy/global-control')
+      .set(jwt())
+      .send({ rolloutStage: 'low_risk' });
+    expect(write.statusCode).toBe(200);
+    expect(AutonomyPolicyService.updateGlobalControl).toHaveBeenCalledWith(
+      { rolloutStage: 'low_risk' },
+      expect.objectContaining({ actorType: 'human' })
+    );
+  });
+
+  test('manages the canary allowlist', async () => {
+    const read = await request(app)
+      .get('/api/v1/autonomy/canary-projects')
+      .set(jwt());
+    expect(read.statusCode).toBe(200);
+
+    const write = await request(app)
+      .put(`/api/v1/autonomy/canary-projects/${PROJECT_ID}`)
+      .set(jwt())
+      .send({ enabled: true, reason: 'pilot' });
+    expect(write.statusCode).toBe(200);
+    expect(AutonomyPolicyService.setCanaryProject).toHaveBeenCalledWith(
+      PROJECT_ID,
+      true,
+      expect.objectContaining({ reason: 'pilot' })
+    );
+  });
+
+  test('records platform and project canary evidence', async () => {
+    const platform = await request(app)
+      .post('/api/v1/autonomy/canary-evidence')
+      .set(jwt())
+      .send({
+        kind: 'security_review',
+        evidence: { reviewer: 'security' },
+        expiresAt: '2027-01-01T00:00:00Z',
+      });
+    expect(platform.statusCode).toBe(201);
+    expect(CanaryEvidenceService.record).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ kind: 'security_review' }),
+      expect.objectContaining({ actorType: 'human' })
+    );
+
+    const project = await request(app)
+      .post(`/api/v1/projects/${PROJECT_ID}/autonomy/canary-evidence`)
+      .set(jwt())
+      .send({
+        kind: 'shadow_smoke',
+        evidence: { decisions: 3 },
+        expiresAt: '2027-01-01T00:00:00Z',
+      });
+    expect(project.statusCode).toBe(201);
+    expect(CanaryEvidenceService.record).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({ kind: 'shadow_smoke' }),
+      expect.objectContaining({ actorType: 'human' })
     );
   });
 

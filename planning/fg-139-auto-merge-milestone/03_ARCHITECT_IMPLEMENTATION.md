@@ -62,9 +62,11 @@
 | `frontend/src/components/TicketAutonomyPanel.vue` | MODIFY | Merger actor, merge/revert outcome. |
 | `frontend/src/api/autonomy.ts` | MODIFY | Typed stage/allowlist/evidence calls. |
 | `frontend/src/api/generated/services/AutonomyService.ts` | MODIFY | Regenerated client. |
+| `frontend/src/api/generated/services/ProjectsService.ts` | MODIFY | Regenerated client (project evidence routes). |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
 | `backend/src/__tests__/autonomyMergeActor.test.js` | CREATE | FR1/NFR4 actor separation and role enforcement. |
 | `backend/src/__tests__/autonomyCanary.test.js` | CREATE | FR5/FR6/NFR1/NFR5 stage, allowlist, cap and evidence gate. |
+| `backend/src/__tests__/autonomyPolicy.test.js` | MODIFY | Stage/allowlist/evidence gating and canary state. |
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR4/NFR3 final-diff gate and baseline regression. |
 | `backend/src/__tests__/autonomyRoutes.test.js` | MODIFY | FR2/FR4/NFR2 merge route, final-diff block, audit fields. |
 | `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR3/NFR6 queue, revert, kill switch and alert. |
@@ -112,3 +114,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-14 | slice 1 backend | backend 223 suites / 3205 tests; lint clean | Migration 085 (056 role checks widened for `merger`, canary storage, decision links), `085_autonomy_canary_rollback.sql`, `apply.js` registration; backend validators/services accept `merger`; agent Java work is delegated. |
+| 2026-12-14 | slice 2 backend | backend 224 suites / 3219 tests; frontend 762/77 + typecheck; lint clean | Canary rollout stage + super-admin allowlist + append-only evidence gate (services, routes, OpenAPI/client); `off`/`shadow` defaults unchanged; `auto_approve`/`auto_merge_low_risk` still require stage + allowlist + current evidence. |

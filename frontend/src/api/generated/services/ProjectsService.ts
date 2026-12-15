@@ -306,4 +306,28 @@ export class ProjectsService {
             url: '/projects/{projectId}/autonomy-policy',
         });
     }
+    /**
+     * List a project's canary evidence and completeness gate
+     * @returns any Evidence rows and the gate
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyCanaryEvidence(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/canary-evidence',
+        });
+    }
+    /**
+     * Record canary evidence for a project
+     * A security review requires a human approver. Evidence is append-only and expires; a canary tier cannot be enabled without one current row of each kind.
+     *
+     * @returns any Evidence recorded
+     * @throws ApiError
+     */
+    public static postProjectsAutonomyCanaryEvidence(): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/autonomy/canary-evidence',
+        });
+    }
 }

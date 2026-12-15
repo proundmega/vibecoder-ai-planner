@@ -1,5 +1,6 @@
 const { pool, transaction } = require('../db');
-const { NotFoundError, ValidationError } = require('../errors/HttpError');
+const { ConflictError, NotFoundError, ValidationError } = require('../errors/HttpError');
+const CanaryEvidenceService = require('./CanaryEvidenceService');
 
 /**
  * fg-52 core: per-project autonomy policy, fixed security baseline and the
@@ -11,8 +12,11 @@ const { NotFoundError, ValidationError } = require('../errors/HttpError');
  */
 
 const MODES = Object.freeze(['off', 'auto_approve', 'shadow', 'auto_merge_low_risk']);
-const ENABLED_MODES = Object.freeze(['off', 'shadow']);
+const CANARY_MODES = Object.freeze(['auto_approve', 'auto_merge_low_risk']);
+const ROLLOUT_STAGES = Object.freeze(['off', 'auto_approve', 'low_risk']);
+const STAGE_RANK = Object.freeze({ off: 0, auto_approve: 1, low_risk: 2 });
 const DEFAULT_MODE = 'off';
+const DEFAULT_ROLLOUT_STAGE = 'off';
 const DEFERRED_FIELDS = Object.freeze([
   'maxEffort', 'maxRisk', 'minConfidence', 'additionalRequiredGates',
   'maxReviewRounds', 'maxAutoMergesPerDay', 'requireTests', 'maxFiles',
@@ -149,11 +153,57 @@ function modeValue(value, fallback = DEFAULT_MODE) {
   if (!MODES.includes(mode)) {
     throw new ValidationError(`mode must be one of: ${MODES.join(', ')}`);
   }
-  if (!ENABLED_MODES.includes(mode)) {
-    throw new ValidationError(
-      `mode '${mode}' is not enabled in the first delivery; use off or shadow`);
-  }
   return mode;
+}
+
+function stageValue(value, fallback = DEFAULT_ROLLOUT_STAGE) {
+  const stage = value == null ? fallback : String(value).trim().toLowerCase();
+  if (!ROLLOUT_STAGES.includes(stage)) {
+    throw new ValidationError(`rolloutStage must be one of: ${ROLLOUT_STAGES.join(', ')}`);
+  }
+  return stage;
+}
+
+function normalizeStage(value) {
+  return ROLLOUT_STAGES.includes(value) ? value : DEFAULT_ROLLOUT_STAGE;
+}
+
+function canaryNotEnabled(mode, reason, details = {}) {
+  const error = new ConflictError(reason);
+  error.code = 'CANARY_NOT_ENABLED';
+  error.details = { mode, ...details };
+  return error;
+}
+
+async function isCanaryProject(projectId) {
+  const id = positiveId(projectId, 'projectId');
+  const { rows } = await pool.query(
+    'SELECT 1 FROM autonomy_canary_projects WHERE project_id = $1',
+    [id]
+  );
+  return rows.length > 0;
+}
+
+async function assertCanaryMode(projectId, mode) {
+  const control = await getGlobalControl();
+  const required = mode === 'auto_merge_low_risk'
+    ? STAGE_RANK.low_risk
+    : STAGE_RANK.auto_approve;
+  if (STAGE_RANK[normalizeStage(control.rolloutStage)] < required) {
+    throw canaryNotEnabled(
+      mode,
+      `rollout stage '${control.rolloutStage}' does not permit '${mode}'`,
+      { rolloutStage: control.rolloutStage }
+    );
+  }
+  if (!(await isCanaryProject(projectId))) {
+    throw canaryNotEnabled(
+      mode,
+      'the project is not on the canary allowlist',
+      { projectId: Number(projectId) }
+    );
+  }
+  await CanaryEvidenceService.requireComplete(projectId);
 }
 
 function normalizePath(value) {
@@ -327,6 +377,9 @@ async function updateProjectPolicy(projectId, patch = {}, {
   reason = null,
 } = {}) {
   const id = positiveId(projectId, 'projectId');
+  if (patch && patch.mode !== undefined && CANARY_MODES.includes(String(patch.mode).toLowerCase())) {
+    await assertCanaryMode(id, String(patch.mode).toLowerCase());
+  }
   return transaction(async (client) => {
     const projectResult = await client.query(
       'SELECT id, name FROM projects WHERE id = $1 FOR UPDATE',
@@ -402,6 +455,7 @@ async function getGlobalControl() {
   return {
     killSwitch: rows[0] ? rows[0].kill_switch : envKillSwitch(),
     envKillSwitch: envKillSwitch(),
+    rolloutStage: normalizeStage(rows[0]?.rollout_stage),
     updatedBy: rows[0]?.updated_by == null ? null : Number(rows[0].updated_by),
     updatedAt: rows[0]?.updated_at || null,
   };
@@ -418,12 +472,18 @@ async function updateGlobalControl(patch = {}, {
     )).rows[0];
     if (!current) throw new NotFoundError('Global autonomy control not found');
     const killSwitch = boolValue(patch.killSwitch, current.kill_switch, 'killSwitch');
+    const currentStage = normalizeStage(current.rollout_stage);
+    const rolloutStage = stageValue(patch.rolloutStage, currentStage);
+    if (STAGE_RANK[rolloutStage] > STAGE_RANK[currentStage]) {
+      // A platform-wide evidence set is required before the stage advances.
+      await CanaryEvidenceService.requireComplete(null);
+    }
     const { rows } = await client.query(
       `UPDATE autonomy_global_control
-          SET kill_switch = $1, updated_by = $2, updated_at = NOW()
+          SET kill_switch = $1, rollout_stage = $2, updated_by = $3, updated_at = NOW()
         WHERE id = TRUE
         RETURNING *`,
-      [killSwitch, actorId]
+      [killSwitch, rolloutStage, actorId]
     );
     await recordPolicyChange(client, {
       scope: 'global',
@@ -431,17 +491,96 @@ async function updateGlobalControl(patch = {}, {
       projectName: 'platform',
       actorType,
       actorId,
-      previousPolicy: { killSwitch: current.kill_switch },
-      newPolicy: { killSwitch },
+      previousPolicy: { killSwitch: current.kill_switch, rolloutStage: currentStage },
+      newPolicy: { killSwitch, rolloutStage },
       reason,
     });
     return {
       killSwitch: rows[0].kill_switch,
       envKillSwitch: envKillSwitch(),
+      rolloutStage: normalizeStage(rows[0].rollout_stage),
       updatedBy: rows[0].updated_by == null ? null : Number(rows[0].updated_by),
       updatedAt: rows[0].updated_at,
     };
   });
+}
+
+async function listCanaryProjects() {
+  const { rows } = await pool.query(
+    `SELECT cp.project_id, cp.enabled_by, cp.created_at, p.name
+       FROM autonomy_canary_projects cp
+       LEFT JOIN projects p ON p.id = cp.project_id
+      ORDER BY cp.created_at DESC`
+  );
+  return rows.map((row) => ({
+    projectId: Number(row.project_id),
+    projectName: row.name || null,
+    enabledBy: row.enabled_by == null ? null : Number(row.enabled_by),
+    createdAt: row.created_at,
+  }));
+}
+
+async function setCanaryProject(projectId, enabled, {
+  actorType = 'human',
+  actorId = null,
+  reason = null,
+} = {}) {
+  const id = positiveId(projectId, 'projectId');
+  if (enabled) await CanaryEvidenceService.requireComplete(id);
+  return transaction(async (client) => {
+    const projectResult = await client.query(
+      'SELECT id, name FROM projects WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    const project = projectResult.rows[0];
+    if (!project) throw new NotFoundError('Project not found');
+    if (enabled) {
+      await client.query(
+        `INSERT INTO autonomy_canary_projects (project_id, enabled_by)
+         VALUES ($1, $2)
+         ON CONFLICT (project_id) DO UPDATE SET enabled_by = EXCLUDED.enabled_by`,
+        [id, actorId]
+      );
+    } else {
+      await client.query(
+        'DELETE FROM autonomy_canary_projects WHERE project_id = $1',
+        [id]
+      );
+    }
+    await recordPolicyChange(client, {
+      scope: 'project',
+      projectId: id,
+      projectName: project.name,
+      actorType,
+      actorId,
+      previousPolicy: { canary: !enabled },
+      newPolicy: { canary: Boolean(enabled) },
+      reason,
+    });
+    return { projectId: id, canary: Boolean(enabled) };
+  });
+}
+
+async function canaryState(projectId) {
+  const id = positiveId(projectId, 'projectId');
+  const [control, allowlisted, evidence] = await Promise.all([
+    getGlobalControl(),
+    isCanaryProject(id),
+    CanaryEvidenceService.gate(id),
+  ]);
+  const stageRank = STAGE_RANK[normalizeStage(control.rolloutStage)];
+  const evidenceOk = evidence.ok;
+  return {
+    projectId: id,
+    rolloutStage: control.rolloutStage,
+    allowlisted,
+    evidence: evidence.evidence,
+    missingEvidence: evidence.missing,
+    allowed: {
+      auto_approve: allowlisted && stageRank >= STAGE_RANK.auto_approve && evidenceOk,
+      auto_merge_low_risk: allowlisted && stageRank >= STAGE_RANK.low_risk && evidenceOk,
+    },
+  };
 }
 
 async function killSwitchState(projectId) {
@@ -462,7 +601,9 @@ async function killSwitchState(projectId) {
 
 module.exports = {
   MODES,
-  ENABLED_MODES,
+  CANARY_MODES,
+  ROLLOUT_STAGES,
+  STAGE_RANK,
   DEFAULT_POLICY,
   BASELINE,
   DEFAULT_MODE,
@@ -471,6 +612,11 @@ module.exports = {
   updateProjectPolicy,
   getGlobalControl,
   updateGlobalControl,
+  listCanaryProjects,
+  setCanaryProject,
+  canaryState,
+  isCanaryProject,
+  assertCanaryMode,
   killSwitchState,
   classifyPaths,
   baselineHits,

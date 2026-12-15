@@ -14,6 +14,8 @@ const { pathParams } = require('../validators/pathParams');
 const {
   policySchema,
   globalControlSchema,
+  canaryProjectSchema,
+  canaryEvidenceSchema,
   specReviewSchema,
   assessmentSchema,
   decisionSchema,
@@ -23,6 +25,7 @@ const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const AutonomyGateService = require('../services/AutonomyGateService');
+const CanaryEvidenceService = require('../services/CanaryEvidenceService');
 const { ForbiddenError, NotFoundError } = require('../errors/HttpError');
 
 /**
@@ -178,11 +181,193 @@ router.put(
   validate({ body: globalControlSchema }),
   async (req, res, next) => {
     try {
+      const patch = {};
+      if (req.body.killSwitch !== undefined) patch.killSwitch = req.body.killSwitch;
+      if (req.body.rolloutStage !== undefined) patch.rolloutStage = req.body.rolloutStage;
       const data = await AutonomyPolicyService.updateGlobalControl(
-        { killSwitch: req.body.killSwitch },
+        patch,
         { ...actor(req), reason: req.body.reason || null }
       );
       return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/canary-projects:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: List projects on the auto-merge canary allowlist (super_admin only)
+ *     responses:
+ *       200: { description: Canary projects }
+ */
+router.get(
+  '/autonomy/canary-projects',
+  verifyToken,
+  requireSuperAdmin,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.listCanaryProjects();
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/canary-projects/{projectId}:
+ *   put:
+ *     tags: [Autonomy]
+ *     summary: Add or remove a project from the canary allowlist (super_admin only)
+ *     description: >
+ *       Adding a project requires current shadow-smoke, calibration and
+ *       security-review evidence. Removing it is immediate.
+ *     responses:
+ *       200: { description: Updated canary membership }
+ *       409: { description: Canary evidence is missing or expired }
+ */
+router.put(
+  '/autonomy/canary-projects/:projectId',
+  verifyToken,
+  requireSuperAdmin,
+  validatePathParams({ projectId: pathParams.projectId }),
+  validate({ body: canaryProjectSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyPolicyService.setCanaryProject(
+        req.params.projectId,
+        req.body.enabled,
+        { ...actor(req), reason: req.body.reason || null }
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/canary-evidence:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: List platform-wide canary evidence (super_admin only)
+ *     responses:
+ *       200: { description: Evidence rows and the completeness gate }
+ */
+router.get(
+  '/autonomy/canary-evidence',
+  verifyToken,
+  requireSuperAdmin,
+  async (req, res, next) => {
+    try {
+      const [evidence, gate] = await Promise.all([
+        CanaryEvidenceService.list(null),
+        CanaryEvidenceService.gate(null),
+      ]);
+      return res.json({ success: true, data: { evidence, gate } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/canary-evidence:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Record platform-wide canary evidence (super_admin only)
+ *     responses:
+ *       201: { description: Evidence recorded }
+ */
+router.post(
+  '/autonomy/canary-evidence',
+  verifyToken,
+  requireSuperAdmin,
+  validate({ body: canaryEvidenceSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await CanaryEvidenceService.record(
+        req.body.projectId ?? null,
+        req.body,
+        {
+          actorType: 'human',
+          actorId: req.user?.userId ?? req.user?.id ?? null,
+          recordedBy: req.user?.userId ?? req.user?.id ?? null,
+        }
+      );
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/canary-evidence:
+ *   get:
+ *     tags: [Projects]
+ *     summary: List a project's canary evidence and completeness gate
+ *     responses:
+ *       200: { description: Evidence rows and the gate }
+ */
+router.get(
+  '/projects/:projectId/autonomy/canary-evidence',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const [evidence, gate] = await Promise.all([
+        CanaryEvidenceService.list(req.params.projectId),
+        CanaryEvidenceService.gate(req.params.projectId),
+      ]);
+      return res.json({ success: true, data: { evidence, gate } });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/canary-evidence:
+ *   post:
+ *     tags: [Projects]
+ *     summary: Record canary evidence for a project
+ *     description: >
+ *       A security review requires a human approver. Evidence is append-only
+ *       and expires; a canary tier cannot be enabled without one current row
+ *       of each kind.
+ *     responses:
+ *       201: { description: Evidence recorded }
+ */
+router.post(
+  '/projects/:projectId/autonomy/canary-evidence',
+  verifyToken,
+  requireAnyPermission('PROJECT_UPDATE'),
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  validate({ body: canaryEvidenceSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await CanaryEvidenceService.record(
+        req.params.projectId,
+        req.body,
+        {
+          actorType: 'human',
+          actorId: req.user?.userId ?? req.user?.id ?? null,
+          recordedBy: req.user?.userId ?? req.user?.id ?? null,
+        }
+      );
+      return res.status(201).json({ success: true, data });
     } catch (error) {
       return next(error);
     }

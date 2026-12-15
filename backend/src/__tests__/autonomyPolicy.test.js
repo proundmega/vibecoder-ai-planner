@@ -6,10 +6,18 @@ jest.mock('../db', () => ({
   transaction: jest.fn(),
 }));
 
+jest.mock('../services/CanaryEvidenceService', () => ({
+  record: jest.fn(),
+  list: jest.fn(),
+  gate: jest.fn(),
+  requireComplete: jest.fn(),
+}));
+
 const { pool, transaction } = require('../db');
 const { SQL_FILES } = require('../migrations/apply');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
-const { ValidationError } = require('../errors/HttpError');
+const CanaryEvidenceService = require('../services/CanaryEvidenceService');
+const { ConflictError } = require('../errors/HttpError');
 
 function client(rowsBySql = []) {
   const query = jest.fn(async (sql) => {
@@ -63,16 +71,109 @@ describe('AutonomyPolicyService', () => {
     });
   });
 
-  test('rejects non-shadow modes in the first delivery', () => {
-    expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { mode: 'shadow' }))
-      .not.toThrow();
-    expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { mode: 'auto_approve' }))
-      .toThrow(ValidationError);
-    expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { mode: 'auto_merge_low_risk' }))
-      .toThrow(/not enabled/);
+  test('accepts every tier; the canary keys gate non-shadow modes later', () => {
+    for (const mode of ['off', 'shadow', 'auto_approve', 'auto_merge_low_risk']) {
+      expect(() => AutonomyPolicyService.mergePolicy(
+        AutonomyPolicyService.DEFAULT_POLICY, { mode })).not.toThrow();
+    }
+  });
+
+  test('rejects a canary tier while the rollout stage is off', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{ kill_switch: false, rollout_stage: 'off' }],
+    });
+    await expect(AutonomyPolicyService.updateProjectPolicy(
+      5, { mode: 'auto_approve' })).rejects.toMatchObject({
+      code: 'CANARY_NOT_ENABLED',
+    });
+  });
+
+  test('allows a canary tier only with stage, allowlist and evidence', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM autonomy_global_control')) {
+        return Promise.resolve({
+          rows: [{ kill_switch: false, rollout_stage: 'low_risk' }],
+        });
+      }
+      if (sql.includes('FROM autonomy_canary_projects')) {
+        return Promise.resolve({ rows: [{ project_id: 5 }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    CanaryEvidenceService.requireComplete.mockResolvedValue({ ok: true });
+    const db = client([
+      ['SELECT id, name FROM projects', [{ id: 5, name: 'Project' }]],
+      ['SELECT * FROM project_autonomy_policies', []],
+      ['INSERT INTO project_autonomy_policies', [{
+        project_id: 5, mode: 'auto_merge_low_risk', max_effort: 30, max_risk: 20,
+        min_confidence: 0.8, additional_deny_paths: [], additional_required_gates: [],
+        max_review_rounds: 3, max_auto_merges_per_day: 5, require_tests: true,
+        max_files: 10, max_changed_lines: 400, kill_switch: false,
+      }]],
+    ]);
+    transaction.mockImplementation((fn) => fn(db));
+
+    const result = await AutonomyPolicyService.updateProjectPolicy(
+      5, { mode: 'auto_merge_low_risk' }, { actorType: 'human', actorId: 7 });
+    expect(result.mode).toBe('auto_merge_low_risk');
+    expect(CanaryEvidenceService.requireComplete).toHaveBeenCalledWith(5);
+  });
+
+  test('rejects a canary tier without the canary allowlist', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM autonomy_global_control')) {
+        return Promise.resolve({
+          rows: [{ kill_switch: false, rollout_stage: 'low_risk' }],
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    await expect(AutonomyPolicyService.updateProjectPolicy(
+      5, { mode: 'auto_merge_low_risk' })).rejects.toMatchObject({
+      code: 'CANARY_NOT_ENABLED',
+      details: { projectId: 5 },
+    });
+  });
+
+  test('requires platform evidence to advance the rollout stage', async () => {
+    CanaryEvidenceService.requireComplete.mockRejectedValueOnce(
+      Object.assign(new ConflictError('missing'), {
+        code: 'CANARY_EVIDENCE_MISSING', details: { missing: ['security_review'] },
+      })
+    );
+    const db = client([
+      ['SELECT * FROM autonomy_global_control', [{
+        id: true, kill_switch: false, rollout_stage: 'off', updated_by: null,
+      }]],
+    ]);
+    transaction.mockImplementation((fn) => fn(db));
+
+    await expect(AutonomyPolicyService.updateGlobalControl(
+      { rolloutStage: 'low_risk' }, { actorType: 'human', actorId: 1 }))
+      .rejects.toMatchObject({ code: 'CANARY_EVIDENCE_MISSING' });
+  });
+
+  test('reports the canary state for a project', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM autonomy_global_control')) {
+        return Promise.resolve({
+          rows: [{ kill_switch: false, rollout_stage: 'low_risk' }],
+        });
+      }
+      if (sql.includes('FROM autonomy_canary_projects')) {
+        return Promise.resolve({ rows: [{ project_id: 5 }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    CanaryEvidenceService.gate.mockResolvedValue({
+      ok: true, missing: [], evidence: {},
+    });
+
+    await expect(AutonomyPolicyService.canaryState(5)).resolves.toMatchObject({
+      rolloutStage: 'low_risk',
+      allowlisted: true,
+      allowed: { auto_approve: true, auto_merge_low_risk: true },
+    });
   });
 
   test('rejects deferred overrides and dedupes additive deny paths', () => {
