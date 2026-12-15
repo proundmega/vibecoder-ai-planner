@@ -4,6 +4,7 @@ jest.mock('../db', () => ({
 }));
 
 const { pool, transaction } = require('../db');
+const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const MergeQueueModule = require('../services/MergeQueueService');
 const { MergeQueueService } = MergeQueueModule;
 const {
@@ -104,6 +105,7 @@ function mockPool({
   staleRows = [],
   queuedProjectRows = [],
   ticketPhase = 'human_approval',
+  autonomyDecision = null,
 } = {}) {
   pool.query.mockImplementation(async (sql) => {
     if (sql.includes('WITH stale AS')) {
@@ -119,7 +121,7 @@ function mockPool({
       return { rows: [projectSettings] };
     }
     if (sql.includes('FROM autonomy_decisions')) {
-      return { rows: [] };
+      return { rows: autonomyDecision ? [autonomyDecision] : [] };
     }
     if (sql.includes("SELECT * FROM merge_queue")
         && sql.includes("status = 'merged'")) {
@@ -1196,6 +1198,27 @@ describe('MergeQueueService (fg-36c)', () => {
 
       expect(result.error).toBeInstanceOf(MergeBlockedError);
       expect(service.merge.merge).not.toHaveBeenCalled();
+    });
+
+    it('NFR6 fails a queued autonomy merge on the kill switch before reading the review', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        autonomyDecision: { id: 'decision-1', merge_queue_id: entryRow().id },
+        updated: entryRow({ status: 'failed', error_code: 'KILL_SWITCH' }),
+      });
+      const killSpy = jest.spyOn(AutonomyPolicyService, 'killSwitchState')
+        .mockResolvedValue({ active: true });
+      try {
+        const result = await service.processNext(1);
+
+        expect(result.error).toMatchObject({ code: 'KILL_SWITCH' });
+        expect(service.mergeability.check).not.toHaveBeenCalled();
+        expect(service.merge.merge).not.toHaveBeenCalled();
+      } finally {
+        killSpy.mockRestore();
+      }
     });
 
     it('delegates the merge with the project policy and pinned head', async () => {

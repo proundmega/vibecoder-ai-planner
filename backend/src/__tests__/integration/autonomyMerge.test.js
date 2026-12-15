@@ -255,7 +255,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
     });
   });
 
-  test('a kill-switch flip while queued stops the merge before the provider call', async () => {
+  test('a kill-switch flip while queued stops before any provider read or merge call', async () => {
     const mergeSpy = spy(MergeService, 'merge', { merged: true });
     const queueEntry = await pool.query(
       `INSERT INTO merge_queue
@@ -284,6 +284,7 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
     expect(result.processed).toBe(true);
     expect(result.error).toBeInstanceOf(AppError);
     expect(result.error.code).toBe('KILL_SWITCH');
+    expect(MergeabilityService.check).not.toHaveBeenCalled();
     expect(mergeSpy).not.toHaveBeenCalled();
     const queue = await pool.query(
       'SELECT status, error_code FROM merge_queue WHERE id = $1',

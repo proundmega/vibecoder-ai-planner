@@ -121,17 +121,17 @@ any kill switch is active); the ticket/project UI reads it from
   identities, re-runs the final-diff `allow` decision (distinct error codes:
   `FINAL_DIFF_BLOCKED` for final-diff mismatches, `AUTO_MERGE_BLOCKED` for
   other deterministic gates), links the decision before the queue can process
-  it, enforces a per-project daily cap (fail closed) and records the `merged`
-  decision when the queue completes. Audit links are best-effort after a
-  successful merge.
+  it, enforces a per-project daily cap (fail closed; concurrent check-then-enqueue
+  reservation is deferred in `00` D3) and records the `merged` decision when
+  the queue completes. Audit links are best-effort after a successful merge.
 - **Final-diff:** the merger calls the D11 endpoint with the reviewed SHA
   before the merge request. `downgraded`, error, unresolved diff or moved head
   returns `409 FINAL_DIFF_BLOCKED`; the ticket falls back to human merge and
   the decision records the reason.
 - **Queue and revert:** the decision row records `merged`, queue id and merge
   commit when the queue completes. A queued autonomy entry re-checks the
-  effective kill switch in the queue worker before the provider call and fails
-  with `KILL_SWITCH` when active. If `PostMergeVerificationService` records a
+  effective kill switch in the queue worker before reading the provider review
+  or calling `MergeService`, and fails with `KILL_SWITCH` when active. If `PostMergeVerificationService` records a
   failure, `PostMergeRollbackService.rollback` is invoked, the ticket reopens
   to human attention, the incident is linked to the autonomy decision
   (`revert_incident_id`) and the rollback notification/audit are emitted
