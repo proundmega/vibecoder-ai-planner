@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-14"
 updated: "2026-12-14"
-pr: 558
-branch: "feat/fg-139-role-enums-backend"
+pr: 561
+branch: "feat/fg-139-canary-backend"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
 ---
 
@@ -51,8 +51,9 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 |---|---|---|
 | Plan merged | PR #556 | ☑ |
 | Implementation completed | pending | ☐ |
-| Slice 1 | PR #558 | ☐ |
-| Verification results | 03 Results row | ☐ |
+| Slice 1 | PR #558 | ☑ |
+| Slice 2 | PR #561 | ☑ |
+| Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
 
