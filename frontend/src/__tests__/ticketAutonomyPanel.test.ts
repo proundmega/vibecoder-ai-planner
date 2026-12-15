@@ -112,7 +112,7 @@ describe('TicketAutonomyPanel', () => {
   it('hides the evaluate action without TICKET_STATUS_CHANGE', async () => {
     const wrapper = mountPanel()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Evaluate shadow decision')
+    expect(wrapper.text()).not.toContain('Evaluate autonomy decision')
   })
 
   it('shows a load error instead of stale data', async () => {
@@ -129,5 +129,75 @@ describe('TicketAutonomyPanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Unexpected autonomy response')
+  })
+
+  it('shows the merger actor, queue link and merged outcome', async () => {
+    api.fetchTicketAutonomy.mockResolvedValueOnce(autonomy({
+      decisions: [{
+        id: 'd2',
+        mode: 'auto_merge_low_risk',
+        decision: 'merged',
+        reasons: [],
+        actor_type: 'agent',
+        actor_id: '9',
+        reviewed_sha: 'a'.repeat(40),
+        merge_queue_id: '11111111-1111-4111-8111-111111111111',
+        merge_commit_sha: 'c'.repeat(40),
+      }],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Merged cccccccccccc')
+    expect(text).toContain('agent #9')
+    expect(text).toContain('Reviewed SHA')
+    expect(text).toContain('aaaaaaaaaaaa')
+    expect(text).toContain('Queue')
+    expect(text).toContain('11111111-111')
+    expect(text).toContain('Merge commit')
+    expect(text).toContain('cccccccccccc')
+  })
+
+  it('shows the revert incident for a rolled-back merge', async () => {
+    api.fetchTicketAutonomy.mockResolvedValueOnce(autonomy({
+      decisions: [{
+        id: 'd3',
+        mode: 'auto_merge_low_risk',
+        decision: 'merged',
+        reasons: [],
+        actor_type: 'agent',
+        actor_id: '9',
+        merge_commit_sha: 'c'.repeat(40),
+        revert_incident_id: '22222222-2222-4222-8222-222222222222',
+      }],
+    }))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Reverted (incident 22222222-222)')
+    expect(text).toContain('Revert incident')
+    expect(text).toContain('22222222-222')
+  })
+
+  it('renders an allow decision and reports it after evaluation', async () => {
+    api.fetchTicketAutonomy.mockResolvedValueOnce(autonomy({
+      decisions: [{
+        id: 'd4',
+        mode: 'auto_merge_low_risk',
+        decision: 'allow',
+        reasons: [],
+      }],
+    }))
+    api.decideTicketAutonomy.mockResolvedValueOnce({ decision: 'allow' })
+    const wrapper = mountPanel(false, true)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Merge allowed')
+    const button = wrapper.findAll('button').find(b => b.text().includes('Evaluate'))
+    await button!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Decision recorded: Merge allowed')
   })
 })

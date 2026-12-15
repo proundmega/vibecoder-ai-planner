@@ -29,10 +29,17 @@ const modeLabel = computed(() => {
   return {
     off: 'Human only',
     shadow: 'Shadow',
-    auto_approve: 'Auto-approve (not enabled)',
-    auto_merge_low_risk: 'Low-risk merge (not enabled)',
+    auto_approve: 'Auto-approve',
+    auto_merge_low_risk: 'Low-risk merge',
   }[mode]
 })
+
+const latestMerge = computed(() => (
+  state.value?.decisions?.find(
+    decision => decision.decision === 'merged'
+      && (decision.merge_commit_sha || decision.revert_incident_id),
+  ) || null
+))
 
 async function load() {
   if (!props.ticketId) return
@@ -60,6 +67,7 @@ async function evaluate() {
     const result = await decideTicketAutonomy(props.ticketId)
     const label = {
       would_merge: 'Would merge',
+      allow: 'Merge allowed',
       downgraded: 'Downgraded to human',
       human: 'Human review',
       vetoed: 'Vetoed',
@@ -94,6 +102,7 @@ async function veto() {
 function decisionLabel(decision: AutonomyDecision): string {
   return {
     human: 'Human review',
+    allow: 'Merge allowed',
     would_merge: 'Would merge',
     merged: 'Merged',
     downgraded: 'Downgraded to human',
@@ -103,9 +112,38 @@ function decisionLabel(decision: AutonomyDecision): string {
 }
 
 function decisionClass(decision: AutonomyDecision): string {
-  if (decision.decision === 'would_merge') return 'good'
+  if (decision.decision === 'would_merge'
+      || decision.decision === 'allow'
+      || decision.decision === 'merged'
+      || decision.decision === 'auto_approve') return 'good'
   if (decision.decision === 'vetoed' || decision.decision === 'downgraded') return 'warn'
   return 'neutral'
+}
+
+function shortRef(value: string | null | undefined): string {
+  if (!value) return ''
+  return String(value).slice(0, 12)
+}
+
+function decisionDetails(decision: AutonomyDecision): Array<{ label: string; value: string }> {
+  const details: Array<{ label: string; value: string }> = []
+  if (decision.actor_type) {
+    const actor = decision.actor_id ? `${decision.actor_type} #${decision.actor_id}` : decision.actor_type
+    details.push({ label: 'Actor', value: actor })
+  }
+  if (decision.reviewed_sha) {
+    details.push({ label: 'Reviewed SHA', value: shortRef(decision.reviewed_sha) })
+  }
+  if (decision.merge_queue_id) {
+    details.push({ label: 'Queue', value: shortRef(decision.merge_queue_id) })
+  }
+  if (decision.merge_commit_sha) {
+    details.push({ label: 'Merge commit', value: shortRef(decision.merge_commit_sha) })
+  }
+  if (decision.revert_incident_id) {
+    details.push({ label: 'Revert incident', value: shortRef(decision.revert_incident_id) })
+  }
+  return details
 }
 
 onMounted(load)
@@ -127,6 +165,12 @@ watch(() => props.ticketId, load)
       <div class="summary-row">
         <span class="badge" :class="state.policy.mode">{{ modeLabel }}</span>
         <span v-if="state.killSwitch?.active || state.policy.killSwitch" class="badge danger">Kill switch on</span>
+        <span v-if="latestMerge?.revert_incident_id" class="badge danger">
+          Reverted (incident {{ shortRef(latestMerge.revert_incident_id) }})
+        </span>
+        <span v-else-if="latestMerge?.merge_commit_sha" class="badge good">
+          Merged {{ shortRef(latestMerge.merge_commit_sha) }}
+        </span>
         <span v-if="state.specRevision" class="muted mono">
           spec {{ state.specRevision.slice(0, 12) }}
         </span>
@@ -183,7 +227,7 @@ watch(() => props.ticketId, load)
             :disabled="busy"
             @click="evaluate"
           >
-            {{ busy ? 'Working…' : 'Evaluate shadow decision' }}
+            {{ busy ? 'Working…' : 'Evaluate autonomy decision' }}
           </button>
         </div>
         <p v-if="!state.decisions?.length" class="muted">No decisions recorded yet.</p>
@@ -191,6 +235,12 @@ watch(() => props.ticketId, load)
           <li v-for="decision in state.decisions.slice(0, 5)" :key="decision.id">
             <span class="badge" :class="decisionClass(decision)">{{ decisionLabel(decision) }}</span>
             <span class="muted">{{ decision.mode }}</span>
+            <dl v-if="decisionDetails(decision).length" class="decision-meta">
+              <div v-for="detail in decisionDetails(decision)" :key="detail.label">
+                <dt>{{ detail.label }}</dt>
+                <dd class="mono">{{ detail.value }}</dd>
+              </div>
+            </dl>
             <ul v-if="decision.reasons?.length" class="reason-list">
               <li v-for="reason in decision.reasons" :key="reason.code">{{ reason.message }}</li>
             </ul>
@@ -227,6 +277,10 @@ watch(() => props.ticketId, load)
 .muted { color: var(--text-muted, #666); }
 .mono { font-family: monospace; font-size: 0.8rem; }
 .finding-list, .decision-list, .reason-list { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+.decision-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0.25rem 0 0; font-size: 0.8rem; }
+.decision-meta div { display: flex; gap: 0.25rem; }
+.decision-meta dt { color: var(--text-muted, #666); }
+.decision-meta dd { margin: 0; }
 .severity { font-weight: 600; margin-right: 0.35rem; text-transform: uppercase; font-size: 0.7rem; }
 .severity.blocking { color: #9b1c1c; }
 .severity.warning { color: #8a5a00; }
