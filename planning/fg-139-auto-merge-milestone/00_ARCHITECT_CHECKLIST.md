@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-14"
 updated: "2026-12-14"
-pr: null
+pr: 558
 branch: "feat/fg-139-role-enums-backend"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
 ---
@@ -49,9 +49,10 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | PR #556 | ☑ |
 | Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Slice 1 | PR #558 | ☐ |
+| Verification results | 03 Results row | ☐ |
 
 ## Readiness gate (before implementation)
 
@@ -90,6 +91,8 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 
 ## Important design decisions
 
+- The backend accepts the `merger` role before the delegated Java parser
+  lands (#560); no merger runtime should be declared until #560 merges.
 - The merger is a distinct runtime role with a narrow credential; it cannot
   edit, push, review, estimate or approve. Adding it widens the closed role
   enum in the 056 DB checks (`agent_node_grants.role`, `provider_models.roles`,
