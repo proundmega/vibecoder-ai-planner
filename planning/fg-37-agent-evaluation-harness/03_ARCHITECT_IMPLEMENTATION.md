@@ -119,7 +119,7 @@ and implementation slices record their review rounds here.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | PR #573 review | none | Non-blocking notes fixed in slice 2 PR: 1 MiB bounded manifest read before parsing, ancestor symlink validation across all corpus path components, URI userinfo rejection for repo URLs, and slice 1 Results aligned to final head `601f67f5` (code `917a986c`). | #573 merged (`a3e47910`); fixes in slice 2 PR |
+| 0 | PR #573 review | none | Non-blocking notes fixed in slice 2 PR: 1 MiB bounded manifest read before parsing, ancestor symlink validation across all corpus path components, URI userinfo rejection for repo URLs, and slice 1 Results aligned to final head `601f67f5` (code `917a986c`). | #573 merged (`a3e47910`); fixes in slice 2 PR #574 |
 
 ## Results
 
