@@ -524,6 +524,9 @@ class SpecReviewWorkerTest {
             clock.advance(SpecReviewWorker.BASE_BACKOFF_MS);
             worker.pollOnce();
             assertEquals(2, calls.get());
+            // The successful pass must reset the counter. Clear the first
+            // failure's log so the next assertion cannot pass on stale output.
+            appender.list.clear();
             clock.advance(10);
             worker.pollOnce();
             assertEquals(3, calls.get());
@@ -534,6 +537,47 @@ class SpecReviewWorkerTest {
                 line.contains("spec_pass.backoff") && line.contains("failures=1")
                     && line.contains("ticket=42")),
                 logs.toString());
+            assertTrue(logs.stream().noneMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("failures=2")),
+                "a successful pass must reset the failure counter: " + logs);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void malformedModelOutputBacksOffAndEmitsTheEvent() throws Exception {
+        when(api.listPhasePlanningTickets())
+            .thenReturn(List.of(ticket(42L), ticket(43L)));
+        when(api.getAutonomyState(anyLong())).thenReturn(state("shadow", null, null));
+        LongSupplierClock clock = new LongSupplierClock();
+        ListAppender<ILoggingEvent> appender = captureSpecWorkerLogs();
+        Logger logger = (Logger) LoggerFactory.getLogger(SpecReviewWorker.class);
+        AtomicInteger calls = new AtomicInteger();
+        SpecReviewWorker worker = workerWithClock(clock, (ticket, title, prompt) -> {
+            calls.incrementAndGet();
+            if (Long.valueOf(42L).equals(ticket.getId())) {
+                return "not json";
+            }
+            return "{\"verdict\":\"request_changes\",\"findings\":[]}";
+        });
+        try {
+            worker.pollOnce();
+            assertEquals(1, calls.get());
+
+            worker.pollOnce();
+            assertEquals(2, calls.get(), "the backed-off ticket must not consume the next poll");
+            verify(api).recordSpecReview(
+                org.mockito.ArgumentMatchers.eq(43L), anyMap());
+
+            List<String> logs = appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(logs.stream().anyMatch(line ->
+                line.contains("spec_pass.backoff") && line.contains("ticket=42")),
+                logs.toString());
+            verify(api, never()).recordSpecReview(
+                org.mockito.ArgumentMatchers.eq(42L), anyMap());
         } finally {
             logger.detachAppender(appender);
             appender.stop();

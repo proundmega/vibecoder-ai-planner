@@ -145,6 +145,9 @@ public final class SpecReviewWorker {
                 if (processTicket(ticket)) {
                     attempts++;
                 }
+                // A benign skip (not shadow, no docs yet, waiting for a new
+                // revision) clears stale failure state. Backed-off tickets were
+                // handled above and never reach this branch.
                 clearBackoff(ticketId);
             } catch (PassFailedException error) {
                 // The model ran (or its result was being persisted) before the
