@@ -8,7 +8,7 @@ scope: "Both"
 template: full
 risk: "high"
 created: "2026-12-14"
-updated: "2026-12-14"
+updated: "2026-12-15"
 pr: 563
 branch: "feat/fg-139-merge-path-backend"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
@@ -53,7 +53,7 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 | Implementation completed | pending | ☐ |
 | Slice 1 | PR #558 | ☑ |
 | Slice 2 | PR #561 | ☑ |
-| Slice 3 | PR #563 | ☐ |
+| Slice 3 | PR #563 | ☑ |
 | Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
@@ -82,6 +82,7 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 |---|---|---|---|---|---|
 | D1 | Canary expansion beyond the first allowlisted project(s) (percentage/cohort rollout, multi-tenant scheduling) | self | Rollout | fg-139 follow-up | open — only after the first canary passes its exit criteria |
 | D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — canary starts with providers whose merge API is already wired; local/SSH stays branch-only |
+| D3 | Atomic reservation for the per-project daily auto-merge cap (`assertDailyCap` is check-then-enqueue; concurrent requests for one project can briefly overshoot the cap) | self | Backend / Concurrency | fg-139 follow-up | open — the per-project fail-closed cap is enforced before enqueue; make the count and reservation atomic under concurrent requests |
 
 ## Decisions needed from the user
 

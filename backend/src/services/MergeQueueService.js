@@ -833,6 +833,22 @@ class MergeQueueService {
     let merged = null;
     try {
       const settings = await this.settings(projectId);
+      // fg-139 NFR6: a queued autonomy merge checks the effective kill switch
+      // before reading the provider review. A flip while queued stops the
+      // merge without a provider read or merge call; the decision is linked
+      // only once the review checks pass below.
+      const autonomy = await this.findAutonomyDecision(entry);
+      if (autonomy) {
+        const kill = await AutonomyPolicyService.killSwitchState(projectId);
+        if (kill.active) {
+          const error = new MergeBlockedError(
+            'The autonomy kill switch stopped this queued merge',
+            { state: 'kill_switch' }
+          );
+          error.code = 'KILL_SWITCH';
+          throw error;
+        }
+      }
       const review = await this.mergeability.check(
         projectId, entry.ticketId, { provider: entry.provider || provider });
       if (!review || !review.headSha) {
@@ -871,27 +887,12 @@ class MergeQueueService {
         );
       }
 
-      // fg-139 NFR6: a queued autonomy merge re-checks the effective kill
-      // switch right before the provider call. A flip while queued stops the
-      // merge and fails the entry without calling MergeService.
-      const autonomy = await this.findAutonomyDecision(entry);
-      if (autonomy) {
-        const kill = await AutonomyPolicyService.killSwitchState(projectId);
-        if (kill.active) {
-          const error = new MergeBlockedError(
-            'The autonomy kill switch stopped this queued merge',
-            { state: 'kill_switch' }
-          );
-          error.code = 'KILL_SWITCH';
-          throw error;
-        }
-        if (!autonomy.merge_queue_id) {
-          try {
-            await this.linkAutonomyDecision(autonomy.id, entry.id);
-          } catch (error) {
-            logger.warn(
-              `Could not link autonomy decision to queue entry ${entry.id}: ${error.message}`);
-          }
+      if (autonomy && !autonomy.merge_queue_id) {
+        try {
+          await this.linkAutonomyDecision(autonomy.id, entry.id);
+        } catch (error) {
+          logger.warn(
+            `Could not link autonomy decision to queue entry ${entry.id}: ${error.message}`);
         }
       }
 
