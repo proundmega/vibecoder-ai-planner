@@ -105,6 +105,7 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
       priority: 0,
       provider: null,
       actorId: null,
+      autonomyDecisionId: 'decision-1',
     });
     expect(AutonomyGateService.decide).toHaveBeenCalledWith(
       42,
@@ -228,7 +229,7 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
     })).rejects.toMatchObject({ code: 'FINAL_DIFF_BLOCKED' });
   });
 
-  test('enforces the daily auto-merge cap', async () => {
+  test('enforces the per-project daily auto-merge cap', async () => {
     setup({
       policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 5 },
       mergedToday: 5,
@@ -237,5 +238,51 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
       ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
     })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
     expect(MergeQueueService.request).not.toHaveBeenCalled();
+    const capCall = pool.query.mock.calls.find(([sql]) => sql.includes('merged_today'));
+    expect(capCall[0]).toContain('t.project_id = $1');
+    expect(capCall[1]).toEqual([5]);
+  });
+
+  test('fails closed on an invalid daily cap', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 'not-a-number' },
+      mergedToday: 0,
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+  });
+
+  test('uses a distinct error code for non-final-diff gate failures', async () => {
+    setup({
+      gate: {
+        decision: 'downgraded',
+        reasons: [{ code: 'readiness_blocked' }],
+        reviewedSha: SHA,
+        decisionId: 'decision-1',
+      },
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({
+      code: 'AUTO_MERGE_BLOCKED',
+      details: { reasons: [expect.objectContaining({ code: 'readiness_blocked' })] },
+    });
+  });
+
+  test('keeps a successful merge response when an audit link fails', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticket()] });
+      if (sql.includes('merged_today')) return Promise.resolve({ rows: [{ merged_today: 0 }] });
+      if (sql.includes('UPDATE autonomy_decisions')) {
+        return Promise.reject(new Error('audit store down'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const result = await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(result.autonomy.merged).toBe(true);
   });
 });

@@ -40,8 +40,8 @@
 | `backend/src/services/AutonomyPolicyService.js` | MODIFY | Effective tier resolution from stage/allowlist/kill switch; stage/allowlist updates with audit. |
 | `backend/src/services/AutonomyGateService.js` | MODIFY | Actor-separation check, `auto_approve`/`merged`/`downgraded` decisions, canary evidence gate hook. |
 | `backend/src/services/AutoMergeService.js` | CREATE | Backend merge orchestration: re-check keys/identity/final-diff/cap, enqueue, record result, invoke revert on failure. |
-| `backend/src/services/MergeQueueService.js` | MODIFY | Accept/record the autonomy decision and queue metadata; enforce expected head. |
-| `backend/src/services/PostMergeRollbackService.js` | MODIFY | Link the revert incident to the autonomy decision and emit the alert event. |
+| `backend/src/services/MergeQueueService.js` | MODIFY | Pre-link/link the autonomy decision, re-check the kill switch for queued autonomy entries, record `merged` and queue metadata; enforce expected head. |
+| `backend/src/services/PostMergeRollbackService.js` | MODIFY | Link the revert incident to the autonomy decision (`revert_incident_id`) with the existing notification/audit alert path. |
 | `backend/src/services/CanaryEvidenceService.js` | CREATE | Append-only evidence records, expiry and completeness check. |
 | `backend/src/api/autonomy.js` | MODIFY | Global stage, allowlist and evidence routes; OpenAPI JSDoc. |
 | `backend/src/api/git.js` | MODIFY | Accept merger-role credential on the merge route with backend re-checks. |
@@ -67,18 +67,20 @@
 | `frontend/src/api/generated/services/ProjectsService.ts` | MODIFY | Regenerated client (project evidence routes). |
 | `frontend/src/api/generated/services/GitService.ts` | MODIFY | Regenerated merge route security contract. |
 | `backend/src/api/openapi-generated.json` | MODIFY | Regenerated from JSDoc. |
-| `backend/src/__tests__/autonomyMergeActor.test.js` | CREATE | FR1/NFR4 actor separation and role enforcement. |
+| `backend/src/__tests__/autonomyMergeActor.test.js` | CREATE | FR1/FR4/NFR4/NFR5 actor separation, cap, error codes and queue handoff. |
 | `backend/src/__tests__/autonomyCanary.test.js` | CREATE | FR5/FR6/NFR1/NFR5 stage, allowlist, cap and evidence gate. |
 | `backend/src/__tests__/autonomyPolicy.test.js` | MODIFY | Stage/allowlist/evidence gating and canary state. |
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR4/NFR3 final-diff gate and baseline regression. |
 | `backend/src/__tests__/autonomyRoutes.test.js` | MODIFY | FR2/FR4/NFR2 merge route, final-diff block, audit fields. |
-| `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR3/NFR6 queue, revert, kill switch and alert. |
+| `backend/src/__tests__/integration/autonomyMerge.test.js` | CREATE | FR1/FR3/FR4/NFR2/NFR6 real-PG success path, mid-queue kill switch and rollback incident link. |
 | `backend/src/__tests__/integration/autonomyCanaryMigration.integration.test.js` | CREATE | 085/086 apply, roll back and re-apply on real PostgreSQL. |
 | `backend/src/__tests__/agentFleetMigration.test.js` | MODIFY | 085 widens the 056 role constraints; rollback restores them. |
 | `backend/src/__tests__/agentNodes.test.js` | MODIFY | Grant route accepts `merger` and rejects an unknown role. |
 | `backend/src/__tests__/agentNodeService.test.js` | MODIFY | Merger grant/runtime declaration with a `merger`-tagged model. |
 | `backend/src/__tests__/providerRegistry.test.js` | MODIFY | `merger` accepted in provider-model roles; validator/service errors updated. |
 | `backend/src/__tests__/providerService.test.js` | MODIFY | `roleForTicket` never treats `merger` as a ticket role. |
+| `backend/src/__tests__/mergeQueueService.test.js` | MODIFY | Queue worker/mock coverage for autonomy decisions. |
+| `backend/src/__tests__/postMergeRollbackService.test.js` | MODIFY | Rollback links the incident to the autonomy decision and emits the alert. |
 | `agent/src/test/java/com/vibecode/agent/harness/AutoMergeClientTest.java` | CREATE | FR2 merge-only client contract. |
 | `agent/src/test/java/com/vibecode/agent/harness/SpecReviewWorkerTest.java` | MODIFY | FR7 backoff and rotation. |
 | `agent/src/test/java/com/vibecode/agent/config/AgentConfigRoleTest.java` | MODIFY | `AgentConfig.parseRole` accepts `merger` and keeps build/review loops off. |
@@ -90,19 +92,19 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/agentFleetMigration.test.js` | shared identity rejected; missing identity downgrades to human; distinct merger allowed; 085 widens the 056 role checks and rollback restores them | `npm test -- autonomyMergeActor.test.js agentFleetMigration.test.js` |
+| FR1 | Backend + integration | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/integration/autonomyMerge.test.js`, `backend/src/__tests__/agentFleetMigration.test.js` | shared identity rejected; missing identity fails closed; distinct merger allowed; 085 widens the 056 role checks and rollback restores them; real-PG auto-merge succeeds with distinct actors | `npm test -- autonomyMergeActor.test.js agentFleetMigration.test.js` + `npm run test:integration -- autonomyMerge.test.js` |
 | FR2 | Agent | `agent/src/test/java/com/vibecode/agent/harness/AutoMergeClientTest.java` | merger denied edit/push/approve/review; merge allowed only after `allow` | `mvn -q -Dtest=AutoMergeClientTest test` |
-| FR3 | Backend integration | `backend/src/__tests__/integration/autonomyMerge.test.js` | enqueue with expected head, provider merge, post-merge failure reverts and reopens | `npm run test:integration -- autonomyMerge.test.js` |
-| FR4 | Backend | `backend/src/__tests__/autonomyRoutes.test.js` | allow final-diff merges; `downgraded`/error/stale SHA returns 409 and no queue entry | `npm test -- autonomyRoutes.test.js` |
-| FR5 | Backend | `backend/src/__tests__/autonomyCanary.test.js` | stage + allowlist + project tier all required for the non-shadow tiers; defaults off/empty; `shadow` records without either | `npm test -- autonomyCanary.test.js` |
-| FR6 | Backend | `backend/src/__tests__/autonomyCanary.test.js` | missing/expired/incomplete evidence returns 409; three current records allow; human approver required | `npm test -- autonomyCanary.test.js` |
+| FR3 | Backend integration | `backend/src/__tests__/integration/autonomyMerge.test.js` | enqueue with expected head through the real queue, provider merge, decision/queue/merge links; rollback incident links the autonomy decision | `npm run test:integration -- autonomyMerge.test.js` |
+| FR4 | Backend | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/autonomyGate.test.js`, `backend/src/__tests__/autonomyRoutes.test.js` | final-diff downgrade/SHA mismatch returns `FINAL_DIFF_BLOCKED` and no queue entry; other gate failures use `AUTO_MERGE_BLOCKED`; gate echoes `reviewedSha` | `npm test -- autonomyMergeActor.test.js autonomyGate.test.js autonomyRoutes.test.js` |
+| FR5 | Backend | `backend/src/__tests__/autonomyCanary.test.js`, `backend/src/__tests__/autonomyPolicy.test.js` | stage + allowlist + project tier all required for the non-shadow tiers; defaults off/empty; `shadow` records without either; canary gate/merge path enforces keys | `npm test -- autonomyCanary.test.js autonomyPolicy.test.js autonomyMergeActor.test.js` |
+| FR6 | Backend | `backend/src/__tests__/autonomyCanary.test.js`, `backend/src/__tests__/autonomyPolicy.test.js`, `backend/src/__tests__/autonomyRoutes.test.js` | missing/expired/incomplete evidence returns 409; three current records allow; human approver required; security_review super_admin-only | `npm test -- autonomyCanary.test.js autonomyPolicy.test.js autonomyRoutes.test.js` |
 | FR7 | Agent | `agent/src/test/java/com/vibecode/agent/harness/SpecReviewWorkerTest.java` | failing ticket backs off, emits event and does not starve others | `mvn -q -Dtest=SpecReviewWorkerTest test` |
 | NFR1 | Backend | `backend/src/__tests__/autonomyPolicy.test.js` | unset/invalid stage and env kill switch deny; global switch beats project tier/allowlist | `npm test -- autonomyPolicy.test.js` |
-| NFR2 | Backend | `backend/src/__tests__/autonomyRoutes.test.js` | decision/queue/merge/revert audit fields present and linked | `npm test -- autonomyRoutes.test.js` |
+| NFR2 | Backend + integration | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/integration/autonomyMerge.test.js`, `backend/src/__tests__/postMergeRollbackService.test.js` | decision/queue/merge/revert audit fields present and linked; rollback links `revert_incident_id` | `npm test -- autonomyMergeActor.test.js postMergeRollbackService.test.js` + `npm run test:integration -- autonomyMerge.test.js` |
 | NFR3 | Backend | `backend/src/__tests__/autonomyGate.test.js` | baseline paths still human-only on a canary project with empty additional deny paths | `npm test -- autonomyGate.test.js` |
 | NFR4 | Backend + Agent | `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/agentNodeService.test.js`, `backend/src/__tests__/providerRegistry.test.js`, `backend/src/__tests__/providerService.test.js`, `agent/src/test/java/com/vibecode/agent/config/AgentConfigRoleTest.java`, `agent/src/test/java/com/vibecode/agent/supervisor/RuntimeConfigTest.java` | forged role/grant headers denied; validators/services accept `merger`; Java `Role`/`AgentConfig` accept `merger`; node identity authoritative and project-scoped | `npm test -- autonomyMergeActor.test.js agentNodeService.test.js providerRegistry.test.js providerService.test.js` + `mvn -q -Dtest=RuntimeConfigTest,AgentConfigRoleTest test` |
-| NFR5 | Backend | `backend/src/__tests__/autonomyCanary.test.js` | daily cap blocks enqueue until window resets; one call per poll unchanged | `npm test -- autonomyCanary.test.js` |
-| NFR6 | Backend integration | `backend/src/__tests__/integration/autonomyMerge.test.js` | kill switch stops queued/future merges; failure emits revert + alert event | `npm run test:integration -- autonomyMerge.test.js` |
+| NFR5 | Backend | `backend/src/__tests__/autonomyMergeActor.test.js` | per-project daily cap blocks enqueue until window resets; invalid cap fails closed | `npm test -- autonomyMergeActor.test.js` |
+| NFR6 | Backend + integration | `backend/src/__tests__/integration/autonomyMerge.test.js`, `backend/src/__tests__/postMergeRollbackService.test.js` | kill switch flip while queued fails the entry before merge; rollback links incident and emits rollback notification/audit | `npm run test:integration -- autonomyMerge.test.js` + `npm test -- postMergeRollbackService.test.js` |
 | NFR7 | Process | `03` matrix + fg-51 trace API | every requirement traced at reviewed SHA; gate green or scoped waiver | `node planning/check-claims.js --strict` |
 
 ## Review record
@@ -119,4 +121,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 |---|---|---|---|
 | 2026-12-14 | #558 (`66681410`; real-PG test `9333cb54`, merged `b8ff0331`) | backend 223 suites / 3205 tests; lint clean; Jenkins PR-558 #2 (fleet clean cut) / #3 | Migration 085 (056 role checks widened for `merger`, canary storage, decision links), `085_autonomy_canary_rollback.sql`, `apply.js` registration; backend validators/services accept `merger`; real-PG apply/rollback/re-apply test added; Java role parsing delegated to #560 (no merger runtime until it lands). |
 | 2026-12-14 | #561 (`f4145de3`, merged `78d90a42`) | backend 224 suites / 3227 tests; frontend 762/77 + typecheck; lint clean; Jenkins PR-561 #2 | Canary rollout stage + super-admin allowlist + human-recorded evidence gate (services, routes, OpenAPI/client); gate decides `auto_approve`/`would_merge` when keys pass and falls back to `human` with `canary_not_enabled` otherwise; canary readiness route includes kill switch; `security_review` is super_admin-only; typed wrappers and contract tests added. |
-| 2026-12-14 | #563 (`d1fb7091`) | backend 225 suites / 3241 tests; frontend 762/77 + typecheck; lint clean | Merge path slice: migration 086 `allow` decision; `AutoMergeService` actor separation, final-diff re-check, daily cap, queue handoff and decision/queue/merge links; merger-role merge route; gate `allow`/`reviewedSha`/human_approval phase. |
+| 2026-12-14 | #563 (`ff316a21`; review fixes on branch) | backend 225 suites / 3245 tests; frontend 762/77 + typecheck; lint clean; Jenkins PR-563 #2/#3 | Merge path slice: migration 086 `allow` decision; `AutoMergeService` actor separation, per-project fail-closed cap, distinct gate error codes, final-diff re-check, pre-linked queue handoff and decision/queue/merge links; queued kill-switch recheck; rollback incident link; merger-role merge route; gate `allow`/`reviewedSha`/human_approval phase; real-PG integration test. |

@@ -101,6 +101,10 @@ function fakeDb({
       state.ticketState = 'reverted';
       return { rows: [] };
     }
+    if (text.startsWith('UPDATE autonomy_decisions')) {
+      state.autonomyLink = params;
+      return { rows: [] };
+    }
     throw new Error(`unexpected SQL: ${text.slice(0, 80)}`);
   });
   return { state, db: { pool: { query } } };
@@ -196,6 +200,21 @@ describe('PostMergeRollbackService (fg-36d2)', () => {
     expect(service.notifications.createForMergeRollback)
       .toHaveBeenCalledTimes(1);
     expect(state.ticketState).toBe('reverted');
+  });
+
+  it('links the rollback incident to the autonomy decision', async () => {
+    const { db, state } = fakeDb();
+    const service = fakeService({ db });
+
+    await service.rollback(PROJECT_ID, TICKET_ID, {
+      incidentId: INCIDENT_ID,
+      expectedMergeCommitSha: MERGE_SHA,
+      actorId: '7',
+    });
+
+    expect(state.autonomyLink).toEqual([QUEUE_ID, INCIDENT_ID]);
+    expect(service.notifications.createForMergeRollback)
+      .toHaveBeenCalledWith(expect.objectContaining({ id: INCIDENT_ID }), expect.anything());
   });
 
   it('NFR1 still reports the rollback when the audit append fails', async () => {

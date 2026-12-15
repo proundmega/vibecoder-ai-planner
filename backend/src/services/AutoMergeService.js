@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { ConflictError, NotFoundError, ValidationError } = require('../errors/HttpError');
+const logger = require('../utils/logger');
 const AutonomyPolicyService = require('./AutonomyPolicyService');
 const AutonomyGateService = require('./AutonomyGateService');
 const MergeQueueService = require('./MergeQueueService');
@@ -95,15 +96,19 @@ function assertActorSeparation(ticket, runtime, agentId) {
   }
 }
 
-async function assertDailyCap(policy) {
-  const cap = Number(policy.maxAutoMergesPerDay);
-  if (!Number.isFinite(cap) || cap < 0) return;
+async function assertDailyCap(policy, projectId) {
+  const parsed = Number(policy.maxAutoMergesPerDay);
+  // Fail closed on a missing/invalid policy value; 0 blocks all merges.
+  const cap = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   const { rows } = await pool.query(
     `SELECT count(*)::int AS merged_today
-       FROM autonomy_decisions
-      WHERE mode = 'auto_merge_low_risk'
-        AND decision = 'merged'
-        AND created_at >= date_trunc('day', NOW())`
+       FROM autonomy_decisions ad
+       JOIN tickets t ON t.id = ad.ticket_id
+      WHERE t.project_id = $1
+        AND ad.mode = 'auto_merge_low_risk'
+        AND ad.decision = 'merged'
+        AND ad.created_at >= date_trunc('day', NOW())`,
+    [Number(projectId)]
   );
   const mergedToday = Number(rows[0]?.merged_today ?? 0);
   if (mergedToday >= cap) {
@@ -204,10 +209,21 @@ async function requestMerge({
     { finalDiff: true },
     { actorType: 'agent', actorId: runtime?.id ?? agentId ?? null }
   );
-  if (gate.decision !== 'allow' || (Array.isArray(gate.reasons) && gate.reasons.length > 0)) {
-    throw conflict('FINAL_DIFF_BLOCKED',
+  const gateReasons = Array.isArray(gate.reasons) ? gate.reasons : [];
+  if (gate.decision !== 'allow' || gateReasons.length > 0) {
+    const codes = new Set(gateReasons.map((reason) => reason.code));
+    let code = 'AUTO_MERGE_BLOCKED';
+    if (codes.has('kill_switch')) code = 'KILL_SWITCH';
+    else if (codes.has('canary_not_enabled')) code = 'CANARY_NOT_ENABLED';
+    else if (['final_diff_unscored', 'diff_grew', 'diff_lines_grew']
+      .some((finalCode) => codes.has(finalCode))) {
+      code = 'FINAL_DIFF_BLOCKED';
+    } else if (codes.size === 0) {
+      code = 'FINAL_DIFF_BLOCKED';
+    }
+    throw conflict(code,
       'The final-diff re-score or a deterministic gate blocked the auto-merge',
-      { decision: gate.decision, reasons: gate.reasons || [] });
+      { decision: gate.decision, reasons: gateReasons });
   }
   if (!sameSha(gate.reviewedSha, ticket.reviewed_sha)) {
     throw conflict('FINAL_DIFF_BLOCKED',
@@ -215,7 +231,7 @@ async function requestMerge({
       { reviewedSha: gate.reviewedSha || null });
   }
 
-  await assertDailyCap(policy);
+  await assertDailyCap(policy, ticket.project_id);
 
   const result = await MergeQueueService.request(ticket.project_id, ticket.id, {
     method,
@@ -223,6 +239,7 @@ async function requestMerge({
     priority,
     provider,
     actorId: null,
+    autonomyDecisionId: gate.decisionId || null,
   });
   const entry = result.entry || null;
   const queueId = entry?.id || null;
@@ -230,15 +247,25 @@ async function requestMerge({
   const mergeCommitSha = merge.mergeCommitSha || entry?.mergeCommitSha || null;
   const mergedNow = merge.merged === true || merge.alreadyMerged === true
     || entry?.status === 'merged';
-  await linkDecision(gate.decisionId, queueId, mergeCommitSha);
+  // The merge is already committed; audit-linking failures must not turn a
+  // successful merge into a 500. The queue hook also links queued entries.
+  try {
+    await linkDecision(gate.decisionId, queueId, mergeCommitSha);
+  } catch (error) {
+    logger.warn(`Auto-merge decision link failed: ${error.message}`);
+  }
   if (mergedNow) {
-    await recordMergedDecision({
-      decisionId: gate.decisionId,
-      runtimeId: runtime?.id ?? agentId,
-      reviewedSha: ticket.reviewed_sha,
-      queueId,
-      mergeCommitSha,
-    });
+    try {
+      await recordMergedDecision({
+        decisionId: gate.decisionId,
+        runtimeId: runtime?.id ?? agentId,
+        reviewedSha: ticket.reviewed_sha,
+        queueId,
+        mergeCommitSha,
+      });
+    } catch (error) {
+      logger.warn(`Auto-merge merged audit failed: ${error.message}`);
+    }
   }
   return {
     ...result,

@@ -6,6 +6,7 @@ const MergeabilityService = require('./MergeabilityService');
 const MergeService = require('./MergeService');
 const GitProjectService = require('./GitProjectService');
 const PostMergeVerificationService = require('./PostMergeVerificationService');
+const AutonomyPolicyService = require('./AutonomyPolicyService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
 const {
@@ -870,6 +871,30 @@ class MergeQueueService {
         );
       }
 
+      // fg-139 NFR6: a queued autonomy merge re-checks the effective kill
+      // switch right before the provider call. A flip while queued stops the
+      // merge and fails the entry without calling MergeService.
+      const autonomy = await this.findAutonomyDecision(entry);
+      if (autonomy) {
+        const kill = await AutonomyPolicyService.killSwitchState(projectId);
+        if (kill.active) {
+          const error = new MergeBlockedError(
+            'The autonomy kill switch stopped this queued merge',
+            { state: 'kill_switch' }
+          );
+          error.code = 'KILL_SWITCH';
+          throw error;
+        }
+        if (!autonomy.merge_queue_id) {
+          try {
+            await this.linkAutonomyDecision(autonomy.id, entry.id);
+          } catch (error) {
+            logger.warn(
+              `Could not link autonomy decision to queue entry ${entry.id}: ${error.message}`);
+          }
+        }
+      }
+
       // MergeService owns the human-approval gate, the approved head, the PR
       // binding, the project check gate, the provider merge, the audit event
       // and the ticket -> done transition. The queue owns ordering and the
@@ -1070,6 +1095,14 @@ class MergeQueueService {
     }
     const { entry, superseded } = await this.enqueue(
       projectId, ticketId, options);
+    if (options.autonomyDecisionId && entry && entry.id) {
+      try {
+        await this.linkAutonomyDecision(options.autonomyDecisionId, entry.id);
+      } catch (error) {
+        logger.warn(
+          `Could not pre-link autonomy decision to queue entry ${entry.id}: ${error.message}`);
+      }
+    }
     if (entry.status === 'merged') {
       return { entry, queued: false, superseded };
     }
@@ -1257,6 +1290,39 @@ class MergeQueueService {
     return current.rows[0];
   }
 
+  async linkAutonomyDecision(decisionId, queueId) {
+    if (!decisionId || !queueId) return;
+    await this.db.pool.query(
+      `UPDATE autonomy_decisions
+          SET merge_queue_id = COALESCE(merge_queue_id, $2)
+        WHERE id = $1`,
+      [decisionId, queueId]
+    );
+  }
+
+  /**
+   * Find the autonomy `allow` decision that owns this queue entry. The
+   * queue-id link is preferred; the ticket/head fallback covers a worker
+   * racing the requester's link.
+   */
+  async findAutonomyDecision(entry) {
+    if (!entry || !entry.id) return null;
+    const { rows } = await this.db.pool.query(
+      `SELECT id, merge_queue_id
+         FROM autonomy_decisions
+        WHERE mode = 'auto_merge_low_risk'
+          AND decision = 'allow'
+          AND (merge_queue_id = $1
+               OR (merge_queue_id IS NULL
+                   AND ticket_id = $2
+                   AND reviewed_sha = $3))
+        ORDER BY (merge_queue_id = $1) DESC, created_at DESC
+        LIMIT 1`,
+      [entry.id, entry.ticketId, entry.headSha]
+    );
+    return rows[0] || null;
+  }
+
   /**
    * fg-139: a queued auto-merge records its merged decision once the queue
    * completes it. Best effort and additive; non-autonomy merges are untouched.
@@ -1269,23 +1335,32 @@ class MergeQueueService {
            (ticket_id, assessment_id, mode, decision, reasons, actor_type,
             actor_id, reviewed_sha, merge_queue_id, merge_commit_sha)
          SELECT ad.ticket_id, ad.assessment_id, 'auto_merge_low_risk', 'merged',
-                '[]'::jsonb, 'agent', ad.actor_id, ad.reviewed_sha, $1, $2
+                '[]'::jsonb, 'agent', ad.actor_id, ad.reviewed_sha, $1, $4
            FROM autonomy_decisions ad
-          WHERE ad.merge_queue_id = $1
+          WHERE ad.mode = 'auto_merge_low_risk'
             AND ad.decision = 'allow'
+            AND (ad.merge_queue_id = $1
+                 OR (ad.merge_queue_id IS NULL
+                     AND ad.ticket_id = $2
+                     AND ad.reviewed_sha = $3))
             AND NOT EXISTS (
               SELECT 1 FROM autonomy_decisions m
                WHERE m.merge_queue_id = $1 AND m.decision = 'merged'
             )
-          ORDER BY ad.created_at DESC
+          ORDER BY (ad.merge_queue_id = $1) DESC, ad.created_at DESC
           LIMIT 1`,
-        [entry.id, entry.merge_commit_sha || null]
+        [entry.id, entry.ticket_id, entry.head_sha, entry.merge_commit_sha || null]
       );
       await this.db.pool.query(
         `UPDATE autonomy_decisions
-            SET merge_commit_sha = COALESCE(merge_commit_sha, $2)
-          WHERE merge_queue_id = $1`,
-        [entry.id, entry.merge_commit_sha || null]
+            SET merge_queue_id = COALESCE(merge_queue_id, $1),
+                merge_commit_sha = COALESCE(merge_commit_sha, $4)
+          WHERE mode = 'auto_merge_low_risk'
+            AND (merge_queue_id = $1
+                 OR (merge_queue_id IS NULL
+                     AND ticket_id = $2
+                     AND reviewed_sha = $3))`,
+        [entry.id, entry.ticket_id, entry.head_sha, entry.merge_commit_sha || null]
       );
     } catch (error) {
       logger.warn(

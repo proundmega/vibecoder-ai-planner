@@ -118,6 +118,9 @@ function mockPool({
     if (sql.includes('SELECT merge_method')) {
       return { rows: [projectSettings] };
     }
+    if (sql.includes('FROM autonomy_decisions')) {
+      return { rows: [] };
+    }
     if (sql.includes("SELECT * FROM merge_queue")
         && sql.includes("status = 'merged'")) {
       return { rows: merged ? [merged] : [] };

@@ -83,6 +83,30 @@ class PostMergeRollbackService {
     this.metrics = options.metrics || HarnessMetrics;
   }
 
+  async linkAutonomyIncident(incident) {
+    if (!incident || !incident.id) return;
+    try {
+      if (incident.merge_queue_id) {
+        await this.db.pool.query(
+          `UPDATE autonomy_decisions
+              SET revert_incident_id = COALESCE(revert_incident_id, $2)
+            WHERE merge_queue_id = $1`,
+          [incident.merge_queue_id, incident.id]
+        );
+      } else if (incident.merge_commit_sha) {
+        await this.db.pool.query(
+          `UPDATE autonomy_decisions
+              SET revert_incident_id = COALESCE(revert_incident_id, $3)
+            WHERE ticket_id = $1 AND merge_commit_sha = $2`,
+          [incident.ticket_id, incident.merge_commit_sha, incident.id]
+        );
+      }
+    } catch (error) {
+      this.log.warn(
+        `Autonomy revert-incident link failed for incident ${incident.id}: ${error.message}`);
+    }
+  }
+
   recordRollbackMetric(outcome, provider) {
     try {
       this.metrics.recordRollback({ outcome, provider: provider || 'unknown' });
@@ -419,6 +443,8 @@ class PostMergeRollbackService {
       ]
     );
     const finalIncident = updated.rows[0] || incident;
+
+    await this.linkAutonomyIncident(finalIncident);
 
     await this.db.pool.query(
       "UPDATE tickets SET pr_state = 'reverted', updated_at = NOW() WHERE id = $1",
