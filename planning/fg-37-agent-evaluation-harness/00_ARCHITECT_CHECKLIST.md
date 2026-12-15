@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-15"
-pr: null
+pr: 573
 branch: "feat/fg-37-slice-1-corpus"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
