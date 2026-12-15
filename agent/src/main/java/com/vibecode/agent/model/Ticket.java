@@ -23,12 +23,14 @@ public class Ticket {
     private Long assignedRuntimeId;
     @JsonProperty("locked_at")
     private String lockedAt;
-    @JsonProperty("pr_url")
+    @JsonProperty("prUrl")
+    @JsonAlias("pr_url")
     private String prUrl;
     /** fg-139: the reviewed head SHA a merger pins its merge request to. */
     @JsonProperty("reviewedSha")
     @JsonAlias("reviewed_sha")
     private String reviewedSha;
+    private String phase;
     private Boolean ready;
     private List<Map<String, Object>> blockedBy;
     private String createdAt;
@@ -66,6 +68,9 @@ public class Ticket {
 
     public String getReviewedSha() { return reviewedSha; }
     public void setReviewedSha(String reviewedSha) { this.reviewedSha = reviewedSha; }
+
+    public String getPhase() { return phase; }
+    public void setPhase(String phase) { this.phase = phase; }
 
     public Boolean getReady() { return ready; }
     public void setReady(Boolean ready) { this.ready = ready; }

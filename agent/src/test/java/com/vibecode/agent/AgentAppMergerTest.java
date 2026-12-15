@@ -1,5 +1,6 @@
 package com.vibecode.agent;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.harness.AutoMergeClient;
 import com.vibecode.agent.harness.ReviewMode;
@@ -96,6 +97,7 @@ class AgentAppMergerTest {
         Ticket ticket = new Ticket();
         ticket.setId(id);
         ticket.setStatus("review");
+        ticket.setPhase("human_approval");
         ticket.setPrUrl("https://github.com/org/repo/pull/1");
         ticket.setReviewedSha(SHA);
         return ticket;
@@ -127,12 +129,16 @@ class AgentAppMergerTest {
     }
 
     @Test
-    void mergerCycleUsesOnlyTheMergeClientForReviewTickets() throws Exception {
+    void mergerCycleConsumesABackendShapedReviewTicket() throws Exception {
         MergerConfig config = new MergerConfig();
         config.setRuntimeId("9");
         config.setProjectId("5");
         MergerStubApi api = new MergerStubApi(config);
-        api.reviewTickets = List.of(ticket(42L));
+        Ticket parsed = new ObjectMapper().readValue(
+            "{\"id\":42,\"status\":\"review\",\"phase\":\"human_approval\","
+                + "\"prUrl\":\"https://github.com/org/repo/pull/1\","
+                + "\"reviewedSha\":\"" + SHA + "\"}", Ticket.class);
+        api.reviewTickets = List.of(parsed);
         AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
 
         app.processMergerCycle();
@@ -140,6 +146,22 @@ class AgentAppMergerTest {
         assertEquals(List.of("heartbeat:running", "listReview",
             "merge:42:" + SHA), api.calls);
         assertFalse(api.calls.contains("state:42"), api.calls.toString());
+    }
+
+    @Test
+    void mergerCycleSkipsTicketsThatAreNotInHumanApproval() throws Exception {
+        MergerConfig config = new MergerConfig();
+        config.setRuntimeId("9");
+        config.setProjectId("5");
+        MergerStubApi api = new MergerStubApi(config);
+        Ticket ticket = ticket(42L);
+        ticket.setPhase("review");
+        api.reviewTickets = List.of(ticket);
+        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+
+        app.processMergerCycle();
+
+        assertEquals(List.of("heartbeat:running", "listReview"), api.calls);
     }
 
     @Test

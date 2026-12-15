@@ -953,6 +953,10 @@ public class AgentApp {
             if (ticket.getPrUrl() == null || ticket.getPrUrl().isBlank()) {
                 continue;
             }
+            if (ticket.getPhase() != null && !ticket.getPhase().isBlank()
+                    && !"human_approval".equals(ticket.getPhase())) {
+                continue;
+            }
             String reviewedSha = ticket.getReviewedSha();
             if (reviewedSha == null || reviewedSha.isBlank()) {
                 log.debug("Auto-merge blocked for ticket {}: reviewed_sha_missing",
