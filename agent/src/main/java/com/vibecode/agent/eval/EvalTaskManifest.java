@@ -173,6 +173,9 @@ public record EvalTaskManifest(
         } catch (URISyntaxException error) {
             throw invalid("repo must be a valid repository URL");
         }
+        if (uri.getRawUserInfo() != null) {
+            throw invalid("repo must not contain embedded userinfo");
+        }
         String scheme = uri.getScheme();
         if (scheme == null || !REPO_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT))) {
             throw invalid("repo must use a supported scheme: https, http, ssh, git or file");

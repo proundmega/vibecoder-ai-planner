@@ -215,6 +215,12 @@ class EvalTaskManifestTest {
                 "\"repo\": \"https://github.com/example/repo.git\"",
                 "\"repo\": \"" + escape(repo) + "\""));
         }
+        for (String repo : List.of("https://user:secret@example.com/repo.git",
+                "https://token@example.com/repo.git", "ssh://git@example.com/repo.git")) {
+            assertInvalid("repo must not contain embedded userinfo", validJson().replace(
+                "\"repo\": \"https://github.com/example/repo.git\"",
+                "\"repo\": \"" + escape(repo) + "\""));
+        }
         assertInvalid("ticket is required and must be an object", validJson().replaceAll(
             "(?s)\"ticket\": \\{.*?\\},", "\"ticket\": \"text\","));
         assertInvalid("ticket.title is required",

@@ -125,6 +125,33 @@ class EvalCorpusLoaderTest {
     }
 
     @Test
+    void fr1_rejectsSymlinkedAncestorOfCorpusPath(@TempDir Path tempDir) throws IOException {
+        Path realCorpus = tempDir.resolve("real").resolve("corpus");
+        writeTask(realCorpus.resolve("001-task"), "001-task");
+        Path alias = tempDir.resolve("alias");
+        Files.createSymbolicLink(alias, tempDir.resolve("real"));
+
+        IOException error = assertThrows(IOException.class,
+            () -> loader.load(alias.resolve("corpus")));
+        assertTrue(error.getMessage().contains("must not be a symlink"),
+            error.getMessage());
+        assertTrue(error.getMessage().contains("alias"), error.getMessage());
+    }
+
+    @Test
+    void fr1_rejectsOversizedTaskManifest(@TempDir Path tempDir) throws IOException {
+        Path taskDir = Files.createDirectories(tempDir.resolve("001-oversized"));
+        String padded = writeTaskJson("001-oversized")
+            + " ".repeat(EvalCorpusLoader.MAX_MANIFEST_BYTES + 10);
+        Files.writeString(taskDir.resolve(EvalCorpusLoader.TASK_FILE), padded,
+            StandardCharsets.UTF_8);
+
+        IOException error = assertThrows(IOException.class, () -> loader.load(tempDir));
+        assertTrue(error.getMessage().contains("exceeds " + EvalCorpusLoader.MAX_MANIFEST_BYTES
+            + " bytes"), error.getMessage());
+    }
+
+    @Test
     void fr1_ignoresNonDirectoryEntriesAtCorpusRoot(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("README.md"), "notes", StandardCharsets.UTF_8);
         writeTask(tempDir.resolve("001-task"), "001-task");
@@ -147,7 +174,12 @@ class EvalCorpusLoaderTest {
 
     private static void writeTask(Path dir, String id) throws IOException {
         Files.createDirectories(dir);
-        String json = """
+        Files.writeString(dir.resolve(EvalCorpusLoader.TASK_FILE), writeTaskJson(id),
+            StandardCharsets.UTF_8);
+    }
+
+    private static String writeTaskJson(String id) {
+        return """
             {
               "id": "%s",
               "repo": "https://github.com/example/repo.git",
@@ -167,7 +199,6 @@ class EvalCorpusLoaderTest {
               "max_cost_usd": 1.0
             }
             """.formatted(id, id);
-        Files.writeString(dir.resolve(EvalCorpusLoader.TASK_FILE), json, StandardCharsets.UTF_8);
     }
 
     private static Path fixturePath(String resourcePath) throws IOException {
