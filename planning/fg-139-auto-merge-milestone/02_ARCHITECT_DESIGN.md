@@ -8,7 +8,7 @@
   `AUTONOMY_GLOBAL_KILL_SWITCH` is ORed with the global-control row (fail
   closed by default).
 - **fg-139 implemented (backend #558/#561/#563/#567, frontend #565/#566, agent
-  #559/#560):** migrations 085/086 add the canary allowlist/evidence/storage and
+  #559/#560, follow-up #568):** migrations 085/086 add the canary allowlist/evidence/storage and
   the `allow` decision and widen the closed role enums; `AutonomyPolicyService`
   resolves stage/allowlist/evidence/kill-switch keys; `AutonomyGateService`
   records shadow and canary decisions and gates reviewer auto-approval;

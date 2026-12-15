@@ -81,9 +81,12 @@ SELECT id, ticket_id, merge_commit_sha, revert_incident_id
 2. Let the reviewer runtime run the spec-review and estimator passes on at
    least one planning ticket (or exercise the ticket through the normal review
    flow), and have the project reviewer record the shadow decision with
-   `POST /api/v1/tickets/:ticketId/autonomy/decide` (or without `finalDiff` for
-   the pre-merge decision). Verify `autonomy_decisions` rows exist with
-   `mode = 'shadow'` and `decision` in (`would_merge`, `downgraded`, `human`).
+   `POST /api/v1/tickets/:ticketId/autonomy/decide` and body `{}`. The separate
+   final-diff re-score is
+   `POST /api/v1/tickets/:ticketId/autonomy/final-diff`. Verify
+   `autonomy_decisions` rows exist with `mode = 'shadow'` and `decision` in
+   (`would_merge`, `downgraded`). (`human` is recorded for `off` or failed
+   canary keys, not for `shadow`.)
 3. Summarize the observed shadow decisions and a sampled human review window
    (shadow would-merge vs actual human/downgraded outcomes and false positives;
    see FR6/A6 in `01`). Record the summary as a human-readable JSON object in
@@ -146,29 +149,40 @@ returns `403` for other callers; the service rejects non-human actors).
 
 ## 5. Recover / rollback
 
-Stop canary behavior immediately (any one of these is immediate; use the
-global switch first):
+The global or project **kill switch** is the immediate stop for queued work:
+`MergeQueueService` re-checks the effective kill switch for a claimed autonomy
+entry before reading the provider review or calling `MergeService`, so a
+queued entry fails with `KILL_SWITCH` and makes no provider merge call.
+
+Stage off, allowlist removal and project tier off stop **future** canary
+decisions, reviewer auto-approvals, merge requests and canary policy writes,
+but the queue worker does not re-check stage, allowlist or project tier. Use a
+kill switch (global first) when a queued merge must be stopped, and combine it
+with the controls below to return the platform/project to human-only.
 
 ```bash
-# Global kill switch (super_admin) -- wins over project policy and stops
-# queued autonomy entries before a provider review read/merge call.
+# 1. Global kill switch (super_admin): immediate stop for queued autonomy
+# entries and future decisions/requests. Wins over project policy.
 curl -s -X PUT "$BACKEND/api/v1/autonomy/global-control" \
   -H "Authorization: Bearer $SUPER_ADMIN_JWT" \
   -H "Content-Type: application/json" \
   -d '{"killSwitch":true,"reason":"canary incident"}'
 
-# Put the global stage back to off and remove canary allowlist entries.
+# 2. Return the global stage to off and remove the canary allowlist entry
+# (super_admin). These stop future stage-gated work; keep the kill switch
+# active to stop already-queued entries.
 curl -s -X PUT "$BACKEND/api/v1/autonomy/global-control" \
   -H "Authorization: Bearer $SUPER_ADMIN_JWT" \
   -H "Content-Type: application/json" \
-  -d '{"rolloutStage":"off","reason":"canary incident"}'
+  -d '{"rolloutStage":"off","killSwitch":true,"reason":"canary incident"}'
 
 curl -s -X PUT "$BACKEND/api/v1/autonomy/canary-projects/$PROJECT_ID" \
   -H "Authorization: Bearer $SUPER_ADMIN_JWT" \
   -H "Content-Type: application/json" \
   -d '{"enabled":false,"reason":"canary incident"}'
 
-# Return the project itself to human-only.
+# 3. Return the project itself to human-only (project admin); its kill switch
+# is immediate for queued entries on that project.
 curl -s -X PUT "$BACKEND/api/v1/projects/$PROJECT_ID/autonomy-policy" \
   -H "Authorization: Bearer $JWT" \
   -H "Content-Type: application/json" \
@@ -182,11 +196,16 @@ curl -s -X PUT "$BACKEND/api/v1/projects/$PROJECT_ID/autonomy-policy" \
   `AUTO_APPROVE_BLOCKED`)**: the ticket stays in `review`; a human must approve
   the transition (human `/review/approve` bypasses the reviewer-only gate) or
   fix the gate failure.
-- **Merge blocked (`FINAL_DIFF_BLOCKED`, `AUTO_MERGE_BLOCKED`, `KILL_SWITCH`,
+- **Merge request blocked (`FINAL_DIFF_BLOCKED`, `AUTO_MERGE_BLOCKED`,
   `HEAD_NOT_APPROVED`, `TICKET_NOT_APPROVED`, `ACTOR_SEPARATION_FAILED`,
-  `AUTO_MERGE_QUOTA`)**: no queue entry is created for the failed request; fix
-  the condition or use the human merge path. Never waive the fixed
-  security-sensitive baseline.
+  `AUTO_MERGE_QUOTA`)**: the request is rejected before enqueue, so no queue
+  entry is created; fix the condition or use the human merge path. Never waive
+  the fixed security-sensitive baseline.
+- **Kill switch (`KILL_SWITCH`)**: a new request is rejected and creates no
+  queue entry; an already-queued autonomy entry stopped by the worker does
+  exist and is marked `failed` with `error_code = 'KILL_SWITCH'` (no provider
+  merge call). Clear the switch and re-check the conditions before
+  re-enqueueing.
 - **Post-merge failure**: let `PostMergeVerificationService` /
   `PostMergeRollbackService.rollback` run; verify the incident is linked via
   `autonomy_decisions.revert_incident_id` and the ticket reopened for human
@@ -198,7 +217,7 @@ curl -s -X PUT "$BACKEND/api/v1/projects/$PROJECT_ID/autonomy-policy" \
 |---|---|---|
 | Stage gate | `GET /api/v1/autonomy/canary-evidence` (super_admin) | `gate.ok = true`; all three kinds current |
 | Project gate | `GET /api/v1/projects/:id/autonomy/canary` | `keysAllowed`/`allowed` match desired tier; `killSwitch = false` |
-| Shadow decisions recorded | SQL query in §2 | rows with `mode = 'shadow'` and expected decisions |
+| Shadow decisions recorded | SQL query in §2 | rows with `mode = 'shadow'` and decisions `would_merge`/`downgraded` |
 | Auto-approve hook | reviewer `POST /tickets/:id/review/approve` on canary project | `auto_approve`/`allow` decision metadata, or 409 human fallback |
 | Merge/revert links | SQL queries in §2 | decision/queue/merge commit; `revert_incident_id` on rollback |
 | Kill switch | set global switch on, process queue | queued autonomy entry fails `KILL_SWITCH`; no provider merge call |

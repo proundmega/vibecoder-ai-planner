@@ -20,11 +20,15 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * Main entry point for the Vibecode AI Agent.
@@ -64,6 +68,10 @@ public class AgentApp {
     private volatile SpecReviewWorker specReviewWorker;
     /** fg-139: merge-only client for a merger runtime; null on other roles. */
     private volatile AutoMergeClient autoMergeClient;
+    /** fg-139: per-ticket retry state to avoid duplicate merge/audit requests. */
+    static final long MERGER_RETRY_INTERVAL_MS = 300_000L;
+    private final Map<Long, MergerAttempt> mergerAttempts = new ConcurrentHashMap<>();
+    private final LongSupplier mergerClock;
     private final ReviewMode reviewMode;
     private volatile long lastProviderRefreshAt = 0;
     /** Minimum interval between provider-config reads (audit volume). */
@@ -104,12 +112,23 @@ public class AgentApp {
         ApiService apiService,
         ReviewMode reviewMode
     ) {
+        this(config, authManager, apiService, reviewMode, System::currentTimeMillis);
+    }
+
+    AgentApp(
+        AgentConfig config,
+        AgentAuthManager authManager,
+        ApiService apiService,
+        ReviewMode reviewMode,
+        LongSupplier mergerClock
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.authManager = authManager;
         this.runtimeApi = authManager != null
             ? new com.vibecode.agent.service.RuntimeApi(config, authManager)
             : null;
+        this.mergerClock = mergerClock == null ? System::currentTimeMillis : mergerClock;
         this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
         // #182 gates repository/token reads on a running runtime. Report
         // running before the constructor reads the project repository; the
@@ -946,10 +965,14 @@ public class AgentApp {
             return;
         }
         log.info("Found {} review ticket(s) for auto-merge", tickets.size());
+        long now = mergerClock.getAsLong();
+        Set<Long> listed = new HashSet<>();
         for (Ticket ticket : tickets) {
             if (ticket == null || ticket.getId() == null) {
                 continue;
             }
+            long ticketId = ticket.getId();
+            listed.add(ticketId);
             if (ticket.getPrUrl() == null || ticket.getPrUrl().isBlank()) {
                 continue;
             }
@@ -960,19 +983,40 @@ public class AgentApp {
             String reviewedSha = ticket.getReviewedSha();
             if (reviewedSha == null || reviewedSha.isBlank()) {
                 log.debug("Auto-merge blocked for ticket {}: reviewed_sha_missing",
-                    ticket.getId());
+                    ticketId);
+                continue;
+            }
+            MergerAttempt previous = mergerAttempts.get(ticketId);
+            if (previous != null
+                    && previous.reviewedSha().equalsIgnoreCase(reviewedSha)
+                    && now < previous.retryAfterMs()) {
+                log.debug("Auto-merge deferred for ticket {}: previous {} retry pending",
+                    ticketId, previous.status());
                 continue;
             }
             AutoMergeClient.AttemptResult result =
-                client.attemptMerge(ticket.getId(), reviewedSha);
+                client.attemptMerge(ticketId, reviewedSha);
+            long retryAfterMs = result.status() == AutoMergeClient.Status.MERGED
+                ? Long.MAX_VALUE
+                : now + MERGER_RETRY_INTERVAL_MS;
+            mergerAttempts.put(ticketId, new MergerAttempt(
+                reviewedSha, result.status(), retryAfterMs));
             if (result.blocked()) {
                 log.debug("Auto-merge blocked for ticket {}: {}",
-                    ticket.getId(), result.reason());
+                    ticketId, result.reason());
             } else {
                 log.info("Auto-merge {} for ticket {} (reviewedSha={})",
-                    result.status(), ticket.getId(), result.reviewedSha());
+                    result.status(), ticketId, result.reviewedSha());
             }
         }
+        mergerAttempts.keySet().removeIf(id -> !listed.contains(id));
+    }
+
+    private record MergerAttempt(
+        String reviewedSha,
+        AutoMergeClient.Status status,
+        long retryAfterMs
+    ) {
     }
 
     /**
