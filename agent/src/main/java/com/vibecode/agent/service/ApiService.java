@@ -1522,6 +1522,31 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
+    /**
+     * fg-139 FR2/FR3/FR4: request a merge through the backend merge queue. The
+     * body pins the reviewed head SHA; the backend re-checks the autonomy
+     * allow decision, final-diff re-score, actor separation, policy and queue
+     * before merging.
+     */
+    public Map<String, Object> requestReviewMerge(
+        long ticketId,
+        String expectedHeadSha
+    ) throws IOException {
+        if (expectedHeadSha == null || expectedHeadSha.isBlank()) {
+            throw new IllegalArgumentException("expectedHeadSha is required for a merge request");
+        }
+        String url = baseUrl + "/git/" + ticketId + "/review/merge";
+        Map<String, Object> body = new HashMap<>();
+        body.put("expectedHeadSha", expectedHeadSha);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to request the review merge: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
     private List<Ticket> listTickets(String query) throws IOException {
         String url = baseUrl + "/tickets/project/" + config.getProjectId() + query;
         ApiResponse<List<Ticket>> response = executeGet(url, new TypeReference<ApiResponse<List<Ticket>>>() {});

@@ -74,7 +74,7 @@ public record StoragePolicy(
         if (role == null) return 20;
         return switch (role.toLowerCase(java.util.Locale.ROOT)) {
             case "reviewer", "planner" -> 10;
-            case "light" -> 5;
+            case "merger", "light" -> 5;
             default -> 20;
         };
     }

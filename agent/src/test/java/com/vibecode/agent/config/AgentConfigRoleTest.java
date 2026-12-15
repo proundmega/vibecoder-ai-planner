@@ -16,6 +16,7 @@ class AgentConfigRoleTest {
         assertEquals("worker", AgentConfig.parseRole(" WORKER "));
         assertEquals("reviewer", AgentConfig.parseRole("reviewer"));
         assertEquals("planner", AgentConfig.parseRole("planner"));
+        assertEquals("merger", AgentConfig.parseRole(" MERGER "));
         assertEquals("worker", AgentConfig.parseRole(null));
         assertThrows(IllegalStateException.class, () -> AgentConfig.parseRole("super-agent"));
     }
@@ -43,6 +44,13 @@ class AgentConfigRoleTest {
         PlannerConfig planner = new PlannerConfig();
         assertTrue(planner.isPlanner());
         assertTrue(planner.isReviewMode());
+
+        MergerConfig merger = new MergerConfig();
+        assertFalse(merger.isBuildMode());
+        assertFalse(merger.isReviewMode());
+        assertFalse(merger.isReviewer());
+        assertFalse(merger.isPlanner());
+        assertTrue(merger.isMerger());
     }
 
     private static final class WorkerConfig extends AgentConfig {
@@ -55,5 +63,9 @@ class AgentConfigRoleTest {
 
     private static final class PlannerConfig extends AgentConfig {
         @Override public String getRole() { return "planner"; }
+    }
+
+    private static final class MergerConfig extends AgentConfig {
+        @Override public String getRole() { return "merger"; }
     }
 }

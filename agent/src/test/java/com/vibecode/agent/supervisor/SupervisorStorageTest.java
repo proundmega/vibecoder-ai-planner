@@ -128,6 +128,7 @@ class SupervisorStorageTest {
         assertEquals(20, StoragePolicy.budgetGbFor("worker", null));
         assertEquals(10, StoragePolicy.budgetGbFor("reviewer", null));
         assertEquals(5, StoragePolicy.budgetGbFor("light", null));
+        assertEquals(5, StoragePolicy.budgetGbFor("merger", null));
         assertEquals(7, StoragePolicy.budgetGbFor("worker", "7"));
     }
 

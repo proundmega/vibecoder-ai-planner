@@ -19,7 +19,7 @@ import java.time.Duration;
  *
  * Runtime env vars (set by the supervisor from the server config):
  *   AGENT_RUNTIME_ID    - Runtime id owned by this node
- *   AGENT_ROLE          - worker, reviewer or planner (closed enum)
+ *   AGENT_ROLE          - worker, reviewer, planner or merger (closed enum)
  *   AGENT_LLM_MODEL     - `<credential-name>/<model>` resolved by the server
  *   AGENT_EFFORT        - optional override: minimal, low, medium, high or max
  *   AGENT_PROJECT_ID    - optional project hint; the backend enforces grants
@@ -151,7 +151,7 @@ public class AgentConfig {
         this.repoCloneDir = getEnv("REPO_CLONE_DIR", "/tmp/repos");
         this.harnessConfig = HarnessConfig.fromEnvironment();
         this.sandboxConfig = SandboxConfig.fromEnvironment();
-        if (!isReviewMode() && hasRepoCoordinates()) {
+        if (!isReviewMode() && !isMerger() && hasRepoCoordinates()) {
             // Read through the getter so a test (or wrapper) can point the
             // validation at its own directory instead of the shared default.
             validateCloneDir(getRepoCloneDir());
@@ -203,7 +203,7 @@ public class AgentConfig {
 
     public void setRuntimeId(String runtimeId) { this.runtimeId = runtimeId; }
 
-    /** Closed runtime role from the server: worker, reviewer or planner. */
+    /** Closed runtime role from the server: worker, reviewer, planner or merger. */
     public String getRole() { return role; }
 
     /** Model reference declared by the supervisor/server: `<credential>/<model>`. */
@@ -361,14 +361,20 @@ public class AgentConfig {
         return "planner".equals(getRole());
     }
 
+    /** fg-139: merger runtimes request merges only; they never build or review. */
+    public boolean isMerger() {
+        return "merger".equals(getRole());
+    }
+
     static String parseRole(String raw) {
         String value = raw == null ? "" : raw.trim().toLowerCase();
         if (value.isBlank()) return "worker";
-        if ("worker".equals(value) || "reviewer".equals(value) || "planner".equals(value)) {
+        if ("worker".equals(value) || "reviewer".equals(value) || "planner".equals(value)
+                || "merger".equals(value)) {
             return value;
         }
         throw new IllegalStateException(
-            "AGENT_ROLE must be worker, reviewer or planner (got '" + raw + "')");
+            "AGENT_ROLE must be worker, reviewer, planner or merger (got '" + raw + "')");
     }
 
     static String parseEffort(String raw) {
@@ -389,9 +395,9 @@ public class AgentConfig {
     public boolean isDryRun() { return dryRun; }
     public int getMaxTicketsPerCycle() { return maxTicketsPerCycle; }
 
-    /** A worker that also drains the fix queue; never enabled on reviewers. */
+    /** A worker that also drains the fix queue; never enabled on non-workers. */
     public boolean isFixWorkerEnabled() {
-        return fixWorkerAllowed(fixWorkerEnabled, isReviewMode());
+        return fixWorkerAllowed(fixWorkerEnabled, isReviewMode() || isMerger());
     }
 
     /** Reviewers and planners never drain the fix queue, whatever the flag. */
