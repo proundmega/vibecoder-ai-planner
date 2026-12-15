@@ -1,7 +1,7 @@
 ---
 id: "fg-37"
 title: "Agent Evaluation Harness"
-status: planned
+status: in_progress
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-15"
-pr: null
-branch: null
+pr: 573
+branch: "feat/fg-37-slice-1-corpus"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -39,7 +39,7 @@ without weakening the sandbox, test-integrity or redaction boundaries.
       the requirement ID.
 - [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Planning refresh PR merged and the human gate approves implementation.
+- [x] Planning refresh PR merged (#572) and the human gate approved implementation.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -47,7 +47,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | PR #572 | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 

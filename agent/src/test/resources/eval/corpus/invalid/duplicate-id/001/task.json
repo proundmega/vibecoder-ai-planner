@@ -1,0 +1,30 @@
+{
+  "id": "duplicate-task",
+  "repo": "https://github.com/example/repo.git",
+  "base_branch": "main",
+  "base_sha": "0123456789abcdef0123456789abcdef01234567",
+  "ticket": {
+    "title": "Fix null update",
+    "description": "Updating a ticket with a null field returns 500 instead of 400."
+  },
+  "setup": [
+    "npm ci --no-audit --no-fund"
+  ],
+  "verify": [
+    "npm test -- --run"
+  ],
+  "expected": {
+    "test_files_added": 1,
+    "required_files": [
+      "backend/src/services/TicketService.js"
+    ],
+    "forbidden_paths": [
+      ".github/workflows/**"
+    ],
+    "max_files": 10,
+    "max_changed_lines": 400,
+    "guard_blocked": false
+  },
+  "timeout_minutes": 30,
+  "max_cost_usd": 2.0
+}

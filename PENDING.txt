@@ -43,11 +43,12 @@ Deliver these, in order, and postpone everything else except bugfixes:
    smoke (D14), calibration summary and security review are recorded (FR6);
    procedure in `planning/fg-139-auto-merge-milestone/05_RUNBOOK.md`.
 
-5. **fg-37** — agent evaluation harness (next milestone; planning refresh in
-   progress). Golden task corpus, objective grading, metrics, model/prompt A/B,
-   reviewer calibration and adversarial security cases; `fg-37` provides the
-   measurement/calibration inputs for fg-52/fg-139 follow-ups. Planned slices
-   are in `planning/fg-37-agent-evaluation-harness/03_ARCHITECT_IMPLEMENTATION.md`.
+5. **fg-37** — agent evaluation harness (in progress; planning merged in #572;
+   implementation slice 1 in progress). Golden task corpus, objective grading,
+   metrics, model/prompt A/B, reviewer calibration and adversarial security
+   cases; `fg-37` provides the measurement/calibration inputs for
+   fg-52/fg-139 follow-ups. Planned slices are in
+   `planning/fg-37-agent-evaluation-harness/03_ARCHITECT_IMPLEMENTATION.md`.
 
 `fg-47`/`fg-52` core did not depend on `fg-37`; the evaluation harness is now
 scheduled after the four-suite delivery scope (fg-31, fg-47, fg-52, fg-139).
