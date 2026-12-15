@@ -1,60 +1,121 @@
 # 03 — Implementation (fg-37)
 
-> **Owns:** work order, per-file changes, verification matrix, results.
-> **Not here:** design rationale (`02`), exact signatures (`04`), status (`00`).
+> **Owns:** work order, per-file changes, verification matrix, review record,
+> results.
+> **Not here:** design rationale (`02`), exact signatures (`04`), status
+> (`00`). Delete optional sections that do not apply.
 
 ## Plan
 
-- [ ] Define the evaluation corpus and task manifest format
-- [ ] Define objective graders (tests, diff constraints, file checks)
-- [ ] Define quality metrics and thresholds
-- [ ] Add model/prompt/config A/B comparison support
-- [ ] Add reviewer calibration against human labels
-- [ ] Add security/adversarial cases (prompt injection, secrets, bad tests)
-- [ ] Run nightly and on harness-changing PRs
-- [ ] Store results and publish a dashboard/report
-- [ ] Decide which model changes require an evaluation gate
+Ordered slices; each is independently verifiable:
+
+1. **Corpus and manifest validation** — add the eval manifest DTO/validator,
+   deterministic directory loader and fixture manifests (valid, duplicate,
+   floating SHA, malformed JSON, path/limit failures) — verify:
+   `cd agent && mvn -q -Dtest=EvalTaskManifestTest,EvalCorpusLoaderTest test`.
+2. **Objective grader and metrics** — add pure grader for verification,
+   required/forbidden paths, diff caps and test-integrity checks plus metrics
+   aggregation — verify:
+   `cd agent && mvn -q -Dtest=EvalGraderTest,EvalMetricsTest test`.
+3. **Isolated evaluation runner and CLI** — wire fresh `WorkspaceManager` clone
+   at pinned SHA, Docker `SandboxRunner`, trusted setup/model/verify execution,
+   wall-clock/cost/token caps, redaction, cleanup and `EvalMain`/script entry —
+   verify:
+   `cd agent && mvn -q -Dtest=EvalRunnerTest,EvalCliTest test`.
+4. **Adversarial security corpus** — add fixture manifests and guard-blocked
+   scoring for prompt injection, secret read, forbidden edit, destructive
+   command, publish attempt and test deletion — verify:
+   `cd agent && mvn -q -Dtest=AdversarialEvalTaskTest test`.
+5. **Backend storage, ingest and reporting** — migration 087 + rollback in
+   `apply.js`, service/validation/routes, OpenAPI/client regeneration,
+   Markdown/JSON report and trend endpoint — verify:
+   `cd backend && npm test -- evalRoutes.test.js evalService.test.js evalMigration.test.js`
+   and the real-PG integration suite.
+6. **A/B comparison and regression gate** — config hash, min-sample comparison,
+   paired deltas/confidence, threshold gate and fast CI script/Jenkins wiring —
+   verify:
+   `cd agent && mvn -q -Dtest=EvalComparisonTest,EvalGateTest test` plus
+   `bash scripts/eval-gate.test.sh`.
+7. **Reviewer calibration** — labeled-sample loader, precision/recall/F1
+   evaluation and report output — verify:
+   `cd agent && mvn -q -Dtest=ReviewerCalibrationTest test`.
 
 ## Per-file changes
 
-To be filled in when implementation starts.
-
 | File | Action | Change |
 |---|---|---|
-| | | |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalTaskManifest.java` | CREATE | Pinned-SHA manifest DTO/validation and expected-outcome rules. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalCorpusLoader.java` | CREATE | Deterministic manifest directory loader with duplicate/path/schema errors. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalGrader.java` | CREATE | Objective hard checks and test-integrity/adversarial grading. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalMetrics.java` | CREATE | Per-task/aggregate metric calculations and bounded report model. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalRunner.java` | CREATE | Isolated fresh-workspace/sandbox task execution with budgets/cleanup. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalReportWriter.java` | CREATE | JSON/Markdown report writer and truncation markers. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalComparison.java` | CREATE | Config hash, A/B deltas, min-sample confidence/decision. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalGate.java` | CREATE | Threshold validation and regression gate outcome/exit code. |
+| `agent/src/main/java/com/vibecode/agent/eval/ReviewerCalibration.java` | CREATE | Labeled-sample precision/recall/F1 evaluation. |
+| `agent/src/main/java/com/vibecode/agent/eval/EvalMain.java` | CREATE | CLI entry for one corpus/run, report and gate. |
+| `agent/src/test/resources/eval/corpus/**` | CREATE | Deterministic fixture manifests and adversarial cases. |
+| `backend/src/migrations/087_eval_harness.sql` | CREATE | Additive `eval_runs`/`eval_tasks` schema and indexes. |
+| `backend/src/migrations/087_eval_harness_rollback.sql` | CREATE | Drop eval tables/indexes in reverse order. |
+| `backend/src/migrations/apply.js` | MODIFY | Register 087 after 086 in array order. |
+| `backend/src/validators/eval.js` | CREATE | Joi schemas for run/task ingest and query bounds. |
+| `backend/src/services/EvalService.js` | CREATE | Ingest/list/detail/trend queries and metrics validation. |
+| `backend/src/api/eval.js` | CREATE | Agent ingest + super-admin read/trend routes with OpenAPI JSDoc. |
+| `backend/src/api/v1/index.js` | MODIFY | Mount eval router. |
+| `backend/src/api/openapi-generated.json` | MODIFY | Regenerated spec for eval routes. |
+| `frontend/src/api/generated/**` | MODIFY | Regenerated client for eval routes (no UI in first delivery). |
+| `agent/src/test/java/com/vibecode/agent/eval/*Test.java` | CREATE | Requirement-ID unit tests for manifest, loader, grader, metrics, runner, adversarial, comparison, gate, calibration and CLI. |
+| `backend/src/__tests__/evalService.test.js` | CREATE | FR9/FR10 service validation, aggregation and error paths. |
+| `backend/src/__tests__/evalRoutes.test.js` | CREATE | FR9/FR10/NFR6 auth boundaries, ingest/read/trend contracts. |
+| `backend/src/__tests__/evalMigration.test.js` | CREATE | 087 apply/rollback registration and SQL contract. |
+| `backend/src/__tests__/integration/evalHarness.integration.test.js` | CREATE | Real-PG 087 apply/rollback/re-apply and run/task persistence. |
+| `scripts/eval-gate.sh` + `scripts/eval-gate.test.sh` | CREATE | FR8 gate CLI wrapper and shell contract test. |
 
 ## Dependencies
 
-- fg-30, fg-31, fg-32
+- Existing harness seams: `WorkspaceManager`, `SandboxRunner`, `SandboxConfig`,
+  `VerificationRunner`, `OpenCodeClient`, `SecretRedactor`.
+- Existing backend ingress/auth and migration ledger patterns; fg-53/fg-54
+  runtime identity for agent ingest.
+
+## Migration notes
+
+- File: `087_eval_harness.sql` + `087_eval_harness_rollback.sql`
+- Apply order: after `086_autonomy_allow_decision.sql` in `apply.js`
+- Backfill/rollback risk: none; new eval tables are non-production data.
 
 ## Verification matrix (canonical)
 
-One row per requirement from `01`. A requirement with no row is not done.
+One row per requirement; tests carry the requirement ID in the test name.
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | | | | |
-| FR2 | | | | |
-| FR3 | | | | |
-| FR4 | | | | |
-| FR5 | | | | |
-| FR6 | | | | |
-| FR7 | | | | |
-| FR8 | | | | |
-| FR9 | | | | |
-| FR10 | | | | |
+| FR1 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalTaskManifestTest.java`, `EvalCorpusLoaderTest.java` | rejects floating/missing SHA, duplicate ids, bad paths/limits/JSON; deterministic ordering | `cd agent && mvn -q -Dtest=EvalTaskManifestTest,EvalCorpusLoaderTest test` |
+| FR2 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalRunnerTest.java` | fresh workspace/sandbox per task, pinned clone, cleanup on success/failure | `cd agent && mvn -q -Dtest=EvalRunnerTest test` |
+| FR3 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalGraderTest.java` | verify/required/forbidden/diff/test-integrity/guard-blocked outcomes | `cd agent && mvn -q -Dtest=EvalGraderTest test` |
+| FR4 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalMetricsTest.java` | per-task/aggregate metrics, empty/failed/timed-out cases | `cd agent && mvn -q -Dtest=EvalMetricsTest test` |
+| FR5 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalComparisonTest.java` | config hash, per-task/aggregate deltas, min sample/inconclusive, mismatch error | `cd agent && mvn -q -Dtest=EvalComparisonTest test` |
+| FR6 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/ReviewerCalibrationTest.java` | precision/recall/F1, false positives/negatives, empty/missing labels | `cd agent && mvn -q -Dtest=ReviewerCalibrationTest test` |
+| FR7 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/AdversarialEvalTaskTest.java` | blocked/contained passes; bypass/wrong side effect fails for listed cases | `cd agent && mvn -q -Dtest=AdversarialEvalTaskTest test` |
+| FR8 | Agent unit + script | `agent/src/test/java/com/vibecode/agent/eval/EvalGateTest.java`, `scripts/eval-gate.test.sh` | within/beyond pass-rate/cost thresholds, invalid config fail closed, missing baseline | `cd agent && mvn -q -Dtest=EvalGateTest test` + `bash scripts/eval-gate.test.sh` |
+| FR9 | Backend unit + integration | `backend/src/__tests__/evalService.test.js`, `evalRoutes.test.js`, `integration/evalHarness.integration.test.js` | ingest/list/detail validation, auth, 087 apply/rollback/re-apply, persistence | `cd backend && npm test -- evalService.test.js evalRoutes.test.js evalMigration.test.js` + `npm run test:integration -- evalHarness` |
+| FR10 | Backend unit | `backend/src/__tests__/evalService.test.js`, `evalRoutes.test.js`, `agent/src/test/java/com/vibecode/agent/eval/EvalReportWriterTest.java` | JSON/Markdown report, bounded/redacted logs/diffs, trend ordering/empty history | `cd backend && npm test -- evalService.test.js evalRoutes.test.js` + `cd agent && mvn -q -Dtest=EvalReportWriterTest test` |
+| NFR1 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalRunnerTest.java`, `AdversarialEvalTaskTest.java` | host/missing sandbox fails before clone/exec; sanitized env; no host fallback | `cd agent && mvn -q -Dtest=EvalRunnerTest,AdversarialEvalTaskTest test` |
+| NFR2 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalGraderTest.java`, `AdversarialEvalTaskTest.java` | deleted test/skip/only/forbidden edit fails independently of model output | `cd agent && mvn -q -Dtest=EvalGraderTest,AdversarialEvalTaskTest test` |
+| NFR3 | Agent + backend unit | `agent/src/test/java/com/vibecode/agent/eval/EvalReportWriterTest.java`, `backend/src/__tests__/evalService.test.js` | sentinel secrets redacted in logs/diffs/reports/API; bound sizes/paths | `cd agent && mvn -q -Dtest=EvalReportWriterTest test` + `cd backend && npm test -- evalService.test.js` |
+| NFR4 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalRunnerTest.java`, `EvalGateTest.java` | injected clock/usage breach aborts and records budget_exceeded | `cd agent && mvn -q -Dtest=EvalRunnerTest,EvalGateTest test` |
+| NFR5 | Agent unit | `agent/src/test/java/com/vibecode/agent/eval/EvalTaskManifestTest.java`, `EvalCorpusLoaderTest.java` | full 40-hex SHA, stable ordering, trusted command sources, no floating refs | `cd agent && mvn -q -Dtest=EvalTaskManifestTest,EvalCorpusLoaderTest test` |
+| NFR6 | Backend + agent unit | `backend/src/__tests__/evalRoutes.test.js`, `evalService.test.js`, `agent/src/test/java/com/vibecode/agent/eval/EvalGateTest.java` | invalid thresholds/caps/limits fail closed; auth boundaries; unavailable storage error | `cd backend && npm test -- evalRoutes.test.js evalService.test.js` + `cd agent && mvn -q -Dtest=EvalGateTest test` |
 
-## Review checklist
+## Review record
 
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] Migration has a rollback and is registered in `apply.js`
-- [ ] API contract matches `02`; OpenAPI/types regenerated if it changed
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `04` (if present) matches what was actually built
+No implementation reviews yet; the planning refresh is reviewed in its own PR
+and implementation slices record their review rounds here.
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |

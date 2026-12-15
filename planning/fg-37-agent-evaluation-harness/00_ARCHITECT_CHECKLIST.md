@@ -4,37 +4,82 @@ title: "Agent Evaluation Harness"
 status: planned
 priority: "P1"
 effort: "Large"
-scope: "Backend"
+scope: "Both"
+template: full
+risk: "high"
 created: "2026-10-31"
-updated: "2026-11-03"
+updated: "2026-12-15"
 pr: null
 branch: null
-depends_on: ["fg-30", "fg-31", "fg-32"]
+depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
 # 00 — Agent Evaluation Harness (fg-37)
 
-> **Owns:** status, ticket map, deferred scope, user decisions.
-> **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
-
-**Related code:** agent harness, `planning/`, CI
+> **Full suite.** Owns status, evidence, readiness/completion gates, deferred
+> scope and user decisions. Requirements live in `01`, design in `02`,
+> verification/results in `03`. For a small single-layer ticket use
+> `planning/lightweight/`.
 
 ## Why this ticket exists
 
-We cannot currently answer "is the agent getting better?" in a repeatable way. The Beam/Iceman comparison was a one-off benchmark, not a regression suite. There is no golden task set, no quality metrics, no reviewer calibration and no gate for prompt/model/config changes.
+Harness changes (prompts, models, permissions, verification commands, budgets)
+are currently validated only by unit tests and one-off benchmarks. There is no
+pinned task corpus, objective grader, reproducible metrics, reviewer
+calibration or regression gate, so model/prompt changes cannot be compared
+reliably. This suite builds the evaluation harness that measures those changes
+without weakening the sandbox, test-integrity or redaction boundaries.
+
+## Readiness gate (before implementation)
+
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
+      and design, plus failure modes and security for medium/high risk.
+- [x] `03` has a verification-matrix row for every requirement; tests will carry
+      the requirement ID.
+- [x] Deferred register and decisions are complete; dependent suites are
+      reconciled.
+- [ ] Planning refresh PR merged and the human gate approves implementation.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | pending | ☐ |
+| Implementation merged | pending | ☐ |
+| Verification results | `03` | ☐ |
 
 ## Deferred register (canonical)
 
-Every deliberate omission and follow-up lives here exactly once. Status and
-deferred scope are owned by this document; `01`–`04` link here.
+Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
+`03` and `04` link here; they never paste this table.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | E2E UI for eval reports | bp-99-frontend-testing | Testing | TBD (new follow-up) | open |
-| D2 | Reviewer calibration | fg-31 | Review | fg-31 follow-up | open |
-| D3 | Sandboxed eval repos | fg-34 | Security | fg-34-harness-sandbox | open |
-| D4 | Sandboxed evaluation repos | fg-34 | Security | TBD (new follow-up) | open |
-| D5 | Budget-aware eval runs | fg-38 | Billing | DONE/fg-38-harness-budgets-routing | open |
-| D6 | Budget-aware evaluation runs | fg-38 | Billing | TBD (new follow-up) | open |
-| D7 | Eval dashboards | fg-41 | Observability | DONE/fg-41-harness-observability | open |
-| D8 | Eval result dashboards | fg-41 | Observability | TBD (new follow-up) | open |
+| D1 | E2E report/trend dashboard UI | bp-99/frontend follow-up | UI | fg-37 follow-up | open — JSON/Markdown report and backend trend API ship first |
+| D2 | Optional LLM judge for style/maintainability | self | Quality | fg-37 follow-up | open — objective hard checks gate pass/fail; judge is secondary and not in the first slices |
+| D3 | Live nightly full-corpus execution with production provider credentials | self | CI / Operations | operator follow-up | open — runner, fast gate and deterministic fixtures ship first; live nightly scheduling is an operator deployment step |
+| D4 | Per-task hidden test suites for arbitrary external repositories | self | Grading | fg-37 follow-up | open — initial corpus uses objective checks and explicit test-file integrity rules |
+
+## Decisions needed from the user
+
+| # | Decision | Options | Recommendation | Answer |
+|---|---|---|---|---|
+| 1 | Initial corpus source | external real-repo corpus first / deterministic local fixtures + this repo's internal tasks | deterministic fixtures + internal tasks first | Assumed: fixtures + internal tasks |
+| 2 | A/B minimum sample size | 5 / 10 / configurable | configurable `EVAL_AB_MIN_TASKS`, default 5 | Assumed: configurable default 5 |
+| 3 | Regression thresholds | 5pp pass-rate drop / 20% cost rise | configurable `EVAL_MAX_PASS_RATE_DROP` (0.05), `EVAL_MAX_COST_INCREASE` (0.20), fail closed on invalid values | Assumed defaults |
+| 4 | LLM judge in first delivery | include / defer | defer to `00` D2 | Assumed: defer |
+
+## Completion gate
+
+- [ ] Every `FR*`/`NFR*` requirement is met and traced in `03`.
+- [ ] `03` matrix is green and has a dated Results row with the reviewed SHA.
+- [ ] No non-waived `missing`/`partial` requirement remains.
+- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [ ] Review record shows all blocking findings resolved.
+- [ ] Deferred register reflects what was actually left out.
+
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

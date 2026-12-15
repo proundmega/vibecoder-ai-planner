@@ -43,15 +43,19 @@ Deliver these, in order, and postpone everything else except bugfixes:
    smoke (D14), calibration summary and security review are recorded (FR6);
    procedure in `planning/fg-139-auto-merge-milestone/05_RUNBOOK.md`.
 
-`fg-37` is postponed. fg-47/fg-52 **core does not depend on it**: `fg-37` is only
-needed for reviewer calibration, false-positive tuning and estimated-vs-actual
-metrics, which are deferred to that suite. No other postponed item is a hard
-dependency for the delivery scope (fg-31, fg-47, fg-52, fg-139).
+5. **fg-37** — agent evaluation harness (next milestone; planning refresh in
+   progress). Golden task corpus, objective grading, metrics, model/prompt A/B,
+   reviewer calibration and adversarial security cases; `fg-37` provides the
+   measurement/calibration inputs for fg-52/fg-139 follow-ups. Planned slices
+   are in `planning/fg-37-agent-evaluation-harness/03_ARCHITECT_IMPLEMENTATION.md`.
 
-**Postponed, except bugfixes:** `fg-34` (D12/D24–D26 hardening), `fg-37`,
+`fg-47`/`fg-52` core did not depend on `fg-37`; the evaluation harness is now
+scheduled after the four-suite delivery scope (fg-31, fg-47, fg-52, fg-139).
+
+**Postponed, except bugfixes:** `fg-34` (D12/D24–D26 hardening),
 `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4, and every
-deferred D-item outside fg-47/fg-31/fg-52/fg-139. Do not start one without an explicit
-scope change from the user.
+deferred D-item outside fg-47/fg-31/fg-52/fg-139/fg-37. Do not start one
+without an explicit scope change from the user.
 
 Operating references that still apply: `planning/PILOT_NEXT.md` (pilot
 milestones) and `planning/THREE_WORKER_PLANS.md` (allocation and merge
