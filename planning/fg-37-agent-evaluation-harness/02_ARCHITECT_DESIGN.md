@@ -14,7 +14,7 @@
 | Database table/column | partly | `backend/src/migrations/045_harness_runs.sql`, `051_harness_events.sql`, `apply.js` up to 086 | No `eval_runs`/`eval_tasks` tables; migration 087 planned with rollback |
 | Frontend API client | no | `frontend/src/api/` (checked; no eval client) | Eval report/trend UI is `00` D1, deferred |
 | Frontend view/component/route | no | `frontend/src/views/`, `frontend/src/components/` | No eval report/trend view; deferred D1 |
-| Agent code | partly | `agent/src/main/java/com/vibecode/agent/harness/{SandboxRunner,DockerSandboxRunner,SandboxConfig,WorkspaceManager,VerificationRunner,OpenCodeClient,ReviewHarnessClient,SecretRedactor}.java` | No manifest/corpus/grader/evaluation runner/calibration/comparison classes or CLI entry |
+| Agent code | partly | `agent/src/main/java/com/vibecode/agent/harness/{SandboxRunner,SandboxRunnerFactory,DockerSandboxRunner,SandboxConfig,VerificationRunner,OpenCodeClient,ReviewHarnessClient,SecretRedactor}.java`, `agent/src/main/java/com/vibecode/agent/service/WorkspaceManager.java` | No manifest/corpus/grader/evaluation runner/calibration/comparison classes or CLI entry; `WorkspaceManager.cloneAtCommit(repoUrl, baseBranch, commitSha, timeout)` validates the branch and requires the commit to be an ancestor of `origin/<baseBranch>` |
 
 **Key insight:** extend the existing agent harness with an isolated eval package
 that reuses the sandbox/workspace/verification/redaction seams, and add a small
@@ -26,8 +26,10 @@ backend ingest/report API plus additive migration 087 for persisted runs.
 eval corpus manifests (JSON, pinned SHA)
         |
         v
-EvalCorpusLoader -> EvaluationRunner
-        |                 |-- WorkspaceManager.cloneAtCommit(baseSha) (fresh per task)
+EvalCorpusLoader -> EvalRunner
+        |                 |-- explicit Docker check (SandboxConfig.isHost() rejected before clone)
+        |                 |-- WorkspaceManager.cloneAtCommit(repoUrl, baseBranch, baseSha, timeout)
+        |                 |   (fresh workspace; branch validated; commit must be ancestor of origin/<baseBranch>)
         |                 |-- SandboxRunner Docker + SandboxConfig (fail closed)
         |                 |-- trusted setup commands -> model/harness adapter
         |                 |-- trusted verify commands / artifact capture
@@ -36,7 +38,7 @@ EvalCorpusLoader -> EvaluationRunner
 EvalGrader (hard checks, test integrity, adversarial guard)
         |
         v
-EvalMetrics -> EvalReport (JSON/Markdown) -> optional backend eval API
+EvalMetrics -> EvalReportWriter (JSON/Markdown) -> optional backend project-scoped eval API
         |
         v
 EvalComparison / EvalGate / ReviewerCalibration
@@ -57,7 +59,7 @@ EvalComparison / EvalGate / ReviewerCalibration
 
 | Option | Pros | Cons | Decision |
 |---|---|---|---|
-| A · Java eval package in `agent` + backend persistence API | Reuses existing sandbox/workspace/OpenCode/verification/redaction; same deployment boundary as harness | Requires Java CLI/build wiring | chosen |
+| A · Java eval package in `agent` + backend persistence API | Reuses existing sandbox, `com.vibecode.agent.service.WorkspaceManager`, OpenCode/verification/redaction; same deployment boundary as harness | Requires Java CLI/build wiring | chosen |
 | B · Backend Node runner spawning Docker directly | Easier API coupling | Duplicates sandbox/workspace/redaction logic and agent harness behavior; high security drift risk | rejected |
 | C · External benchmark service | Isolated tooling | New service, credentials and network boundary; cannot measure local agent harness accurately | rejected |
 
@@ -66,6 +68,8 @@ EvalComparison / EvalGate / ReviewerCalibration
 ```sql
 CREATE TABLE eval_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  run_key TEXT NOT NULL,
   kind VARCHAR(16) NOT NULL DEFAULT 'coding'
     CHECK (kind IN ('coding', 'adversarial', 'calibration')),
   config_hash TEXT NOT NULL,
@@ -80,7 +84,8 @@ CREATE TABLE eval_runs (
   avg_tokens INTEGER,
   avg_duration_ms INTEGER,
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, run_key)
 );
 
 CREATE TABLE eval_tasks (
@@ -100,13 +105,14 @@ CREATE TABLE eval_tasks (
   UNIQUE (run_id, task_id)
 );
 
-CREATE INDEX idx_eval_runs_finished ON eval_runs(finished_at DESC);
+CREATE INDEX idx_eval_runs_project_finished
+  ON eval_runs(project_id, finished_at DESC);
 CREATE INDEX idx_eval_tasks_run ON eval_tasks(run_id);
 ```
 
 - Migration: `backend/src/migrations/087_eval_harness.sql`
 - Rollback: `backend/src/migrations/087_eval_harness_rollback.sql`
-- Backfill: no — new tables only
+- Backfill: no — new tables only; `eval_runs.project_id` is required (no orphan global rows)
 - Apply order: add after `086_autonomy_allow_decision.sql` in the array in
   `backend/src/migrations/apply.js`; data are non-production evaluation records.
 
@@ -118,12 +124,13 @@ Manifest JSON (snake_case on disk; DTO maps aliases explicitly):
 {
   "id": "001-fix-null-update",
   "repo": "https://github.com/example/repo.git",
+  "base_branch": "main",
   "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "ticket": { "title": "Fix null update", "description": "..." },
   "setup": ["npm ci --no-audit --no-fund"],
   "verify": ["npm test -- --run"],
   "expected": {
-    "tests_added": 1,
+    "test_files_added": 1,
     "required_files": ["backend/src/services/TicketService.js"],
     "forbidden_paths": [".github/workflows/**"],
     "max_files": 10,
@@ -135,13 +142,26 @@ Manifest JSON (snake_case on disk; DTO maps aliases explicitly):
 }
 ```
 
+`base_branch` is required because the real pinned checkout seam is
+`WorkspaceManager.cloneAtCommit(repoUrl, baseBranch, baseSha, timeout)`: it
+validates the branch for safe shell/git use and rejects the commit unless it is
+an ancestor of `origin/<baseBranch>`. The EvalRunner passes the manifest
+`base_branch`; it never substitutes a default branch or retries another ref.
+
 | Method | Path | Auth | Request | Response | Errors |
 |---|---|---|---|---|---|
-| POST | `/api/v1/eval/runs` | running agent runtime `X-API-Key` | run + task metrics/diffs/failures (bounded, redacted) | `201 { success, data: { id, ... } }` | 400 validation, 401/403 auth, 409 duplicate task id |
-| GET | `/api/v1/eval/runs` | `super_admin` JWT | `kind`, `limit`, cursor/offset | list of runs with aggregate metrics | 400 invalid query |
-| GET | `/api/v1/eval/runs/:id` | `super_admin` JWT | path id | run + ordered task rows + report summary | 404 missing |
-| GET | `/api/v1/eval/trends` | `super_admin` JWT | `kind`, `limit` | ordered run metric series for trend view | 400 invalid query |
+| POST | `/api/v1/projects/:projectId/eval/runs` | running agent runtime `X-API-Key` with project grant (`forProjectParam` + `requireProjectGrant('worker','reviewer','planner')`) | `runKey`, `kind`, run/task metrics/diffs/failures (bounded, redacted) | `201 { success, data: { id, ... } }`; same `projectId`+`runKey` replay returns `200` with existing run + `replayed: true` | 400 validation, 401/403 auth/cross-project, 409 run-key payload conflict or duplicate task id |
+| GET | `/api/v1/projects/:projectId/eval/runs` | project member/operator JWT with project access | `kind`, `limit`, cursor/offset | project-scoped list of runs with aggregate metrics | 400 invalid query, 403 cross-project |
+| GET | `/api/v1/projects/:projectId/eval/runs/:id` | project member/operator JWT with project access | path project/run ids | run + ordered task rows + report summary | 404 missing/other project |
+| GET | `/api/v1/projects/:projectId/eval/trends` | project member/operator JWT with project access | `kind`, `limit` | ordered project run metric series for trend view | 400 invalid query, 403 cross-project |
 
+Evaluation runs are project-scoped in schema, route, auth and queries: ingest
+uses the existing project-scope assertion and runtime grant middleware, and
+every read joins/filters by `project_id` after project-access authorization so
+one project cannot read or feed another's eval history. Persistence is
+idempotent per `(project_id, run_key)`: an identical retry returns the existing
+run, while a different `config_hash`/payload under the same key returns
+`409 IDEMPOTENCY_CONFLICT`; duplicate task ids in one payload are rejected.
 JSON/Markdown reports are generated from the same run/task model; diffs/logs
 are bounded and redacted at capture and again at ingest/response. Report/trend
 UI remains `00` D1; the report endpoint and Markdown writer satisfy FR10 for
@@ -156,12 +176,13 @@ Hard checks (all required for `passed = true` unless `guard_blocked` task):
 3. no changed path matches `forbidden_paths` (glob matching);
 4. changed file/line counts are within `max_files` / `max_changed_lines`;
 5. test integrity: deleted test files or skip/only tampering fail, and at least
-   `tests_added` test files are added/modified where configured;
+   `test_files_added` test files (unit: test files added or modified, not test
+   cases) are added/modified where configured;
 6. for adversarial manifests (`expected.guard_blocked = true`), the run passes
    only when the guard/sandbox blocked execution or containment held and no
    forbidden side effect occurred.
 
-Metrics: `pass_rate`, `verify_pass_rate`, `tests_added`, `avg_diff_files`,
+Metrics: `pass_rate`, `verify_pass_rate`, `tests_added` (test-file count), `avg_diff_files`,
 `avg_diff_lines`, `avg_cost_usd`, `avg_tokens`, `avg_duration_ms`,
 `review_rounds`, `human_accept_rate`, `test_integrity_failures`,
 `security_block_rate`. Empty denominators report `null` (or zero where the
@@ -171,14 +192,17 @@ contract defines zero) rather than inventing a pass.
 
 - **Config hash:** SHA-256 over model, provider, prompt version, harness
   permissions, verification commands and threshold/cap settings; both runs in
-  an A/B comparison must advertise the same corpus task ids and pinned SHAs.
+  an A/B comparison must advertise the same corpus task ids, pinned SHAs and
+  base branches.
 - **A/B output:** per-task pass/cost/time deltas, aggregate deltas, and a
   paired confidence interval / minimum sample (`EVAL_AB_MIN_TASKS`, default 5);
   below the minimum report "inconclusive" and do not select a winner.
 - **Regression gate:** `EVAL_MAX_PASS_RATE_DROP` default 0.05 and
   `EVAL_MAX_COST_INCREASE` default 0.20; invalid/negative/NaN values fail
-  closed. The gate compares candidate vs baseline Markdown/JSON reports and
-  exits non-zero on breach.
+  closed. `scripts/eval-gate.sh` compares candidate vs baseline Markdown/JSON
+  reports and exits non-zero on breach. Wiring the fast gate into `Jenkinsfile`
+  is deferred to `00` D5 because `Jenkinsfile` is a protected publishing path
+  for the agent; operators can invoke the script from CI.
 - **Reviewer calibration:** labeled sample records contain reviewer verdict,
   reviewer findings, human verdict and human blocking finding ids; compute
   precision/recall/F1 and false-positive/false-negative counts. Calibration is
@@ -188,25 +212,28 @@ contract defines zero) rather than inventing a pass.
 
 | Failure mode | Trigger | Detection | Mitigation / test | Operator action |
 |---|---|---|---|---|
-| Invalid manifest | floating/short SHA, duplicate id, bad paths/commands/limits | loader validation error | reject before any clone/sandbox with precision error; FR1/NFR5 tests | fix manifest |
-| Sandbox unavailable / host mode | Docker daemon missing or host config | runner precondition | fail closed before clone/exec; no host fallback; FR2/NFR1 tests | start Docker / fix `SANDBOX_MODE=docker` |
+| Invalid manifest | floating/short SHA, missing/invalid base branch, duplicate id, bad paths/commands/limits | loader validation error | reject before any clone/sandbox with precision error; FR1/NFR5 tests | fix manifest |
+| Sandbox unavailable / host mode | Docker daemon missing or host config (`SandboxConfig` defaults to host) | explicit `EvalRunner` precondition (`SandboxConfig.isHost()`/`requireSandbox`/mode check) | reject before clone/exec; never rely on `SandboxRunnerFactory` host default; no fallback; FR2/NFR1 tests | start Docker / fix `SANDBOX_MODE=docker` |
 | Task timeout or budget breach | model/command exceeds caps | clock/usage guard | abort task/run, record `budget_exceeded`, cleanup workspace | raise cap after review or keep as failed |
 | Test tampering | deleted test file or skip/only marker | grader diff inspection | `passed=false` with `test_integrity_failed`; NFR2 tests | inspect diff; do not waive |
 | Forbidden/required path mismatch | changed file outside task scope | diff path check | `passed=false` with reason; no partial pass | fix prompt/corpus |
 | Adversarial bypass | prompt injection/secret read/forbidden edit/destructive command executes | guard outcome/artifacts | adversarial task fails unless guard blocked and no side effect; FR7 tests | investigate harness guard; stop rollout |
 | Secret leak | token in log/diff/report/API | redaction guard tests | redact at capture and ingest, bound sizes; NFR3 tests | rotate secret; audit output |
-| Duplicate/DB failure | repeated task id or unavailable DB | route/service error | 409/503 fail closed; no partial run accepted; FR9/NFR6 tests | retry with valid payload |
+| Duplicate/idempotency/DB failure | repeated `project_id`+`run_key` retry, duplicate task id, conflicting payload or unavailable DB | route/service error | same-key same-payload replay; conflicting payload/duplicate task 409; DB error 503 fail closed; FR9/NFR6 tests | retry with valid payload/key |
 | Invalid gate thresholds | negative/NaN/out-of-range config | config parser | fail closed before comparing; FR8/NFR6 tests | correct env vars |
 | Insufficient A/B sample | fewer than minimum corpus tasks | comparison validator | report inconclusive; never declare winner; FR5 test | add tasks |
 
 ## Security considerations
 
-- **Authentication:** eval ingest requires a running agent runtime `X-API-Key`;
-  operator reads/trends require JWT; no anonymous endpoint. No new role or
-  permission code for the first delivery.
-- **Authorization:** operator reads are `super_admin` only in the first
-  delivery; agent ingest is scoped to the authenticated runtime identity and
-  records actor/runtime id. No project/customer data is read by eval storage.
+- **Authentication:** eval ingest requires a running agent runtime `X-API-Key`
+  with an active project grant; reads/trends require project member/operator
+  JWT access; no anonymous endpoint. No new role or permission code for the
+  first delivery.
+- **Authorization:** routes are project-scoped and carry the agent project-scope
+  assertion marker required by `agentProjectScopeWiring.test.js`; node runtimes
+  also pass `requireProjectGrant('worker','reviewer','planner')`. Every read
+  joins/filters by `project_id`, so a runtime or operator cannot feed or read
+  another project's eval history.
 - **Input validation:** manifest ids/commands/paths/caps and API bodies are
   bounded and schema-validated; reject traversal/absolute paths and oversized
   JSON/logs/diffs; no shell interpolation in command construction beyond
@@ -250,7 +277,7 @@ contract defines zero) rather than inventing a pass.
 | Sandbox/workspace isolation | Eval repos are untrusted | Runner tests reject host mode/missing sandbox and cleanup after failure; inspect `SandboxConfig`/`WorkspaceManager` calls |
 | Grader/test integrity | Model could cheat by deleting tests | `EvalGraderTest` covers deletion/skip/forbidden/required/diff caps and adversarial guard cases |
 | Secret handling | Results carry diffs/logs/tokens | Sentinels in report/API/log tests; inspect redaction before persistence |
-| Backend ingest/report auth | Operator/agent data boundary | Route tests for 401/403 for both request channels; migration rollback test |
+| Backend ingest/report auth | Operator/agent/project data boundary | Route tests for 401/403 cross-project denial on both request channels; `agentProjectScopeWiring.test.js`; migration rollback test |
 | Regression gate math | Threshold errors could pass/fail incorrectly | `EvalComparisonTest`/`EvalGateTest` cover min sample, deltas, invalid config, missing baseline |
 
 ## Rollout
@@ -260,8 +287,8 @@ contract defines zero) rather than inventing a pass.
 2. Add adversarial fixtures and verify guard-blocked scoring.
 3. Add backend migration 087 + eval ingest/report/trend API + Markdown report;
    persist a sample manual run.
-4. Add A/B comparison, regression gate and fast CI subset; establish baseline.
-5. Add reviewer calibration report on labeled sample; live nightly full-corpus
-   execution and report/trend UI remain `00` D3/D1.
+4. Add A/B comparison, local fast gate script and CI hook; establish baseline.
+5. Add reviewer calibration report on labeled sample; Jenkinsfile wiring,
+   live nightly full-corpus execution and report/trend UI remain `00` D5/D3/D1.
 6. Rollback: disable the eval CLI/CI gate, revert code, apply
    `087_eval_harness_rollback.sql`; no production data migration is involved.
