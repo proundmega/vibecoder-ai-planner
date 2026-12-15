@@ -50,17 +50,20 @@ enrolled reviewer runtime is needed for the live shadow smoke (D14).
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #556 | ☑ |
-| Implementation completed | pending | ☐ |
+| Implementation completed | Slices 1–7 merged (PRs #558, #559, #560, #561, #563, #565, #567) | ☑ |
 | Slice 1 | PR #558 | ☑ |
 | Slice 2 | PR #561 | ☑ |
 | Slice 3 | PR #563 | ☑ |
 | Slice 4 (frontend UI) | PR #565 | ☑ |
+| Slice 5 (auto-approve hook) | PR #567 | ☑ |
+| Slice 6 (agent backoff, D15) | PR #559 | ☑ |
+| Slice 7 (merger role/client, FR2) | PR #560 | ☑ |
 | Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
 
 - [x] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
-- [ ] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1); the Java role enum/parser/supervisor/storage policy is still pending **#560**.
+- [x] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1, #558); the Java role enum/parser/supervisor/storage policy accepts `merger` (#560).
 - [x] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
 - [ ] An enrolled reviewer runtime can run the live shadow smoke (D14).
 - [x] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
@@ -95,8 +98,9 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 
 ## Important design decisions
 
-- The backend accepts the `merger` role before the delegated Java parser
-  lands (#560); no merger runtime should be declared until #560 merges.
+- The backend accepts the `merger` role (#558) and the Java parser/supervisor
+  accepts and declares it (#560); a merger runtime is declared with a model
+  tagged `merger`.
 - The merger is a distinct runtime role with a narrow credential; it cannot
   edit, push, review, estimate or approve. Adding it widens the closed role
   enum in the 056 DB checks (`agent_node_grants.role`, `provider_models.roles`,
