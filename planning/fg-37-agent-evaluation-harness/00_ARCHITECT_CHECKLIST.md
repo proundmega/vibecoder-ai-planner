@@ -8,7 +8,7 @@ scope: "Both"
 template: full
 risk: "high"
 created: "2026-10-31"
-updated: "2026-12-15"
+updated: "2026-12-16"
 pr: 575
 branch: "feat/fg-37-slice-3-runner-cli"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Plan merged | PR #572 | ☑ |
 | Slice 1 (manifest/corpus) | PR #573 (merged `a3e47910`) | ☑ |
 | Slice 2 (grader/metrics) | PR #574 (merged `bbd407d3`) | ☑ |
-| Slice 3 (runner/CLI/report) | PR #575 | ☐ |
+| Slice 3 (runner/CLI/report) | PR #575 (review fixes `37f6b0cb`) | ☐ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 
@@ -66,6 +66,7 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | D3 | Live nightly full-corpus execution with production provider credentials | self | CI / Operations | operator follow-up | open — runner, fast gate and deterministic fixtures ship first; live nightly scheduling is an operator deployment step |
 | D4 | Per-task hidden test suites and per-line removed-test analysis for modified tests | self | Grading | fg-37 follow-up | open — initial corpus uses objective checks and explicit test-file integrity rules; hidden tests and deleted-test-line review stay deferred |
 | D5 | Wire the fast eval regression gate into Jenkinsfile/CI | self | CI / Security | operator/human follow-up | open — `Jenkinsfile` is a protected path for the agent; ship the local gate script and documented CI hook first |
+| D6 | Streaming/Myers line diff fallback for large files | PR #575 review | Grading | fg-37 follow-up | open — when the LCS matrix would exceed 1M cells, the conservative fallback treats all new lines as added, which can over-count added lines and raise false-positive tamper checks on very large files |
 
 ## Decisions needed from the user
 
