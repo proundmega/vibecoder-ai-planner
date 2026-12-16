@@ -152,7 +152,7 @@ an ancestor of `origin/<baseBranch>`. The EvalRunner passes the manifest
 |---|---|---|---|---|---|
 | POST | `/api/v1/projects/:projectId/eval/runs` | running agent runtime `X-API-Key` with project grant (`forProjectParam` + `requireProjectGrant('worker','reviewer','planner')`) | `runKey`, `kind`, run/task metrics/diffs/failures (bounded, redacted) | `201 { success, data: { id, ... } }`; same `projectId`+`runKey` replay returns `200` with existing run + `replayed: true` | 400 validation, 401/403 auth/cross-project, 409 run-key payload conflict or duplicate task id |
 | GET | `/api/v1/projects/:projectId/eval/runs` | project member/operator JWT with project access | `kind`, `limit`, cursor/offset | project-scoped list of runs with aggregate metrics | 400 invalid query, 403 cross-project |
-| GET | `/api/v1/projects/:projectId/eval/runs/:id` | project member/operator JWT with project access | path project/run ids | run + ordered task rows + report summary | 404 missing/other project |
+| GET | `/api/v1/projects/:projectId/eval/runs/:id` | project member/operator JWT with project access | path project/run ids | run + ordered task rows + `report` (`summary`, bounded/redacted JSON and Markdown) | 404 missing/other project |
 | GET | `/api/v1/projects/:projectId/eval/trends` | project member/operator JWT with project access | `kind`, `limit` | ordered project run metric series for trend view | 400 invalid query, 403 cross-project |
 
 Evaluation runs are project-scoped in schema, route, auth and queries: ingest
