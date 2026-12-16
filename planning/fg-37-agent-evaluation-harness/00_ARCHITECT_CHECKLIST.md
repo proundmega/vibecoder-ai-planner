@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Plan merged | PR #572 | ☑ |
 | Slice 1 (manifest/corpus) | PR #573 (merged `a3e47910`) | ☑ |
 | Slice 2 (grader/metrics) | PR #574 (merged `bbd407d3`) | ☑ |
-| Slice 3 (runner/CLI/report) | PR #575 (review fixes `37f6b0cb`) | ☐ |
+| Slice 3 (runner/CLI/report) | PR #575 (review fixes `37f6b0cb`, `6bdf0331`) | ☐ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 
