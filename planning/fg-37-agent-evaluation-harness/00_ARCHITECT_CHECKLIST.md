@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-16"
-pr: 575
-branch: "feat/fg-37-slice-3-runner-cli"
+pr: 576
+branch: "feat/fg-37-slice-4-adversarial"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -50,7 +50,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Plan merged | PR #572 | ☑ |
 | Slice 1 (manifest/corpus) | PR #573 (merged `a3e47910`) | ☑ |
 | Slice 2 (grader/metrics) | PR #574 (merged `bbd407d3`) | ☑ |
-| Slice 3 (runner/CLI/report) | PR #575 (review fixes `37f6b0cb`, `6bdf0331`) | ☐ |
+| Slice 3 (runner/CLI/report) | PR #575 (merged `a611ed8b`) | ☑ |
+| Slice 4 (adversarial fixtures/scoring) | PR #576 (`2ad3d83e`) | ☐ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 
