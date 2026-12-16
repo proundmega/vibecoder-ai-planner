@@ -10,7 +10,7 @@ risk: "high"
 created: "2026-10-31"
 updated: "2026-12-15"
 pr: 574
-branch: "feat/fg-37-slice-2-grader-metrics"
+branch: "feat/fg-37-slice-3-runner-cli"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -49,7 +49,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | PR #572 | ☑ |
 | Slice 1 (manifest/corpus) | PR #573 (merged `a3e47910`) | ☑ |
-| Slice 2 (grader/metrics) | PR #574 | ☐ |
+| Slice 2 (grader/metrics) | PR #574 (merged `bbd407d3`) | ☑ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 
