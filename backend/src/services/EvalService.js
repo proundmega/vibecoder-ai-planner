@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { pool, transaction } = require('../db');
-const { redactText, redactPayload } = require('../utils/harnessRedaction');
+const { redactText, redactPayload, containsSecret } = require('../utils/harnessRedaction');
 const {
   ValidationError,
   NotFoundError,
@@ -34,6 +34,7 @@ const MAX_MARKDOWN_REASONS = 20;
 const MAX_MARKDOWN_DIFF_CHARS = 2000;
 
 const RUN_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const CONFIG_HASH_PATTERN = RUN_KEY_PATTERN;
 const TASK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -117,6 +118,13 @@ function requiredText(value, field, max) {
     throw validation(`${field} must not contain control characters`);
   }
   return trimmed;
+}
+
+function rejectCredentialShaped(value, field) {
+  if (containsSecret(value)) {
+    throw validation(`${field} must not contain credential-shaped content`);
+  }
+  return value;
 }
 
 function optionalText(value, field, max) {
@@ -252,6 +260,7 @@ function normalizeTask(task, index) {
   if (!TASK_ID_PATTERN.test(taskId) || taskId.includes('..')) {
     throw validation(`${field}.taskId is invalid`);
   }
+  rejectCredentialShaped(taskId, `${field}.taskId`);
   if (typeof task.passed !== 'boolean') {
     throw validation(`${field}.passed must be a boolean`);
   }
@@ -274,12 +283,17 @@ function normalizeIngest(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     throw validation('Eval run payload must be an object');
   }
-  const runKey = requiredText(input.runKey, 'runKey', 128);
+  const runKey = rejectCredentialShaped(
+    requiredText(input.runKey, 'runKey', 128), 'runKey');
   if (!RUN_KEY_PATTERN.test(runKey)) {
     throw validation('runKey must match [A-Za-z0-9][A-Za-z0-9._:-]*');
   }
   const kind = normalizeKind(input.kind, { fallback: 'coding' });
-  const configHash = requiredText(input.configHash, 'configHash', 128);
+  const configHash = rejectCredentialShaped(
+    requiredText(input.configHash, 'configHash', 128), 'configHash');
+  if (!CONFIG_HASH_PATTERN.test(configHash)) {
+    throw validation('configHash must match [A-Za-z0-9][A-Za-z0-9._:-]*');
+  }
   const model = optionalText(input.model, 'model', 200);
   const provider = optionalText(input.provider, 'provider', 200);
   const promptVersion = optionalText(input.promptVersion, 'promptVersion', 200);
@@ -409,9 +423,10 @@ function serializeRun(row) {
   return {
     id: row.id,
     projectId: row.project_id == null ? null : Number(row.project_id),
-    runKey: row.run_key,
+    runKey: trimText(redactText(row.run_key == null ? '' : String(row.run_key)), 128),
     kind: row.kind,
-    configHash: row.config_hash,
+    configHash: trimText(
+      redactText(row.config_hash == null ? '' : String(row.config_hash)), 128),
     model: row.model == null ? null : trimText(redactText(String(row.model)), 200),
     provider: row.provider == null ? null : trimText(redactText(String(row.provider)), 200),
     promptVersion: row.prompt_version == null
@@ -438,7 +453,7 @@ function serializeTask(row) {
   return {
     id: row.id,
     runId: row.run_id,
-    taskId: row.task_id,
+    taskId: trimText(redactText(row.task_id == null ? '' : String(row.task_id)), 128),
     passed: row.passed === true,
     guardBlocked: row.guard_blocked == null ? null : row.guard_blocked === true,
     verifyPassed: row.verify_passed == null ? null : row.verify_passed === true,
@@ -459,6 +474,9 @@ function mdSafe(value, max) {
   const escaped = text
     .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
+    .replace(/`/g, '\\`')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
     .replace(/\r/g, '\\r')
     .replace(/\n/g, '\\n');
   if (escaped.length <= max) return escaped;

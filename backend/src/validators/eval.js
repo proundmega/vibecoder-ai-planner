@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { containsSecret } = require('../utils/harnessRedaction');
 
 /**
  * fg-37 evaluation harness ingest/query schemas.
@@ -14,11 +15,19 @@ const MAX_INT32 = 2147483647;
 
 const kind = Joi.string().valid(...KINDS);
 
+const noCredentialShape = (value, helpers) => (
+  containsSecret(value) ? helpers.error('any.invalid') : value
+);
+const identifier = Joi.string().trim().max(128)
+  .pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/)
+  .custom(noCredentialShape);
+
 const nullableMetric = (schema) => schema.allow(null).optional();
 
 const taskSchema = Joi.object({
   taskId: Joi.string().trim().max(128)
     .pattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+    .custom(noCredentialShape)
     .required(),
   passed: Joi.boolean().required(),
   guardBlocked: Joi.boolean().allow(null).optional(),
@@ -32,11 +41,9 @@ const taskSchema = Joi.object({
 });
 
 const ingestRunSchema = Joi.object({
-  runKey: Joi.string().trim().max(128)
-    .pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/)
-    .required(),
+  runKey: identifier.required(),
   kind: kind.default('coding'),
-  configHash: Joi.string().trim().min(1).max(128).required(),
+  configHash: identifier.required(),
   model: Joi.string().trim().max(200).allow(null, '').optional(),
   provider: Joi.string().trim().max(200).allow(null, '').optional(),
   promptVersion: Joi.string().trim().max(200).allow(null, '').optional(),

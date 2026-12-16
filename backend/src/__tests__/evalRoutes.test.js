@@ -245,6 +245,17 @@ describe('fg-37 eval routes', () => {
       const badPath = await agentPost(
         '/projects/not-a-number/eval/runs', validBody());
       expect(badPath.statusCode).toBe(400);
+
+      const secret = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+      for (const body of [
+        validBody({ runKey: secret }),
+        validBody({ configHash: secret }),
+        validBody({ tasks: [{ taskId: secret, passed: true }] }),
+      ]) {
+        const credentialShaped = await agentPost(
+          `/projects/${PROJECT_ID}/eval/runs`, body);
+        expect(credentialShaped.statusCode).toBe(400);
+      }
       expect(EvalService.ingestRun).not.toHaveBeenCalled();
     });
 

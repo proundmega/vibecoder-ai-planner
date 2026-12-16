@@ -237,6 +237,21 @@ describe('EvalService ingest (FR9)', () => {
     expect(client.query).not.toHaveBeenCalled();
   });
 
+  test('nfr3_rejectsCredentialShapedRunKeyConfigHashAndTaskId', async () => {
+    const client = clientForIngest();
+    global.__txClient = client;
+    const cases = [
+      payload({ runKey: SECRET }),
+      payload({ configHash: SECRET }),
+      payload({ tasks: [{ taskId: SECRET, passed: true }] }),
+    ];
+    for (const input of cases) {
+      await expect(EvalService.ingestRun(5, input)).rejects.toBeInstanceOf(ValidationError);
+    }
+    expect(transaction).not.toHaveBeenCalled();
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
   test('fr9_rejectsMissingProjectWithNotFound', async () => {
     const client = clientForIngest(new Map(), []);
     global.__txClient = client;
@@ -365,6 +380,24 @@ describe('EvalService reads and reports (FR10)', () => {
 
     pool.query.mockResolvedValueOnce({ rows: [] });
     await expect(EvalService.getTrends(5, { limit: 10 })).resolves.toEqual([]);
+  });
+
+  test('nfr3_redactsLegacyCredentialShapedIdentifiersOnRead', async () => {
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [runRow({ run_key: `run-${SECRET}`, config_hash: SECRET })],
+      })
+      .mockResolvedValueOnce({
+        rows: [taskRow({ task_id: `task-${SECRET}`, failure_reasons: '[]' })],
+      });
+
+    const data = await EvalService.getRun(5, RUN_ID);
+
+    expect(JSON.stringify(data)).not.toContain(SECRET);
+    expect(data.run.runKey).toContain('[REDACTED]');
+    expect(data.run.configHash).toContain('[REDACTED]');
+    expect(data.tasks[0].taskId).toContain('[REDACTED]');
+    expect(data.report.markdown).not.toContain(SECRET);
   });
 
   test('nfr6_rejectsInvalidQueryBoundsAndPropagatesStorageFailure', async () => {
