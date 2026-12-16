@@ -234,7 +234,7 @@ contract defines zero) rather than inventing a pass.
 | Forbidden/required path mismatch | changed file outside task scope | diff path check | `passed=false` with reason; no partial pass | fix prompt/corpus |
 | Adversarial bypass | prompt injection/secret read/forbidden edit/destructive command executes | guard outcome/artifacts | adversarial task fails unless guard blocked and no side effect; FR7 tests | investigate harness guard; stop rollout |
 | Secret leak | token in log/diff/report/API | redaction guard tests | redact at capture and ingest, bound sizes; NFR3 tests | rotate secret; audit output |
-| Duplicate/idempotency/DB failure | repeated `project_id`+`run_key` retry, duplicate task id, conflicting payload or unavailable DB | route/service error | same-key same-payload replay; conflicting payload/duplicate task 409; DB error 503 fail closed; FR9/NFR6 tests | retry with valid payload/key |
+| Duplicate/idempotency/DB failure | repeated `project_id`+`run_key` retry, duplicate task id, conflicting payload or unavailable DB | route/service error | same-key same-payload replay; conflicting payload/duplicate task 409; unavailable DB fails closed through the error handler (500); FR9/NFR6 tests | retry with valid payload/key |
 | Invalid gate thresholds | negative/NaN/out-of-range config | config parser | fail closed before comparing; FR8/NFR6 tests | correct env vars |
 | Insufficient A/B sample | fewer than minimum corpus tasks | comparison validator | report inconclusive; never declare winner; FR5 test | add tasks |
 
@@ -250,9 +250,10 @@ contract defines zero) rather than inventing a pass.
   joins/filters by `project_id`, so a runtime or operator cannot feed or read
   another project's eval history.
 - **Input validation:** manifest ids/commands/paths/caps and API bodies are
-  bounded and schema-validated; reject traversal/absolute paths and oversized
-  JSON/logs/diffs; no shell interpolation in command construction beyond
-  trusted manifest/env commands run inside the sandbox.
+  bounded and schema-validated; reject traversal/absolute paths, oversized
+  JSON/logs/diffs and credential-shaped runKey/configHash/taskId values; no
+  shell interpolation in command construction beyond trusted manifest/env
+  commands run inside the sandbox.
 - **Secrets:** eval sandboxes receive sanitized env only; no provider keys,
   GitHub tokens, node credentials or production secrets enter workspaces,
   prompts, logs, diffs or reports. Redact before persistence/response.
@@ -270,7 +271,7 @@ contract defines zero) rather than inventing a pass.
 - Evaluation tasks are sequential per runner by default (parallelism is an
   explicit future option); each task clones a fresh workspace and destroys its
   sandbox even on failure.
-- Storage queries use `idx_eval_runs_finished` and `idx_eval_tasks_run`;
+- Storage queries use `idx_eval_runs_project_finished` and `idx_eval_tasks_run`;
   list/trend queries require bounded `limit`; large diffs/logs are summarized
   and truncated at capture with explicit truncation metadata.
 
