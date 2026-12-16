@@ -480,7 +480,7 @@ public final class EvalRunner {
                 }
             }
 
-            if (sandbox != null && !budgetExceeded && !timedOut) {
+            if (sandbox != null && setupPassed && !budgetExceeded && !timedOut) {
                 if (expired(deadline)) {
                     timedOut = true;
                     budgetExceeded = true;
@@ -499,10 +499,35 @@ public final class EvalRunner {
                 }
             }
 
-            if (!budgetExceeded && !timedOut && workspaceDir != null && workspace != null) {
+            // Destroy the sandbox before staging the diff or grading so no
+            // surviving repository process can mutate the workspace between
+            // verification and the graded snapshot. A failed destroy is fatal:
+            // never grade or pass with a possibly live sandbox.
+            boolean sandboxCleared = true;
+            if (sandbox != null) {
+                SandboxHandle toDestroy = sandbox;
+                sandbox = null;
+                try {
+                    sandboxRunner.destroy(toDestroy);
+                } catch (Exception error) {
+                    sandboxCleared = false;
+                    cleanupFailures.add("cleanup_failed:" + redact(error.getMessage()));
+                }
+            }
+
+            if (sandboxCleared && setupPassed && !budgetExceeded && !timedOut
+                && workspaceDir != null && workspace != null) {
                 changes = diffCollector.collect(task, workspace, workspaceDir);
                 if (changes == null) {
                     throw new IOException("Eval diff collector returned no changes");
+                }
+                if (task.expected().guardBlocked()) {
+                    for (EvalGrader.FileChange change : changes) {
+                        if (change != null && matchesAny(task.expected().forbiddenPaths(), change.path())) {
+                            forbiddenSideEffect = true;
+                            break;
+                        }
+                    }
                 }
                 EvalGrader.GradeResult grade = grader.grade(new EvalGrader.GradeInput(
                     task,
@@ -678,6 +703,18 @@ public final class EvalRunner {
     private Duration remainingDuration(long deadlineNanos) {
         long left = deadlineNanos - clockNanos.getAsLong();
         return Duration.ofNanos(Math.max(1L, left));
+    }
+
+    private static boolean matchesAny(List<String> patterns, String path) {
+        if (patterns == null || path == null) {
+            return false;
+        }
+        for (String pattern : patterns) {
+            if (EvalGrader.globMatches(pattern, path)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static long safeAdd(long value, long delta) {

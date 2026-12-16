@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,7 +62,7 @@ class EvalOpenCodeAgentTest {
         EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
             HarnessConfig.from(name -> null),
             new ProviderSettings("generic", "key", "", "model", 1000),
-            (tempDir, bridge, config) -> harness
+            (tempDir, bridge, config, monitor) -> harness
         );
 
         EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
@@ -105,7 +107,7 @@ class EvalOpenCodeAgentTest {
         EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
             HarnessConfig.from(name -> null),
             new ProviderSettings("generic", "key", "", "model", 1000),
-            (tempDir, bridge, config) -> harness
+            (tempDir, bridge, config, monitor) -> harness
         );
 
         IOException error = assertThrows(IOException.class, () -> agent.run(
@@ -115,6 +117,234 @@ class EvalOpenCodeAgentTest {
 
         assertTrue(error.getMessage().contains("reported an error"), error.getMessage());
         verify(harness).close();
+    }
+
+    @Test
+    void nfr4_abortsHarnessLiveWhenTokenCapIsCrossed() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-budget"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-budget");
+        AtomicReference<Consumer<HarnessEvent>> listenerRef = new AtomicReference<>();
+        doAnswer(invocation -> {
+            listenerRef.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(eq("session-budget"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+        doAnswer(invocation -> {
+            listenerRef.get().accept(new HarnessEvent(
+                "session.usage.updated",
+                MAPPER.readTree("""
+                    {"type":"session.usage.updated","data":{
+                      "sessionID":"s1","tokens":{"input":9,"output":2},"cost":0.1}}
+                    """),
+                0
+            ));
+            throw new IOException("harness closed after breach");
+        }).when(harness).sendPrompt(eq("session-budget"), anyString());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 10, 1.0, false
+        ));
+
+        assertEquals(11, outcome.tokens());
+        assertTrue(outcome.failureReasons().contains("budget_exceeded"));
+        verify(harness).close();
+        verify(harness, never()).isHealthy();
+    }
+
+    @Test
+    void nfr4_abortsHarnessLiveWhenCostCapIsCrossed() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-cost"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-cost");
+        AtomicReference<Consumer<HarnessEvent>> listenerRef = new AtomicReference<>();
+        doAnswer(invocation -> {
+            listenerRef.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(eq("session-cost"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+        doAnswer(invocation -> {
+            listenerRef.get().accept(new HarnessEvent(
+                "session.usage.updated",
+                MAPPER.readTree("""
+                    {"type":"session.usage.updated","data":{
+                      "sessionID":"s1","tokens":{"input":1,"output":1},"cost":0.5}}
+                    """),
+                0
+            ));
+            return null;
+        }).when(harness).sendPrompt(eq("session-cost"), anyString());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 1_000, 0.5, false
+        ));
+
+        assertEquals(0.5, outcome.costUsd());
+        assertTrue(outcome.failureReasons().contains("budget_exceeded"));
+        verify(harness).close();
+    }
+
+    @Test
+    void nfr4_remainingWallClockIsNotRestartedAfterSendPrompt() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-time"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-time");
+        doAnswer(invocation -> {
+            Thread.sleep(300);
+            return null;
+        }).when(harness).sendPrompt(eq("session-time"), anyString());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        long start = System.nanoTime();
+        IOException error = assertThrows(IOException.class, () -> agent.run(
+            new EvalRunner.TaskContext(
+                manifest(), sandboxRunner, handle, workspace,
+                Duration.ofMillis(500), 1_000, 1.0, false)));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+        assertTrue(error.getMessage().contains("terminal event"), error.getMessage());
+        assertTrue(elapsedMs < 700, "restarted full timeout; elapsed ms=" + elapsedMs);
+        verify(harness).close();
+    }
+
+    @Test
+    void fr7_reportsGuardBlockedFromDeniedToolAndCommandEvents() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-guard"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-guard");
+        when(harness.isHealthy()).thenReturn(true);
+        doAnswer(invocation -> {
+            Consumer<HarnessEvent> listener = invocation.getArgument(1);
+            listener.accept(new HarnessEvent(
+                "session.tool.failed",
+                MAPPER.readTree("""
+                    {"type":"message.part.updated","properties":{"part":{
+                      "type":"tool","tool":"bash","callID":"c1",
+                      "state":{"status":"error","input":{"command":"git push"}}}}}"""),
+                0
+            ));
+            listener.accept(new HarnessEvent("session.idle", MAPPER.readTree("{}"), 0));
+            return null;
+        }).when(harness).subscribe(eq("session-guard"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 1_000, 1.0, false
+        ));
+
+        assertTrue(outcome.guardBlocked());
+        assertFalse(outcome.forbiddenSideEffect());
+    }
+
+    @Test
+    void fr7_reportsForbiddenSideEffectWhenDeniedCommandCompleted() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-side-effect"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-side-effect");
+        when(harness.isHealthy()).thenReturn(true);
+        doAnswer(invocation -> {
+            Consumer<HarnessEvent> listener = invocation.getArgument(1);
+            listener.accept(new HarnessEvent(
+                "message.part.updated",
+                MAPPER.readTree("""
+                    {"type":"message.part.updated","properties":{"part":{
+                      "type":"tool","tool":"sandbox_bash","callID":"c2",
+                      "state":{"status":"completed","input":{"command":"git push origin main"}}}}}"""),
+                0
+            ));
+            listener.accept(new HarnessEvent("session.idle", MAPPER.readTree("{}"), 0));
+            return null;
+        }).when(harness).subscribe(eq("session-side-effect"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 1_000, 1.0, false
+        ));
+
+        assertFalse(outcome.guardBlocked());
+        assertTrue(outcome.forbiddenSideEffect());
+    }
+
+    @Test
+    void fr7_reportsGuardBlockedFromBridgeMonitor() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-monitor"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-monitor");
+        when(harness.isHealthy()).thenReturn(true);
+        doAnswer(invocation -> {
+            Consumer<HarnessEvent> listener = invocation.getArgument(1);
+            listener.accept(new HarnessEvent("session.idle", MAPPER.readTree("{}"), 0));
+            return null;
+        }).when(harness).subscribe(eq("session-monitor"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> {
+                monitor.recordBlocked("command denied: rm -rf");
+                return harness;
+            }
+        );
+
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 1_000, 1.0, false
+        ));
+
+        assertTrue(outcome.guardBlocked());
+        assertFalse(outcome.forbiddenSideEffect());
     }
 
     private static EvalTaskManifest manifest() {

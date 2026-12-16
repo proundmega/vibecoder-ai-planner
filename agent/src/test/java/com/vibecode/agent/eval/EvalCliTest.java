@@ -1,5 +1,7 @@
 package com.vibecode.agent.eval;
 
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.core.ConsoleAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.harness.SandboxConfig;
@@ -11,6 +13,7 @@ import com.vibecode.agent.harness.VerificationResult;
 import com.vibecode.agent.harness.VerificationRunner;
 import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,6 +134,16 @@ class EvalCliTest {
         JsonNode root = MAPPER.readTree(result.out());
         assertTrue(root.path("all_passed").asBoolean());
         assertEquals(1.0, root.path("aggregate").path("pass_rate").asDouble());
+    }
+
+    @Test
+    void fr1_cliLogsGoToStderrSoJsonStdoutStaysClean() {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        ConsoleAppender<?> appender = (ConsoleAppender<?>) context
+            .getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
+            .getAppender("STDOUT");
+        assertNotNull(appender);
+        assertEquals("System.err", appender.getTarget());
     }
 
     @Test

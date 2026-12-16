@@ -209,7 +209,18 @@ public final class EvalMain {
 
         Function<String, WorkspaceManager> workspaceFactory = taskId -> {
             WorkspaceManager manager = new WorkspaceManager(
-                repoCloneDir, "eval", false, null, null, null, null);
+                repoCloneDir, "eval", false, null, null, taskId, null) {
+                @Override
+                public void cleanup() {
+                    super.cleanup();
+                    try {
+                        cleanup(taskId);
+                    } catch (IOException error) {
+                        throw new IllegalStateException(
+                            "Failed to remove eval workspace root", error);
+                    }
+                }
+            };
             if (!localRoot.isBlank()) {
                 manager.setLocalRepoRoot(localRoot);
             }

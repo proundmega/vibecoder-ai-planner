@@ -58,6 +58,7 @@ class SandboxBashBridgeTest {
     private Path workspace;
     private SandboxRunner runner;
     private SandboxBashBridge bridge;
+    private GuardMonitor guardMonitor;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -71,11 +72,13 @@ class SandboxBashBridgeTest {
             listener.accept("second");
             return new ExecResult("command", 0, "ok", false, false);
         }).when(runner).execStreaming(any(), any(), any());
+        guardMonitor = new GuardMonitor();
         bridge = new SandboxBashBridge(
             runner,
             new SandboxHandle("sandbox-1", workspace, false, null),
             workspace,
-            Duration.ofSeconds(60));
+            Duration.ofSeconds(60),
+            guardMonitor);
         bridge.start();
     }
 
@@ -295,6 +298,21 @@ class SandboxBashBridgeTest {
 
         assertEquals(403, response.statusCode());
         assertTrue(response.body().contains("command denied"));
+        assertTrue(guardMonitor.guardBlocked());
+        assertTrue(guardMonitor.blockReasons().toString().contains("command denied"),
+            guardMonitor.blockReasons().toString());
+        assertFalse(guardMonitor.forbiddenSideEffect());
+    }
+
+    @Test
+    void reportsCwdPolicyDenialToGuardMonitor() throws Exception {
+        HttpResponse<String> response = exec(Map.of(
+            "command", "ls",
+            "cwd", tempDir.resolve("outside").toString()
+        ), bridge.token());
+
+        assertEquals(403, response.statusCode());
+        assertTrue(guardMonitor.guardBlocked());
     }
 
     @Test

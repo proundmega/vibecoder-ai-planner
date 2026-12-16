@@ -61,6 +61,7 @@ public final class OpenCodeClient implements HarnessClient {
     private final SandboxBashBridge bridge;
     private final boolean reviewMode;
     private final ApiMode apiMode;
+    private final GuardMonitor guardMonitor;
     private volatile WorkspaceFileBridge workspaceBridge;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ConcurrentLinkedDeque<String> logTail = new ConcurrentLinkedDeque<>();
@@ -102,18 +103,30 @@ public final class OpenCodeClient implements HarnessClient {
         SandboxBashBridge bridge,
         boolean reviewMode
     ) {
-        this(config, provider, tempDir, false, null, null, bridge, reviewMode, ApiMode.fromEnv());
+        this(config, provider, tempDir, bridge, reviewMode, null);
+    }
+
+    OpenCodeClient(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        SandboxBashBridge bridge,
+        boolean reviewMode,
+        GuardMonitor guardMonitor
+    ) {
+        this(config, provider, tempDir, false, null, null, bridge, reviewMode,
+            ApiMode.fromEnv(), guardMonitor);
     }
 
     /**
      * Test seam: talks to an already-running server without spawning a process.
      */
     OpenCodeClient(String baseUrl, String password, Path tempDir) {
-        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY);
+        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY, null);
     }
 
     OpenCodeClient(String baseUrl, String password, Path tempDir, HarnessConfig config) {
-        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY);
+        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY, null);
     }
 
     /** Process-backed client with an explicit API mode, for the start wiring. */
@@ -123,7 +136,7 @@ public final class OpenCodeClient implements HarnessClient {
         Path tempDir,
         ApiMode apiMode
     ) {
-        this(config, provider, tempDir, false, null, null, null, false, apiMode);
+        this(config, provider, tempDir, false, null, null, null, false, apiMode, null);
     }
 
     OpenCodeClient(
@@ -133,7 +146,7 @@ public final class OpenCodeClient implements HarnessClient {
         HarnessConfig config,
         ApiMode apiMode
     ) {
-        this(config, null, tempDir, true, baseUrl, password, null, false, apiMode);
+        this(config, null, tempDir, true, baseUrl, password, null, false, apiMode, null);
     }
 
     private OpenCodeClient(
@@ -145,7 +158,8 @@ public final class OpenCodeClient implements HarnessClient {
         String externalPassword,
         SandboxBashBridge bridge,
         boolean reviewMode,
-        ApiMode apiMode
+        ApiMode apiMode,
+        GuardMonitor guardMonitor
     ) {
         this.config = config;
         this.provider = provider;
@@ -156,6 +170,7 @@ public final class OpenCodeClient implements HarnessClient {
         this.bridge = bridge;
         this.reviewMode = reviewMode;
         this.apiMode = apiMode == null ? ApiMode.LEGACY : apiMode;
+        this.guardMonitor = guardMonitor;
     }
 
     /** OpenCode's server API generation. */
@@ -207,7 +222,7 @@ public final class OpenCodeClient implements HarnessClient {
         boolean requireSecureFileAccess = requireSecureFileAccess(
             bridge != null, System.getenv("SANDBOX_REQUIRE_SECURE_FILE_ACCESS"));
         WorkspaceFileBridge createdBridge = new WorkspaceFileBridge(
-            workspace, requireSecureFileAccess);
+            workspace, requireSecureFileAccess, guardMonitor);
         createdBridge.start();
         this.workspaceBridge = createdBridge;
         try {

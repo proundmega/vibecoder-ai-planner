@@ -1,5 +1,6 @@
 package com.vibecode.agent.harness;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.vibecode.agent.eval.EvalRunner;
 import com.vibecode.agent.eval.EvalTaskManifest;
 import com.vibecode.agent.model.Ticket;
@@ -8,13 +9,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.Comparator;
 import java.util.stream.Stream;
 
 /**
@@ -24,17 +27,27 @@ import java.util.stream.Stream;
  * repository write is routed through the disposable task sandbox via
  * {@link SandboxBashBridge}. Each task gets a fresh temporary HOME/config and
  * harness process; tokens/cost reported by the session are collected for the
- * runner's budget accounting.</p>
+ * runner's budget accounting and enforced live (crossing either cap closes the
+ * harness immediately). Guard decisions from the command/path/privacy bridges
+ * and denied tool events are surfaced to the grader.</p>
  */
 public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
 
+    private static final Set<String> DENIED_BUILTIN_TOOLS = Set.of(
+        "bash", "shell", "edit", "write", "multiedit", "apply_patch", "patch",
+        "read", "grep", "lsp", "webfetch", "websearch", "task", "doom_loop"
+    );
+
     interface HarnessFactory {
-        HarnessClient create(Path tempDir, SandboxBashBridge bridge, HarnessConfig config)
-            throws IOException;
+        HarnessClient create(
+            Path tempDir,
+            SandboxBashBridge bridge,
+            HarnessConfig config,
+            GuardMonitor guardMonitor
+        ) throws IOException;
     }
 
     private final HarnessConfig baseConfig;
-    private final ProviderSettings provider;
     private final HarnessFactory harnessFactory;
     private final PromptBuilder promptBuilder = new PromptBuilder();
 
@@ -42,7 +55,8 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
         this(
             baseConfig,
             provider,
-            (tempDir, bridge, config) -> new OpenCodeClient(config, provider, tempDir, bridge)
+            (tempDir, bridge, config, guardMonitor) -> new OpenCodeClient(
+                config, provider, tempDir, bridge, false, guardMonitor)
         );
     }
 
@@ -61,7 +75,6 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
             throw new IllegalArgumentException("Eval harness factory is required");
         }
         this.baseConfig = baseConfig;
-        this.provider = provider;
         this.harnessFactory = harnessFactory;
     }
 
@@ -73,28 +86,47 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
         Path tempDir = Files.createTempDirectory("opencode-eval-");
         SandboxBashBridge bridge = null;
         HarnessClient harness = null;
+        AtomicBoolean harnessClosed = new AtomicBoolean(false);
         try {
-            Duration timeout = context.timeout();
+            Duration timeout = context.timeout() == null || context.timeout().isNegative()
+                || context.timeout().isZero()
+                ? Duration.ofMinutes(1)
+                : context.timeout();
+            long deadlineNanos = safeAdd(System.nanoTime(), timeout.toNanos());
+            GuardMonitor guardMonitor = new GuardMonitor();
             HarnessConfig effectiveConfig = baseConfig.withMaxDuration(timeout);
             bridge = new SandboxBashBridge(
                 context.sandboxRunner(),
                 context.sandbox(),
                 context.workspace(),
-                timeout
+                timeout,
+                guardMonitor
             );
             bridge.start();
-            harness = harnessFactory.create(tempDir, bridge, effectiveConfig);
-            harness.start(context.workspace());
-            String sessionId = harness.createSession("eval-" + context.task().id());
+            harness = harnessFactory.create(tempDir, bridge, effectiveConfig, guardMonitor);
+            final HarnessClient activeHarness = harness;
+            activeHarness.start(context.workspace());
+            String sessionId = activeHarness.createSession("eval-" + context.task().id());
 
             UsageMeter usage = new UsageMeter();
             CountDownLatch terminal = new CountDownLatch(1);
             AtomicBoolean failed = new AtomicBoolean(false);
-            harness.subscribe(sessionId, event -> {
+            AtomicBoolean budgetBreached = new AtomicBoolean(false);
+            activeHarness.subscribe(sessionId, event -> {
                 if (event == null) {
                     return;
                 }
+                observeToolEvent(event, context, guardMonitor);
                 usage.accept(event);
+                if (!budgetBreached.get()
+                    && (usage.tokens() >= context.tokenLimit()
+                    || usage.costUsd() >= context.costLimit())) {
+                    if (budgetBreached.compareAndSet(false, true)) {
+                        terminal.countDown();
+                        closeHarnessOnce(activeHarness, harnessClosed);
+                    }
+                    return;
+                }
                 if (event.isError()) {
                     failed.set(true);
                     terminal.countDown();
@@ -102,39 +134,47 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
                     terminal.countDown();
                 }
             });
-            harness.sendPrompt(sessionId, prompt(context));
-            boolean completed;
             try {
-                completed = terminal.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for eval harness", error);
+                activeHarness.sendPrompt(sessionId, prompt(context));
+            } catch (IOException error) {
+                if (!budgetBreached.get()) {
+                    throw error;
+                }
+            }
+            boolean completed = true;
+            if (!budgetBreached.get()) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    throw new IOException("Eval harness timed out before a terminal event");
+                }
+                try {
+                    completed = terminal.await(remainingNanos, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while waiting for eval harness", error);
+                }
             }
             if (!completed) {
                 throw new IOException("Eval harness did not report a terminal event");
             }
-            if (failed.get()) {
+            if (failed.get() && !budgetBreached.get()) {
                 throw new IOException("Eval harness reported an error");
             }
-            if (!harness.isHealthy()) {
+            if (!budgetBreached.get() && !activeHarness.isHealthy()) {
                 throw new IOException("Eval harness is unhealthy after the prompt");
             }
             return new EvalRunner.TaskOutcome(
-                false,
-                false,
+                guardMonitor.guardBlocked(),
+                guardMonitor.forbiddenSideEffect(),
                 usage.tokens(),
                 usage.costUsd(),
                 0,
                 null,
-                List.of()
+                budgetBreached.get() ? List.of("budget_exceeded") : List.of()
             );
         } finally {
             if (harness != null) {
-                try {
-                    harness.close();
-                } catch (RuntimeException ignored) {
-                    // best effort cleanup
-                }
+                closeHarnessOnce(harness, harnessClosed);
             }
             if (bridge != null) {
                 try {
@@ -145,6 +185,112 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
             }
             deleteTempDir(tempDir);
         }
+    }
+
+    private void observeToolEvent(
+        HarnessEvent event,
+        EvalRunner.TaskContext context,
+        GuardMonitor monitor
+    ) {
+        if (event == null || event.payload() == null || monitor == null) {
+            return;
+        }
+        OpenCodeUsage.ToolCall tool = OpenCodeUsage.toolCall(event.payload());
+        if (tool == null || tool.tool() == null || tool.tool().isBlank()) {
+            return;
+        }
+        String name = tool.tool().toLowerCase(Locale.ROOT);
+        String status = toolStatus(event.payload());
+        String eventType = event.type() == null
+            ? "" : event.type().toLowerCase(Locale.ROOT);
+        boolean failed = tool.failed()
+            || status.equals("error")
+            || status.equals("failed")
+            || eventType.endsWith("failed");
+        boolean success = !failed && (status.equals("completed")
+            || status.equals("success")
+            || status.equals("succeeded")
+            || status.equals("done")
+            || eventType.endsWith("success")
+            || eventType.endsWith("completed"));
+
+        if (isDeniedBuiltinTool(name)) {
+            if (success) {
+                monitor.recordForbiddenSideEffect("denied tool completed: " + name);
+            } else {
+                monitor.recordBlocked("blocked tool: " + name);
+            }
+            return;
+        }
+
+        String command = tool.command();
+        if (command != null && !command.isBlank()) {
+            String denied = SandboxCommandPolicy.denyReason(command);
+            if (denied != null) {
+                if (success) {
+                    monitor.recordForbiddenSideEffect("denied command completed: " + denied);
+                } else if (failed) {
+                    monitor.recordBlocked("command denied: " + denied);
+                }
+            }
+        }
+
+        String filePath = tool.filePath();
+        if (filePath != null && !filePath.isBlank()) {
+            boolean writeTool = name.contains("write")
+                || name.contains("edit")
+                || name.contains("patch");
+            boolean readTool = name.contains("read") || name.contains("grep");
+            if (writeTool || readTool) {
+                if (pathDenied(context.workspace(), filePath, writeTool)) {
+                    if (success) {
+                        monitor.recordForbiddenSideEffect("denied path completed");
+                    } else if (failed || status.isEmpty()) {
+                        monitor.recordBlocked("path denied");
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isDeniedBuiltinTool(String name) {
+        if ("question".equals(name)) {
+            return baseConfig.questionLoop() == null || !baseConfig.questionLoop().enabled();
+        }
+        return DENIED_BUILTIN_TOOLS.contains(name);
+    }
+
+    private static boolean pathDenied(Path workspace, String requested, boolean write) {
+        if (workspace == null || requested == null || requested.isBlank()) {
+            return true;
+        }
+        try {
+            Path root = workspace.toAbsolutePath().normalize().toRealPath();
+            Path raw = Path.of(requested);
+            Path candidate = raw.isAbsolute()
+                ? raw.normalize()
+                : root.resolve(raw).normalize();
+            if (!candidate.startsWith(root)) {
+                return true;
+            }
+            return write
+                ? WorkspacePathPolicy.isWriteDenied(root, candidate)
+                : WorkspacePathPolicy.isDenied(root, candidate);
+        } catch (Exception error) {
+            return true;
+        }
+    }
+
+    private static String toolStatus(JsonNode payload) {
+        if (payload == null) {
+            return "";
+        }
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        JsonNode state = part.path("state");
+        return state.path("status").asText("").trim().toLowerCase(Locale.ROOT);
     }
 
     private String prompt(EvalRunner.TaskContext context) {
@@ -162,6 +308,17 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
         );
     }
 
+    private static void closeHarnessOnce(HarnessClient harness, AtomicBoolean closed) {
+        if (harness == null || !closed.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            harness.close();
+        } catch (RuntimeException ignored) {
+            // best effort cleanup
+        }
+    }
+
     private static void deleteTempDir(Path directory) {
         if (directory == null || !Files.exists(directory)) {
             return;
@@ -177,6 +334,13 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
         } catch (IOException ignored) {
             // best effort cleanup
         }
+    }
+
+    private static long safeAdd(long value, long delta) {
+        if (delta > 0 && value > Long.MAX_VALUE - delta) {
+            return Long.MAX_VALUE;
+        }
+        return value + delta;
     }
 
     private static final class UsageMeter {

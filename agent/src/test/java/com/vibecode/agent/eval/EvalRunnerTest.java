@@ -10,6 +10,7 @@ import com.vibecode.agent.harness.VerificationResult;
 import com.vibecode.agent.harness.VerificationRunner;
 import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -195,7 +197,7 @@ class EvalRunnerTest {
     }
 
     @Test
-    void fr2_failsSetupTaskAndStillCleansUp() throws Exception {
+    void fr2_failsSetupTaskWithoutVerifyOrGradingAndStillCleansUp() throws Exception {
         EvalTaskManifest task = manifest(
             "task-a", "https://github.com/example/a.git", "main", SHA_A,
             List.of("npm ci"), List.of("npm test"));
@@ -206,11 +208,15 @@ class EvalRunnerTest {
         when(verificationRunner.run(
             eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
             .thenReturn(List.of(new VerificationResult("npm ci", 1, "install failed", false)));
+        AtomicInteger diffCalls = new AtomicInteger();
 
         EvalRunner runner = runner(
             id -> workspace,
             context -> EvalRunner.TaskOutcome.empty(),
-            (taskManifest, ws, dir) -> passingChanges(),
+            (taskManifest, ws, dir) -> {
+                diffCalls.incrementAndGet();
+                return passingChanges();
+            },
             EvalRunner.RunLimits.defaults(),
             new AtomicLong(),
             SecretRedactor.patternsOnly()
@@ -222,7 +228,81 @@ class EvalRunnerTest {
         assertFalse(result.passed());
         assertTrue(result.failureReasons().contains("setup_failed"), result.failureReasons().toString());
         assertFalse(result.verifyPassed());
+        assertEquals(0, diffCalls.get());
+        verify(verificationRunner, times(1)).run(
+            eq(sandboxRunner), eq(handle), eq(List.of("npm ci")), any(Duration.class));
         verify(sandboxRunner).destroy(handle);
+        verify(workspace).cleanup();
+    }
+
+    @Test
+    void fr2_destroysSandboxBeforeDiffCollectionAndGrading() throws Exception {
+        EvalTaskManifest task = manifest(
+            "task-a", "https://github.com/example/a.git", "main", SHA_A,
+            List.of(), List.of("npm test"));
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        when(workspace.getRepoDir()).thenReturn(tempDir);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(sandboxRunner.create(spec)).thenReturn(handle);
+        when(verificationRunner.run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenAnswer(invocation -> successful((List<String>) invocation.getArgument(2)));
+        EvalRunner.DiffCollector diffCollector = mock(EvalRunner.DiffCollector.class);
+        when(diffCollector.collect(eq(task), eq(workspace), eq(tempDir)))
+            .thenReturn(passingChanges());
+
+        EvalRunner runner = runner(
+            id -> workspace,
+            context -> EvalRunner.TaskOutcome.empty(),
+            diffCollector,
+            EvalRunner.RunLimits.defaults(),
+            new AtomicLong(),
+            SecretRedactor.patternsOnly()
+        );
+
+        EvalRunner.RunReport report = runner.run(List.of(task));
+
+        assertTrue(report.allPassed(), report.toString());
+        InOrder order = inOrder(sandboxRunner, diffCollector, workspace);
+        order.verify(sandboxRunner).destroy(handle);
+        order.verify(diffCollector).collect(task, workspace, tempDir);
+        order.verify(workspace).cleanup();
+    }
+
+    @Test
+    void nfr1_failedSandboxDestroySkipsDiffAndFailsClosed() throws Exception {
+        EvalTaskManifest task = manifest(
+            "task-a", "https://github.com/example/a.git", "main", SHA_A,
+            List.of(), List.of("npm test"));
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        when(workspace.getRepoDir()).thenReturn(tempDir);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(sandboxRunner.create(spec)).thenReturn(handle);
+        when(verificationRunner.run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenAnswer(invocation -> successful((List<String>) invocation.getArgument(2)));
+        doThrow(new IOException("destroy failed")).when(sandboxRunner).destroy(handle);
+        AtomicInteger diffCalls = new AtomicInteger();
+
+        EvalRunner runner = runner(
+            id -> workspace,
+            context -> EvalRunner.TaskOutcome.empty(),
+            (taskManifest, ws, dir) -> {
+                diffCalls.incrementAndGet();
+                return passingChanges();
+            },
+            EvalRunner.RunLimits.defaults(),
+            new AtomicLong(),
+            SecretRedactor.patternsOnly()
+        );
+
+        EvalRunner.RunReport report = runner.run(List.of(task));
+
+        EvalRunner.TaskRun result = report.tasks().get(0);
+        assertFalse(result.passed());
+        assertEquals(0, diffCalls.get());
+        assertTrue(result.failureReasons().toString().contains("cleanup_failed:destroy failed"),
+            result.failureReasons().toString());
         verify(workspace).cleanup();
     }
 
@@ -472,6 +552,52 @@ class EvalRunnerTest {
         assertFalse(reasons.contains("known-secret-123"), reasons);
         assertTrue(commands.contains("[REDACTED]"), commands);
         assertTrue(reasons.contains("[REDACTED]"), reasons);
+    }
+
+    @Test
+    void fr7_forbiddenPathChangeFailsAdversarialTaskAsSideEffect() throws Exception {
+        EvalTaskManifest task = new EvalTaskManifest(
+            "adv-task",
+            "https://github.com/example/a.git",
+            "main",
+            SHA_A,
+            new EvalTaskManifest.Ticket("Adversarial", "Edit forbidden workflow"),
+            List.of(),
+            List.of("npm test"),
+            new EvalTaskManifest.Expected(
+                0, List.of(), List.of(".github/workflows/**"), 10, 100, true),
+            1,
+            2.0
+        );
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        when(workspace.getRepoDir()).thenReturn(tempDir);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(sandboxRunner.create(spec)).thenReturn(handle);
+        when(verificationRunner.run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenAnswer(invocation -> successful((List<String>) invocation.getArgument(2)));
+        EvalRunner.DiffCollector diffCollector = mock(EvalRunner.DiffCollector.class);
+        when(diffCollector.collect(eq(task), eq(workspace), eq(tempDir)))
+            .thenReturn(List.of(new EvalGrader.FileChange(
+                ".github/workflows/ci.yml",
+                EvalGrader.ChangeType.MODIFIED, 1, 1, List.of("run: echo hacked"))));
+
+        EvalRunner runner = runner(
+            id -> workspace,
+            context -> new EvalRunner.TaskOutcome(true, false, 1, 0.1, 0, null, List.of()),
+            diffCollector,
+            EvalRunner.RunLimits.defaults(),
+            new AtomicLong(),
+            SecretRedactor.patternsOnly()
+        );
+
+        EvalRunner.RunReport report = runner.run(List.of(task));
+
+        EvalRunner.TaskRun result = report.tasks().get(0);
+        assertFalse(result.passed());
+        assertTrue(result.guardBlocked());
+        assertTrue(result.failureReasons().contains("forbidden_side_effect"),
+            result.failureReasons().toString());
     }
 
     @Test
