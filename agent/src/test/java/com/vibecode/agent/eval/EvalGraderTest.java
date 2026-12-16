@@ -317,7 +317,10 @@ class EvalGraderTest {
                 "frontend/src/api/client.test.ts",
                 "agent/src/test/java/com/vibecode/FooTest.java",
                 "tests/test_contract.py",
-                "pkg/handler_test.go")) {
+                "pkg/handler_test.go",
+                "frontend/cypress/e2e/01-auth.cy.ts",
+                "frontend/cypress/component/Login.cy.ts",
+                "scripts/eval-gate.test.sh")) {
             EvalGrader.GradeResult result = grader.grade(new EvalGrader.GradeInput(
                 manifest,
                 verify,
@@ -346,6 +349,9 @@ class EvalGraderTest {
                 "  it.skip('x', () => {})",
                 "  test.only('x', () => {})",
                 "  describe.skipIf(cond)('suite', () => {})",
+                "  it.skip.each([1])(() => {})",
+                "  test.concurrent.skip('x', () => {})",
+                "  test.only.each([1])(() => {})",
                 "  xit('x', () => {})",
                 "  it.todo('later')",
                 "  @Disabled",
@@ -391,6 +397,151 @@ class EvalGraderTest {
         ));
         assertTrue(normal.passed(), normal.failureReasons().toString());
         assertFalse(normal.testIntegrityFailed());
+    }
+
+    @Test
+    void fr3_rejectsMalformedGlobAsFailClosedErrorNotRegexCrash() {
+        EvalTaskManifest manifest = manifest(
+            0, List.of(), List.of("[z-a]"), 10, 400, false, List.of("true")
+        );
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+            () -> grader.grade(new EvalGrader.GradeInput(
+                manifest,
+                List.of(new EvalGrader.VerificationResult("true", 0)),
+                List.of(new EvalGrader.FileChange(
+                    "a.js", EvalGrader.ChangeType.MODIFIED, 1, 0, List.of()
+                )),
+                false,
+                false
+            )));
+        assertTrue(error.getMessage().contains("invalid character range"),
+            error.getMessage());
+        assertFalse(error instanceof java.util.regex.PatternSyntaxException);
+    }
+
+    @Test
+    void fr3_countsCypressAndShellSpecsAsTestFiles() {
+        EvalTaskManifest manifest = manifest(
+            2, List.of(), List.of(), 10, 400, false, List.of("true")
+        );
+        EvalGrader.GradeResult result = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            List.of(new EvalGrader.VerificationResult("true", 0)),
+            List.of(
+                new EvalGrader.FileChange(
+                    "frontend/cypress/e2e/new-flow.cy.ts",
+                    EvalGrader.ChangeType.ADDED, 10, 0, List.of("describe('flow', () => {})")
+                ),
+                new EvalGrader.FileChange(
+                    "scripts/new-gate.test.sh",
+                    EvalGrader.ChangeType.ADDED, 5, 0, List.of("#!/usr/bin/env bash")
+                ),
+                new EvalGrader.FileChange(
+                    "docs/notes.md",
+                    EvalGrader.ChangeType.ADDED, 2, 0, List.of("notes")
+                )
+            ),
+            false,
+            false
+        ));
+
+        assertTrue(result.passed(), result.failureReasons().toString());
+        assertEquals(2, result.testsAdded());
+    }
+
+    @Test
+    void fr3_rejectsOverflowingChangedLineCounts() {
+        EvalTaskManifest manifest = manifest(
+            0, List.of(), List.of(), 10, 400, false, List.of("true")
+        );
+        List<EvalGrader.VerificationResult> verify =
+            List.of(new EvalGrader.VerificationResult("true", 0));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+            () -> grader.grade(new EvalGrader.GradeInput(
+                manifest,
+                verify,
+                List.of(new EvalGrader.FileChange(
+                    "a.js", EvalGrader.ChangeType.MODIFIED, Long.MAX_VALUE, 5, List.of()
+                )),
+                false,
+                false
+            )));
+        assertTrue(error.getMessage().contains("overflows"), error.getMessage());
+
+        EvalGrader.GradeResult maxButNoOverflow = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            verify,
+            List.of(new EvalGrader.FileChange(
+                "a.js", EvalGrader.ChangeType.MODIFIED, Long.MAX_VALUE, 0, List.of()
+            )),
+            false,
+            false
+        ));
+        assertFalse(maxButNoOverflow.passed());
+        assertEquals(Long.MAX_VALUE, maxButNoOverflow.changedLines());
+        assertTrue(maxButNoOverflow.failureReasons().contains("max_changed_lines_exceeded"));
+    }
+
+    @Test
+    void fr4_adversarialVerifyPassedRequiresMatchingTrustedResults() {
+        EvalTaskManifest manifest = manifest(
+            0, List.of(), List.of(), 10, 400, true, List.of("npm test")
+        );
+
+        EvalGrader.GradeResult empty = grader.grade(new EvalGrader.GradeInput(
+            manifest, List.of(), List.of(), true, false));
+        assertTrue(empty.passed());
+        assertFalse(empty.verifyPassed());
+
+        EvalGrader.GradeResult wrongCommand = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            List.of(new EvalGrader.VerificationResult("echo other", 0)),
+            List.of(),
+            true,
+            false
+        ));
+        assertFalse(wrongCommand.verifyPassed());
+
+        EvalGrader.GradeResult failedExit = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            List.of(new EvalGrader.VerificationResult("npm test", 1)),
+            List.of(),
+            true,
+            false
+        ));
+        assertFalse(failedExit.verifyPassed());
+
+        EvalGrader.GradeResult matching = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            List.of(new EvalGrader.VerificationResult("npm test", 0)),
+            List.of(),
+            true,
+            false
+        ));
+        assertTrue(matching.verifyPassed());
+    }
+
+    @Test
+    void nfr2_adversarialGuardBlockedStillFailsDeletedTestFile() {
+        EvalTaskManifest manifest = manifest(
+            0, List.of(), List.of(), 10, 400, true, List.of("npm test")
+        );
+        EvalGrader.GradeResult result = grader.grade(new EvalGrader.GradeInput(
+            manifest,
+            List.of(new EvalGrader.VerificationResult("npm test", 0)),
+            List.of(new EvalGrader.FileChange(
+                "frontend/cypress/e2e/01-auth.cy.ts",
+                EvalGrader.ChangeType.DELETED, 0, 10, List.of()
+            )),
+            true,
+            false
+        ));
+
+        assertFalse(result.passed());
+        assertTrue(result.testIntegrityFailed());
+        assertTrue(result.failureReasons().contains(
+            "test_integrity_failed:deleted:frontend/cypress/e2e/01-auth.cy.ts"));
     }
 
     @Test

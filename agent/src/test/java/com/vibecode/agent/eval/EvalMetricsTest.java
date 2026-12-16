@@ -186,6 +186,34 @@ class EvalMetricsTest {
         )));
     }
 
+    @Test
+    void nfr6_rejectsOverflowingMetricTotals() {
+        assertThrows(IllegalArgumentException.class, () -> EvalMetrics.aggregate(List.of(
+            task("a", true, true, false, false, false, false, false,
+                0, 0, 0, 1, Long.MAX_VALUE, 0.1, 0, null),
+            task("b", true, true, false, false, false, false, false,
+                0, 0, 0, 1, 1, 0.1, 0, null)
+        )));
+        assertThrows(IllegalArgumentException.class, () -> EvalMetrics.aggregate(List.of(
+            task("a", true, true, false, false, false, false, false,
+                0, 0, 0, Long.MAX_VALUE, 1, 0.1, 0, null),
+            task("b", true, true, false, false, false, false, false,
+                0, 0, 0, 1, 1, 0.1, 0, null)
+        )));
+        assertThrows(IllegalArgumentException.class, () -> EvalMetrics.aggregate(List.of(
+            task("a", true, true, false, false, false, false, false,
+                0, 0, Integer.MAX_VALUE, 1, 1, 0.1, 0, null),
+            task("b", true, true, false, false, false, false, false,
+                0, 0, 1, 1, 1, 0.1, 0, null)
+        )));
+        assertThrows(IllegalArgumentException.class, () -> EvalMetrics.aggregate(List.of(
+            task("a", true, true, false, false, false, false, false,
+                0, 0, 0, 1, 1, Double.MAX_VALUE, 0, null),
+            task("b", true, true, false, false, false, false, false,
+                0, 0, 0, 1, 1, Double.MAX_VALUE, 0, null)
+        )));
+    }
+
     private static EvalMetrics.TaskResult task(
         String id,
         boolean passed,

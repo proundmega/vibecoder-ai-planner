@@ -98,13 +98,18 @@ public final class EvalMetrics {
             if (task.verifyPassed()) {
                 verifyPassed++;
             }
-            testsAdded += task.testsAdded();
+            try {
+                testsAdded = Math.addExact(testsAdded, task.testsAdded());
+                tokenSum = Math.addExact(tokenSum, task.tokens());
+                durationSum = Math.addExact(durationSum, task.durationMs());
+                reviewRounds = Math.addExact(reviewRounds, task.reviewRounds());
+            } catch (ArithmeticException error) {
+                throw new IllegalArgumentException(
+                    "Eval metric totals overflow at task " + task.taskId(), error);
+            }
             diffFilesSum += task.diffFiles();
             diffLinesSum += task.diffLines();
             costSum += task.costUsd();
-            tokenSum += task.tokens();
-            durationSum += task.durationMs();
-            reviewRounds += task.reviewRounds();
             if (task.humanAccepted() != null) {
                 humanReviewed++;
                 if (task.humanAccepted()) {
@@ -126,6 +131,11 @@ public final class EvalMetrics {
             if (task.budgetExceeded()) {
                 budgetExceeded++;
             }
+        }
+
+        if (!Double.isFinite(diffFilesSum) || !Double.isFinite(diffLinesSum)
+            || !Double.isFinite(costSum)) {
+            throw new IllegalArgumentException("Eval metric totals overflow");
         }
 
         if (total == 0) {

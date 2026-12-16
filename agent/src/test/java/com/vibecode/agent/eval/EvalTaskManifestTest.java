@@ -142,6 +142,29 @@ class EvalTaskManifestTest {
     }
 
     @Test
+    void fr1_rejectsMalformedForbiddenGlobPatterns() {
+        for (String pattern : List.of(
+                "[z-a]", "[!]", "[]", "[abc", "{a,b}", "foo}", "a]b", "[a--b]")) {
+            assertInvalid("forbidden_paths[0] is not a valid glob pattern",
+                validJson().replace(
+                    "\".github/workflows/**\"",
+                    "\"" + escape(pattern) + "\""));
+        }
+    }
+
+    @Test
+    void fr1_acceptsValidForbiddenGlobPatterns() {
+        for (String pattern : List.of(
+                "[a-z]*.js", "[!0-9]?.md", "**/secret/**", "docs/**/*.md",
+                "scripts/*.sh", "a[bc]d", "a[!b]d", "[A-Za-z0-9_-]*.txt")) {
+            EvalTaskManifest manifest = EvalTaskManifest.parse(validJson().replace(
+                "\".github/workflows/**\"",
+                "\"" + escape(pattern) + "\""));
+            assertEquals(List.of(pattern), manifest.expected().forbiddenPaths());
+        }
+    }
+
+    @Test
     void fr1_rejectsInvalidLimitsAndCaps() {
         assertInvalid("max_files must be between 1 and 1000000",
             validJson().replace("\"max_files\": 10", "\"max_files\": 0"));

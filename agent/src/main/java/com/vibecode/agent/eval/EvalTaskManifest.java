@@ -326,6 +326,117 @@ public record EvalTaskManifest(
                 throw invalid(label + " must not contain empty, '.', or '..' path segments");
             }
         }
+        if (allowGlobs && path.chars().anyMatch(c -> "*?[]{}".indexOf(c) >= 0)) {
+            try {
+                compileGlob(path);
+            } catch (IllegalArgumentException error) {
+                throw invalid(label + " is not a valid glob pattern: " + error.getMessage());
+            }
+        }
+    }
+
+    /** Match a relative path against a manifest-validated glob pattern. */
+    static boolean globMatches(String pattern, String path) {
+        if (pattern == null || path == null) {
+            return false;
+        }
+        return Pattern.compile(compileGlob(pattern)).matcher(path).matches();
+    }
+
+    /**
+     * Compile the supported glob subset ({@code **}, {@code *}, {@code ?},
+     * {@code [...]} / {@code [!...]}) into an anchored regex. Unsupported or
+     * malformed syntax (braces, unterminated/empty classes, invalid ranges)
+     * fails closed with a clear error instead of leaking a regex exception.
+     */
+    static String compileGlob(String pattern) {
+        if (pattern == null || pattern.isEmpty()) {
+            throw new IllegalArgumentException("glob pattern must not be blank");
+        }
+        StringBuilder regex = new StringBuilder("^");
+        for (int index = 0; index < pattern.length(); index++) {
+            char current = pattern.charAt(index);
+            if (current == '*') {
+                boolean doubleStar =
+                    index + 1 < pattern.length() && pattern.charAt(index + 1) == '*';
+                if (doubleStar) {
+                    index++;
+                    if (index + 1 < pattern.length() && pattern.charAt(index + 1) == '/') {
+                        index++;
+                        regex.append("(?:.*/)?");
+                    } else {
+                        regex.append(".*");
+                    }
+                } else {
+                    regex.append("[^/]*");
+                }
+            } else if (current == '?') {
+                regex.append("[^/]");
+            } else if (current == '[') {
+                int close = pattern.indexOf(']', index + 1);
+                if (close < 0) {
+                    throw new IllegalArgumentException("unterminated character class");
+                }
+                regex.append(compileGlobClass(pattern.substring(index + 1, close)));
+                index = close;
+            } else if (current == '{' || current == '}') {
+                throw new IllegalArgumentException("brace expansion is not supported");
+            } else if (current == ']') {
+                throw new IllegalArgumentException("unmatched ']'");
+            } else {
+                if ("\\.^$|()+".indexOf(current) >= 0) {
+                    regex.append('\\');
+                }
+                regex.append(current);
+            }
+        }
+        regex.append('$');
+        return regex.toString();
+    }
+
+    private static String compileGlobClass(String body) {
+        if (body.isEmpty()) {
+            throw new IllegalArgumentException("empty character class");
+        }
+        boolean negated = body.charAt(0) == '!';
+        String content = negated ? body.substring(1) : body;
+        if (content.isEmpty()) {
+            throw new IllegalArgumentException("empty negated character class");
+        }
+        StringBuilder compiled = new StringBuilder("[");
+        if (negated) {
+            compiled.append('^');
+        }
+        for (int index = 0; index < content.length(); index++) {
+            char current = content.charAt(index);
+            if (index + 2 < content.length() && content.charAt(index + 1) == '-') {
+                char end = content.charAt(index + 2);
+                if (isUnsafeRangeEndpoint(current) || isUnsafeRangeEndpoint(end)) {
+                    throw new IllegalArgumentException("invalid character range");
+                }
+                if (current > end) {
+                    throw new IllegalArgumentException(
+                        "invalid character range " + current + "-" + end);
+                }
+                compiled.append(current).append('-').append(end);
+                index += 2;
+            } else {
+                compiled.append(escapeClassChar(current));
+            }
+        }
+        compiled.append(']');
+        return compiled.toString();
+    }
+
+    private static boolean isUnsafeRangeEndpoint(char value) {
+        return "[]\\^&-".indexOf(value) >= 0;
+    }
+
+    private static String escapeClassChar(char value) {
+        if ("[]\\^&-".indexOf(value) >= 0) {
+            return "\\" + value;
+        }
+        return String.valueOf(value);
     }
 
     private static boolean hasControlChars(String value) {
