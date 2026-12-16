@@ -25,12 +25,14 @@ class WorkspaceFileBridgeTest {
 
     private Path workspace;
     private WorkspaceFileBridge bridge;
+    private GuardMonitor guardMonitor;
     private final HttpClient client = HttpClient.newHttpClient();
 
     @BeforeEach
     void setUp() throws IOException {
         workspace = Files.createDirectories(tempDir.resolve("workspace")).toRealPath();
-        bridge = new WorkspaceFileBridge(workspace, false, 100L);
+        guardMonitor = new GuardMonitor();
+        bridge = new WorkspaceFileBridge(workspace, false, 100L, guardMonitor);
         bridge.start();
     }
 
@@ -108,6 +110,10 @@ class WorkspaceFileBridgeTest {
         assertEquals(403, post("/read", "{\"path\":\"../outside.txt\"}", true).statusCode());
         assertEquals(403, post("/read", "{\"path\":\".env\"}", true).statusCode());
         assertEquals(403, post("/read", "{\"path\":\"secrets/token.txt\"}", true).statusCode());
+        assertTrue(guardMonitor.guardBlocked());
+        assertTrue(guardMonitor.blockReasons().toString().contains("denied"),
+            guardMonitor.blockReasons().toString());
+        assertFalse(guardMonitor.forbiddenSideEffect());
     }
 
     @Test

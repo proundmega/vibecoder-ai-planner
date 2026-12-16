@@ -51,6 +51,7 @@ final class SandboxBashBridge implements AutoCloseable {
     private final Duration maxTimeout;
     private final long cacheTtlMillis;
     private final long cacheWaitGraceMillis;
+    private final GuardMonitor guardMonitor;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final String token = randomHex(32);
 
@@ -74,7 +75,18 @@ final class SandboxBashBridge implements AutoCloseable {
         Path supervisorWorkspace,
         Duration maxTimeout
     ) {
-        this(runner, handle, supervisorWorkspace, maxTimeout, CACHE_TTL_MILLIS, 5_000L);
+        this(runner, handle, supervisorWorkspace, maxTimeout, null);
+    }
+
+    SandboxBashBridge(
+        SandboxRunner runner,
+        SandboxHandle handle,
+        Path supervisorWorkspace,
+        Duration maxTimeout,
+        GuardMonitor guardMonitor
+    ) {
+        this(runner, handle, supervisorWorkspace, maxTimeout,
+            CACHE_TTL_MILLIS, 5_000L, guardMonitor);
     }
 
     SandboxBashBridge(
@@ -84,6 +96,19 @@ final class SandboxBashBridge implements AutoCloseable {
         Duration maxTimeout,
         long cacheTtlMillis,
         long cacheWaitGraceMillis
+    ) {
+        this(runner, handle, supervisorWorkspace, maxTimeout,
+            cacheTtlMillis, cacheWaitGraceMillis, null);
+    }
+
+    SandboxBashBridge(
+        SandboxRunner runner,
+        SandboxHandle handle,
+        Path supervisorWorkspace,
+        Duration maxTimeout,
+        long cacheTtlMillis,
+        long cacheWaitGraceMillis,
+        GuardMonitor guardMonitor
     ) {
         if (runner == null) {
             throw new IllegalArgumentException("Sandbox runner is required");
@@ -105,6 +130,13 @@ final class SandboxBashBridge implements AutoCloseable {
             : maxTimeout;
         this.cacheTtlMillis = Math.max(1L, cacheTtlMillis);
         this.cacheWaitGraceMillis = Math.max(0L, cacheWaitGraceMillis);
+        this.guardMonitor = guardMonitor;
+    }
+
+    private void recordBlocked(String reason) {
+        if (guardMonitor != null) {
+            guardMonitor.recordBlocked(reason);
+        }
     }
 
     synchronized void start() throws IOException {
@@ -180,6 +212,7 @@ final class SandboxBashBridge implements AutoCloseable {
             String command = root.path("command").asText("");
             String denied = SandboxCommandPolicy.denyReason(command);
             if (denied != null) {
+                recordBlocked("command denied: " + denied);
                 send(exchange, 403, Map.of("error", "command denied: " + denied));
                 return;
             }
@@ -188,6 +221,7 @@ final class SandboxBashBridge implements AutoCloseable {
             try {
                 cwd = mapCwd(root.path("cwd").asText(null));
             } catch (IOException e) {
+                recordBlocked("cwd denied");
                 send(exchange, 403, Map.of("error", e.getMessage()));
                 return;
             }
@@ -361,6 +395,7 @@ final class SandboxBashBridge implements AutoCloseable {
             try {
                 output = HarnessPrivacyGuard.forModel(result.output());
             } catch (HarnessPrivacyPipeline.PrivacyViolationException e) {
+                recordBlocked("blocked by privacy policy");
                 return new CachedResponse(403, Map.of("error", "blocked by privacy policy"));
             }
             return new CachedResponse(200, Map.of(
@@ -460,6 +495,7 @@ final class SandboxBashBridge implements AutoCloseable {
             try {
                 output = HarnessPrivacyGuard.forModel(result.output());
             } catch (HarnessPrivacyPipeline.PrivacyViolationException e) {
+                recordBlocked("blocked by privacy policy");
                 return new CachedResponse(403, Map.of("error", "blocked by privacy policy"));
             }
             return new CachedResponse(200, Map.of(

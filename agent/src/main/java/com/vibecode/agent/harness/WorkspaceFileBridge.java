@@ -64,6 +64,7 @@ final class WorkspaceFileBridge implements AutoCloseable {
     private final String token = randomHex(32);
     private final Map<Path, ReentrantLock> fileLocks = new ConcurrentHashMap<>();
     private final long fileLockTimeoutMs;
+    private final GuardMonitor guardMonitor;
 
     private HttpServer server;
     private ExecutorService executor;
@@ -78,7 +79,22 @@ final class WorkspaceFileBridge implements AutoCloseable {
     }
 
     WorkspaceFileBridge(
+        Path workspace, boolean requireSecureFileAccess, GuardMonitor guardMonitor
+    ) throws IOException {
+        this(workspace, requireSecureFileAccess, FILE_LOCK_TIMEOUT_MS, guardMonitor);
+    }
+
+    WorkspaceFileBridge(
         Path workspace, boolean requireSecureFileAccess, long fileLockTimeoutMs
+    ) throws IOException {
+        this(workspace, requireSecureFileAccess, fileLockTimeoutMs, null);
+    }
+
+    WorkspaceFileBridge(
+        Path workspace,
+        boolean requireSecureFileAccess,
+        long fileLockTimeoutMs,
+        GuardMonitor guardMonitor
     ) throws IOException {
         if (workspace == null) {
             throw new IllegalArgumentException("Workspace is required");
@@ -90,6 +106,27 @@ final class WorkspaceFileBridge implements AutoCloseable {
                 "secure directory streams are required in sandbox mode");
         }
         this.fileLockTimeoutMs = Math.max(1L, fileLockTimeoutMs);
+        this.guardMonitor = guardMonitor;
+    }
+
+    private void recordBlocked(String reason) {
+        if (guardMonitor != null) {
+            guardMonitor.recordBlocked(reason);
+        }
+    }
+
+    private void recordPolicyDenial(String message) {
+        if (guardMonitor == null) {
+            return;
+        }
+        String lower = message == null ? "" : message.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("denied")
+            || lower.contains("escapes")
+            || lower.contains("symlink")
+            || lower.contains("invalid path")
+            || lower.contains("blocked by privacy")) {
+            guardMonitor.recordBlocked(message);
+        }
     }
 
     synchronized void start() throws IOException {
@@ -161,8 +198,10 @@ final class WorkspaceFileBridge implements AutoCloseable {
                 sendText(exchange, 200, HarnessPrivacyGuard.forModel(
                     readLines(file, offset, Math.min(limit, DEFAULT_READ_LINES))));
             } catch (HarnessPrivacyPipeline.PrivacyViolationException e) {
+                recordBlocked("blocked by privacy policy");
                 sendJson(exchange, 403, Map.of("error", "blocked by privacy policy"));
             } catch (IOException e) {
+                recordPolicyDenial(safeMessage(e));
                 sendJson(exchange, 403, Map.of("error", safeMessage(e)));
             }
         } catch (RuntimeException e) {
@@ -204,8 +243,10 @@ final class WorkspaceFileBridge implements AutoCloseable {
                 sendText(exchange, 200, HarnessPrivacyGuard.forModel(
                     grep(searchRoot, pattern, include, Math.min(max, MAX_GREP_MATCHES))));
             } catch (HarnessPrivacyPipeline.PrivacyViolationException e) {
+                recordBlocked("blocked by privacy policy");
                 sendJson(exchange, 403, Map.of("error", "blocked by privacy policy"));
             } catch (IOException e) {
+                recordPolicyDenial(safeMessage(e));
                 sendJson(exchange, 403, Map.of("error", safeMessage(e)));
             }
         } catch (RuntimeException e) {
@@ -250,6 +291,7 @@ final class WorkspaceFileBridge implements AutoCloseable {
                     unlockFile(target);
                 }
             } catch (IOException e) {
+                recordPolicyDenial(safeMessage(e));
                 sendJson(exchange, 403, Map.of("error", safeMessage(e)));
             }
         } catch (RuntimeException e) {
@@ -358,6 +400,7 @@ final class WorkspaceFileBridge implements AutoCloseable {
             } catch (CharacterCodingException e) {
                 sendJson(exchange, 403, Map.of("error", "file is not valid UTF-8 text"));
             } catch (IOException e) {
+                recordPolicyDenial(safeMessage(e));
                 sendJson(exchange, 403, Map.of("error", safeMessage(e)));
             }
         } catch (RuntimeException e) {
