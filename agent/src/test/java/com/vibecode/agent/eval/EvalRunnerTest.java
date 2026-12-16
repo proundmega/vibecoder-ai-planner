@@ -303,6 +303,7 @@ class EvalRunnerTest {
         assertEquals(0, diffCalls.get());
         assertTrue(result.failureReasons().toString().contains("cleanup_failed:destroy failed"),
             result.failureReasons().toString());
+        verify(sandboxRunner, times(2)).destroy(handle);
         verify(workspace).cleanup();
     }
 

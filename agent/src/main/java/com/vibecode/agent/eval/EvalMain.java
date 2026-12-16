@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -207,32 +208,15 @@ public final class EvalMain {
         String sshKeyFile = value(lookup, "GIT_SSH_KEY_FILE", "");
         String sshKnownHosts = value(lookup, "GIT_SSH_KNOWN_HOSTS", "");
 
-        Function<String, WorkspaceManager> workspaceFactory = taskId -> {
-            WorkspaceManager manager = new WorkspaceManager(
-                repoCloneDir, "eval", false, null, null, taskId, null) {
-                @Override
-                public void cleanup() {
-                    super.cleanup();
-                    try {
-                        cleanup(taskId);
-                    } catch (IOException error) {
-                        throw new IllegalStateException(
-                            "Failed to remove eval workspace root", error);
-                    }
-                }
-            };
-            if (!localRoot.isBlank()) {
-                manager.setLocalRepoRoot(localRoot);
-            }
-            if (!sshKeyFile.isBlank() || !sshKnownHosts.isBlank()) {
-                manager.setSshCredentials(
-                    null,
-                    sshKeyFile.isBlank() ? null : sshKeyFile,
-                    sshKnownHosts.isBlank() ? null : sshKnownHosts
-                );
-            }
-            return manager;
-        };
+        String runId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        Function<String, WorkspaceManager> workspaceFactory = taskId ->
+            newWorkspaceManager(
+                repoCloneDir,
+                workspaceKey(runId, taskId),
+                localRoot,
+                sshKeyFile,
+                sshKnownHosts
+            );
         return new EvalRunner(
             sandboxConfig,
             sandboxRunner,
@@ -241,6 +225,50 @@ public final class EvalMain {
             agent,
             limits
         );
+    }
+
+    static String workspaceKey(String runId, String taskId) {
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("Eval workspace run id is required");
+        }
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Eval workspace task id is required");
+        }
+        return runId.trim() + "-" + taskId.trim();
+    }
+
+    static WorkspaceManager newWorkspaceManager(
+        String repoCloneDir,
+        String workspaceKey,
+        String localRoot,
+        String sshKeyFile,
+        String sshKnownHosts
+    ) {
+        WorkspaceManager manager = new WorkspaceManager(
+            repoCloneDir, "eval", false, null, null, workspaceKey, null) {
+            @Override
+            public void cleanup() {
+                super.cleanup();
+                try {
+                    cleanup(workspaceKey);
+                } catch (IOException error) {
+                    throw new IllegalStateException(
+                        "Failed to remove eval workspace root", error);
+                }
+            }
+        };
+        if (localRoot != null && !localRoot.isBlank()) {
+            manager.setLocalRepoRoot(localRoot);
+        }
+        if ((sshKeyFile != null && !sshKeyFile.isBlank())
+            || (sshKnownHosts != null && !sshKnownHosts.isBlank())) {
+            manager.setSshCredentials(
+                null,
+                sshKeyFile == null || sshKeyFile.isBlank() ? null : sshKeyFile,
+                sshKnownHosts == null || sshKnownHosts.isBlank() ? null : sshKnownHosts
+            );
+        }
+        return manager;
     }
 
     private static ProviderSettings providerSettings(Function<String, String> env) {

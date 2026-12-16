@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -144,6 +145,27 @@ class EvalCliTest {
             .getAppender("STDOUT");
         assertNotNull(appender);
         assertEquals("System.err", appender.getTarget());
+    }
+
+    @Test
+    void fr2_evalWorkspaceKeysAreRunScopedAndCleanupRemovesRoot() throws Exception {
+        assertNotEquals(
+            EvalMain.workspaceKey("run-a", "task-a"),
+            EvalMain.workspaceKey("run-b", "task-a"));
+
+        Path repoRoot = tempDir.resolve("eval-repos");
+        String key = EvalMain.workspaceKey("run-a", "task-a");
+        Path workspaceRoot = repoRoot.resolve(key);
+        Files.createDirectories(workspaceRoot.resolve("repo"));
+        Files.createDirectories(workspaceRoot.resolve("tmp"));
+        Files.writeString(workspaceRoot.resolve("repo/file.txt"), "content");
+
+        WorkspaceManager manager = EvalMain.newWorkspaceManager(
+            repoRoot.toString(), key, "", "", "");
+        manager.cleanup();
+
+        assertFalse(Files.exists(workspaceRoot),
+            "eval workspace root must be removed after cleanup");
     }
 
     @Test

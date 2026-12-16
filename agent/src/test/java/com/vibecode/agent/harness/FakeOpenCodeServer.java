@@ -37,6 +37,7 @@ final class FakeOpenCodeServer implements AutoCloseable {
     private final AtomicReference<List<String>> events = new AtomicReference<>(List.of());
     private volatile boolean closed;
     private volatile boolean v2;
+    private volatile long eventDelayMs;
 
     FakeOpenCodeServer() throws IOException {
         this("test-password");
@@ -77,6 +78,10 @@ final class FakeOpenCodeServer implements AutoCloseable {
     /** Serve the OpenCode V2 `/api/*` routes and `data:`-only event stream. */
     void setV2(boolean value) {
         v2 = value;
+    }
+
+    void setEventDelayMs(long value) {
+        eventDelayMs = Math.max(0L, value);
     }
 
     void setQuestionReplyResponse(String value) {
@@ -275,6 +280,10 @@ final class FakeOpenCodeServer implements AutoCloseable {
         exchange.getResponseHeaders().add("Cache-Control", "no-cache");
         exchange.sendResponseHeaders(200, 0);
         try (OutputStream output = exchange.getResponseBody()) {
+            long delay = eventDelayMs;
+            if (delay > 0) {
+                Thread.sleep(delay);
+            }
             for (String event : events.get()) {
                 output.write(("data: " + event + "\n\n").getBytes(StandardCharsets.UTF_8));
                 output.flush();

@@ -16,6 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -86,6 +88,7 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
         Path tempDir = Files.createTempDirectory("opencode-eval-");
         SandboxBashBridge bridge = null;
         HarnessClient harness = null;
+        ScheduledExecutorService watchdog = null;
         AtomicBoolean harnessClosed = new AtomicBoolean(false);
         try {
             Duration timeout = context.timeout() == null || context.timeout().isNegative()
@@ -107,6 +110,21 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
             final HarnessClient activeHarness = harness;
             activeHarness.start(context.workspace());
             String sessionId = activeHarness.createSession("eval-" + context.task().id());
+            long promptRemainingNanos = deadlineNanos - System.nanoTime();
+            if (promptRemainingNanos <= 0) {
+                throw new IOException("Eval harness timed out before prompt");
+            }
+            watchdog = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "eval-wall-clock");
+                thread.setDaemon(true);
+                return thread;
+            });
+            final HarnessClient guardedHarness = activeHarness;
+            watchdog.schedule(
+                () -> closeHarnessOnce(guardedHarness, harnessClosed),
+                promptRemainingNanos,
+                TimeUnit.NANOSECONDS
+            );
 
             UsageMeter usage = new UsageMeter();
             CountDownLatch terminal = new CountDownLatch(1);
@@ -134,11 +152,16 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
                     terminal.countDown();
                 }
             });
-            try {
-                activeHarness.sendPrompt(sessionId, prompt(context));
-            } catch (IOException error) {
-                if (!budgetBreached.get()) {
-                    throw error;
+            if (!budgetBreached.get()) {
+                try {
+                    activeHarness.sendPrompt(sessionId, prompt(context));
+                } catch (IOException error) {
+                    if (!budgetBreached.get()) {
+                        if (System.nanoTime() >= deadlineNanos) {
+                            throw new IOException("Eval harness timed out", error);
+                        }
+                        throw error;
+                    }
                 }
             }
             boolean completed = true;
@@ -173,6 +196,9 @@ public final class EvalOpenCodeAgent implements EvalRunner.TaskAgent {
                 budgetBreached.get() ? List.of("budget_exceeded") : List.of()
             );
         } finally {
+            if (watchdog != null) {
+                watchdog.shutdownNow();
+            }
             if (harness != null) {
                 closeHarnessOnce(harness, harnessClosed);
             }

@@ -66,7 +66,11 @@ public final class OpenCodeClient implements HarnessClient {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ConcurrentLinkedDeque<String> logTail = new ConcurrentLinkedDeque<>();
     private final List<Subscription> subscriptions = new CopyOnWriteArrayList<>();
+    private final List<CompletableFuture<Void>> pendingPromptTerminals =
+        new CopyOnWriteArrayList<>();
     private final java.util.concurrent.ConcurrentHashMap<String, String> v2ToolNames =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, JsonNode> v2ToolInputs =
         new java.util.concurrent.ConcurrentHashMap<>();
 
     private volatile Process process;
@@ -312,32 +316,48 @@ public final class OpenCodeClient implements HarnessClient {
             // session terminal event so the caller can close the harness only
             // after the model finished (the legacy POST blocks on its own).
             CompletableFuture<Void> terminal = new CompletableFuture<>();
-            subscribe(sessionId, event -> {
-                if (event == null || terminal.isDone()) {
-                    return;
-                }
-                if (event.isError()) {
-                    terminal.completeExceptionally(
-                        new IOException("OpenCode reported an error"));
-                } else if (event.isIdle()) {
-                    terminal.complete(null);
-                }
-            });
-            postJson(apiPath("/session/" + sessionId + "/prompt"),
-                Map.of("text", prompt), true);
-            Duration timeout = config == null || config.maxDuration() == null
-                ? Duration.ofMinutes(45)
-                : config.maxDuration();
+            pendingPromptTerminals.add(terminal);
             try {
-                terminal.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                throw new IOException(
-                    "OpenCode did not report a terminal event within " + timeout);
-            } catch (ExecutionException e) {
-                throw new IOException("OpenCode reported an error", e.getCause());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for OpenCode", e);
+                if (closed) {
+                    terminal.completeExceptionally(
+                        new IOException("OpenCode client closed"));
+                }
+                subscribe(sessionId, event -> {
+                    if (event == null || terminal.isDone()) {
+                        return;
+                    }
+                    if (event.isError()) {
+                        terminal.completeExceptionally(
+                            new IOException("OpenCode reported an error"));
+                    } else if (event.isIdle()) {
+                        terminal.complete(null);
+                    }
+                });
+                postJson(apiPath("/session/" + sessionId + "/prompt"),
+                    Map.of("text", prompt), true);
+                Duration timeout = config == null || config.maxDuration() == null
+                    ? Duration.ofMinutes(45)
+                    : config.maxDuration();
+                try {
+                    terminal.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    if (closed) {
+                        throw new IOException("OpenCode client closed");
+                    }
+                    throw new IOException(
+                        "OpenCode did not report a terminal event within " + timeout);
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof IOException io) {
+                        throw io;
+                    }
+                    throw new IOException("OpenCode reported an error", cause);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while waiting for OpenCode", e);
+                }
+            } finally {
+                pendingPromptTerminals.remove(terminal);
             }
             return;
         }
@@ -531,6 +551,10 @@ public final class OpenCodeClient implements HarnessClient {
             return;
         }
         closed = true;
+        for (CompletableFuture<Void> pending : pendingPromptTerminals) {
+            pending.completeExceptionally(new IOException("OpenCode client closed"));
+        }
+        pendingPromptTerminals.clear();
 
         EventSource source = eventSource;
         if (source != null) {
@@ -685,20 +709,25 @@ public final class OpenCodeClient implements HarnessClient {
                 if (name.isBlank()) {
                     return v2ProgressEvent(data, now);
                 }
+                JsonNode input = data.path("input");
+                if (!id.isBlank() && input.isObject()) {
+                    v2ToolInputs.put(id, input);
+                }
                 return v2ToolEvent(
                     data.path("sessionID").asText(""), name, id,
-                    data.path("input"), "running", now);
+                    input, "running", now);
             }
             case "session.tool.success":
             case "session.tool.failed": {
                 JsonNode data = payload.path("data");
                 String id = data.path("id").asText("");
+                JsonNode input = v2ToolInputs.remove(id);
                 String name = v2ToolNames.remove(id);
                 if (name == null || name.isBlank()) {
                     return v2ProgressEvent(data, now);
                 }
                 return v2ToolEvent(
-                    data.path("sessionID").asText(""), name, id, null,
+                    data.path("sessionID").asText(""), name, id, input,
                     type != null && type.endsWith("failed") ? "error" : "completed",
                     now);
             }

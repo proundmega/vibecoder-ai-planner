@@ -506,10 +506,12 @@ public final class EvalRunner {
             boolean sandboxCleared = true;
             if (sandbox != null) {
                 SandboxHandle toDestroy = sandbox;
-                sandbox = null;
                 try {
                     sandboxRunner.destroy(toDestroy);
+                    sandbox = null;
                 } catch (Exception error) {
+                    // Keep the handle so the finally block can retry cleanup;
+                    // never lose a possibly live sandbox.
                     sandboxCleared = false;
                     cleanupFailures.add("cleanup_failed:" + redact(error.getMessage()));
                 }

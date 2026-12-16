@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -201,6 +203,132 @@ class EvalOpenCodeAgentTest {
 
         assertEquals(0.5, outcome.costUsd());
         assertTrue(outcome.failureReasons().contains("budget_exceeded"));
+        verify(harness).close();
+    }
+
+    @Test
+    void nfr4_budgetBreachClosesHarnessToUnblockBlockingSendPrompt() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-blocked"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-blocked");
+        AtomicReference<Consumer<HarnessEvent>> listenerRef = new AtomicReference<>();
+        CountDownLatch released = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            listenerRef.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(eq("session-blocked"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+        doAnswer(invocation -> {
+            listenerRef.get().accept(new HarnessEvent(
+                "session.usage.updated",
+                MAPPER.readTree("""
+                    {"type":"session.usage.updated","data":{
+                      "sessionID":"s1","tokens":{"input":5,"output":1},"cost":0.1}}
+                    """),
+                0
+            ));
+            if (!released.await(2, TimeUnit.SECONDS)) {
+                throw new IOException("prompt stayed blocked");
+            }
+            throw new IOException("OpenCode client closed");
+        }).when(harness).sendPrompt(eq("session-blocked"), anyString());
+        doAnswer(invocation -> {
+            released.countDown();
+            return null;
+        }).when(harness).close();
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        long start = System.nanoTime();
+        EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofSeconds(3), 5, 1.0, false
+        ));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+        assertEquals(6, outcome.tokens());
+        assertTrue(outcome.failureReasons().contains("budget_exceeded"));
+        assertTrue(elapsedMs < 1_000,
+            "budget breach blocked until prompt timeout; elapsed ms=" + elapsedMs);
+        verify(harness).close();
+    }
+
+    @Test
+    void nfr4_v2BudgetBreachReturnsPromptlyBeforeTaskTimeout() throws Exception {
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEventDelayMs(200);
+            server.setEvents(List.of(
+                "{\"type\":\"session.usage.updated\",\"data\":{"
+                    + "\"sessionID\":\"ses_test\",\"tokens\":{\"input\":5,\"output\":1},"
+                    + "\"cost\":0.1}}"
+            ));
+            Path workspace = Files.createDirectories(tempDir.resolve("workspace-v2-budget"));
+            SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+            SandboxHandle handle = mock(SandboxHandle.class);
+            when(handle.workspace()).thenReturn(workspace);
+            EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+                HarnessConfig.from(name -> null),
+                new ProviderSettings("generic", "key", "", "model", 1000),
+                (tempDir, bridge, config, monitor) -> new OpenCodeClient(
+                    server.url(), "password", tempDir, config, OpenCodeClient.ApiMode.V2)
+            );
+
+            long start = System.nanoTime();
+            EvalRunner.TaskOutcome outcome = agent.run(new EvalRunner.TaskContext(
+                manifest(), sandboxRunner, handle, workspace,
+                Duration.ofSeconds(3), 5, 1.0, false
+            ));
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+            assertEquals(6, outcome.tokens());
+            assertTrue(outcome.failureReasons().contains("budget_exceeded"));
+            assertTrue(elapsedMs < 1_500,
+                "V2 budget breach blocked until task timeout; elapsed ms=" + elapsedMs);
+        }
+    }
+
+    @Test
+    void nfr4_wallClockWatchdogClosesHarnessWhenPromptBlocks() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-watchdog"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-watchdog");
+        CountDownLatch released = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            if (!released.await(2, TimeUnit.SECONDS)) {
+                throw new IOException("prompt stayed blocked");
+            }
+            throw new IOException("OpenCode client closed");
+        }).when(harness).sendPrompt(eq("session-watchdog"), anyString());
+        doAnswer(invocation -> {
+            released.countDown();
+            return null;
+        }).when(harness).close();
+
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        long start = System.nanoTime();
+        assertThrows(IOException.class, () -> agent.run(new EvalRunner.TaskContext(
+            manifest(), sandboxRunner, handle, workspace,
+            Duration.ofMillis(250), 1_000, 1.0, false)));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+        assertTrue(elapsedMs < 1_200,
+            "watchdog did not unblock prompt; elapsed ms=" + elapsedMs);
         verify(harness).close();
     }
 

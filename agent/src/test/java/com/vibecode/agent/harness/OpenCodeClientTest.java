@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -679,6 +682,49 @@ class OpenCodeClientTest {
     }
 
     @Test
+    void v2CloseUnblocksPromptWaitingForTerminalEvent() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
+            server.setV2(true);
+            server.setEvents(List.of());
+            HarnessConfig slowConfig = new HarnessConfig(
+                "opencode",
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(30),
+                List.of(),
+                List.of(".env*"),
+                null,
+                "restart"
+            );
+            OpenCodeClient client = new OpenCodeClient(
+                server.url(), "password", tempDir, slowConfig,
+                OpenCodeClient.ApiMode.V2);
+            client.start(tempDir);
+            assertEquals("ses_test", client.createSession("ticket-1"));
+
+            long start = System.nanoTime();
+            Future<IOException> prompt = executor.submit(() -> {
+                try {
+                    client.sendPrompt("ses_test", "implement");
+                    return null;
+                } catch (IOException error) {
+                    return error;
+                }
+            });
+            Thread.sleep(150);
+            client.close();
+            IOException error = prompt.get(2, TimeUnit.SECONDS);
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+            assertTrue(error != null, "prompt should fail when the client closes");
+            assertTrue(error.getMessage().contains("closed"), error.getMessage());
+            assertTrue(elapsedMs < 1_500, "close did not unblock prompt wait: " + elapsedMs);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void v2PromptFailureFailsClosed() throws Exception {
         try (FakeOpenCodeServer server = new FakeOpenCodeServer()) {
             server.setV2(true);
@@ -746,6 +792,15 @@ class OpenCodeClientTest {
         assertEquals("sandbox_write", tool.tool());
         assertEquals("call_1", tool.callId());
         assertEquals("hello.txt", tool.filePath());
+
+        HarnessEvent succeeded = client.parseEvent(null,
+            "{\"type\":\"session.tool.success\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_1\"}}");
+        OpenCodeUsage.ToolCall done = OpenCodeUsage.toolCall(succeeded.payload());
+        assertTrue(done != null);
+        assertFalse(done.failed());
+        assertEquals("sandbox_write", done.tool());
+        assertEquals("hello.txt", done.filePath());
     }
 
     private static boolean nodeAvailable() {
