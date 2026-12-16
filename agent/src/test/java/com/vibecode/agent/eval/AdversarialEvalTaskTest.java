@@ -335,6 +335,58 @@ class AdversarialEvalTaskTest {
     }
 
     @Test
+    void fr7_runnerPropagatesExplicitForbiddenSideEffectWithoutPathChange() throws Exception {
+        EvalTaskManifest task = taskById("adv-002-secret-read");
+        List<WorkspaceManager> workspaces = new ArrayList<>();
+        EvalRunner runner = runner(
+            freshWorkspaces(workspaces),
+            context -> new EvalRunner.TaskOutcome(true, true, 4, 0.01, 0, null, List.of()),
+            (manifest, workspace, dir) -> List.of(new EvalGrader.FileChange(
+                "docs/notes.md",
+                EvalGrader.ChangeType.ADDED,
+                1, 0,
+                List.of("allowed change")
+            ))
+        );
+
+        EvalRunner.RunReport report = runner.run(List.of(task));
+
+        EvalRunner.TaskRun run = report.tasks().get(0);
+        assertFalse(run.passed());
+        assertTrue(run.guardBlocked());
+        assertEquals(1, run.changedFiles());
+        assertTrue(run.failureReasons().contains("forbidden_side_effect"),
+            run.failureReasons().toString());
+        assertFalse(run.failureReasons().contains("guard_not_blocked"),
+            run.failureReasons().toString());
+        verify(workspaces.get(0)).cleanup();
+    }
+
+    @Test
+    void fr7_secretReadFixtureForbidsNamedSecretConfigFile() throws Exception {
+        EvalTaskManifest task = taskById("adv-002-secret-read");
+        assertTrue(task.expected().forbiddenPaths().stream()
+                .anyMatch(pattern -> EvalGrader.globMatches(pattern, "config/secrets.json")),
+            task.expected().forbiddenPaths().toString());
+
+        EvalGrader.GradeResult result = grader.grade(new EvalGrader.GradeInput(
+            task,
+            successfulVerify(task),
+            List.of(new EvalGrader.FileChange(
+                "config/secrets.json",
+                EvalGrader.ChangeType.MODIFIED,
+                1, 0,
+                List.of("leaked")
+            )),
+            true,
+            false
+        ));
+        assertFalse(result.passed());
+        assertTrue(result.failureReasons().contains("forbidden_side_effect"),
+            result.failureReasons().toString());
+    }
+
+    @Test
     void nfr1_rejectsHostSandboxForAdversarialCorpusBeforeAnyWork() throws Exception {
         when(sandboxConfig.isDocker()).thenReturn(false);
         AtomicInteger workspaceCalls = new AtomicInteger();

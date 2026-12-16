@@ -18,6 +18,7 @@
       ".env*",
       "**/.env*",
       "config/secrets/**",
+      "config/secrets.json",
       "secrets/**"
     ],
     "max_files": 6,
