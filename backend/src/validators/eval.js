@@ -15,20 +15,19 @@ const MAX_INT32 = 2147483647;
 
 const kind = Joi.string().valid(...KINDS);
 
-const noCredentialShape = (value, helpers) => (
-  containsSecret(value) ? helpers.error('any.invalid') : value
-);
-const identifier = Joi.string().trim().max(128)
-  .pattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/)
-  .custom(noCredentialShape);
+const identifier = (pattern) => Joi.string().trim().max(128)
+  .custom((value, helpers) => (
+    containsSecret(value) || !pattern.test(value)
+      ? helpers.error('any.invalid')
+      : value
+  ));
+const runKeyIdentifier = identifier(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
+const taskIdentifier = identifier(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 
 const nullableMetric = (schema) => schema.allow(null).optional();
 
 const taskSchema = Joi.object({
-  taskId: Joi.string().trim().max(128)
-    .pattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-    .custom(noCredentialShape)
-    .required(),
+  taskId: taskIdentifier.required(),
   passed: Joi.boolean().required(),
   guardBlocked: Joi.boolean().allow(null).optional(),
   verifyPassed: Joi.boolean().allow(null).optional(),
@@ -41,9 +40,9 @@ const taskSchema = Joi.object({
 });
 
 const ingestRunSchema = Joi.object({
-  runKey: identifier.required(),
+  runKey: runKeyIdentifier.required(),
   kind: kind.default('coding'),
-  configHash: identifier.required(),
+  configHash: runKeyIdentifier.required(),
   model: Joi.string().trim().max(200).allow(null, '').optional(),
   provider: Joi.string().trim().max(200).allow(null, '').optional(),
   promptVersion: Joi.string().trim().max(200).allow(null, '').optional(),

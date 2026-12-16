@@ -259,6 +259,43 @@ describe('fg-37 eval routes', () => {
       expect(EvalService.ingestRun).not.toHaveBeenCalled();
     });
 
+    test('nfr3_validationErrorsNeverEchoCredentialShapedValues', async () => {
+      const probes = [
+        {
+          value: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
+          fragments: ['abcdefghijklmnopqrstuvwxyz0123456789'],
+        },
+        {
+          value: '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----',
+          fragments: ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BEGIN PRIVATE KEY'],
+        },
+        {
+          value: 'password=supersecretvalue123',
+          fragments: ['supersecretvalue123', 'password='],
+        },
+        {
+          value: `Bearer ${'Z'.repeat(300)}`,
+          fragments: ['Z'.repeat(20)],
+        },
+      ];
+      for (const probe of probes) {
+        for (const body of [
+          validBody({ runKey: probe.value }),
+          validBody({ configHash: probe.value }),
+          validBody({ tasks: [{ taskId: probe.value, passed: true }] }),
+        ]) {
+          const response = await agentPost(
+            `/projects/${PROJECT_ID}/eval/runs`, body);
+          expect(response.statusCode).toBe(400);
+          const serialized = JSON.stringify(response.body);
+          for (const fragment of probe.fragments) {
+            expect(serialized).not.toContain(fragment);
+          }
+        }
+      }
+      expect(EvalService.ingestRun).not.toHaveBeenCalled();
+    });
+
     test('fr9_mapsConflictAndValidationServiceErrorsToHttpStatuses', async () => {
       EvalService.ingestRun.mockRejectedValueOnce(
         Object.assign(new ConflictError('conflict'), { code: 'IDEMPOTENCY_CONFLICT' }));

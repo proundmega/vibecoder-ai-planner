@@ -364,6 +364,22 @@ describe('EvalService reads and reports (FR10)', () => {
     await expect(EvalService.getRun(5, 'not-a-uuid')).rejects.toBeInstanceOf(ValidationError);
   });
 
+  test('fr10_reportUsesDynamicInlineCodeFenceForBacktickDiffs', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [runRow({ metadata: '{}' })] })
+      .mockResolvedValueOnce({
+        rows: [taskRow({
+          failure_reasons: '[]',
+          diff: JSON.stringify({ note: 'value ``` with ` ticks' }),
+        })],
+      });
+
+    const data = await EvalService.getRun(5, RUN_ID);
+
+    expect(data.report.markdown).toContain(
+      '- Diff: ````{"note":"value ``` with ` ticks"}````');
+  });
+
   test('fr10_trendsAreChronologicalLatestNWithEmptyHistory', async () => {
     const older = runRow({ id: RUN_ID, run_key: 'older', finished_at: '2026-12-16T10:00:00.000Z' });
     const newer = runRow({ id: RUN_ID_2, run_key: 'newer', finished_at: '2026-12-16T11:00:00.000Z' });

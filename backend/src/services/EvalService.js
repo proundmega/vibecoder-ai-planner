@@ -483,6 +483,22 @@ function mdSafe(value, max) {
   return `${escaped.slice(0, max)}[truncated]`;
 }
 
+function mdCode(value, max) {
+  let text = redactText(value == null ? '' : String(value))
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  if (text.length > max) {
+    text = `${text.slice(0, max)}[truncated]`;
+  }
+  const runs = text.match(/`+/g) || [];
+  const ticks = Math.max(1, ...runs.map((run) => run.length + 1));
+  const fence = '`'.repeat(ticks);
+  const pad = /^[` ]|[` ]$/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 function renderMarkdown(run, tasks, summary) {
   let md = '# Evaluation Report\n\n';
   md += `- Run: ${mdSafe(run.runKey, 128)}\n`;
@@ -517,7 +533,7 @@ function renderMarkdown(run, tasks, summary) {
     md += `- Tokens: ${task.tokens}\n`;
     md += `- Duration (ms): ${task.durationMs}\n`;
     md += `- Logs path: ${mdSafe(task.logsPath || 'n/a', MAX_LOGS_PATH_CHARS)}\n`;
-    md += `- Diff: \`${mdSafe(JSON.stringify(task.diff), MAX_MARKDOWN_DIFF_CHARS)}\`\n`;
+    md += `- Diff: ${mdCode(JSON.stringify(task.diff), MAX_MARKDOWN_DIFF_CHARS)}\n`;
     if (task.failureReasons.length > 0) {
       md += '- Failure reasons:\n';
       const reasons = task.failureReasons.slice(0, MAX_MARKDOWN_REASONS);
