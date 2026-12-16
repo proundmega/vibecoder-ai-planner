@@ -1,6 +1,7 @@
 package com.vibecode.agent.eval;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -23,6 +24,7 @@ import java.util.stream.Stream;
 public final class EvalCorpusLoader {
 
     public static final String TASK_FILE = "task.json";
+    public static final int MAX_MANIFEST_BYTES = 1024 * 1024;
 
     public EvalCorpusLoader() {
     }
@@ -32,8 +34,17 @@ public final class EvalCorpusLoader {
             throw new IllegalArgumentException("Eval corpus directory is required");
         }
         Path root = corpusDir.toAbsolutePath().normalize();
-        if (Files.isSymbolicLink(root)) {
-            throw new IOException("Eval corpus directory must not be a symlink: " + root);
+        // Reject symlinks anywhere in the corpus path, including ancestors, not
+        // only the final directory component.
+        Path current = root.getRoot();
+        if (current != null) {
+            for (Path part : root) {
+                current = current.resolve(part);
+                if (Files.isSymbolicLink(current)) {
+                    throw new IOException(
+                        "Eval corpus directory must not be a symlink or contain one: " + current);
+                }
+            }
         }
         if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)
             || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
@@ -66,10 +77,10 @@ public final class EvalCorpusLoader {
                     "Eval task manifest is missing or not a regular file: " + manifestFile);
             }
 
+            String json = readBoundedManifest(manifestFile);
             EvalTaskManifest manifest;
             try {
-                manifest = EvalTaskManifest.parse(
-                    Files.readString(manifestFile, StandardCharsets.UTF_8));
+                manifest = EvalTaskManifest.parse(json);
             } catch (EvalTaskManifest.InvalidManifestException error) {
                 throw new EvalTaskManifest.InvalidManifestException(
                     manifestFile + ": " + error.getMessage(), error);
@@ -89,5 +100,16 @@ public final class EvalCorpusLoader {
         }
         manifests.sort(Comparator.comparing(EvalTaskManifest::id));
         return List.copyOf(manifests);
+    }
+
+    private static String readBoundedManifest(Path manifestFile) throws IOException {
+        try (InputStream input = Files.newInputStream(manifestFile)) {
+            byte[] bytes = input.readNBytes(MAX_MANIFEST_BYTES + 1);
+            if (bytes.length > MAX_MANIFEST_BYTES) {
+                throw new IOException("Eval task manifest exceeds " + MAX_MANIFEST_BYTES
+                    + " bytes: " + manifestFile);
+            }
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
     }
 }
