@@ -27,6 +27,7 @@ export { AutonomyService } from './services/AutonomyService';
 export { BillingService } from './services/BillingService';
 export { CredentialsService } from './services/CredentialsService';
 export { CspService } from './services/CspService';
+export { EvalService } from './services/EvalService';
 export { GitService } from './services/GitService';
 export { GitHubService } from './services/GitHubService';
 export { HarnessService } from './services/HarnessService';

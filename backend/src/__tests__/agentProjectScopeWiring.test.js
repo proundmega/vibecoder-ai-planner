@@ -21,6 +21,7 @@ const routers = {
   mergeSmoke: require('../api/mergeSmoke'),
   harnessRuns: require('../api/harnessRuns'),
   harnessObservability: require('../api/harnessObservability'),
+  eval: require('../api/eval'),
   v1: require('../api/v1/index'),
 };
 
