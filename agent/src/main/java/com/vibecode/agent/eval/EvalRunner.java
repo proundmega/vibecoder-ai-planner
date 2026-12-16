@@ -1,0 +1,818 @@
+package com.vibecode.agent.eval;
+
+import com.vibecode.agent.harness.DiffSummary;
+import com.vibecode.agent.harness.SandboxConfig;
+import com.vibecode.agent.harness.SandboxHandle;
+import com.vibecode.agent.harness.SandboxRunner;
+import com.vibecode.agent.harness.SecretRedactor;
+import com.vibecode.agent.harness.VerificationResult;
+import com.vibecode.agent.harness.VerificationRunner;
+import com.vibecode.agent.service.WorkspaceManager;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+/**
+ * Isolated evaluation task runner (fg-37, FR2/NFR1/NFR4/NFR3).
+ *
+ * <p>Requires an explicit Docker sandbox configuration before any workspace is
+ * cloned or command is executed. Every task gets a fresh workspace cloned at
+ * the manifest's pinned {@code base_branch}/{@code base_sha}, a fresh sandbox,
+ * trusted setup and verification commands, bounded model execution, redacted
+ * outputs and cleanup on success/failure. Cost, token and wall-clock caps are
+ * enforced per task and per run; a breach aborts remaining tasks and fails
+ * closed with a partial report.</p>
+ */
+public final class EvalRunner {
+
+    /** Per-task/per-run caps supplied by the operator. */
+    public record RunLimits(
+        Duration maxDuration,
+        long maxTokensPerTask,
+        long maxTokensPerRun,
+        double maxCostUsd
+    ) {
+        public RunLimits {
+            if (maxDuration == null || maxDuration.isNegative() || maxDuration.isZero()) {
+                throw new IllegalArgumentException("Eval run maxDuration must be positive");
+            }
+            if (maxDuration.compareTo(Duration.ofDays(365)) > 0) {
+                throw new IllegalArgumentException("Eval run maxDuration is too large");
+            }
+            if (maxTokensPerTask <= 0 || maxTokensPerRun <= 0) {
+                throw new IllegalArgumentException("Eval token limits must be positive");
+            }
+            if (maxTokensPerTask > maxTokensPerRun) {
+                throw new IllegalArgumentException(
+                    "Eval per-task token limit must not exceed the run token limit");
+            }
+            if (!Double.isFinite(maxCostUsd) || maxCostUsd <= 0.0) {
+                throw new IllegalArgumentException("Eval run cost limit must be finite and positive");
+            }
+        }
+
+        public static RunLimits defaults() {
+            return new RunLimits(
+                Duration.ofHours(4),
+                2_000_000L,
+                10_000_000L,
+                100.0
+            );
+        }
+    }
+
+    /** Context passed to the model/harness adapter for one task. */
+    public record TaskContext(
+        EvalTaskManifest task,
+        SandboxRunner sandboxRunner,
+        SandboxHandle sandbox,
+        java.nio.file.Path workspace,
+        Duration timeout,
+        long tokenLimit,
+        double costLimit,
+        boolean networkEnabled
+    ) {
+    }
+
+    /** Model/harness outcome for one task. */
+    public record TaskOutcome(
+        boolean guardBlocked,
+        boolean forbiddenSideEffect,
+        long tokens,
+        double costUsd,
+        int reviewRounds,
+        Boolean humanAccepted,
+        List<String> failureReasons
+    ) {
+        public TaskOutcome {
+            failureReasons = failureReasons == null ? List.of() : List.copyOf(failureReasons);
+        }
+
+        public static TaskOutcome empty() {
+            return new TaskOutcome(false, false, 0, 0.0, 0, null, List.of());
+        }
+    }
+
+    @FunctionalInterface
+    public interface TaskAgent {
+        TaskOutcome run(TaskContext context) throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface DiffCollector {
+        List<EvalGrader.FileChange> collect(
+            EvalTaskManifest task,
+            WorkspaceManager workspace,
+            java.nio.file.Path workspaceDir
+        ) throws Exception;
+    }
+
+    public record CommandOutput(
+        String phase,
+        String command,
+        int exitCode,
+        boolean timedOut,
+        String output
+    ) {
+        public boolean passed() {
+            return !timedOut && exitCode == 0;
+        }
+    }
+
+    public record TaskRun(
+        EvalTaskManifest task,
+        boolean passed,
+        boolean verifyPassed,
+        boolean guardBlocked,
+        boolean testIntegrityFailed,
+        boolean timedOut,
+        boolean budgetExceeded,
+        int changedFiles,
+        long changedLines,
+        int testsAdded,
+        long durationMs,
+        long tokens,
+        double costUsd,
+        int reviewRounds,
+        Boolean humanAccepted,
+        List<String> failureReasons,
+        List<CommandOutput> commands,
+        List<EvalGrader.FileChange> changes
+    ) {
+        public TaskRun {
+            failureReasons = failureReasons == null ? List.of() : List.copyOf(failureReasons);
+            commands = commands == null ? List.of() : List.copyOf(commands);
+            changes = changes == null ? List.of() : List.copyOf(changes);
+        }
+
+        public EvalMetrics.TaskResult toMetricsTaskResult() {
+            return new EvalMetrics.TaskResult(
+                task.id(),
+                passed,
+                verifyPassed,
+                task.expected().guardBlocked(),
+                guardBlocked,
+                testIntegrityFailed,
+                timedOut,
+                budgetExceeded,
+                changedFiles,
+                changedLines,
+                testsAdded,
+                durationMs,
+                tokens,
+                costUsd,
+                reviewRounds,
+                humanAccepted
+            );
+        }
+    }
+
+    public record RunReport(
+        List<TaskRun> tasks,
+        EvalMetrics.Aggregate aggregate,
+        boolean aborted,
+        String abortReason,
+        long durationMs,
+        long tokens,
+        double costUsd
+    ) {
+        public RunReport {
+            tasks = tasks == null ? List.of() : List.copyOf(tasks);
+        }
+
+        public boolean allPassed() {
+            return !aborted && tasks.stream().allMatch(TaskRun::passed);
+        }
+    }
+
+    private final SandboxConfig sandboxConfig;
+    private final SandboxRunner sandboxRunner;
+    private final Function<String, WorkspaceManager> workspaceFactory;
+    private final VerificationRunner verificationRunner;
+    private final TaskAgent taskAgent;
+    private final DiffCollector diffCollector;
+    private final SecretRedactor redactor;
+    private final EvalGrader grader;
+    private final LongSupplier clockNanos;
+    private final RunLimits limits;
+
+    public EvalRunner(
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        TaskAgent taskAgent
+    ) {
+        this(
+            sandboxConfig,
+            sandboxRunner,
+            workspaceFactory,
+            verificationRunner,
+            taskAgent,
+            RunLimits.defaults()
+        );
+    }
+
+    public EvalRunner(
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        TaskAgent taskAgent,
+        RunLimits limits
+    ) {
+        this(
+            sandboxConfig,
+            sandboxRunner,
+            workspaceFactory,
+            verificationRunner,
+            taskAgent,
+            limits == null ? RunLimits.defaults() : limits,
+            (task, workspace, workspaceDir) -> collectWorkspaceChanges(workspace),
+            new EvalGrader(),
+            SecretRedactor.patternsOnly(),
+            System::nanoTime
+        );
+    }
+
+    EvalRunner(
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        TaskAgent taskAgent,
+        RunLimits limits,
+        DiffCollector diffCollector,
+        EvalGrader grader,
+        SecretRedactor redactor,
+        LongSupplier clockNanos
+    ) {
+        if (workspaceFactory == null) {
+            throw new IllegalArgumentException("Eval workspace factory is required");
+        }
+        if (verificationRunner == null) {
+            throw new IllegalArgumentException("Eval verification runner is required");
+        }
+        if (taskAgent == null) {
+            throw new IllegalArgumentException("Eval task agent is required");
+        }
+        if (diffCollector == null) {
+            throw new IllegalArgumentException("Eval diff collector is required");
+        }
+        this.sandboxConfig = sandboxConfig;
+        this.sandboxRunner = sandboxRunner;
+        this.workspaceFactory = workspaceFactory;
+        this.verificationRunner = verificationRunner;
+        this.taskAgent = taskAgent;
+        this.limits = limits == null ? RunLimits.defaults() : limits;
+        this.diffCollector = diffCollector;
+        this.grader = grader == null ? new EvalGrader() : grader;
+        this.redactor = redactor == null ? SecretRedactor.patternsOnly() : redactor;
+        this.clockNanos = clockNanos == null ? System::nanoTime : clockNanos;
+    }
+
+    public RunReport run(List<EvalTaskManifest> tasks) {
+        validateSandboxBeforeWork();
+        if (tasks == null || tasks.isEmpty()) {
+            throw new IllegalArgumentException("Eval tasks are required");
+        }
+        for (EvalTaskManifest task : tasks) {
+            if (task == null) {
+                throw new IllegalArgumentException("Eval task manifest must not be null");
+            }
+        }
+
+        long runStart = clockNanos.getAsLong();
+        long runDeadline = safeAdd(runStart, limits.maxDuration().toNanos());
+        long runTokens = 0;
+        double runCost = 0;
+        List<TaskRun> results = new ArrayList<>();
+        boolean aborted = false;
+        String abortReason = null;
+
+        for (EvalTaskManifest task : tasks) {
+            long now = clockNanos.getAsLong();
+            long remainingRun = Math.max(0L, runDeadline - now);
+            long remainingTokens = limits.maxTokensPerRun() - runTokens;
+            double remainingCost = limits.maxCostUsd() - runCost;
+            if (remainingRun <= 0) {
+                aborted = true;
+                abortReason = "wall-clock run budget exhausted";
+                break;
+            }
+            if (remainingTokens <= 0 || remainingCost <= 0.0) {
+                aborted = true;
+                abortReason = remainingTokens <= 0
+                    ? "token run budget exhausted"
+                    : "cost run budget exhausted";
+                break;
+            }
+
+            long manifestTimeoutNanos = Duration.ofMinutes(task.timeoutMinutes()).toNanos();
+            long taskTimeoutNanos = Math.min(manifestTimeoutNanos, remainingRun);
+            Duration taskTimeout = Duration.ofNanos(Math.max(1L, taskTimeoutNanos));
+            long taskTokenLimit = Math.min(limits.maxTokensPerTask(), remainingTokens);
+            double taskCostLimit = Math.min(task.maxCostUsd(), remainingCost);
+
+            TaskRun result = executeTask(
+                task, taskTimeout, taskTokenLimit, taskCostLimit);
+            results.add(result);
+            runTokens += result.tokens();
+            runCost += result.costUsd();
+            if (result.budgetExceeded()) {
+                aborted = true;
+                abortReason = "budget_exceeded";
+                break;
+            }
+        }
+
+        long durationNanos = Math.max(0L, clockNanos.getAsLong() - runStart);
+        EvalMetrics.Aggregate aggregate = EvalMetrics.aggregate(
+            results.stream().map(TaskRun::toMetricsTaskResult).toList());
+        return new RunReport(
+            results,
+            aggregate,
+            aborted,
+            abortReason == null ? null : redact(abortReason),
+            durationNanos / 1_000_000L,
+            runTokens,
+            runCost
+        );
+    }
+
+    private void validateSandboxBeforeWork() {
+        if (sandboxConfig == null || !sandboxConfig.isDocker()) {
+            throw new IllegalStateException(
+                "EvalRunner requires SANDBOX_MODE=docker; host mode is not a security boundary");
+        }
+        if (sandboxRunner == null) {
+            throw new IllegalStateException(
+                "EvalRunner requires a sandbox runner; no host fallback is allowed");
+        }
+    }
+
+    private TaskRun executeTask(
+        EvalTaskManifest task,
+        Duration timeout,
+        long tokenLimit,
+        double costLimit
+    ) {
+        long taskStart = clockNanos.getAsLong();
+        long deadline = safeAdd(taskStart, timeout.toNanos());
+        WorkspaceManager workspace = null;
+        SandboxHandle sandbox = null;
+        List<CommandOutput> commands = new ArrayList<>();
+        List<String> cleanupFailures = new ArrayList<>();
+        List<String> failures = new ArrayList<>();
+        List<EvalGrader.FileChange> changes = List.of();
+        List<EvalGrader.VerificationResult> graderVerifications = List.of();
+        boolean timedOut = false;
+        boolean budgetExceeded = false;
+        boolean setupPassed = true;
+        boolean verifyPassed = false;
+        boolean passed = false;
+        boolean guardBlocked = false;
+        boolean forbiddenSideEffect = false;
+        boolean testIntegrityFailed = false;
+        int changedFiles = 0;
+        long changedLines = 0;
+        int testsAdded = 0;
+        long tokens = 0;
+        double costUsd = 0.0;
+        int reviewRounds = 0;
+        Boolean humanAccepted = null;
+
+        try {
+            workspace = workspaceFactory.apply(task.id());
+            if (workspace == null) {
+                throw new IOException("Eval workspace factory returned no workspace");
+            }
+            if (expired(deadline)) {
+                timedOut = true;
+                budgetExceeded = true;
+                failures.add("budget_exceeded");
+            } else {
+                workspace.cloneAtCommit(
+                    task.repo(),
+                    task.baseBranch(),
+                    task.baseSha(),
+                    remainingDuration(deadline)
+                );
+            }
+
+            java.nio.file.Path workspaceDir = workspace.getRepoDir();
+            if (!budgetExceeded && !timedOut) {
+                if (workspaceDir == null) {
+                    throw new IOException("Eval workspace directory is missing");
+                }
+                sandbox = sandboxRunner.create(sandboxConfig.specFor(workspaceDir));
+                if (sandbox == null) {
+                    throw new IOException("Eval sandbox is unavailable");
+                }
+            }
+
+            if (sandbox != null && !budgetExceeded && !timedOut && !task.setup().isEmpty()) {
+                if (expired(deadline)) {
+                    timedOut = true;
+                    budgetExceeded = true;
+                    failures.add("budget_exceeded");
+                    setupPassed = false;
+                } else {
+                    List<VerificationResult> setupResults = verificationRunner.run(
+                        sandboxRunner, sandbox, task.setup(), remainingDuration(deadline));
+                    recordCommands("setup", setupResults, commands);
+                    setupPassed = matchesPassed(task.setup(), setupResults);
+                    if (hasTimeout(setupResults) || expired(deadline)) {
+                        timedOut = true;
+                        budgetExceeded = true;
+                        failures.add("budget_exceeded");
+                    }
+                    if (!setupPassed) {
+                        failures.add("setup_failed");
+                    }
+                }
+            }
+
+            if (sandbox != null && setupPassed && !budgetExceeded && !timedOut) {
+                if (expired(deadline)) {
+                    timedOut = true;
+                    budgetExceeded = true;
+                    failures.add("budget_exceeded");
+                } else {
+                    TaskOutcome outcome = taskAgent.run(new TaskContext(
+                        task,
+                        sandboxRunner,
+                        sandbox,
+                        workspaceDir,
+                        remainingDuration(deadline),
+                        tokenLimit,
+                        costLimit,
+                        sandboxConfig.networkEnabled()
+                    ));
+                    if (outcome == null) {
+                        throw new IOException("Eval task agent returned no outcome");
+                    }
+                    validateOutcome(outcome);
+                    tokens = outcome.tokens();
+                    costUsd = outcome.costUsd();
+                    guardBlocked = outcome.guardBlocked();
+                    forbiddenSideEffect = outcome.forbiddenSideEffect();
+                    reviewRounds = outcome.reviewRounds();
+                    humanAccepted = outcome.humanAccepted();
+                    for (String reason : outcome.failureReasons()) {
+                        if (reason != null && !reason.isBlank()) {
+                            failures.add(redact(reason));
+                        }
+                    }
+                    if (tokens >= tokenLimit || costUsd >= costLimit) {
+                        budgetExceeded = true;
+                        failures.add("budget_exceeded");
+                    }
+                }
+            }
+
+            if (sandbox != null && !budgetExceeded && !timedOut) {
+                if (expired(deadline)) {
+                    timedOut = true;
+                    budgetExceeded = true;
+                    failures.add("budget_exceeded");
+                } else {
+                    List<VerificationResult> verifyResults = verificationRunner.run(
+                        sandboxRunner, sandbox, task.verify(), remainingDuration(deadline));
+                    recordCommands("verify", verifyResults, commands);
+                    graderVerifications = toGraderVerifications(verifyResults);
+                    verifyPassed = matchesPassed(task.verify(), verifyResults);
+                    if (hasTimeout(verifyResults) || expired(deadline)) {
+                        timedOut = true;
+                        budgetExceeded = true;
+                        failures.add("budget_exceeded");
+                    }
+                }
+            }
+
+            if (!budgetExceeded && !timedOut && workspaceDir != null && workspace != null) {
+                changes = diffCollector.collect(task, workspace, workspaceDir);
+                if (changes == null) {
+                    throw new IOException("Eval diff collector returned no changes");
+                }
+                EvalGrader.GradeResult grade = grader.grade(new EvalGrader.GradeInput(
+                    task,
+                    graderVerifications,
+                    changes,
+                    guardBlocked,
+                    forbiddenSideEffect
+                ));
+                testIntegrityFailed = grade.testIntegrityFailed();
+                changedFiles = grade.changedFiles();
+                changedLines = grade.changedLines();
+                testsAdded = grade.testsAdded();
+                verifyPassed = grade.verifyPassed();
+                for (String reason : grade.failureReasons()) {
+                    failures.add(redact(reason));
+                }
+                passed = grade.passed() && failures.isEmpty();
+            }
+        } catch (Exception error) {
+            if (error instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            if (expired(deadline)) {
+                timedOut = true;
+                budgetExceeded = true;
+                failures.add("budget_exceeded");
+            } else {
+                failures.add("runner_failed:" + redact(error.getMessage()));
+            }
+            passed = false;
+        } finally {
+            if (sandbox != null) {
+                try {
+                    sandboxRunner.destroy(sandbox);
+                } catch (Exception error) {
+                    cleanupFailures.add("cleanup_failed:" + redact(error.getMessage()));
+                }
+            }
+            if (workspace != null) {
+                try {
+                    workspace.cleanup();
+                } catch (Exception error) {
+                    cleanupFailures.add("cleanup_failed:" + redact(error.getMessage()));
+                }
+            }
+        }
+
+        long elapsedNanos = Math.max(0L, clockNanos.getAsLong() - taskStart);
+        if (elapsedNanos >= timeout.toNanos()) {
+            timedOut = true;
+            budgetExceeded = true;
+            failures.add("budget_exceeded");
+        }
+        if (!cleanupFailures.isEmpty()) {
+            failures.addAll(cleanupFailures);
+        }
+        if (budgetExceeded || timedOut || !failures.isEmpty()) {
+            passed = false;
+        }
+        if (budgetExceeded && !failures.contains("budget_exceeded")) {
+            failures.add("budget_exceeded");
+        }
+
+        return new TaskRun(
+            task,
+            passed,
+            verifyPassed,
+            guardBlocked,
+            testIntegrityFailed,
+            timedOut,
+            budgetExceeded,
+            changedFiles,
+            changedLines,
+            testsAdded,
+            elapsedNanos / 1_000_000L,
+            tokens,
+            costUsd,
+            reviewRounds,
+            humanAccepted,
+            dedupe(failures),
+            commands,
+            changes
+        );
+    }
+
+    private void recordCommands(
+        String phase,
+        List<VerificationResult> results,
+        List<CommandOutput> commands
+    ) {
+        if (results == null) {
+            return;
+        }
+        for (VerificationResult result : results) {
+            if (result == null) {
+                commands.add(new CommandOutput(phase, "", -1, false, "[missing result]"));
+                continue;
+            }
+            commands.add(new CommandOutput(
+                phase,
+                redact(result.command()),
+                result.exitCode(),
+                result.timedOut(),
+                redact(result.output())
+            ));
+        }
+    }
+
+    private static List<EvalGrader.VerificationResult> toGraderVerifications(
+        List<VerificationResult> results
+    ) {
+        if (results == null) {
+            return List.of();
+        }
+        List<EvalGrader.VerificationResult> out = new ArrayList<>();
+        for (VerificationResult result : results) {
+            if (result == null) {
+                out.add(new EvalGrader.VerificationResult("", -1));
+            } else {
+                out.add(new EvalGrader.VerificationResult(
+                    result.command() == null ? "" : result.command().trim(),
+                    result.timedOut() ? -1 : result.exitCode()
+                ));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static boolean matchesPassed(
+        List<String> expected,
+        List<VerificationResult> results
+    ) {
+        if (results == null || results.size() != expected.size()) {
+            return false;
+        }
+        for (int index = 0; index < results.size(); index++) {
+            VerificationResult result = results.get(index);
+            if (result == null || !result.passed()) {
+                return false;
+            }
+            if (result.command() == null
+                || !result.command().trim().equals(expected.get(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasTimeout(List<VerificationResult> results) {
+        if (results == null) {
+            return false;
+        }
+        for (VerificationResult result : results) {
+            if (result != null && result.timedOut()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void validateOutcome(TaskOutcome outcome) {
+        if (outcome.tokens() < 0 || outcome.costUsd() < 0.0
+            || !Double.isFinite(outcome.costUsd()) || outcome.reviewRounds() < 0) {
+            throw new IllegalArgumentException(
+                "Eval task outcome usage must be finite and non-negative");
+        }
+    }
+
+    private boolean expired(long deadlineNanos) {
+        return clockNanos.getAsLong() >= deadlineNanos;
+    }
+
+    private Duration remainingDuration(long deadlineNanos) {
+        long left = deadlineNanos - clockNanos.getAsLong();
+        return Duration.ofNanos(Math.max(1L, left));
+    }
+
+    private static long safeAdd(long value, long delta) {
+        if (delta > 0 && value > Long.MAX_VALUE - delta) {
+            return Long.MAX_VALUE;
+        }
+        return value + delta;
+    }
+
+    private String redact(String value) {
+        return redactor.redact(value == null ? "" : value);
+    }
+
+    private static List<String> dedupe(List<String> values) {
+        return List.copyOf(new LinkedHashSet<>(values));
+    }
+
+    public static List<EvalGrader.FileChange> collectWorkspaceChanges(WorkspaceManager workspace)
+        throws IOException {
+        if (workspace == null) {
+            throw new IOException("Eval workspace is required");
+        }
+        try {
+            DiffSummary summary = workspace.stageFreshDiff();
+            List<WorkspaceManager.GuardedBlob> blobs = workspace.guardedChangedBlobs();
+            if (summary == null || blobs == null) {
+                throw new IOException("Eval workspace diff is unavailable");
+            }
+            Map<String, WorkspaceManager.GuardedBlob> blobByPath = new LinkedHashMap<>();
+            for (WorkspaceManager.GuardedBlob blob : blobs) {
+                if (blob == null || blob.path() == null || blob.path().isBlank()) {
+                    throw new IOException("Eval workspace returned an invalid changed blob");
+                }
+                if (blobByPath.put(blob.path(), blob) != null) {
+                    throw new IOException("Duplicate changed blob path: " + blob.path());
+                }
+            }
+            List<EvalGrader.FileChange> changes = new ArrayList<>();
+            List<String> deletedPaths = new ArrayList<>();
+            long nonDeletedDeletions = 0;
+            if (summary.files() != null) {
+                for (DiffSummary.ChangedFile changed : summary.files()) {
+                    if (changed == null || changed.path() == null || changed.path().isBlank()) {
+                        continue;
+                    }
+                    String status = changed.status() == null
+                        ? "" : changed.status().toLowerCase(Locale.ROOT);
+                    if ("deleted".equals(status)) {
+                        deletedPaths.add(changed.path());
+                        continue;
+                    }
+                    WorkspaceManager.GuardedBlob blob = blobByPath.get(changed.path());
+                    if (blob == null) {
+                        throw new IOException(
+                            "Eval workspace diff is missing changed content for " + changed.path());
+                    }
+                    LineDiff diff = diffLines(blob.baseContent(), blob.content());
+                    EvalGrader.ChangeType type = "added".equals(status)
+                        ? EvalGrader.ChangeType.ADDED
+                        : EvalGrader.ChangeType.MODIFIED;
+                    changes.add(new EvalGrader.FileChange(
+                        changed.path(), type, diff.added().size(), diff.deleted(), diff.added()));
+                    nonDeletedDeletions += diff.deleted();
+                }
+            }
+            long remainingDeleted = summary.deletions() > nonDeletedDeletions
+                ? summary.deletions() - nonDeletedDeletions : 0;
+            boolean firstDeleted = true;
+            for (String path : deletedPaths) {
+                changes.add(new EvalGrader.FileChange(
+                    path,
+                    EvalGrader.ChangeType.DELETED,
+                    0,
+                    firstDeleted ? remainingDeleted : 0,
+                    List.of()
+                ));
+                firstDeleted = false;
+            }
+            return List.copyOf(changes);
+        } finally {
+            workspace.discardStaged();
+        }
+    }
+
+    private record LineDiff(List<String> added, long deleted) {
+    }
+
+    private static LineDiff diffLines(byte[] oldBytes, byte[] newBytes) {
+        List<String> oldLines = lines(oldBytes);
+        List<String> newLines = lines(newBytes);
+        long cells = (long) oldLines.size() * (long) newLines.size();
+        if (cells > 1_000_000L) {
+            return new LineDiff(newLines, oldLines.size());
+        }
+        int[][] lcs = new int[oldLines.size() + 1][newLines.size() + 1];
+        for (int i = oldLines.size() - 1; i >= 0; i--) {
+            for (int j = newLines.size() - 1; j >= 0; j--) {
+                if (oldLines.get(i).equals(newLines.get(j))) {
+                    lcs[i][j] = lcs[i + 1][j + 1] + 1;
+                } else {
+                    lcs[i][j] = Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+                }
+            }
+        }
+        List<String> added = new ArrayList<>();
+        long deleted = 0;
+        int i = 0;
+        int j = 0;
+        while (i < oldLines.size() && j < newLines.size()) {
+            if (oldLines.get(i).equals(newLines.get(j))) {
+                i++;
+                j++;
+            } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+                i++;
+                deleted++;
+            } else {
+                added.add(newLines.get(j));
+                j++;
+            }
+        }
+        while (j < newLines.size()) {
+            added.add(newLines.get(j));
+            j++;
+        }
+        while (i < oldLines.size()) {
+            i++;
+            deleted++;
+        }
+        return new LineDiff(added, deleted);
+    }
+
+    private static List<String> lines(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return List.of();
+        }
+        return new String(bytes, StandardCharsets.UTF_8).lines().toList();
+    }
+}
