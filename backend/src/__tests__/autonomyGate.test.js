@@ -39,6 +39,7 @@ const TicketReadinessService = require('../services/TicketReadinessService');
 const RequirementTraceService = require('../services/RequirementTraceService');
 const GitProjectService = require('../services/GitProjectService');
 const Gate = require('../services/AutonomyGateService');
+const CiIntegrationService = require('../services/CiIntegrationService');
 
 const TICKET_ID = 42;
 const REVIEWED_SHA = 'a'.repeat(40);
@@ -416,6 +417,50 @@ describe('AutonomyGateService', () => {
     expect(result.reasons).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'diff_empty' }),
     ]));
+  });
+
+  test('FR6 downgrades when a required Jenkins check is missing or failed at the reviewed SHA', async () => {
+    const spy = jest.spyOn(CiIntegrationService, 'getCheckEvidence').mockResolvedValue({
+      configured: true,
+      enabled: true,
+      checkName: 'jenkins',
+      requiredCheck: true,
+      required: true,
+      check: { name: 'jenkins', state: 'failure', status: 'missing', missing: true },
+    });
+    try {
+      const result = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+      expect(result.decision).toBe('downgraded');
+      expect(result.reasons).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'ci_not_green' }),
+      ]));
+      expect(spy).toHaveBeenCalledWith(5, TICKET_ID, expect.objectContaining({
+        headSha: REVIEWED_SHA,
+      }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('FR6 accepts provider and required Jenkins checks both green', async () => {
+    const spy = jest.spyOn(CiIntegrationService, 'getCheckEvidence').mockResolvedValue({
+      configured: true,
+      enabled: true,
+      checkName: 'jenkins',
+      requiredCheck: true,
+      required: true,
+      check: { name: 'jenkins', state: 'success', missing: false },
+    });
+    try {
+      const result = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+      expect(result.decision).toBe('would_merge');
+      expect(result.reasons).toEqual([]);
+      expect(spy).toHaveBeenCalledWith(5, TICKET_ID, expect.objectContaining({
+        headSha: REVIEWED_SHA,
+      }));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test('reviewApprovalGate skips non-canary projects without recording a decision', async () => {

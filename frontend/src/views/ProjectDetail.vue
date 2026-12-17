@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AIAssistant from './AIAssistant.vue'
 import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
 import ProjectAutonomyPanel from '@/components/ProjectAutonomyPanel.vue'
+import ProjectCiPanel from '@/components/ProjectCiPanel.vue'
 import RepoProfileEditor from '@/components/RepoProfileEditor.vue'
 import { useGit } from '@/composables/useGit'
 import { useUsage } from '@/composables/useUsage'
@@ -25,6 +26,7 @@ const tabs = [
   { id: 'approvals', label: 'Approvals' },
   { id: 'queue', label: 'Merge Queue' },
   { id: 'autonomy', label: 'Autonomy' },
+  { id: 'ci', label: 'CI' },
   { id: 'github', label: 'Git' },
   { id: 'repo-profile', label: 'Repository Profile' },
   { id: 'ai', label: 'AI Chat' },
@@ -201,6 +203,10 @@ async function handleTabSwitch(tabId) {
 
       <div v-if="activeTab === 'autonomy'" class="tab-panel">
         <ProjectAutonomyPanel :project-id="currentProjectId" />
+      </div>
+
+      <div v-if="activeTab === 'ci'" class="tab-panel">
+        <ProjectCiPanel :project-id="currentProjectId" />
       </div>
 
       <div v-if="activeTab === 'ai'" class="tab-panel">

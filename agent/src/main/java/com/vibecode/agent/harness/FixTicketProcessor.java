@@ -149,7 +149,8 @@ public final class FixTicketProcessor {
                 claim.previousDiffSummary(),
                 claim.verificationCommands(),
                 conflictFiles,
-                claim.requirementIds()
+                claim.requirementIds(),
+                claim.ciContext()
             ), sandboxedBash, egressAllowlist);
 
             if (expired(deadline)) {
@@ -320,8 +321,29 @@ public final class FixTicketProcessor {
         String previousDiffSummary,
         List<String> acceptanceCriteria,
         List<String> planningDocs,
-        List<String> requirementIds
+        List<String> requirementIds,
+        String ciContext
     ) {
+        public FixClaim(
+            String requestId,
+            long ticketId,
+            String branch,
+            String reviewedSha,
+            int round,
+            List<PromptBuilder.FixFinding> findings,
+            String feedback,
+            List<String> verificationCommands,
+            List<String> previousVerification,
+            String previousDiffSummary,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs,
+            List<String> requirementIds
+        ) {
+            this(requestId, ticketId, branch, reviewedSha, round, findings, feedback,
+                verificationCommands, previousVerification, previousDiffSummary,
+                acceptanceCriteria, planningDocs, requirementIds, null);
+        }
+
         public FixClaim(
             String requestId,
             long ticketId,
@@ -338,7 +360,7 @@ public final class FixTicketProcessor {
         ) {
             this(requestId, ticketId, branch, reviewedSha, round, findings, feedback,
                 verificationCommands, previousVerification, previousDiffSummary,
-                acceptanceCriteria, planningDocs, List.of());
+                acceptanceCriteria, planningDocs, List.of(), null);
         }
 
         public FixClaim {
@@ -352,6 +374,7 @@ public final class FixTicketProcessor {
                 ? List.of() : List.copyOf(previousVerification);
             requirementIds = requirementIds == null
                 ? List.of() : List.copyOf(requirementIds);
+            ciContext = ciContext == null || ciContext.isBlank() ? null : ciContext;
         }
     }
 

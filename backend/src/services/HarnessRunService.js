@@ -651,6 +651,34 @@ class HarnessRunService {
   }
 
   /**
+   * fg-140: automatically trigger the configured Jenkins job once per
+   * project/job/published head. Best effort: Jenkins unavailability must
+   * never turn a successful publish/finish into an error.
+   */
+  async maybeTriggerCiForRun(run) {
+    if (!run || !run.head_sha || run.project_id == null || run.ticket_id == null) {
+      return null;
+    }
+    try {
+      // Lazy require avoids a module cycle with the CI broker.
+      const CiIntegrationService = require('./CiIntegrationService');
+      if (!CiIntegrationService.featureEnabled()) return null;
+      return await CiIntegrationService.triggerBuildFromPublish({
+        projectId: run.project_id,
+        ticketId: run.ticket_id,
+        headSha: run.head_sha,
+        prUrl: run.pr_url || null,
+        runtimeId: run.runtime_id || null,
+      });
+    } catch (error) {
+      logger.warn(
+        `Could not trigger Jenkins CI for ticket ${run.ticket_id} run ${run.id}: ${error.message}`
+      );
+      return null;
+    }
+  }
+
+  /**
    * Finish a run and release its lease. Repeated finishes are idempotent and
    * return the already-terminal row, which makes crash recovery safe.
    */
@@ -736,6 +764,7 @@ class HarnessRunService {
     if (result.rows.length > 0) {
       await this.recordTerminalEvent(result.rows[0]);
       await this.recordPrivacyBlock(result.rows[0]);
+      await this.maybeTriggerCiForRun(result.rows[0]);
       return result.rows[0];
     }
 
@@ -743,6 +772,7 @@ class HarnessRunService {
     if (TERMINAL_RUN_STATUSES.includes(existing.status)) {
       await this.recordTerminalEvent(existing);
       await this.recordPrivacyBlock(existing);
+      await this.maybeTriggerCiForRun(existing);
       return existing;
     }
     throw new ConflictError('Harness run is not active');
@@ -852,6 +882,9 @@ class HarnessRunService {
     if (result.rows.length === 0) {
       throw new NotFoundError('Active harness run not found');
     }
+    // Wait for finishRun (after PR URL/ticket update) before auto-triggering:
+    // recordPublish can arrive twice (head SHA, then PR URL) while the PR URL
+    // is still null and the first trigger would omit PR_URL.
     return result.rows[0];
   }
 
@@ -947,6 +980,7 @@ class HarnessRunService {
     const result = await pool.query(
       `WITH run AS (
          SELECT r.id,
+                r.project_id,
                 r.ticket_id,
                 r.runtime_id,
                 r.started_at,
@@ -1080,7 +1114,12 @@ class HarnessRunService {
          RETURNING t.id
        )
        SELECT run.id AS run_id,
+              run.project_id,
               run.ticket_id,
+              run.runtime_id,
+              run.head_sha,
+              run.pr_url,
+              run.status AS run_status,
               (marked.id IS NOT NULL) AS marked,
               (
                 marked.id IS NOT NULL
@@ -1118,7 +1157,24 @@ class HarnessRunService {
       [id]
     );
 
-    return result.rows[0] || null;
+    const summary = result.rows[0] || null;
+    if (summary
+        && summary.marked
+        && (summary.adopted || summary.promoted)
+        && summary.head_sha) {
+      // Crash recovery: if the process died between publish evidence and
+      // finishRun, trigger Jenkins CI once after the reconciled run is adopted.
+      await this.maybeTriggerCiForRun({
+        id: summary.run_id,
+        project_id: summary.project_id,
+        ticket_id: summary.ticket_id,
+        runtime_id: summary.runtime_id,
+        head_sha: summary.head_sha,
+        pr_url: summary.pr_url,
+        status: summary.run_status,
+      });
+    }
+    return summary;
   }
 
   /**

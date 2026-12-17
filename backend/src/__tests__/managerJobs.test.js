@@ -117,12 +117,14 @@ describe('fg-54 manager jobs (FR14)', () => {
       'stale_claim_sweep',
       'enrollment_token_cleanup',
       'heartbeat_expiry',
+      'ci_build_reconcile',
     ]);
     for (const job of JOBS) {
       const client = fakeClient((sql) => {
         if (sql.includes('to_regclass')) return { rows: [{ table_name: null }] };
         return { rowCount: 0, rows: [] };
       });
+      pool.query.mockResolvedValue({ rows: [], rowCount: 0 });
       const first = await job.run(client, {});
       const second = await job.run(client, {});
       expect(first.processed).toBe(0);

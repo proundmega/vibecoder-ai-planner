@@ -3,6 +3,7 @@ package com.vibecode.agent.harness;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
+import com.vibecode.agent.service.CiClient;
 import com.vibecode.agent.service.GitHubTokenSource;
 import com.vibecode.agent.service.GitService;
 import com.vibecode.agent.service.WorkspaceManager;
@@ -54,6 +55,7 @@ public final class ReviewWorker {
     private final SecondRunnerFactory secondRunnerFactory;
     private final String providerName;
     private final String model;
+    private CiClient ciClient;
 
     /**
      * Production wiring. The processor and collaborator seams are fixed here so
@@ -82,6 +84,7 @@ public final class ReviewWorker {
             provider == null ? null : provider.type(),
             provider == null ? null : provider.model()
         );
+        this.ciClient = new CiClient(apiService, config);
     }
 
     /**
@@ -135,6 +138,7 @@ public final class ReviewWorker {
         this.secondRunnerFactory = secondRunnerFactory;
         this.providerName = providerName;
         this.model = model;
+        this.ciClient = null;
     }
 
     /**
@@ -748,7 +752,8 @@ public final class ReviewWorker {
             request.pullRequest(),
             request.round(),
             previousFindings,
-            pass);
+            pass,
+            request.ciContext());
     }
 
     /**
@@ -790,6 +795,14 @@ public final class ReviewWorker {
     ) {
         ReviewPromptBuilder.PullRequest pullRequest = pullRequest(
             ticket, diff, pullNumber, baseRef, headRef, headSha);
+        String ciContext = null;
+        if (ciClient != null) {
+            try {
+                ciContext = ciClient.buildContext(ticket.getId(), headSha);
+            } catch (RuntimeException ignored) {
+                ciContext = null;
+            }
+        }
         return new ReviewPromptBuilder.Request(
             ticket,
             "review",
@@ -799,7 +812,8 @@ public final class ReviewWorker {
             pullRequest,
             0,
             List.of(),
-            pass);
+            pass,
+            ciContext);
     }
 
     private static List<String> changedFiles(Map<String, Object> diff) {

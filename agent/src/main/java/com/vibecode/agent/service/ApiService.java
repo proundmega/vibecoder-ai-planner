@@ -1049,6 +1049,74 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() != null ? response.getData() : Collections.emptyList();
     }
 
+    /**
+     * fg-140: trigger/retry the project's default or named allowlisted Jenkins
+     * job for a ticket head. Only worker runtimes may call this route; the
+     * Jenkins credential stays in the backend broker.
+     */
+    public Map<String, Object> triggerCiBuild(
+        long ticketId,
+        String job,
+        String sha
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/ci/builds";
+        Map<String, Object> body = new HashMap<>();
+        if (job != null && !job.isBlank()) {
+            body.put("job", job.trim());
+        }
+        if (sha != null && !sha.isBlank()) {
+            body.put("sha", sha.trim());
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to trigger CI build: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** List ticket-linked CI builds (worker/reviewer read-only broker). */
+    public Map<String, Object> listCiBuilds(long ticketId, int limit, int offset) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/ci/builds"
+            + "?limit=" + Math.max(1, limit) + "&offset=" + Math.max(0, offset);
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to list CI builds: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** Read one ticket-linked CI build status. */
+    public Map<String, Object> getCiBuild(long ticketId, String buildId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/ci/builds/"
+            + java.net.URLEncoder.encode(String.valueOf(buildId), StandardCharsets.UTF_8);
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to read CI build: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** Read a bounded redacted chunk of a ticket-linked Jenkins build log. */
+    public Map<String, Object> getCiBuildLogs(
+        long ticketId,
+        String buildId,
+        int offset,
+        int limit
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/ci/builds/"
+            + java.net.URLEncoder.encode(String.valueOf(buildId), StandardCharsets.UTF_8)
+            + "/logs?offset=" + Math.max(0, offset) + "&limit=" + Math.max(1, limit);
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to read CI build logs: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
     private static String providerQuery(String provider) {
         if (provider == null || provider.isBlank()) return "";
         return "?provider=" + java.net.URLEncoder.encode(provider.trim(), StandardCharsets.UTF_8);

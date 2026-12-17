@@ -920,6 +920,8 @@ describe('HarnessRunService', () => {
       expect(sql).toContain('superseded AS');
       expect(sql).toContain('reconciled_at = NOW()');
       expect(sql).toContain('reconciled_at IS NULL');
+      expect(sql).toContain('r.project_id');
+      expect(sql).toContain('run.project_id');
       expect(sql).toContain('is_latest');
       expect(sql).toContain('run.pr_url IS NULL');
       expect(sql).toContain('run.head_sha IS NULL');
@@ -1157,5 +1159,95 @@ describe('HarnessRunService', () => {
         HarnessRunService.recordPublish(RUN_ID, 7, { headSha: 'abc123' })
       ).rejects.toThrow('runtimeId is required');
     });
+  });
+});
+
+describe('HarnessRunService CI auto-trigger timing (fg-140 FR3)', () => {
+  const CiIntegrationService = require('../services/CiIntegrationService');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    pool.query.mockResolvedValue({ rows: [] });
+  });
+
+  it('does not trigger on recordPublish and triggers once on finish with the PR URL', async () => {
+    const featureSpy = jest.spyOn(CiIntegrationService, 'featureEnabled').mockReturnValue(true);
+    const triggerSpy = jest.spyOn(CiIntegrationService, 'triggerBuildFromPublish')
+      .mockResolvedValue({ id: 'build-1', status: 'queued' });
+    try {
+      const active = {
+        id: RUN_ID,
+        project_id: 5,
+        ticket_id: 42,
+        runtime_id: 7,
+        head_sha: 'abc123',
+        status: 'running',
+        pr_url: null,
+      };
+      pool.query.mockResolvedValueOnce({ rows: [active] });
+      await HarnessRunService.recordPublish(
+        RUN_ID,
+        { runtimeId: 7 },
+        { headSha: 'abc123' }
+      );
+      expect(triggerSpy).not.toHaveBeenCalled();
+
+      const prUrl = 'https://github.com/acme/gtd/pull/9';
+      pool.query.mockResolvedValueOnce({
+        rows: [{ ...active, status: 'succeeded', pr_url: prUrl }],
+      });
+      await HarnessRunService.finishRun(RUN_ID, {
+        status: 'succeeded',
+        headSha: 'abc123',
+        prUrl,
+      });
+      expect(triggerSpy).toHaveBeenCalledTimes(1);
+      expect(triggerSpy).toHaveBeenCalledWith({
+        projectId: 5,
+        ticketId: 42,
+        headSha: 'abc123',
+        prUrl,
+        runtimeId: 7,
+      });
+    } finally {
+      featureSpy.mockRestore();
+      triggerSpy.mockRestore();
+    }
+  });
+
+  it('triggers once after crash reconciliation adopts a published run', async () => {
+    const featureSpy = jest.spyOn(CiIntegrationService, 'featureEnabled').mockReturnValue(true);
+    const triggerSpy = jest.spyOn(CiIntegrationService, 'triggerBuildFromPublish')
+      .mockResolvedValue({ id: 'build-2', status: 'queued' });
+    try {
+      const prUrl = 'https://github.com/acme/gtd/pull/10';
+      pool.query.mockResolvedValueOnce({
+        rows: [{
+          run_id: RUN_ID,
+          project_id: 5,
+          ticket_id: 42,
+          runtime_id: 7,
+          head_sha: 'abc123',
+          pr_url: prUrl,
+          run_status: 'succeeded',
+          marked: true,
+          adopted: true,
+          promoted: false,
+          released: false,
+        }],
+      });
+      await HarnessRunService.reconcileRun(RUN_ID);
+      expect(triggerSpy).toHaveBeenCalledTimes(1);
+      expect(triggerSpy).toHaveBeenCalledWith({
+        projectId: 5,
+        ticketId: 42,
+        headSha: 'abc123',
+        prUrl,
+        runtimeId: 7,
+      });
+    } finally {
+      featureSpy.mockRestore();
+      triggerSpy.mockRestore();
+    }
   });
 });

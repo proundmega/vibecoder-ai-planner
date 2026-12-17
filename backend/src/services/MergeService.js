@@ -4,6 +4,7 @@ const HarnessAuditService = require('./HarnessAuditService');
 const HarnessMetrics = require('./HarnessMetrics');
 const PhaseService = require('./PhaseService');
 const RequirementTraceService = require('./RequirementTraceService');
+const CiIntegrationService = require('./CiIntegrationService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
 const {
@@ -91,6 +92,7 @@ class MergeService {
     metrics = HarnessMetrics,
     config = process.env,
     log = logger,
+    ci = CiIntegrationService,
   } = {}) {
     this.pool = db;
     this.git = git;
@@ -99,6 +101,7 @@ class MergeService {
     this.metrics = metrics;
     this.config = config;
     this.log = log;
+    this.ci = ci;
   }
 
   requireChecks(override = null) {
@@ -154,6 +157,33 @@ class MergeService {
     return result.rows[0].pr_url || null;
   }
 
+  async _combineCiChecks(projectId, ticketId, result, {
+    headSha,
+    requiredList,
+  } = {}) {
+    if (!this.ci || typeof this.ci.getCheckEvidence !== 'function') return {
+      result,
+      requiredList,
+    };
+    const evidence = await this.ci.getCheckEvidence(projectId, ticketId, {
+      headSha,
+      requiredChecks: requiredList,
+    });
+    if (!evidence || !evidence.required) return { result, requiredList };
+    let effectiveRequired = Array.isArray(requiredList) ? [...requiredList] : [];
+    if (evidence.requiredCheck && effectiveRequired.length > 0
+        && !effectiveRequired.includes(evidence.checkName)) {
+      effectiveRequired = [...effectiveRequired, evidence.checkName];
+    }
+    return {
+      result: {
+        ...result,
+        checks: [...(Array.isArray(result && result.checks) ? result.checks : []), evidence.check],
+      },
+      requiredList: effectiveRequired,
+    };
+  }
+
   /**
    * Read-only check view. A provider without a checks API is `unsupported`
    * instead of an error so the caller can show why a merge is blocked.
@@ -199,16 +229,26 @@ class MergeService {
     }
     const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
     const required = this.requireChecks(requireChecks);
+    const baseRequired = this.requiredChecks(requiredChecks);
+    const combined = required
+      ? await this._combineCiChecks(projectId, ticketId, result, {
+        headSha: review.headSha || null,
+        requiredList: baseRequired,
+      })
+      : { result, requiredList: baseRequired };
     const gate = required
-      ? this.evaluateChecks(result, { requireChecks, requiredChecks })
-      : { required: false, state: 'skipped', checks: result.checks };
+      ? this.evaluateChecks(combined.result, {
+        requireChecks,
+        requiredChecks: combined.requiredList,
+      })
+      : { required: false, state: 'skipped', checks: combined.result.checks };
     return {
-      ...result,
+      ...combined.result,
       ticketId,
       reviewNumber: review.number,
       provider: review.provider || provider || null,
       required,
-      requiredChecks: this.requiredChecks(requiredChecks),
+      requiredChecks: combined.requiredList,
       gate: {
         state: gate.state,
         reason: gate.reason || null,
@@ -288,7 +328,15 @@ class MergeService {
       throw error;
     }
     const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
-    const evaluated = this.evaluateChecks(result, { requireChecks, requiredChecks });
+    const baseRequired = this.requiredChecks(requiredChecks);
+    const combined = await this._combineCiChecks(projectId, ticketId, result, {
+      headSha: review.headSha || null,
+      requiredList: baseRequired,
+    });
+    const evaluated = this.evaluateChecks(combined.result, {
+      requireChecks,
+      requiredChecks: combined.requiredList,
+    });
     if (evaluated.state !== 'success') {
       const error = new ConflictError(
         `Required checks are not green (${evaluated.state})`);
