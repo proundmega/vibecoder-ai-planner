@@ -38,6 +38,7 @@ const cspViolationsRouter = require('../csp-violations');
 const milestonesRouter = require('../milestones');
 const deploymentsRouter = require('../deployments');
 const mergeSmokeRouter = require('../mergeSmoke');
+const evalRouter = require('../eval');
 const computeNodesRouter = require('../compute-nodes');
 const IpWhitelistService = require('../../services/IpWhitelistService');
 const GitWebhookDeliveryRetentionService = require('../../services/GitWebhookDeliveryRetentionService');
@@ -200,6 +201,9 @@ router.use('/', mergeSmokeRouter);
 
 // Deployment routes (under /projects/:projectId/environments, /tickets/:ticketId/deploy, etc.) — must be before router.use('/projects') and router.use('/tickets')
 router.use('/', deploymentsRouter);
+
+// Evaluation routes (under /projects/:projectId/eval/...) — must be before the generic /projects router.
+router.use('/projects', evalRouter);
 
 // Compute nodes routes
 router.use('/compute-nodes', computeNodesRouter);
