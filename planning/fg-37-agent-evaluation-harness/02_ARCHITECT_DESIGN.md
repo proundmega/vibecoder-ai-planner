@@ -220,8 +220,10 @@ contract defines zero) rather than inventing a pass.
   for the agent; operators can invoke the script from CI.
 - **Reviewer calibration:** labeled sample records contain reviewer verdict,
   reviewer findings, human verdict and human blocking finding ids; compute
-  precision/recall/F1 and false-positive/false-negative counts. Calibration is
-  emitted as a report and optionally stored as `kind = 'calibration'`.
+  verdict and finding precision/recall/F1 with TP/FP/FN/TN counts, treating
+  missing human labels as unlabeled and reporting null metrics for zero
+  labels/support. Calibration is emitted as a bounded/redacted JSON/Markdown
+  report and optionally stored as `kind = 'calibration'`.
 
 ## Failure modes and recovery
 
