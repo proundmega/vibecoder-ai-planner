@@ -588,8 +588,9 @@ describe('PhaseService', () => {
         status: 'review',
       });
       const update = client.query.mock.calls.find(call =>
-        String(call[0]).includes('UPDATE tickets SET phase'));
+        String(call[0]).includes('UPDATE tickets'));
       expect(update[1]).toEqual(['review', 'review', 'ticket-1']);
+      expect(String(update[0])).not.toContain('reviewed_sha');
       const history = client.query.mock.calls.find(call =>
         String(call[0]).includes('INSERT INTO ticket_phases'));
       expect(history[1].slice(0, 3)).toEqual(['ticket-1', 'in_progress', 'review']);
@@ -668,7 +669,7 @@ describe('fg-51 requirement trace gate', () => {
     }));
   });
 
-  test('a first review falls back to the latest completed attempt SHA', async () => {
+  test('a first review falls back to the latest completed approving primary attempt SHA', async () => {
     const client = {
       query: jest.fn()
         .mockResolvedValueOnce({ rows: [{ reviewed_sha: 'def4567' }] })
@@ -686,6 +687,34 @@ describe('fg-51 requirement trace gate', () => {
     expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
       sha: 'def4567',
     }));
+    const attemptQuery = client.query.mock.calls[0][0];
+    expect(attemptQuery).toContain("verdict = 'approve'");
+    expect(attemptQuery).toContain("review_pass = 'primary'");
+    const update = client.query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE tickets'));
+    expect(update[1]).toEqual(['human_approval', 'review', 'def4567', 'ticket-1']);
+  });
+
+  test('uses an explicit approved attempt SHA ahead of a stale ticket snapshot', async () => {
+    const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+    const explicitSha = 'b'.repeat(40);
+
+    await phaseService.applyTransition(
+      client,
+      { id: 'ticket-1', phase: 'review', reviewed_sha: 'a'.repeat(40) },
+      'human_approval',
+      { actorType: 'agent', actorId: '3', reviewedSha: explicitSha }
+    );
+
+    expect(RequirementTraceService.assertGate).toHaveBeenCalledWith(
+      'ticket-1',
+      expect.objectContaining({ sha: explicitSha })
+    );
+    expect(client.query.mock.calls.some(([sql]) =>
+      String(sql).includes('FROM ticket_review_attempts'))).toBe(false);
+    const update = client.query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE tickets'));
+    expect(update[1]).toEqual(['human_approval', 'review', explicitSha, 'ticket-1']);
   });
 
   test('an enforce rejection aborts the transition and rolls back', async () => {

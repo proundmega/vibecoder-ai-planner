@@ -453,6 +453,35 @@ describe('AutonomyGateService', () => {
     });
   });
 
+  test('reviewApprovalGate allows auto_approve using the approved attempt SHA before the ticket cache is populated', async () => {
+    pool.query.mockReset();
+    const uncached = ticketRow({ reviewed_sha: null });
+    pool.query
+      .mockResolvedValueOnce({ rows: [uncached] })
+      .mockResolvedValueOnce({ rows: [uncached] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'decision-attempt' }] });
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({ mode: 'auto_approve' }));
+
+    const result = await Gate.reviewApprovalGate(TICKET_ID, {
+      actorType: 'agent',
+      actorId: 9,
+      reviewedSha: REVIEWED_SHA,
+    });
+
+    expect(result).toMatchObject({
+      applies: true,
+      approved: true,
+      decision: 'auto_approve',
+      decisionId: 'decision-attempt',
+      reviewedSha: REVIEWED_SHA,
+    });
+    expect(result.reasons).toEqual([]);
+    const insert = pool.query.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO autonomy_decisions'));
+    expect(insert[1][7]).toBe(REVIEWED_SHA);
+  });
+
   test('reviewApprovalGate allows auto_merge_low_risk when the decision is allow', async () => {
     pool.query.mockReset();
     pool.query

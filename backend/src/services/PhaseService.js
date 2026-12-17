@@ -84,7 +84,14 @@ class PhaseService {
    * the actor itself; in particular, `actorType: 'human'` is what enables the
    * manual fix dispatch below.
    */
-  async transition(ticketId, toPhase, actorType = 'system', actorId = null, metadata = null) {
+  async transition(
+    ticketId,
+    toPhase,
+    actorType = 'system',
+    actorId = null,
+    metadata = null,
+    options = {}
+  ) {
     // fg-32c2b: a human `review -> in_progress` with feedback is a manual fix
     // dispatch. The branch/provider preflight runs before the transaction so
     // no lock is held across provider latency; `off` keeps the old behaviour.
@@ -167,6 +174,7 @@ class PhaseService {
           actorType,
           actorId,
           metadata,
+          reviewedSha: options?.reviewedSha ?? null,
           // transition() ran the readiness gate above when the target is
           // execution; the helper's guard only protects other callers.
           readinessChecked: newStatus === 'in_progress',
@@ -290,6 +298,7 @@ class PhaseService {
     actorId = null,
     metadata = null,
     readinessChecked = false,
+    reviewedSha = null,
   } = {}) {
     if (!ticket || ticket.id == null) {
       throw new ValidationError('A locked ticket row is required');
@@ -313,34 +322,53 @@ class PhaseService {
     // any other applyTransition caller cannot bypass it. `warn` records and
     // allows; `enforce` throws before the phase history is written. A ticket
     // without a snapshot is grandfathered (NFR5).
+    let resolvedReviewedSha = null;
     if (toPhase === 'human_approval') {
+      const explicitSha = reviewedSha != null && String(reviewedSha).trim() !== ''
+        ? String(reviewedSha).trim()
+        : null;
+      resolvedReviewedSha = explicitSha || ticket.reviewed_sha || null;
       // `tickets.reviewed_sha` is populated by the fix flow; a first review
-      // may only have a completed review attempt, so fall back to it rather
-      // than silently skipping the stale-SHA check.
-      let reviewedSha = ticket.reviewed_sha || null;
-      if (!reviewedSha) {
+      // may only have a completed approving primary attempt, so fall back to
+      // it rather than silently skipping the stale-SHA check.
+      if (!resolvedReviewedSha) {
         const attempt = await client.query(
           `SELECT reviewed_sha
              FROM ticket_review_attempts
             WHERE ticket_id = $1
               AND status = 'completed'
-            ORDER BY created_at DESC, id DESC
+              AND verdict = 'approve'
+              AND review_pass = 'primary'
+            ORDER BY completed_at DESC NULLS LAST, created_at DESC, id DESC
             LIMIT 1`,
           [ticketId]
         );
-        reviewedSha = attempt.rows[0]?.reviewed_sha || null;
+        resolvedReviewedSha = attempt.rows[0]?.reviewed_sha || null;
       }
       await RequirementTraceService.assertGate(ticketId, {
-        sha: reviewedSha,
+        sha: resolvedReviewedSha,
         actor: traceActor(actorType, actorId),
         db: client,
       });
     }
 
-    await client.query(
-      'UPDATE tickets SET phase = $1, status = $2, updated_at = NOW() WHERE id = $3',
-      [toPhase, newStatus, ticketId]
-    );
+    // Persist the approved head only when entering human_approval. Other
+    // transitions (notably fix completion back to review) already own the
+    // ticket's reviewed_sha; writing a stale snapshot here would revert it.
+    if (toPhase === 'human_approval') {
+      await client.query(
+        `UPDATE tickets SET phase = $1, status = $2,
+                reviewed_sha = COALESCE($3, reviewed_sha),
+                updated_at = NOW()
+          WHERE id = $4`,
+        [toPhase, newStatus, resolvedReviewedSha, ticketId]
+      );
+    } else {
+      await client.query(
+        'UPDATE tickets SET phase = $1, status = $2, updated_at = NOW() WHERE id = $3',
+        [toPhase, newStatus, ticketId]
+      );
+    }
 
     await client.query(
       `INSERT INTO ticket_phases (ticket_id, from_phase, to_phase, actor_type, actor_id, metadata, created_at)

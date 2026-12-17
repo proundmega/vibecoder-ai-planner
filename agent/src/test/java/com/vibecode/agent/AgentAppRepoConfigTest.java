@@ -30,12 +30,16 @@ class AgentAppRepoConfigTest {
     static class ModeConfig extends AgentConfig {
         boolean review;
         boolean build;
+        boolean planner;
+        boolean merger;
         boolean hasRepo;
         String owner;
         String name;
 
         @Override public boolean isReviewMode() { return review; }
         @Override public boolean isBuildMode() { return build; }
+        @Override public boolean isPlanner() { return planner; }
+        @Override public boolean isMerger() { return merger; }
         @Override public boolean hasRepoCoordinates() { return hasRepo; }
         @Override public void setRepoCoordinates(String owner, String name) {
             this.owner = owner;
@@ -61,16 +65,39 @@ class AgentAppRepoConfigTest {
     }
 
     @Test
-    void reviewModeNeverLoadsTheRepository() {
+    void reviewerLoadsTheProjectRepositoryForReviewContext() {
         ModeConfig config = new ModeConfig();
         config.review = true;
         AtomicBoolean loaded = new AtomicBoolean(false);
 
         AgentApp.resolveRepoConfig(config, () -> {
             loaded.set(true);
-            return null;
+            return Map.of("repoUrl", "https://github.com/server-org/server-repo.git");
         });
 
+        assertTrue(loaded.get());
+        assertEquals("server-org", config.owner);
+        assertEquals("server-repo", config.name);
+    }
+
+    @Test
+    void plannerAndMergerNeverLoadTheRepository() {
+        ModeConfig planner = new ModeConfig();
+        planner.review = true;
+        planner.planner = true;
+        AtomicBoolean loaded = new AtomicBoolean(false);
+        AgentApp.resolveRepoConfig(planner, () -> {
+            loaded.set(true);
+            return Map.of("repoUrl", "https://github.com/server-org/server-repo.git");
+        });
+        assertFalse(loaded.get());
+
+        ModeConfig merger = new ModeConfig();
+        merger.merger = true;
+        AgentApp.resolveRepoConfig(merger, () -> {
+            loaded.set(true);
+            return Map.of("repoUrl", "https://github.com/server-org/server-repo.git");
+        });
         assertFalse(loaded.get());
     }
 

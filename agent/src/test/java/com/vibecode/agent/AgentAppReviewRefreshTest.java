@@ -48,6 +48,11 @@ class AgentAppReviewRefreshTest {
         }
 
         @Override
+        public Map<String, Object> getRepoConfig(String projectId) {
+            return Map.of();
+        }
+
+        @Override
         public Map<String, Object> requestGitHubToken(
                 String projectId, String provider, boolean forceRefresh) {
             return Map.of("token", "ghs_refresh_test", "mode", "app");

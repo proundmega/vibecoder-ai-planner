@@ -3,13 +3,18 @@ package com.vibecode.agent.harness;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -614,5 +619,92 @@ class SpecReviewWorkerTest {
 
         assertTrue(worker.processTicket(ticket()));
         assertTrue(titles.contains("spec-review-42-abcdef1"));
+    }
+
+    @Test
+    void openWorkspaceClonesTheRepositoryAtTheBaseBranchAndCleansUp(@TempDir Path tempDir)
+            throws Exception {
+        Path source = tempDir.resolve("source");
+        Files.createDirectories(source);
+        runGit(source, "init");
+        runGit(source, "config", "user.email", "test@example.com");
+        runGit(source, "config", "user.name", "Test User");
+        Files.writeString(source.resolve("README.md"), "repo evidence\n");
+        runGit(source, "add", ".");
+        runGit(source, "commit", "-m", "initial");
+        Path bare = tempDir.resolve("repo.git");
+        Files.createDirectories(bare);
+        runGit(bare, "init", "--bare");
+        runGit(source, "remote", "add", "origin", bare.toString());
+        runGit(source, "push", "origin", "HEAD:refs/heads/main");
+        runGit(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+
+        WorkspaceConfig config = new WorkspaceConfig(
+            tempDir.resolve("clones"), tempDir.toString(), bare.toUri().toString());
+        when(api.getBaseBranch("1")).thenReturn("main");
+
+        Path repoPath;
+        try (SpecReviewWorker.WorkspaceLease lease = SpecReviewWorker.openWorkspace(
+                config, api, null, null, 42L, "review")) {
+            repoPath = lease.path();
+            assertEquals("repo evidence\n",
+                Files.readString(repoPath.resolve("README.md")));
+            assertTrue(Files.exists(repoPath.resolve(".git")));
+        }
+
+        assertFalse(Files.exists(repoPath),
+            "the disposable review workspace must be cleaned up");
+        verify(api).getBaseBranch("1");
+    }
+
+    @Test
+    void openWorkspaceFallsBackToAnEmptyWorkspaceWithoutARepository(@TempDir Path tempDir)
+            throws Exception {
+        WorkspaceConfig config = new WorkspaceConfig(
+            tempDir.resolve("clones"), tempDir.toString(), null);
+
+        Path repoPath;
+        try (SpecReviewWorker.WorkspaceLease lease = SpecReviewWorker.openWorkspace(
+                config, api, null, null, 42L, "assessment")) {
+            repoPath = lease.path();
+            assertTrue(Files.isDirectory(repoPath));
+            assertFalse(Files.exists(repoPath.resolve(".git")));
+        }
+        assertFalse(Files.exists(repoPath));
+    }
+
+    private static final class WorkspaceConfig extends AgentConfig {
+        private final Path cloneDir;
+        private final String localRoot;
+        private final String repoUrl;
+
+        WorkspaceConfig(Path cloneDir, String localRoot, String repoUrl) {
+            this.cloneDir = cloneDir;
+            this.localRoot = localRoot;
+            this.repoUrl = repoUrl;
+        }
+
+        @Override public String getRepoCloneDir() { return cloneDir.toString(); }
+        @Override public String getLocalRepoRoot() { return localRoot; }
+        @Override public String getRepoUrl() { return repoUrl; }
+        @Override public String getRepoName() { return "repo"; }
+        @Override public String getProjectId() { return "1"; }
+        @Override public boolean hasRepoCoordinates() { return false; }
+        @Override public boolean isDryRun() { return false; }
+    }
+
+    private static void runGit(Path directory, String... args) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add("git");
+        command.addAll(List.of(args));
+        Process process = new ProcessBuilder(command)
+            .directory(directory.toFile())
+            .redirectErrorStream(true)
+            .start();
+        String output = new String(process.getInputStream().readAllBytes(),
+            StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+        assertEquals(0, exit,
+            "git " + String.join(" ", args) + " failed: " + output);
     }
 }

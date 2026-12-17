@@ -3,12 +3,15 @@ package com.vibecode.agent.harness;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
+import com.vibecode.agent.service.GitHubTokenSource;
+import com.vibecode.agent.service.WorkspaceManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +44,8 @@ public final class SpecReviewWorker {
     static final long BASE_BACKOFF_MS = 60_000L;
     static final long MAX_BACKOFF_MS = 60 * 60_000L;
     private static final int MAX_FAILURE_COUNT = 30;
+    private static final Duration REPO_CLONE_TIMEOUT = Duration.ofMinutes(5);
+    private static final String SPEC_WORKSPACE_BRANCH = "vibecode/spec-review";
 
     private final ApiService apiService;
     private final Function<Long, List<String>> planningDocs;
@@ -59,17 +64,29 @@ public final class SpecReviewWorker {
         ApiService apiService,
         ProviderSettings provider,
         HarnessConfig harnessConfig,
+        GitHubTokenSource tokenSource,
         String githubToken
     ) {
         this(
             apiService,
             new PlanningDocFetcher(apiService, config)::fetch,
-            openCodeRunner(harnessConfig, provider, config, githubToken),
+            openCodeRunner(harnessConfig, provider, config, apiService, tokenSource, githubToken),
             new SecretRedactor(knownSecrets(config, provider, githubToken)),
             config.getRuntimeId(),
             provider == null ? null : provider.model(),
             System::currentTimeMillis
         );
+    }
+
+    /** Backwards-compatible production overload with a static token. */
+    public SpecReviewWorker(
+        AgentConfig config,
+        ApiService apiService,
+        ProviderSettings provider,
+        HarnessConfig harnessConfig,
+        String githubToken
+    ) {
+        this(config, apiService, provider, harnessConfig, null, githubToken);
     }
 
     /** Test seam: every collaborator is injected; no model or network is used. */
@@ -423,6 +440,8 @@ public final class SpecReviewWorker {
         HarnessConfig harnessConfig,
         ProviderSettings provider,
         AgentConfig config,
+        ApiService apiService,
+        GitHubTokenSource tokenSource,
         String githubToken
     ) {
         Path[] home = new Path[1];
@@ -431,14 +450,123 @@ public final class SpecReviewWorker {
                 home[0] = Files.createTempDirectory("opencode-autonomy-");
                 home[0].toFile().deleteOnExit();
             }
-            Path workspace = Files.createTempDirectory("autonomy-workspace-");
-            try (ReviewHarnessClient client =
+            String label = title != null && title.startsWith("spec-assessment")
+                ? "assessment"
+                : "review";
+            try (WorkspaceLease lease = openWorkspace(
+                config, apiService, tokenSource, githubToken,
+                ticket.getId(), label);
+                 ReviewHarnessClient client =
                      ReviewHarnessClient.open(harnessConfig, provider, home[0])) {
-                return client.review(workspace, title, prompt);
-            } finally {
-                deleteRecursively(workspace);
+                return client.review(lease.path(), title, prompt);
             }
         };
+    }
+
+    /**
+     * Clone the configured repository at the project base branch for a
+     * read-only spec/estimator pass, so the model has repository context rather
+     * than only the planning documents. Falls back to an empty disposable
+     * workspace when the runtime has no repository configured.
+     */
+    static WorkspaceLease openWorkspace(
+        AgentConfig config,
+        ApiService apiService,
+        GitHubTokenSource tokenSource,
+        String githubToken,
+        long ticketId,
+        String label
+    ) throws IOException {
+        String repoUrl = config.getRepoUrl();
+        if (repoUrl == null || repoUrl.isBlank()) {
+            return new WorkspaceLease(Files.createTempDirectory("autonomy-workspace-"),
+                null, null);
+        }
+        String key = "spec-" + ticketId + "-" + (isBlank(label) ? "pass" : label);
+        WorkspaceManager manager = new WorkspaceManager(
+            config.getRepoCloneDir(), repoName(config), config.isDryRun(),
+            githubToken, tokenSource, null,
+            HarnessTicketProcessor.tokenOrigin(config));
+        manager.setLocalRepoRoot(config.getLocalRepoRoot());
+        manager.setSshCredentials(
+            config.getGitSshKeyPem(),
+            config.getGitSshKeyFile(),
+            config.getGitSshKnownHosts());
+        manager.setWorkspaceKey(key);
+        try {
+            manager.cloneRepo(repoUrl, SPEC_WORKSPACE_BRANCH,
+                resolveBaseBranch(apiService, config), REPO_CLONE_TIMEOUT);
+        } catch (IOException | RuntimeException error) {
+            cleanupQuietly(manager, key);
+            throw error;
+        }
+        return new WorkspaceLease(manager.getRepoDir(), manager, key);
+    }
+
+    private static String resolveBaseBranch(ApiService apiService, AgentConfig config) {
+        String projectId = config.getProjectId();
+        if (apiService == null || projectId == null || projectId.isBlank()) {
+            return null;
+        }
+        try {
+            return apiService.getBaseBranch(projectId);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not resolve the base branch for spec review; cloning the default branch: {}",
+                error.getMessage());
+            return null;
+        }
+    }
+
+    private static String repoName(AgentConfig config) {
+        String name = config.getRepoName();
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        String url = config.getRepoUrl();
+        if (url == null || url.isBlank()) {
+            return "repo";
+        }
+        String trimmed = url.replaceAll("/+$", "");
+        int slash = trimmed.lastIndexOf('/');
+        String last = slash >= 0 ? trimmed.substring(slash + 1) : trimmed;
+        if (last.endsWith(".git")) {
+            last = last.substring(0, last.length() - 4);
+        }
+        return last.isBlank() ? "repo" : last;
+    }
+
+    private static void cleanupQuietly(WorkspaceManager manager, String key) {
+        try {
+            manager.cleanup(key);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not clean up spec review workspace {}: {}", key, error.getMessage());
+        }
+    }
+
+    /** Owns one read-only workspace and cleans it up after the pass. */
+    static final class WorkspaceLease implements AutoCloseable {
+        private final Path path;
+        private final WorkspaceManager manager;
+        private final String key;
+
+        WorkspaceLease(Path path, WorkspaceManager manager, String key) {
+            this.path = path;
+            this.manager = manager;
+            this.key = key;
+        }
+
+        Path path() {
+            return path;
+        }
+
+        @Override
+        public void close() {
+            if (manager != null) {
+                cleanupQuietly(manager, key);
+            } else {
+                deleteRecursively(path);
+            }
+        }
     }
 
     private static void deleteRecursively(Path root) {

@@ -212,14 +212,13 @@ public record HarnessBudgetPolicy(
     }
 
     private static String defaultFreeModel(String model, ProviderSettings provider) {
-        String type = provider == null ? "generic" : provider.normalizedType();
-        boolean gateway = "opencode".equals(type) || "opencode-go".equals(type)
-            || "opencodego".equals(type);
         String configured = System.getenv("HARNESS_FREE_MODEL");
         if (configured != null && !configured.isBlank()) {
             return compatibleModel(configured, provider, model);
         }
-        return gateway ? "beam-free" : model;
+        // Do not hard-code a gateway free model (e.g. beam-free): providers
+        // can retire free models while the configured model remains valid.
+        return model;
     }
 
     private static String normaliseModel(String model) {

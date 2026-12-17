@@ -175,8 +175,15 @@ function finalDiffReasons(evidence, assessment) {
 async function decide(ticketId, input = {}, {
   actorType = 'system',
   actorId = null,
+  reviewedSha = null,
 } = {}) {
   const ticket = await ticketContext(ticketId);
+  // A reviewer approval can carry the completed attempt's reviewed SHA even
+  // when the ticket cache has not been populated yet (first review). Use the
+  // explicit attempt SHA when supplied; every gate evaluates that same head.
+  const resolvedReviewedSha = reviewedSha != null && String(reviewedSha).trim() !== ''
+    ? String(reviewedSha).trim()
+    : (ticket.reviewed_sha || null);
   const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
   const canaryMode = policy.mode === 'auto_approve' || policy.mode === 'auto_merge_low_risk';
   const kill = await AutonomyPolicyService.killSwitchState(ticket.project_id);
@@ -189,7 +196,7 @@ async function decide(ticketId, input = {}, {
         AND (reviewed_sha IS NULL OR reviewed_sha = $2 OR $2 IS NULL)
       ORDER BY created_at DESC
       LIMIT 1`,
-    [ticket.id, ticket.reviewed_sha || null]
+    [ticket.id, resolvedReviewedSha]
   );
   if (veto.rows[0]) {
     reasons.push({
@@ -242,17 +249,17 @@ async function decide(ticketId, input = {}, {
       category: hit.category,
     });
   }
-  if (!ticket.reviewed_sha) {
+  if (!resolvedReviewedSha) {
     reasons.push({
       code: 'reviewed_sha_missing',
       message: 'The ticket has no reviewed SHA',
     });
   } else if (evidence?.headSha
       && String(evidence.headSha).toLowerCase()
-        !== String(ticket.reviewed_sha).toLowerCase()) {
+        !== String(resolvedReviewedSha).toLowerCase()) {
     reasons.push({
       code: 'reviewed_sha_mismatch',
-      message: `review head ${evidence.headSha} does not match the reviewed SHA ${ticket.reviewed_sha}`,
+      message: `review head ${evidence.headSha} does not match the reviewed SHA ${resolvedReviewedSha}`,
     });
   }
   if (evidence && !evidence.unavailable) {
@@ -371,7 +378,7 @@ async function decide(ticketId, input = {}, {
 
   try {
     traceability = await RequirementTraceService.getLatest(ticket.id);
-    const traceResult = evaluateTraceability(traceability, ticket.reviewed_sha);
+    const traceResult = evaluateTraceability(traceability, resolvedReviewedSha);
     if (!traceResult.ok) {
       reasons.push({
         code: traceResult.reason,
@@ -433,7 +440,7 @@ async function decide(ticketId, input = {}, {
       JSON.stringify(reasons),
       actorType,
       actorId == null ? null : String(actorId),
-      ticket.reviewed_sha || null,
+      resolvedReviewedSha,
     ]
   );
 
@@ -455,7 +462,7 @@ async function decide(ticketId, input = {}, {
     baselineHits: pathHits.filter((hit) => hit.source === 'baseline'),
     projectHits: pathHits.filter((hit) => hit.source === 'project'),
     policy,
-    reviewedSha: ticket.reviewed_sha || null,
+    reviewedSha: resolvedReviewedSha,
     decisionId: rows[0].id,
   };
 }
@@ -471,13 +478,14 @@ async function decide(ticketId, input = {}, {
 async function reviewApprovalGate(ticketId, {
   actorType = 'agent',
   actorId = null,
+  reviewedSha = null,
 } = {}) {
   const ticket = await ticketContext(ticketId);
   const policy = await AutonomyPolicyService.getProjectPolicy(ticket.project_id);
   if (policy.mode !== 'auto_approve' && policy.mode !== 'auto_merge_low_risk') {
     return { applies: false };
   }
-  const result = await decide(ticketId, {}, { actorType, actorId });
+  const result = await decide(ticketId, {}, { actorType, actorId, reviewedSha });
   const approved = result.decision === 'auto_approve' || result.decision === 'allow';
   return {
     applies: true,

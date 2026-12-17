@@ -87,7 +87,12 @@ describe('HarnessRunService', () => {
         action: 'durable_start',
       });
       expect(HarnessBudgetService.assertCanStart).toHaveBeenCalledWith(
-        expect.objectContaining({ runtimeId: 7, ticketId: 42, projectId: 5 })
+        expect.objectContaining({
+          runtimeId: 7,
+          ticketId: 42,
+          projectId: 5,
+          model: 'claude',
+        })
       );
       const [sql, params] = client.query.mock.calls[2];
       expect(sql).toContain('INSERT INTO harness_runs');

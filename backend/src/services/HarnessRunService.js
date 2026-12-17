@@ -252,6 +252,7 @@ class HarnessRunService {
           ticketId: normalisedTicketId,
           runtimeId: actor.runtimeId,
           attempt: normalisedAttempt,
+          model,
           client,
           lock: true,
         });

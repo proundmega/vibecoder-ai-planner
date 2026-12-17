@@ -211,4 +211,25 @@ class ModelRouterTest {
         assertNotNull(policy.freeModel());
         assertFalse(policy.routingPolicy() == null);
     }
+
+    @Test
+    void defaultFreeModelIsTheConfiguredModelInsteadOfARetiredGatewayDefault() {
+        ProviderSettings openCodeGo = new ProviderSettings(
+            "opencode-go", "key", null, "deepseek-v4.1-flash", 4096);
+        HarnessBudgetPolicy defaults = HarnessBudgetPolicy.defaults(
+            Duration.ofMinutes(30), openCodeGo);
+        assertEquals("deepseek-v4.1-flash", defaults.freeModel());
+        assertEquals("deepseek-v4.1-flash", defaults.paidModel());
+
+        Map<String, Object> routing = new java.util.LinkedHashMap<>();
+        routing.put("policy", HarnessBudgetPolicy.FREE_THEN_PAID);
+        routing.put("freeModel", null);
+        routing.put("paidModel", "deepseek-v4.1-flash");
+        Map<String, Object> raw = new java.util.LinkedHashMap<>();
+        raw.put("routing", routing);
+        HarnessBudgetPolicy parsed = HarnessBudgetPolicy.from(
+            raw, Duration.ofMinutes(45), openCodeGo);
+        assertEquals("deepseek-v4.1-flash", parsed.freeModel());
+        assertEquals("deepseek-v4.1-flash", parsed.paidModel());
+    }
 }

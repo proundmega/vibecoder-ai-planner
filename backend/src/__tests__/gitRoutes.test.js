@@ -105,7 +105,7 @@ function auth(req) {
 }
 
 /** A node credential whose owner is not the project owner, but is granted. */
-function mockGrantedPoolNode(projectOwnerId = 3) {
+function mockGrantedPoolNode(projectOwnerId = 3, role = 'worker') {
   Project.findById.mockResolvedValue({ id: 1, ownerId: projectOwnerId });
   AgentNodeService.authenticateAccessToken.mockResolvedValue({
     status: 'ok',
@@ -113,7 +113,7 @@ function mockGrantedPoolNode(projectOwnerId = 3) {
   });
   AgentNodeService.getRuntimeForNode.mockResolvedValue({
     id: 5,
-    role: 'worker',
+    role,
     status: 'running',
     current_project_id: 1,
   });
@@ -1322,6 +1322,66 @@ describe('Generic Git routes', () => {
 
     expect(res.statusCode).toBe(400);
     expect(BaseBranchResolver.resolve).not.toHaveBeenCalled();
+  });
+
+  it('lets a granted reviewer runtime read repo config, base branch and token', async () => {
+    mockGrantedPoolNode(3, 'reviewer');
+    BaseBranchResolver.resolve.mockResolvedValue({
+      branch: 'release',
+      source: 'repo_profile',
+    });
+    GitProjectService.getAgentCredential.mockResolvedValue({
+      provider: 'forgejo',
+      repoUrl: 'https://git.example.com/g/r.git',
+      accessToken: 'scoped-review-token',
+      authMode: 'pat',
+    });
+    GitProjectService.getRepo.mockResolvedValue({ provider: 'forgejo' });
+
+    const repoRes = await request(app)
+      .get('/api/v1/git/1/repo/agent')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+    expect(repoRes.statusCode).toBe(200);
+    expect(repoRes.body.data).toMatchObject({
+      provider: 'forgejo',
+      repoUrl: 'https://git.example.com/g/r.git',
+    });
+
+    const branchRes = await request(app)
+      .get('/api/v1/git/1/base-branch')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+    expect(branchRes.statusCode).toBe(200);
+    expect(branchRes.body.data.branch).toBe('release');
+
+    const tokenRes = await request(app)
+      .post('/api/v1/git/1/token?provider=forgejo')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({ operation: 'agent' });
+    expect(tokenRes.statusCode).toBe(200);
+    expect(tokenRes.body.data).toMatchObject({
+      provider: 'forgejo',
+      token: 'scoped-review-token',
+      mode: 'pat',
+    });
+  });
+
+  it('still requires a project grant for a reviewer runtime', async () => {
+    mockGrantedPoolNode(3, 'reviewer');
+    pool.query.mockImplementation(async (sql) => {
+      if (String(sql).includes('agent_node_grants')) return { rows: [] };
+      return { rows: [] };
+    });
+
+    const res = await request(app)
+      .get('/api/v1/git/1/repo/agent')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5');
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error.code).toBe('GRANT_REQUIRED');
   });
 
   it('serves the provider-scoped credential through the agent route', async () => {
