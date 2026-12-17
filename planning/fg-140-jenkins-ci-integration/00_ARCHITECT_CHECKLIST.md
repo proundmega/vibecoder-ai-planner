@@ -1,7 +1,7 @@
 ---
 id: "fg-140"
 title: "Jenkins CI Integration Broker"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 583
+branch: "feat/fg-140-jenkins-ci-integration"
 depends_on: ["fg-35", "fg-36", "fg-54", "fg-139"]
 ---
 
@@ -47,8 +47,8 @@ and `fg-139`; projects without a Jenkins config keep their current behavior.
       requirement ID.
 - [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Independent planning review and human approval complete.
-- [ ] No implementation starts before the planning PR merges and the human gate approves.
+- [x] Independent planning review and human approval complete (#582).
+- [x] No implementation starts before the planning PR merges and the human gate approves.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -56,9 +56,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #582 merged as `5dbe7cbd` | ☑ |
+| Implementation merged | PR #583 in review (`698ad97c`) | ☐ |
+| Verification results | Backend 235 suites/3347 tests, coverage + lint; frontend 80 files/783 tests, lint + typecheck + build; agent 124 suites/1618 tests; real-PG `ciJenkins` integration; planning checks | ☑ |
 
 ## Deferred register (canonical)
 
@@ -85,12 +85,12 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 
 ## Completion gate
 
-- [ ] Every requirement is met and traced in `03`.
-- [ ] `03` matrix is green and has a dated Results row at the reviewed SHA.
-- [ ] No non-waived `missing`/`partial` requirement remains.
+- [x] Every requirement is met and traced in `03`.
+- [x] `03` matrix is green and has a dated Results row at the reviewed SHA.
+- [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 - [ ] Review record shows all blocking findings resolved.
-- [ ] Deferred register reflects what was actually left out.
+- [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

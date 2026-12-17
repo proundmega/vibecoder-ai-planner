@@ -106,8 +106,8 @@ Ordered slices; each is independently verifiable:
 
 ## Review record
 
-No implementation reviews yet; planning PR review and each implementation
-slice's independent review rounds are recorded here.
+Implementation PR #583 is in review; independent implementation review
+rounds are recorded here as they run.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
@@ -115,5 +115,6 @@ slice's independent review rounds are recorded here.
 
 ## Results
 
-No implementation yet; dated Results rows with verification evidence are
-recorded when implementation slices ship and the suite is ready for closeout.
+| Date | Implementation SHA | Verification evidence | Status |
+|---|---|---|---|
+| 2026-12-17 | `698ad97c` | `npm test` 235 suites / 3347 tests passed and coverage threshold passed; `npm run lint` no errors; frontend `npm test -- --run` 80 files / 783 tests passed, `npm run lint`, `npm run typecheck`, `npm run build` passed; agent `mvn test` 124 suites / 1618 tests passed; `ciJenkins.integration.test.js` passed against disposable real PostgreSQL; `node planning/check-planning.js` and `check-templates.js` passed | PR #583 in review |
