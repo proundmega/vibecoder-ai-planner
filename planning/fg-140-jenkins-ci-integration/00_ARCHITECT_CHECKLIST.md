@@ -80,8 +80,8 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 |---|---|---|---|---|
 | 1 | Trigger ownership | backend automatic on publish + retry route / agent-only trigger | backend automatic on publish with allowlisted retry route | Assumed: backend automatic + retry |
 | 2 | Credential scope | per-project Jenkins service account / shared deployment credential | per-project encrypted credential | Assumed: per-project credential |
-| 3 | Result delivery | webhook + polling fallback / polling only | signed webhook with polling reconciliation | Assumed: both, webhook optional |
-| 4 | First-delivery UI | config panel only / config + build/log viewer / API only | config panel only; log viewer deferred (`D1`) | Assumed: config panel |
+| 3 | Result delivery | webhook + polling fallback / polling only | signed webhook with polling reconciliation, optional secret generated/rotated backend-side and immediate invalidation | Assumed: optional webhook + polling |
+| 4 | First-delivery UI | config panel only / config + build/log viewer / API only | config panel with required-check and webhook-secret controls; log viewer deferred (`D1`) | Assumed: config panel |
 
 ## Completion gate
 
