@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-17"
-pr: 579
+pr: 580
 branch: "docs/fg-37-done"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
