@@ -58,7 +58,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | PR #582 merged as `5dbe7cbd` | ☑ |
 | Implementation merged | PR #583 in review (`698ad97c`) | ☐ |
-| Verification results | Backend 235 suites/3347 tests, coverage + lint; frontend 80 files/783 tests, lint + typecheck + build; agent 124 suites/1618 tests; real-PG `ciJenkins` integration; planning checks | ☑ |
+| Verification results | Review-fix SHA `228a2c3e`: backend 235 suites/3354 tests, coverage + lint; frontend 80 files/783 tests, lint + typecheck + build; agent 124 suites/1619 tests; real-PG `ciJenkins` integration; planning + generated API checks | ☑ |
 
 ## Deferred register (canonical)
 
