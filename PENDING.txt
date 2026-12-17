@@ -246,6 +246,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 |----|-----------|----------|------------|-------------|
 | **fg-139** | `fg-139-auto-merge-milestone` | P1 | fg-52, fg-36, fg-45, fg-51 (fg-37 soft) | **In progress (implementation merged: slices #558, #559, #560, #561, #563, #565, #567; D14 live shadow smoke/evidence pending).** Closes the fg-52 deferred auto-merge work: independent merge actor + merge-only client (D16), `auto_approve`/`auto_merge_low_risk` canary (D9), fg-36 merge-queue and revert consumption (D6/D7), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass failure backoff (D15) and the pre-canary calibration/security evidence gate. Defaults remain `off`; security-sensitive paths stay human-only; fg-52 D10/D12/D2 remain in the fg-52 register. |
 
+## Jenkins CI integration (fg-140)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-140** | `fg-140-jenkins-ci-integration` | P1 | fg-35, fg-36, fg-54, fg-139 | **Planned** — Project-scoped encrypted Jenkins CI config, backend-brokered trigger/status/log routes, signed webhook plus reconciliation, exact-SHA merge/autonomy check integration, agent runtime access without Jenkins secrets, minimal project config UI and runbook. Full dashboard/log viewer, post-merge verification and other CI providers are deferred in the suite register. |
+
 ## Security and Access (fg-53)
 
 | ID | Directory | Priority | Depends on | Description |
