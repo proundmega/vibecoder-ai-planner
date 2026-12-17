@@ -84,9 +84,9 @@ Without measurement, "autonomy" is guesswork and model swaps are risky.
 
 | Area | Impact | Evidence / owner |
 |---|---|---|
-| API routes/contracts | Planned operator/agent eval routes for ingest, list, detail and trends; OpenAPI/client regenerated when implemented. | `02` API contract; slice 5; `backend/src/__tests__/evalRoutes.test.js` |
+| API routes/contracts | Delivered project-scoped operator/agent eval routes for ingest, list, detail and trends; OpenAPI/client regenerated in slice 5. | `02` API contract; slice 5; `backend/src/__tests__/evalRoutes.test.js` |
 | Database/migrations | Additive migration 087 (`eval_runs` with `project_id` + unique `(project_id, run_key)`, `eval_tasks`) plus rollback, registered in `apply.js`. | slice 5; `backend/src/__tests__/evalMigration.test.js` and real-PG integration |
-| Frontend | None in first delivery; report/trend UI is `00` D1. | no frontend files in first slices |
+| Frontend | Generated API client regenerated for eval routes in slice 5; no report/trend UI in first delivery (deferred `00` D1). | `frontend/src/api/generated/**`; slice 5 |
 | Agent/harness | New `com.vibecode.agent.eval` manifest/corpus/grader/runner/calibration/comparison classes and CLI entry; reuses sandbox, `com.vibecode.agent.service.WorkspaceManager`, OpenCode/verification/redaction seams. | slices 1–4, 6–7; `agent/src/main/java/com/vibecode/agent/eval/` |
 | Permissions/auth | Eval routes are project-scoped: ingest requires a running agent runtime with a project grant on `:projectId` (scope/grant middleware), reads/trends require project member/operator JWT access; no new permission code. | slice 5; route tests |
 | Background jobs/external calls | Local fast gate script `scripts/eval-gate.sh` with a documented CI hook; Jenkinsfile wiring is deferred to `00` D5 (protected path); live nightly full corpus with provider credentials is `00` D3. | slices 5–6; `scripts/eval-gate.sh` |

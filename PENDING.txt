@@ -52,7 +52,7 @@ Deliver these, in order, and postpone everything else except bugfixes:
    deferred D1–D6 remain in its register.
 
 `fg-47`/`fg-52` core did not depend on `fg-37`; the evaluation harness is now
-merged after the four-suite delivery scope (fg-31, fg-47, fg-52, fg-139).
+merged while the four-suite delivery scope (fg-31, fg-47, fg-52, fg-139) stays active.
 
 **Postponed, except bugfixes:** `fg-34` (D12/D24–D26 hardening),
 `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4, and every

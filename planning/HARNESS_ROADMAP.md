@@ -27,12 +27,12 @@ Deliver **fg-31**, **fg-47**, **fg-52** and then the **fg-139** auto-merge miles
   spec-pass backoff D15, with the pre-canary calibration/security evidence
   gate.
 
-`fg-37` is merged after the four-suite delivery scope: agent evaluation
-harness, planning #572 and slices #573–#579; deferred D1–D6 remain in its
-register. It was a soft dependency only for fg-47/fg-52 calibration and
-estimated-vs-actual tuning. Postponed otherwise: `fg-34` (D12/D24–D26),
-`fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30` Phases 3–4 and deferred
-D-items outside fg-31/fg-47/fg-52/fg-139.
+`fg-37` is merged: agent evaluation harness, planning #572 and slices #573–#579;
+deferred D1–D6 remain in its register. It was a soft dependency only for
+fg-47/fg-52 calibration and estimated-vs-actual tuning. The four-suite delivery
+scope (fg-31, fg-47, fg-52, fg-139) remains active. Postponed otherwise:
+`fg-34` (D12/D24–D26), `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30`
+Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 
 ## Suites
 
