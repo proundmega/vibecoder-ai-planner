@@ -980,6 +980,7 @@ class HarnessRunService {
     const result = await pool.query(
       `WITH run AS (
          SELECT r.id,
+                r.project_id,
                 r.ticket_id,
                 r.runtime_id,
                 r.started_at,

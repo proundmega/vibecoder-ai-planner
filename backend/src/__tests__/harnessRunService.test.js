@@ -920,6 +920,8 @@ describe('HarnessRunService', () => {
       expect(sql).toContain('superseded AS');
       expect(sql).toContain('reconciled_at = NOW()');
       expect(sql).toContain('reconciled_at IS NULL');
+      expect(sql).toContain('r.project_id');
+      expect(sql).toContain('run.project_id');
       expect(sql).toContain('is_latest');
       expect(sql).toContain('run.pr_url IS NULL');
       expect(sql).toContain('run.head_sha IS NULL');
