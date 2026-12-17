@@ -891,6 +891,7 @@ router.post(
           },
         });
       }
+      let reviewedAttemptSha = null;
       if (attemptId) {
         const attempt = await ReviewAttemptStore.findById(attemptId);
         if (!attempt || String(attempt.ticket_id) !== String(req.params.ticketId)) {
@@ -901,10 +902,12 @@ router.post(
             'Only a completed approve attempt can be used for approval'
           );
         }
+        reviewedAttemptSha = attempt.reviewed_sha || null;
       }
       const approvalGate = actorType === 'agent'
         ? await AutonomyGateService.reviewApprovalGate(
-          req.params.ticketId, { actorType, actorId })
+          req.params.ticketId,
+          { actorType, actorId, reviewedSha: reviewedAttemptSha })
         : { applies: false };
       if (approvalGate.applies && !approvalGate.approved) {
         const reasons = Array.isArray(approvalGate.reasons) ? approvalGate.reasons : [];

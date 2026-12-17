@@ -116,6 +116,7 @@ describe('POST /tickets/:id/review/approve', () => {
       ticket_id: 42,
       status: 'completed',
       verdict: 'approve',
+      reviewed_sha: reviewedSha,
     });
     AutonomyGateService.reviewApprovalGate.mockResolvedValue({
       applies: true,
@@ -132,7 +133,7 @@ describe('POST /tickets/:id/review/approve', () => {
 
     expect(response.statusCode).toBe(200);
     expect(AutonomyGateService.reviewApprovalGate).toHaveBeenCalledWith(
-      '42', { actorType: 'agent', actorId: 3 }
+      '42', { actorType: 'agent', actorId: 3, reviewedSha }
     );
     expect(phaseService.transition).toHaveBeenCalledWith(
       '42', 'human_approval', 'agent', 3,

@@ -48,7 +48,7 @@ router.get('/:projectId/repo', verifyToken, githubController.getRepoStatus);
  *       200:
  *         description: Repository config; `accessToken` is present only in explicit PAT mode
  */
-router.get('/:projectId/repo/agent', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), githubController.getRepoForAgent);
+router.get('/:projectId/repo/agent', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker', 'reviewer'), githubController.getRepoForAgent);
 
 /**
  * @openapi
@@ -69,7 +69,7 @@ router.get('/:projectId/repo/agent', verifyTokenOrAgent, requireRuntime('running
  *       403:
  *         description: GitHub access is disabled or not configured
  */
-router.post('/:projectId/token', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), validate(tokenRequestSchema), githubController.requestToken);
+router.post('/:projectId/token', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker', 'reviewer'), validate(tokenRequestSchema), githubController.requestToken);
 
 /**
  * @openapi

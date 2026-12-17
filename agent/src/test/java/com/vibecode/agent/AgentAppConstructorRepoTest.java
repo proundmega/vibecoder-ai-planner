@@ -18,12 +18,16 @@ class AgentAppConstructorRepoTest {
     static class ModeConfig extends AgentConfig {
         boolean review;
         boolean build;
+        boolean planner;
+        boolean merger;
         boolean hasRepo;
         String owner;
         String name;
 
         @Override public boolean isReviewMode() { return review; }
         @Override public boolean isBuildMode() { return build; }
+        @Override public boolean isPlanner() { return planner; }
+        @Override public boolean isMerger() { return merger; }
         @Override public boolean hasRepoCoordinates() { return hasRepo; }
         @Override public void setRepoCoordinates(String owner, String name) {
             this.owner = owner;
@@ -94,14 +98,36 @@ class AgentAppConstructorRepoTest {
     }
 
     @Test
-    void reviewConstructorDoesNotFetchTheRepo() {
+    void reviewConstructorFetchesAndAppliesTheRepoForReviewContext() {
         ModeConfig config = new ModeConfig();
         config.review = true;
+        config.setProjectId("5");
         StubApi api = new StubApi(config, false);
 
         new AgentApp(config, null, api);
 
-        assertFalse(api.repoRequested.get());
-        assertFalse(config.hasRepo);
+        assertTrue(api.repoRequested.get());
+        assertEquals("server-org", config.owner);
+        assertEquals("server-repo", config.name);
+    }
+
+    @Test
+    void plannerAndMergerConstructorsDoNotFetchTheRepo() {
+        ModeConfig planner = new ModeConfig();
+        planner.review = true;
+        planner.planner = true;
+        planner.setProjectId("5");
+        StubApi plannerApi = new StubApi(planner, false);
+        new AgentApp(planner, null, plannerApi);
+        assertFalse(plannerApi.repoRequested.get());
+        assertFalse(planner.hasRepo);
+
+        ModeConfig merger = new ModeConfig();
+        merger.merger = true;
+        merger.setProjectId("5");
+        StubApi mergerApi = new StubApi(merger, false);
+        new AgentApp(merger, null, mergerApi);
+        assertFalse(mergerApi.repoRequested.get());
+        assertFalse(merger.hasRepo);
     }
 }

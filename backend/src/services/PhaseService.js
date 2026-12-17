@@ -313,11 +313,11 @@ class PhaseService {
     // any other applyTransition caller cannot bypass it. `warn` records and
     // allows; `enforce` throws before the phase history is written. A ticket
     // without a snapshot is grandfathered (NFR5).
+    let reviewedSha = ticket.reviewed_sha || null;
     if (toPhase === 'human_approval') {
       // `tickets.reviewed_sha` is populated by the fix flow; a first review
       // may only have a completed review attempt, so fall back to it rather
       // than silently skipping the stale-SHA check.
-      let reviewedSha = ticket.reviewed_sha || null;
       if (!reviewedSha) {
         const attempt = await client.query(
           `SELECT reviewed_sha
@@ -337,9 +337,15 @@ class PhaseService {
       });
     }
 
+    // Persist the approved head on the ticket itself. The first review has no
+    // fix completion to populate it, while the reviewer/auto-merge gates read
+    // `tickets.reviewed_sha` rather than the attempt table.
     await client.query(
-      'UPDATE tickets SET phase = $1, status = $2, updated_at = NOW() WHERE id = $3',
-      [toPhase, newStatus, ticketId]
+      `UPDATE tickets SET phase = $1, status = $2,
+              reviewed_sha = COALESCE($3, reviewed_sha),
+              updated_at = NOW()
+        WHERE id = $4`,
+      [toPhase, newStatus, reviewedSha, ticketId]
     );
 
     await client.query(

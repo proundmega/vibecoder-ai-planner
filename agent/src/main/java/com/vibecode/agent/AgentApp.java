@@ -250,7 +250,8 @@ public class AgentApp {
             && ticketWorker instanceof HarnessTicketProcessor
             && settings != null) {
             this.specReviewWorker = new SpecReviewWorker(
-                config, apiService, settings, config.getHarnessConfig(), githubAccessToken);
+                config, apiService, settings, config.getHarnessConfig(),
+                githubTokenProvider, githubAccessToken);
             log.info("Autonomy spec-review/estimator passes enabled");
         } else {
             this.specReviewWorker = null;
@@ -390,12 +391,14 @@ public class AgentApp {
     }
 
     /**
-     * The project's configured repository is authoritative in build mode.
-     * `auto` keeps the legacy env-pair signal; `review` never builds.
+     * The project's configured repository is authoritative for build and
+     * reviewer runtimes. Reviewers need the repo identity/settings to clone the
+     * reviewed branch and to request the project credential; planners and
+     * mergers never clone or publish.
      */
     private void applyServerRepoConfig() {
-        if (config.isReviewMode() || config.isMerger()) {
-            log.info("Runtime role {}: build ticket processing disabled, repository not loaded", config.getRole());
+        if (config.isMerger() || config.isPlanner()) {
+            log.info("Runtime role {}: repository not loaded", config.getRole());
             return;
         }
 
@@ -404,6 +407,8 @@ public class AgentApp {
                 throw new IllegalStateException(
                     "A worker runtime requires a project id and a configured repository");
             }
+            log.warn("Runtime role {} has no project id; repository not loaded from the backend",
+                config.getRole());
             return;
         }
 
@@ -418,7 +423,7 @@ public class AgentApp {
     static void resolveRepoConfig(
             AgentConfig config,
             java.util.concurrent.Callable<Map<String, Object>> loader) {
-        if (config.isReviewMode() || config.isMerger()) return;
+        if (config.isMerger() || config.isPlanner()) return;
         boolean buildMode = config.isBuildMode();
 
         Map<String, Object> repo;

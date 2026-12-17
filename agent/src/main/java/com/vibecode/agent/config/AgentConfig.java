@@ -151,7 +151,7 @@ public class AgentConfig {
         this.repoCloneDir = getEnv("REPO_CLONE_DIR", "/tmp/repos");
         this.harnessConfig = HarnessConfig.fromEnvironment();
         this.sandboxConfig = SandboxConfig.fromEnvironment();
-        if (!isReviewMode() && !isMerger() && hasRepoCoordinates()) {
+        if (!isPlanner() && !isMerger() && hasRepoCoordinates()) {
             // Read through the getter so a test (or wrapper) can point the
             // validation at its own directory instead of the shared default.
             validateCloneDir(getRepoCloneDir());

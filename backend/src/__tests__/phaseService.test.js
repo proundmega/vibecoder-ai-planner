@@ -302,7 +302,7 @@ describe('PhaseService', () => {
       const updateCall = mockClient.query.mock.calls.find(call =>
         call[0].includes('UPDATE tickets SET phase')
       );
-      expect(updateCall[1]).toEqual(['in_progress', 'in_progress', 'ticket-1']);
+      expect(updateCall[1]).toEqual(['in_progress', 'in_progress', null, 'ticket-1']);
     });
 
     test('should have PHASE_TO_STATUS mapping', () => {
@@ -588,8 +588,9 @@ describe('PhaseService', () => {
         status: 'review',
       });
       const update = client.query.mock.calls.find(call =>
-        String(call[0]).includes('UPDATE tickets SET phase'));
-      expect(update[1]).toEqual(['review', 'review', 'ticket-1']);
+        String(call[0]).includes('UPDATE tickets'));
+      expect(update[1]).toEqual(['review', 'review', null, 'ticket-1']);
+      expect(String(update[0])).toContain('reviewed_sha = COALESCE($3, reviewed_sha)');
       const history = client.query.mock.calls.find(call =>
         String(call[0]).includes('INSERT INTO ticket_phases'));
       expect(history[1].slice(0, 3)).toEqual(['ticket-1', 'in_progress', 'review']);
@@ -686,6 +687,9 @@ describe('fg-51 requirement trace gate', () => {
     expect(RequirementTraceService.assertGate).toHaveBeenCalledWith('ticket-1', expect.objectContaining({
       sha: 'def4567',
     }));
+    const update = client.query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE tickets'));
+    expect(update[1]).toEqual(['human_approval', 'review', 'def4567', 'ticket-1']);
   });
 
   test('an enforce rejection aborts the transition and rolls back', async () => {

@@ -102,8 +102,33 @@ describe('HarnessBudgetService', () => {
       expect(policy.limits.maxCostUsd).toBe(5);
       expect(policy.quotas.projectMaxConcurrentRuns).toBe(4);
       expect(policy.routing.policy).toBe('free_then_paid');
-      expect(policy.prices).toHaveProperty('beam-free');
+      expect(policy.routing.freeModel).toBeNull();
+      expect(policy.prices).toEqual({});
       expect(policy.killSwitch).toBeNull();
+    });
+
+    it('prices the requested run model without a hard-coded gateway free model', async () => {
+      const modelPrice = {
+        ...PRICE,
+        model: 'deepseek-v4.1-flash',
+      };
+      mockQueries({ prices: [modelPrice] });
+
+      const policy = await HarnessBudgetService.assertCanStart({
+        projectId: 7,
+        ticketId: 42,
+        runtimeId: 9,
+        model: 'deepseek-v4.1-flash',
+      });
+
+      expect(policy.routing.freeModel).toBeNull();
+      expect(policy.prices['deepseek-v4.1-flash']).toMatchObject({
+        outputPerMillion: 10,
+      });
+      const priceCall = pool.query.mock.calls.find(([sql]) =>
+        String(sql).includes('FROM model_prices') && String(sql).includes('ANY($1'));
+      expect(priceCall[1][0]).toContain('deepseek-v4.1-flash');
+      expect(priceCall[1][0]).not.toContain('beam-free');
     });
 
     it('merges project and ticket overrides', async () => {

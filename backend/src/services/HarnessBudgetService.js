@@ -49,7 +49,7 @@ function defaults() {
       && ROUTING_POLICIES.includes(process.env.HARNESS_DEFAULT_ROUTING_POLICY)
       ? process.env.HARNESS_DEFAULT_ROUTING_POLICY
       : 'free_then_paid',
-    freeModel: process.env.HARNESS_FREE_MODEL || 'beam-free',
+    freeModel: process.env.HARNESS_FREE_MODEL || null,
     paidModel: process.env.HARNESS_PAID_MODEL || null,
     complexityThreshold: envInt('HARNESS_COMPLEXITY_THRESHOLD', 3),
   };
@@ -285,6 +285,7 @@ class HarnessBudgetService {
     ticketId,
     runtimeId = null,
     attempt = 1,
+    model = null,
     client = pool,
     lock = false,
   } = {}) {
@@ -315,6 +316,9 @@ class HarnessBudgetService {
       ticketId,
       agentId: normalisedRuntimeId,
       client,
+      // Price the model this run will actually use; the default routing no
+      // longer assumes a gateway-specific free model exists.
+      extraModels: model ? [model] : [],
     });
     if (normalisedAttempt > Number(policy.limits.maxRetries) + 1) {
       throw new ConflictError(

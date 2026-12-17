@@ -169,7 +169,7 @@ router.get(
   validatePathParams({ projectId: idPathParam }),
   requireRuntime('running'),
   forProjectParam(),
-  requireProjectGrant('worker'),
+  requireProjectGrant('worker', 'reviewer'),
   gitController.getRepoForAgent
 );
 
@@ -203,7 +203,7 @@ router.get(
   validatePathParams({ projectId: idPathParam }),
   requireRuntime('running'),
   forProjectParam(),
-  requireProjectGrant('worker'),
+  requireProjectGrant('worker', 'reviewer'),
   gitController.getBaseBranch
 );
 
@@ -249,7 +249,7 @@ router.post(
   validatePathParams({ projectId: idPathParam }),
   requireRuntime('running'),
   forProjectParam(),
-  requireProjectGrant('worker'),
+  requireProjectGrant('worker', 'reviewer'),
   validate(tokenRequestSchema),
   gitController.requestToken
 );
