@@ -54,24 +54,28 @@ JSON
 
 write_md() {
     local path="$1" pass_rate="$2" avg_cost="$3" aborted="${4:-false}" budget="${5:-false}"
-    cat > "$path" <<MD
-# Evaluation Report
-
-- Aborted: $aborted
-
-## Aggregate
-
-| Metric | Value |
-|---|---|
-| pass_rate | $pass_rate |
-| avg_cost_usd | $avg_cost |
-
-## Tasks
-
-### task-1
-
-- Budget exceeded: $budget
-MD
+    local abort_reason="${6:-}"
+    {
+        echo "# Evaluation Report"
+        echo
+        echo "- Aborted: $aborted"
+        if [ -n "$abort_reason" ]; then
+            echo "- Abort reason: $abort_reason"
+        fi
+        echo
+        echo "## Aggregate"
+        echo
+        echo "| Metric | Value |"
+        echo "|---|---|"
+        echo "| pass_rate | $pass_rate |"
+        echo "| avg_cost_usd | $avg_cost |"
+        echo
+        echo "## Tasks"
+        echo
+        echo "### task-1"
+        echo
+        echo "- Budget exceeded: $budget"
+    } > "$path"
 }
 
 BASE_JSON="$TMP/base.json"
@@ -156,6 +160,13 @@ expect_gate 1 "Markdown aborted report fails" "candidate_aborted" \
 write_md "$CAND_MD" 1.0 1.0 false true
 expect_gate 1 "Markdown budget-exceeded task fails" "candidate_budget_exceeded" \
     "$BASE_MD" "$CAND_MD"
+write_md "$CAND_MD" 1.0 1.0 false false budget_exceeded
+expect_gate 1 "Markdown candidate abort reason budget_exceeded fails" "candidate_budget_exceeded" \
+    "$BASE_MD" "$CAND_MD"
+write_md "$CAND_MD" 1.0 1.0
+write_md "$TMP/base-abort-reason.md" 1.0 1.0 false false budget_exceeded
+expect_gate 1 "Markdown baseline abort reason budget_exceeded fails" "baseline_budget_exceeded" \
+    "$TMP/base-abort-reason.md" "$CAND_MD"
 
 # Invalid thresholds fail closed with exit 2.
 write_json "$CAND_JSON" 1.0 1.0
@@ -187,6 +198,16 @@ if [ "$MISSING_ARGS_CODE" -eq 2 ] && grep -Fq "required" <<<"$MISSING_ARGS"; the
 else
     fail "missing candidate argument fails closed (exit $MISSING_ARGS_CODE, got: $MISSING_ARGS)"
 fi
+
+printf '{"aborted":"true","aggregate":{"pass_rate":1.0,"avg_cost_usd":1.0}}\n' > "$TMP/bad-aborted.json"
+expect_gate 2 "malformed JSON aborted flag fails closed" "invalid aborted field" \
+    "$BASE_JSON" "$TMP/bad-aborted.json"
+printf '{"aborted":false,"aggregate":{"pass_rate":1.0,"avg_cost_usd":1.0,"budget_exceeded_tasks":"oops"}}\n' > "$TMP/bad-budget.json"
+expect_gate 2 "malformed JSON budget count fails closed" "invalid budget_exceeded_tasks field" \
+    "$BASE_JSON" "$TMP/bad-budget.json"
+write_md "$TMP/bad-md.md" 1.0 1.0 maybe
+expect_gate 2 "malformed Markdown Aborted value fails closed" "invalid Aborted value" \
+    "$BASE_MD" "$TMP/bad-md.md"
 
 printf '{not json\n' > "$TMP/bad.json"
 expect_gate 2 "malformed JSON report fails closed" "invalid JSON report" \

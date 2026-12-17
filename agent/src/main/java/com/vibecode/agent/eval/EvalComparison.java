@@ -358,6 +358,9 @@ public final class EvalComparison {
             if (cand.passed()) candidatePassed++;
             baselineCostSum += base.costUsd();
             candidateCostSum += cand.costUsd();
+            if (!Double.isFinite(baselineCostSum) || !Double.isFinite(candidateCostSum)) {
+                throw new IllegalArgumentException("Evaluation cost total overflows");
+            }
             baselineDurationSum = safeAdd(baselineDurationSum, base.durationMs());
             candidateDurationSum = safeAdd(candidateDurationSum, cand.durationMs());
         }
@@ -379,6 +382,9 @@ public final class EvalComparison {
             double passHalf = CONFIDENCE_Z * Math.sqrt(passVariance / n);
             double costVariance = sampleVariance(costDiffs, avgCostDelta);
             double costHalf = CONFIDENCE_Z * Math.sqrt(costVariance / n);
+            if (!Double.isFinite(passHalf) || !Double.isFinite(costHalf)) {
+                throw new IllegalArgumentException("Evaluation confidence interval overflows");
+            }
             confidence = new Confidence(
                 CONFIDENCE_LEVEL,
                 n,
@@ -467,6 +473,9 @@ public final class EvalComparison {
         for (double value : values) {
             double diff = value - mean;
             sumSquares += diff * diff;
+            if (!Double.isFinite(sumSquares)) {
+                throw new IllegalArgumentException("Evaluation variance overflows");
+            }
         }
         return sumSquares / (values.length - 1);
     }

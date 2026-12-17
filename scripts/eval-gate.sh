@@ -146,12 +146,38 @@ function loadJsonReport(json, reportPath) {
   const avgCost = parseMetric(
     aggregate.avg_cost_usd !== undefined ? aggregate.avg_cost_usd : json.avg_cost_usd,
     'avg_cost_usd', reportPath);
-  const aborted = json.aborted === true;
-  const budgetCount = Number(aggregate.budget_exceeded_tasks || 0);
-  const budgetExceeded = json.abort_reason === 'budget_exceeded'
-    || (Number.isFinite(budgetCount) && budgetCount > 0)
-    || (Array.isArray(json.tasks)
-        && json.tasks.some((task) => task && task.budget_exceeded === true));
+  let aborted = false;
+  if (json.aborted !== undefined) {
+    if (typeof json.aborted !== 'boolean') {
+      failConfig(`invalid aborted field in report ${reportPath}`);
+    }
+    aborted = json.aborted;
+  }
+  if (json.abort_reason !== undefined && json.abort_reason !== null
+      && typeof json.abort_reason !== 'string') {
+    failConfig(`invalid abort_reason field in report ${reportPath}`);
+  }
+  let budgetCount = 0;
+  if (aggregate.budget_exceeded_tasks !== undefined
+      && aggregate.budget_exceeded_tasks !== null) {
+    const value = aggregate.budget_exceeded_tasks;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      failConfig(`invalid budget_exceeded_tasks field in report ${reportPath}`);
+    }
+    budgetCount = value;
+  }
+  let budgetExceeded = json.abort_reason === 'budget_exceeded' || budgetCount > 0;
+  if (Array.isArray(json.tasks)) {
+    for (const task of json.tasks) {
+      if (task === null || typeof task !== 'object' || Array.isArray(task)) continue;
+      if (task.budget_exceeded !== undefined) {
+        if (typeof task.budget_exceeded !== 'boolean') {
+          failConfig(`invalid task budget_exceeded field in report ${reportPath}`);
+        }
+        if (task.budget_exceeded) budgetExceeded = true;
+      }
+    }
+  }
   return { passRate, avgCost, aborted, budgetExceeded };
 }
 
@@ -173,14 +199,27 @@ function loadMarkdownReport(raw, reportPath) {
       avgCost = parseMetric(match[1], 'avg_cost_usd', reportPath);
       recognized = true;
     }
-    match = line.match(/^-\s*Aborted:\s*(true|false)\s*$/i);
+    match = line.match(/^-\s*Aborted:\s*(.*?)\s*$/i);
     if (match) {
-      aborted = match[1].toLowerCase() === 'true';
+      const value = match[1].toLowerCase();
+      if (value !== 'true' && value !== 'false') {
+        failConfig(`invalid Aborted value in report ${reportPath}`);
+      }
+      aborted = value === 'true';
       recognized = true;
     }
-    match = line.match(/^-\s*Budget exceeded:\s*(true|false)\s*$/i);
-    if (match && match[1].toLowerCase() === 'true') {
-      budgetExceeded = true;
+    match = line.match(/^-\s*Abort reason:\s*(.*?)\s*$/i);
+    if (match) {
+      if (match[1] === 'budget_exceeded') budgetExceeded = true;
+      recognized = true;
+    }
+    match = line.match(/^-\s*Budget exceeded:\s*(.*?)\s*$/i);
+    if (match) {
+      const value = match[1].toLowerCase();
+      if (value !== 'true' && value !== 'false') {
+        failConfig(`invalid Budget exceeded value in report ${reportPath}`);
+      }
+      if (value === 'true') budgetExceeded = true;
       recognized = true;
     }
   }

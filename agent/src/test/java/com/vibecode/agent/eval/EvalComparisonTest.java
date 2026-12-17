@@ -312,6 +312,49 @@ class EvalComparisonTest {
             () -> EvalComparison.Run.of(" ", cfg, corpus, tasks));
     }
 
+    @Test
+    void fr5_rejectsCostTotalAndVarianceOverflowFailClosed() {
+        EvalComparison.Config cfg = config("model-a", "provider-a", "v1",
+            List.of(), List.of("true"), Map.of());
+        List<EvalComparison.CorpusTask> corpus = corpus(5);
+        List<EvalComparison.TaskResult> hugeBaseline = new ArrayList<>();
+        List<EvalComparison.TaskResult> normalCandidate = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            hugeBaseline.add(new EvalComparison.TaskResult(
+                "task-" + i, true, Double.MAX_VALUE, 10));
+            normalCandidate.add(new EvalComparison.TaskResult(
+                "task-" + i, true, 0.1, 10));
+        }
+        EvalComparison.Run baseline = EvalComparison.Run.of(
+            "baseline", cfg, corpus, hugeBaseline);
+        EvalComparison.Run candidate = EvalComparison.Run.of(
+            "candidate", cfg, corpus, normalCandidate);
+        IllegalArgumentException totalError = assertThrows(
+            IllegalArgumentException.class,
+            () -> EvalComparison.compare(baseline, candidate));
+        assertTrue(totalError.getMessage().contains("cost total overflows"),
+            totalError.getMessage());
+
+        List<EvalComparison.CorpusTask> twoTasks = corpus(2);
+        EvalComparison.Run splitBaseline = EvalComparison.Run.of(
+            "baseline", cfg, twoTasks,
+            List.of(
+                new EvalComparison.TaskResult("task-1", true, 1e308, 10),
+                new EvalComparison.TaskResult("task-2", true, 0.0, 10)
+            ));
+        EvalComparison.Run splitCandidate = EvalComparison.Run.of(
+            "candidate", cfg, twoTasks,
+            List.of(
+                new EvalComparison.TaskResult("task-1", true, 0.0, 10),
+                new EvalComparison.TaskResult("task-2", true, 1e308, 10)
+            ));
+        IllegalArgumentException varianceError = assertThrows(
+            IllegalArgumentException.class,
+            () -> EvalComparison.compare(splitBaseline, splitCandidate, 2));
+        assertTrue(varianceError.getMessage().contains("variance overflows"),
+            varianceError.getMessage());
+    }
+
     private static List<EvalComparison.CorpusTask> corpus(int count) {
         List<EvalComparison.CorpusTask> tasks = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
