@@ -92,7 +92,8 @@ describe('POST /tickets/:id/review/approve', () => {
     expect(response.statusCode).toBe(200);
     expect(phaseService.transition).toHaveBeenCalledWith(
       '42', 'human_approval', 'agent', 3,
-      { source: 'review_harness', attemptId }
+      { source: 'review_harness', attemptId },
+      { reviewedSha: null }
     );
     expect(response.body.data.toPhase).toBe('human_approval');
   });
@@ -103,7 +104,8 @@ describe('POST /tickets/:id/review/approve', () => {
     expect(response.statusCode).toBe(200);
     expect(phaseService.transition).toHaveBeenCalledWith(
       '42', 'human_approval', 'human', 7,
-      { source: 'review_harness', attemptId: null }
+      { source: 'review_harness', attemptId: null },
+      { reviewedSha: null }
     );
     expect(AutonomyGateService.reviewApprovalGate).not.toHaveBeenCalled();
   });
@@ -143,7 +145,8 @@ describe('POST /tickets/:id/review/approve', () => {
         autonomyDecisionId: 'decision-1',
         autonomyDecision: 'auto_approve',
         reviewedSha,
-      }
+      },
+      { reviewedSha }
     );
     expect(response.body.data.autonomy).toEqual({
       decisionId: 'decision-1',
@@ -160,6 +163,7 @@ describe('POST /tickets/:id/review/approve', () => {
       ticket_id: 42,
       status: 'completed',
       verdict: 'approve',
+      reviewed_sha: reviewedSha,
     });
     AutonomyGateService.reviewApprovalGate.mockResolvedValue({
       applies: true,
@@ -181,7 +185,8 @@ describe('POST /tickets/:id/review/approve', () => {
         source: 'auto_approve',
         autonomyDecision: 'allow',
         autonomyDecisionId: 'decision-2',
-      })
+      }),
+      { reviewedSha }
     );
   });
 
@@ -312,7 +317,8 @@ describe('POST /tickets/:id/review/approve', () => {
     expect(response.statusCode).toBe(200);
     expect(phaseService.transition).toHaveBeenCalledWith(
       '42', 'human_approval', 'human', 7,
-      { source: 'review_harness', attemptId }
+      { source: 'review_harness', attemptId },
+      { reviewedSha: null }
     );
   });
 

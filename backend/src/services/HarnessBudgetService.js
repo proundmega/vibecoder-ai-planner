@@ -191,6 +191,9 @@ class HarnessBudgetService {
   }
 
   async getModelPrices({ models = null, client = pool } = {}) {
+    // An explicitly empty model list means there is nothing to price; do not
+    // fall through to an unfiltered full-table scan.
+    if (Array.isArray(models) && models.length === 0) return {};
     const params = [];
     let filter = '';
     if (Array.isArray(models) && models.length > 0) {

@@ -60,7 +60,7 @@ const policyForm = ref({
   agentMaxConcurrentRuns: 1,
   warnRatio: 0.8,
   routingPolicy: 'free_then_paid',
-  freeModel: 'beam-free',
+  freeModel: '',
   paidModel: '',
   complexityThreshold: 3,
 })

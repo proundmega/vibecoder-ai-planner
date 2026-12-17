@@ -125,6 +125,34 @@ describe('FixCompletionService (fg-32d2a)', () => {
     });
   });
 
+  it('preserves the new fix head across the review phase transition', async () => {
+    const oldSha = 'a'.repeat(40);
+    const newSha = 'b'.repeat(40);
+    const completed = requestRow({ state: 'completed', lease_expires_at: null });
+    const { client, calls } = fakeClient({
+      ticket: ticketRow({ reviewed_sha: oldSha }),
+      updated: completed,
+    });
+    useClient(client);
+    const service = new FixCompletionService();
+
+    const result = await service.complete(TICKET_ID, {
+      runtimeId: RUNTIME_ID,
+      headSha: newSha,
+      requestId: REQUEST_ID,
+    });
+
+    expect(result.completed).toBe(true);
+    const fixUpdate = calls.find(call =>
+      call.sql.includes("review_state = 'awaiting_review'"));
+    expect(fixUpdate.params).toEqual([TICKET_ID, newSha]);
+    const phaseUpdate = calls.find(call =>
+      call.sql.includes('UPDATE tickets SET phase'));
+    expect(phaseUpdate).toBeDefined();
+    expect(phaseUpdate.sql).not.toContain('reviewed_sha');
+    expect(phaseUpdate.params).toEqual(['review', 'review', TICKET_ID]);
+  });
+
   it('is idempotent when the request is already completed', async () => {
     const { client, calls } = fakeClient({
       request: requestRow({ state: 'completed', claimed_by: RUNTIME_ID }),

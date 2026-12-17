@@ -940,7 +940,8 @@ router.post(
         'human_approval',
         actorType,
         actorId,
-        metadata
+        metadata,
+        { reviewedSha: reviewedAttemptSha }
       );
       if (approvalGate.applies) {
         result.autonomy = {

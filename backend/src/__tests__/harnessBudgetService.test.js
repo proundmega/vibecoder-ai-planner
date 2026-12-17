@@ -107,6 +107,19 @@ describe('HarnessBudgetService', () => {
       expect(policy.killSwitch).toBeNull();
     });
 
+    it('does not scan all model prices when no routing or run model is configured', async () => {
+      mockQueries();
+
+      const policy = await HarnessBudgetService.getPolicy(7);
+      const prices = await HarnessBudgetService.getModelPrices({ models: [] });
+
+      expect(policy.prices).toEqual({});
+      expect(prices).toEqual({});
+      const priceCalls = pool.query.mock.calls.filter(([sql]) =>
+        String(sql).includes('FROM model_prices'));
+      expect(priceCalls).toEqual([]);
+    });
+
     it('prices the requested run model without a hard-coded gateway free model', async () => {
       const modelPrice = {
         ...PRICE,
