@@ -1,7 +1,7 @@
 ---
 id: "fg-37"
 title: "Agent Evaluation Harness"
-status: in_progress
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -10,7 +10,7 @@ risk: "high"
 created: "2026-10-31"
 updated: "2026-12-17"
 pr: 579
-branch: "feat/fg-37-slice-7-calibration"
+branch: "docs/fg-37-done"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -54,9 +54,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Slice 4 (adversarial fixtures/scoring) | PR #576 (merged `2eeea15c`) | ☑ |
 | Slice 5 (backend storage/ingest/reports) | PR #577 (merged `4efad310`) | ☑ |
 | Slice 6 (A/B comparison + local gate) | PR #578 (merged `92933d20`) | ☑ |
-| Slice 7 (reviewer calibration) | PR #579 (`43e7886d`) | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` | ☐ |
+| Slice 7 (reviewer calibration) | PR #579 (merged `0c819e60`; code `43e7886d`) | ☑ |
+| Implementation merged | Slices 1–7 merged (PRs #573–#579; plan #572) | ☑ |
+| Verification results | `03` Results (agent 1609 tests; backend/frontend suites; planning checks) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -83,12 +83,12 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 
 ## Completion gate
 
-- [ ] Every `FR*`/`NFR*` requirement is met and traced in `03`.
-- [ ] `03` matrix is green and has a dated Results row with the reviewed SHA.
-- [ ] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
-- [ ] Deferred register reflects what was actually left out.
+- [x] Every `FR*`/`NFR*` requirement is met and traced in `03`.
+- [x] `03` matrix is green and has a dated Results row with the reviewed SHA.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
+- [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
