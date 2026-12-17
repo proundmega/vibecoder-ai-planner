@@ -10,13 +10,16 @@ const api = vi.hoisted(() => ({
   clearProjectCiWebhookSecret: vi.fn(),
 }))
 
-const authState = vi.hoisted(() => ({ manage: true }))
+const authState = vi.hoisted(() => ({
+  permissions: ['PROJECT_MANAGE_MEMBERS'],
+  superAdmin: false,
+}))
 
 vi.mock('@/api/ci', () => api)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    hasPermission: () => authState.manage,
-    isSuperAdmin: () => false,
+    hasPermission: (permission: string) => authState.permissions.includes(permission),
+    isSuperAdmin: () => authState.superAdmin,
   }),
 }))
 
@@ -49,7 +52,8 @@ function input(wrapper: ReturnType<typeof mount>, label: string) {
 describe('ProjectCiPanel (fg-140 FR8/NFR1/NFR3)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    authState.manage = true
+    authState.permissions = ['PROJECT_MANAGE_MEMBERS']
+    authState.superAdmin = false
     api.fetchProjectCiConfig.mockResolvedValue(config())
     api.updateProjectCiConfig.mockResolvedValue(config({ requiredCheck: false }))
     api.deleteProjectCiConfig.mockResolvedValue(config({
@@ -189,8 +193,8 @@ describe('ProjectCiPanel (fg-140 FR8/NFR1/NFR3)', () => {
     expect(wrapper.text()).toContain('Webhook off')
   })
 
-  it('is read-only for project members without manage permission', async () => {
-    authState.manage = false
+  it('is read-only for project members without manage permission even with PROJECT_UPDATE', async () => {
+    authState.permissions = ['PROJECT_UPDATE']
     const wrapper = mount(ProjectCiPanel, { props: { projectId: '1' } })
     await flushPromises()
 

@@ -91,6 +91,54 @@ const reconcileQuerySchema = Joi.object({
   limit: Joi.number().integer().min(1).max(100).default(20),
 });
 
+const webhookId = Joi.number().integer().min(1).max(Number.MAX_SAFE_INTEGER);
+const webhookErrorCode = Joi.string().trim().max(64)
+  .pattern(/^[A-Za-z0-9_.:-]+$/);
+
+/**
+ * Signed Jenkins status payload. Bounded and explicit: repository state
+ * cannot smuggle arbitrary fields or oversized values into audit/build rows.
+ * Aliases (camelCase and snake_case) are accepted for simple Jenkins scripts.
+ */
+const ciWebhookPayloadSchema = Joi.object({
+  jobPath: jobPath,
+  job_path: jobPath,
+  buildNumber: webhookId,
+  build_number: webhookId,
+  queueId: webhookId,
+  queue_id: webhookId,
+  headSha: sha,
+  head_sha: sha,
+  status: Joi.string().trim().lowercase()
+    .valid('queued', 'running', 'success', 'failure', 'unstable', 'aborted', 'error'),
+  result: Joi.string().trim().lowercase()
+    .valid('success', 'failure', 'unstable', 'aborted', 'not_built'),
+  building: Joi.boolean(),
+  errorCode: webhookErrorCode,
+  error_code: webhookErrorCode,
+  errorMessage: Joi.string().max(1000).allow(''),
+  error_message: Joi.string().max(1000).allow(''),
+}).custom((value, helpers) => {
+  const queueId = value.queueId ?? value.queue_id;
+  const job = value.jobPath ?? value.job_path;
+  const buildNumber = value.buildNumber ?? value.build_number;
+  const headSha = value.headSha ?? value.head_sha;
+  if (queueId == null && !(job && buildNumber != null) && !headSha) {
+    return helpers.error('any.custom', {
+      message: 'queueId, jobPath with buildNumber, or headSha is required',
+    });
+  }
+  if (value.status === undefined && value.result === undefined && value.building === undefined) {
+    return helpers.error('any.custom', {
+      message: 'status, result or building is required',
+    });
+  }
+  return value;
+}).messages({
+  'object.unknown': '{{#label}} is not allowed',
+  'any.custom': '{{#message}}',
+});
+
 module.exports = {
   isValidJobPath,
   ciConfigSchema,
@@ -100,6 +148,7 @@ module.exports = {
   listBuildsSchema,
   logQuerySchema,
   reconcileQuerySchema,
+  ciWebhookPayloadSchema,
   jobPathSchema: jobPath,
   shaSchema: sha,
 };

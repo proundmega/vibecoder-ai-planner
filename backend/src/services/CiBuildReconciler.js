@@ -21,6 +21,10 @@ class CiBuildReconciler {
   }
 
   async sweep({ limit = DEFAULT_BATCH } = {}) {
+    // Manager remediation must obey the same kill switch as routes/triggers.
+    if (!CiIntegrationService.featureEnabled()) {
+      return { processed: 0, failed: 0, scanned: 0, skipped: 'CI integration disabled' };
+    }
     const batch = Math.max(1, Math.min(Number(limit) || DEFAULT_BATCH, 100));
     const result = await this.db.query(
       `SELECT id FROM ci_builds
@@ -44,8 +48,7 @@ class CiBuildReconciler {
   }
 
   start() {
-    if (process.env.CI_INTEGRATION_ENABLED !== 'true'
-        && process.env.CI_INTEGRATION_ENABLED !== '1') {
+    if (!CiIntegrationService.featureEnabled()) {
       return () => {};
     }
     const seconds = intervalSeconds(process.env.CI_RECONCILE_INTERVAL_SECONDS);

@@ -101,6 +101,10 @@ public final class CiClient {
         try {
             Map<String, Object> listed = apiService.listCiBuilds(ticketId, MAX_BUILDS, 0);
             if (listed == null) return null;
+            // Fail closed unless the backend reports both configured and enabled.
+            if (!enabledFlag(listed.get("configured")) || !enabledFlag(listed.get("enabled"))) {
+                return null;
+            }
             Object rawBuilds = listed.get("builds");
             if (!(rawBuilds instanceof List<?> builds) || builds.isEmpty()) {
                 return null;
@@ -161,16 +165,29 @@ public final class CiClient {
 
     private static Map<?, ?> selectBuild(List<?> builds, String headSha) {
         String wanted = headSha == null ? "" : headSha.trim().toLowerCase();
-        Map<?, ?> first = null;
+        Map<?, ?> latest = null;
         for (Object raw : builds) {
             if (!(raw instanceof Map<?, ?> build)) continue;
-            if (first == null) first = build;
+            if (latest == null) latest = build;
+            if (wanted.isBlank()) continue;
             String sha = text(build.get("headSha"));
-            if (!wanted.isBlank() && sha != null && sha.trim().toLowerCase().equals(wanted)) {
+            if (sha != null && sha.trim().toLowerCase().equals(wanted)) {
                 return build;
             }
         }
-        return first;
+        // A non-blank head SHA must match exactly; never fall back to a stale
+        // build for some other commit.
+        return wanted.isBlank() ? latest : null;
+    }
+
+    private static boolean enabledFlag(Object value) {
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof Number number) return number.intValue() == 1;
+        if (value instanceof String text) {
+            String normalized = text.trim();
+            return "true".equalsIgnoreCase(normalized) || "1".equals(normalized);
+        }
+        return false;
     }
 
     private String bound(String value) {

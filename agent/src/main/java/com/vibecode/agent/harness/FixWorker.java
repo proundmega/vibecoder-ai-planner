@@ -424,13 +424,9 @@ public final class FixWorker {
                     // D9: completing the request is independent of that
                     // warning; a failed completion is retried next cycle.
                     complete(ticketId, requestId, outcome.headSha());
-                    if (ciClient != null && outcome.headSha() != null) {
-                        try {
-                            ciClient.triggerRetry(ticketId, null, outcome.headSha());
-                        } catch (RuntimeException ignored) {
-                            // CI is optional; never lose a published fix here.
-                        }
-                    }
+                    // Automatic CI retry is driven by the backend finish hook;
+                    // workers only read context here (no unconditional manual
+                    // trigger request on every publish).
                 }
                 case SKIPPED -> log.info("Fix attempt for ticket {} skipped: {}",
                     ticketId, outcome.reason());

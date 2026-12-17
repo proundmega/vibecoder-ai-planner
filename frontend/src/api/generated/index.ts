@@ -8,6 +8,11 @@ export { OpenAPI } from './core/OpenAPI';
 export type { OpenAPIConfig } from './core/OpenAPI';
 
 export type { ApiResponse } from './models/ApiResponse';
+export { CiBuild } from './models/CiBuild';
+export type { CiBuildList } from './models/CiBuildList';
+export type { CiBuildLogs } from './models/CiBuildLogs';
+export type { CiTriggerRequest } from './models/CiTriggerRequest';
+export type { CiWebhookAck } from './models/CiWebhookAck';
 export type { Error } from './models/Error';
 export type { ErrorDetailsArray } from './models/ErrorDetailsArray';
 export type { ErrorDetailsObject } from './models/ErrorDetailsObject';
@@ -17,6 +22,10 @@ export type { GitWebhookInfo } from './models/GitWebhookInfo';
 export type { GitWebhookSecret } from './models/GitWebhookSecret';
 export type { NumericId } from './models/NumericId';
 export type { Project } from './models/Project';
+export { ProjectCiConfig } from './models/ProjectCiConfig';
+export type { ProjectCiConfigUpdate } from './models/ProjectCiConfigUpdate';
+export type { ProjectCiTestResult } from './models/ProjectCiTestResult';
+export type { ProjectCiWebhookSecret } from './models/ProjectCiWebhookSecret';
 export { Ticket } from './models/Ticket';
 export { User } from './models/User';
 

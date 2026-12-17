@@ -2,15 +2,40 @@ const { JenkinsClient, normalizeStatus, validateJobPath } = require('../services
 
 function reply(status, body = '', headers = {}) {
   const values = Object.fromEntries(
-    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), String(value)])
+    Object.entries(headers).map(([key, value]) => [
+      key.toLowerCase(),
+      Array.isArray(value) ? value.map(String) : String(value),
+    ])
   );
   return {
     status,
     ok: status >= 200 && status < 300,
-    headers: { get: (name) => values[String(name).toLowerCase()] || null },
+    headers: {
+      get: (name) => {
+        const value = values[String(name).toLowerCase()];
+        if (value == null) return null;
+        return Array.isArray(value) ? value.join(', ') : value;
+      },
+      getSetCookie: () => {
+        const value = values['set-cookie'];
+        if (value == null) return [];
+        return Array.isArray(value) ? value : [value];
+      },
+    },
     body: null,
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   };
+}
+
+function hangingBodyReply(status = 200, headers = {}) {
+  const response = reply(status, '', headers);
+  const reader = {
+    read: jest.fn(() => new Promise(() => {})),
+    cancel: jest.fn().mockResolvedValue(undefined),
+    releaseLock: jest.fn(),
+  };
+  response.body = { getReader: () => reader };
+  return { response, reader };
 }
 
 function client(fetchImpl, options = {}) {
@@ -100,15 +125,64 @@ describe('JenkinsClient (fg-140 FR2/NFR2)', () => {
     expect(postOptions.body).toBe('TICKET_ID=42&GIT_SHA=' + 'a'.repeat(40));
   });
 
+  test('FR2 triggerBuild preserves the Jenkins crumb session cookie', async () => {
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce(reply(
+        200,
+        { crumbRequestField: 'Jenkins-Crumb', crumb: 'crumb-session' },
+        { 'set-cookie': ['JSESSIONID=session-1; Path=/jenkins; HttpOnly'] }
+      ))
+      .mockResolvedValueOnce(reply(201, '', { location: '/queue/item/41/' }));
+    const result = await client(fetchImpl).triggerBuild(config, 'build', {});
+    expect(result.queueId).toBe(41);
+    const headers = fetchImpl.mock.calls[1][1].headers;
+    expect(headers['Jenkins-Crumb']).toBe('crumb-session');
+    expect(headers.Cookie).toBe('JSESSIONID=session-1');
+  });
+
   test('FR2 crumb failure retries once with a fresh crumb', async () => {
     const fetchImpl = jest.fn()
-      .mockResolvedValueOnce(reply(200, { crumbRequestField: 'Jenkins-Crumb', crumb: 'old' }))
+      .mockResolvedValueOnce(reply(
+        200,
+        { crumbRequestField: 'Jenkins-Crumb', crumb: 'old' },
+        { 'set-cookie': ['JSESSIONID=session-old; Path=/'] }
+      ))
       .mockResolvedValueOnce(reply(403, 'crumb stale'))
-      .mockResolvedValueOnce(reply(200, { crumbRequestField: 'Jenkins-Crumb', crumb: 'new' }))
+      .mockResolvedValueOnce(reply(
+        200,
+        { crumbRequestField: 'Jenkins-Crumb', crumb: 'new' },
+        { 'set-cookie': ['JSESSIONID=session-new; Path=/'] }
+      ))
       .mockResolvedValueOnce(reply(201, '', { location: '/queue/item/12/' }));
     const result = await client(fetchImpl).triggerBuild(config, 'build', {});
     expect(result.queueId).toBe(12);
+    expect(fetchImpl.mock.calls[1][1].headers.Cookie).toBe('JSESSIONID=session-old');
     expect(fetchImpl.mock.calls[3][1].headers['Jenkins-Crumb']).toBe('new');
+    expect(fetchImpl.mock.calls[3][1].headers.Cookie).toBe('JSESSIONID=session-new');
+  });
+
+  test('FR2/NFR2 timeout remains active while reading the response body', async () => {
+    const { response, reader } = hangingBodyReply();
+    const jenkins = client(jest.fn().mockResolvedValue(response));
+    const started = Date.now();
+    await expect(jenkins.request(config, '/api/json', { timeout: 50 }))
+      .rejects.toMatchObject({ code: 'CI_TIMEOUT', details: { timeoutMs: 50 } });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(reader.cancel).toHaveBeenCalled();
+
+    const hangingCrumb = hangingBodyReply();
+    const crumbJenkins = new JenkinsClient({
+      fetchImpl: jest.fn().mockResolvedValue(hangingCrumb.response),
+      assertSafeUrl: async value => value,
+      timeoutMs: 50,
+    });
+    // Constructor clamps env/options to 1000ms, so shrink for the unit test.
+    crumbJenkins.timeoutMs = 50;
+    const crumbStarted = Date.now();
+    await expect(crumbJenkins.getCrumb(config))
+      .rejects.toMatchObject({ code: 'CI_TIMEOUT', details: { timeoutMs: 50 } });
+    expect(Date.now() - crumbStarted).toBeLessThan(1000);
+    expect(hangingCrumb.reader.cancel).toHaveBeenCalled();
   });
 
   test('FR2 queue and build status normalize correctly', async () => {

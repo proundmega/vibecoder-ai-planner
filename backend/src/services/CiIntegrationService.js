@@ -5,7 +5,7 @@ const { redactText } = require('../utils/harnessRedaction');
 const logger = require('../utils/logger');
 const PermissionService = require('./PermissionService');
 const { JenkinsClient } = require('./JenkinsClient');
-const { isValidJobPath } = require('../validators/ci');
+const { isValidJobPath, ciWebhookPayloadSchema } = require('../validators/ci');
 const {
   NotFoundError,
   ForbiddenError,
@@ -134,13 +134,18 @@ class CiIntegrationService {
   }
 
   async assertProjectManager(user, projectId) {
-    const project = await this.requireProject(projectId);
+    // Membership first: a global project_admin must still belong to this
+    // project before touching stored Jenkins credentials or testing them.
+    const project = await this.assertProjectMember(user, projectId);
+    if (user?.role === 'super_admin') return project;
     const userId = user?.userId ?? user?.id ?? null;
+    if (userId != null && String(project.owner_id) === String(userId)) return project;
     const role = user?.role || 'user';
-    const isOwner = userId != null && String(project.owner_id) === String(userId);
-    const hasPermission = role === 'super_admin'
-      || await PermissionService.hasPermission(role, 'PROJECT_MANAGE_MEMBERS');
-    if (!isOwner && !hasPermission) {
+    const hasPermission = await PermissionService.hasPermission(
+      role,
+      'PROJECT_MANAGE_MEMBERS'
+    );
+    if (!hasPermission) {
       throw new ForbiddenError('Only the project owner or an administrator can manage CI');
     }
     return project;
@@ -482,6 +487,7 @@ class CiIntegrationService {
     projectId,
     ticketId,
     headSha,
+    prUrl = null,
     runtimeId = null,
     userId = null,
   } = {}) {
@@ -493,6 +499,7 @@ class CiIntegrationService {
       ticketId,
       requestedSha: headSha,
       job: config.default_job,
+      prUrl,
       actorType: runtimeId == null ? 'system' : 'agent',
       actorId: runtimeId ?? userId,
       runtimeId,
@@ -506,6 +513,7 @@ class CiIntegrationService {
     ticketId,
     requestedSha = null,
     job = null,
+    prUrl = null,
     actorType = 'agent',
     actorId = null,
     runtimeId = null,
@@ -595,6 +603,7 @@ class CiIntegrationService {
     }
     const build = inserted.rows[0];
     const baseBranch = ticket.base_branch || ticket.repo_default_branch || 'main';
+    const prUrlValue = prUrl ? String(prUrl).trim() : String(ticket.pr_url || '').trim();
     try {
       const configWithToken = {
         baseUrl: config.base_url,
@@ -606,7 +615,7 @@ class CiIntegrationService {
         GIT_SHA: resolved.sha,
         GIT_REF: ticket.branch_name || '',
         BASE_BRANCH: baseBranch,
-        PR_URL: ticket.pr_url || '',
+        PR_URL: prUrlValue,
       });
       const updated = await this.db.query(
         `UPDATE ci_builds
@@ -1030,6 +1039,20 @@ class CiIntegrationService {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new ValidationError('Webhook payload must be a JSON object');
     }
+    const validated = ciWebhookPayloadSchema.validate(payload, {
+      abortEarly: false,
+      allowUnknown: false,
+      convert: true,
+    });
+    if (validated.error) {
+      throw new ValidationError('Invalid Jenkins webhook payload', validated.error.details.map(
+        detail => ({
+          field: detail.path.join('.'),
+          type: detail.type,
+        })
+      ));
+    }
+    payload = validated.value;
     const payloadHash = crypto.createHash('sha256').update(body).digest('hex');
     let delivery;
     try {
@@ -1197,7 +1220,11 @@ function webhookState(payload) {
   const supplied = payload.status == null ? null : String(payload.status).trim().toLowerCase();
   if (supplied && STATUSES.includes(supplied)) {
     if (supplied === 'error') {
-      return { status: 'error', errorCode: payload.errorCode || 'CI_BUILD_ERROR' };
+      return {
+        status: 'error',
+        errorCode: payload.errorCode || payload.error_code || 'CI_BUILD_ERROR',
+        errorMessage: payload.errorMessage || payload.error_message || null,
+      };
     }
     return { status: supplied };
   }

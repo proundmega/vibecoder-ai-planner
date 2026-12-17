@@ -338,15 +338,6 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
     }
 
-    private void retryCiForHead(long ticketId, String headSha) {
-        if (ciClient == null || headSha == null || headSha.isBlank()) return;
-        try {
-            ciClient.triggerRetry(ticketId, null, headSha);
-        } catch (RuntimeException ignored) {
-            // CI is optional; the harness result must not be lost here.
-        }
-    }
-
     /**
      * The only origin allowed to receive the HTTPS bearer token. Self-hosted
      * providers expose their base URL; GitHub derives it from the clone URL.
@@ -1404,7 +1395,8 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 postMessage(pickedUp.getId(), "status",
                     completionSummary(diff, verification, prUrl));
                 markReview(pickedUp.getId());
-                retryCiForHead(pickedUp.getId(), commitSha);
+                // Automatic CI triggering belongs to the backend finish hook so
+                // it runs after PR URL/ticket bookkeeping is persisted.
                 recordCheckpoint("done", Map.of(
                     "headSha", commitSha,
                     "prUrl", prUrl == null ? "" : prUrl));

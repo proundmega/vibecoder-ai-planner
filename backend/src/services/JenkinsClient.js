@@ -66,14 +66,21 @@ function normalizeStatus(result, building) {
   }
 }
 
-async function readTextBounded(response, max) {
+async function readTextBounded(response, max, {
+  signal = null,
+  timeout = DEFAULT_TIMEOUT_MS,
+} = {}) {
   const declared = Number(response.headers?.get?.('content-length') || 0);
   if (Number.isFinite(declared) && declared > max) {
     throw upstreamError('Jenkins response exceeded the configured size limit',
       'CI_RESPONSE_TOO_LARGE', { maxBytes: max });
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
-    const text = await response.text();
+    const text = await raceAbort(
+      Promise.resolve().then(() => response.text()),
+      signal,
+      timeout
+    );
     if (Buffer.byteLength(text, 'utf8') > max) {
       throw upstreamError('Jenkins response exceeded the configured size limit',
         'CI_RESPONSE_TOO_LARGE', { maxBytes: max });
@@ -83,9 +90,19 @@ async function readTextBounded(response, max) {
   const reader = response.body.getReader();
   const chunks = [];
   let total = 0;
+  const cancelOnAbort = () => {
+    Promise.resolve(reader.cancel?.()).catch(() => {});
+  };
+  if (signal) {
+    if (signal.aborted) {
+      cancelOnAbort();
+      throw timeoutError(timeout);
+    }
+    signal.addEventListener('abort', cancelOnAbort, { once: true });
+  }
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await raceAbort(reader.read(), signal, timeout);
       if (done) break;
       const chunk = Buffer.from(value);
       total += chunk.length;
@@ -96,10 +113,79 @@ async function readTextBounded(response, max) {
       }
       chunks.push(chunk);
     }
+  } catch (error) {
+    if (signal?.aborted) throw timeoutError(timeout);
+    throw error;
   } finally {
-    reader.releaseLock?.();
+    if (signal) signal.removeEventListener('abort', cancelOnAbort);
+    try {
+      reader.releaseLock?.();
+    } catch {
+      // The stream may still be settling after an abort; no lock leak matters.
+    }
   }
   return Buffer.concat(chunks, total).toString('utf8');
+}
+
+function timeoutError(timeout) {
+  return upstreamError('Jenkins request timed out', 'CI_TIMEOUT', { timeoutMs: timeout });
+}
+
+/**
+ * Race a promise (body read/text) against the request abort signal so a
+ * stalled Jenkins body is bounded even if the underlying stream ignores
+ * cancellation.
+ */
+function raceAbort(promise, signal, timeout) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(timeoutError(timeout));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(timeoutError(timeout));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+function responseCookies(response) {
+  const headers = response?.headers;
+  if (!headers) return null;
+  let rawValues = [];
+  if (typeof headers.getSetCookie === 'function') {
+    rawValues = headers.getSetCookie();
+  } else {
+    const combined = headers.get?.('set-cookie');
+    if (combined) rawValues = Array.isArray(combined) ? combined : [combined];
+  }
+  const pairs = [];
+  for (const raw of rawValues || []) {
+    if (typeof raw !== 'string') continue;
+    // Coalesce multiple cookies while tolerating commas in Expires values.
+    const parts = raw.split(/,(?=\s*[A-Za-z0-9!#$%&'*+.^_`|~-]+=)/);
+    for (const part of parts) {
+      const pair = part.split(';')[0].trim();
+      if (!pair || !pair.includes('=')) continue;
+      pairs.push(pair);
+    }
+  }
+  return pairs.length > 0 ? pairs.join('; ') : null;
+}
+
+function applyCrumbHeaders(headers, crumb) {
+  delete headers.Cookie;
+  delete headers.cookie;
+  if (!crumb) return headers;
+  headers[crumb.field] = crumb.value;
+  if (crumb.cookie) headers.Cookie = crumb.cookie;
+  return headers;
 }
 
 class JenkinsClient {
@@ -139,122 +225,163 @@ class JenkinsClient {
     maxBytes = this.maxResponseBytes,
     timeout = this.timeoutMs,
     retryCrumb = false,
+    crumbField = null,
   } = {}) {
     if (!this.fetchImpl) {
       throw upstreamError('Jenkins client fetch is unavailable', 'CI_CLIENT_UNAVAILABLE');
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
-    let response;
     try {
-      response = await this.fetchImpl(`${config.baseUrl}${path}`, {
-        method,
-        headers: {
-          Accept: 'application/json',
-          Authorization: basicAuth(config.username, config.apiToken),
-          ...headers,
-        },
-        body,
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw upstreamError('Jenkins request timed out', 'CI_TIMEOUT', { timeoutMs: timeout });
+      let response;
+      try {
+        response = await this.fetchImpl(`${config.baseUrl}${path}`, {
+          method,
+          headers: {
+            Accept: 'application/json',
+            Authorization: basicAuth(config.username, config.apiToken),
+            ...headers,
+          },
+          body,
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw timeoutError(timeout);
+        throw upstreamError(
+          `Jenkins request failed: ${error.message}`,
+          'CI_UNAVAILABLE'
+        );
       }
-      throw upstreamError(
-        `Jenkins request failed: ${error.message}`,
-        'CI_UNAVAILABLE'
-      );
+
+      if (response.status >= 300 && response.status < 400) {
+        throw upstreamError('Jenkins redirect was refused', 'CI_REDIRECT_BLOCKED');
+      }
+      if (response.status === 403 && retryCrumb) {
+        return await this.requestWithCrumbRetry(config, path, {
+          method, headers, body, maxBytes, timeout, crumbField,
+        });
+      }
+      if (!response.ok) {
+        const status = response.status;
+        const detailCode = status === 401 || status === 403
+          ? 'CI_AUTH_FAILED'
+          : (status === 404 ? 'CI_JOB_NOT_FOUND' : 'CI_UPSTREAM_FAILED');
+        let detailBody = '';
+        try {
+          detailBody = await readTextBounded(response, 4096, {
+            signal: controller.signal,
+            timeout,
+          });
+        } catch {
+          if (controller.signal.aborted) throw timeoutError(timeout);
+          detailBody = '';
+        }
+        throw upstreamError(
+          `Jenkins request failed (${status})`,
+          detailCode,
+          { status, ...(detailBody ? { detail: detailBody.slice(0, 200) } : {}) }
+        );
+      }
+      let text;
+      try {
+        text = await readTextBounded(response, maxBytes, {
+          signal: controller.signal,
+          timeout,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw timeoutError(timeout);
+        throw error;
+      }
+      return { response, text };
     } finally {
       clearTimeout(timer);
     }
-
-    if (response.status >= 300 && response.status < 400) {
-      throw upstreamError('Jenkins redirect was refused', 'CI_REDIRECT_BLOCKED');
-    }
-    if (response.status === 403 && retryCrumb) {
-      return this.requestWithCrumbRetry(config, path, {
-        method, headers, body, maxBytes, timeout,
-      });
-    }
-    if (!response.ok) {
-      const status = response.status;
-      const detailCode = status === 401 || status === 403
-        ? 'CI_AUTH_FAILED'
-        : (status === 404 ? 'CI_JOB_NOT_FOUND' : 'CI_UPSTREAM_FAILED');
-      let detailBody = '';
-      try {
-        detailBody = await readTextBounded(response, 4096);
-      } catch {
-        detailBody = '';
-      }
-      throw upstreamError(
-        `Jenkins request failed (${status})`,
-        detailCode,
-        { status, ...(detailBody ? { detail: detailBody.slice(0, 200) } : {}) }
-      );
-    }
-    const text = await readTextBounded(response, maxBytes);
-    return { response, text };
   }
 
   async getCrumb(config, { force = false } = {}) {
     const key = `${config.baseUrl}|${config.username}`;
     if (!force && this.crumbs.has(key)) return this.crumbs.get(key);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    let response;
+    const timeout = this.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      response = await this.fetchImpl(`${config.baseUrl}/crumbIssuer/api/json`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: basicAuth(config.username, config.apiToken),
-        },
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw upstreamError('Jenkins crumb request timed out', 'CI_TIMEOUT',
-          { timeoutMs: this.timeoutMs });
+      let response;
+      try {
+        response = await this.fetchImpl(`${config.baseUrl}/crumbIssuer/api/json`, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: basicAuth(config.username, config.apiToken),
+          },
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw timeoutError(timeout);
+        throw upstreamError(`Jenkins crumb request failed: ${error.message}`, 'CI_UNAVAILABLE');
       }
-      throw upstreamError(`Jenkins crumb request failed: ${error.message}`, 'CI_UNAVAILABLE');
+      if (response.status === 404) {
+        this.crumbs.set(key, null);
+        return null;
+      }
+      if (response.status >= 300 && response.status < 400) {
+        throw upstreamError('Jenkins redirect was refused', 'CI_REDIRECT_BLOCKED');
+      }
+      if (!response.ok) {
+        let text = '';
+        try {
+          text = await readTextBounded(response, 4096, {
+            signal: controller.signal,
+            timeout,
+          });
+        } catch {
+          if (controller.signal.aborted) throw timeoutError(timeout);
+          text = '';
+        }
+        throw upstreamError(
+          `Jenkins crumb request failed (${response.status})`,
+          response.status === 401 || response.status === 403 ? 'CI_AUTH_FAILED' : 'CI_UPSTREAM_FAILED',
+          { status: response.status, ...(text ? { detail: text.slice(0, 200) } : {}) }
+        );
+      }
+      let bodyText;
+      try {
+        bodyText = await readTextBounded(response, 4096, {
+          signal: controller.signal,
+          timeout,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw timeoutError(timeout);
+        throw error;
+      }
+      const cookie = responseCookies(response);
+      const json = parseJson(bodyText, 'crumb');
+      const crumb = json && json.crumbRequestField && json.crumb
+        ? {
+          field: String(json.crumbRequestField),
+          value: String(json.crumb),
+          cookie,
+        }
+        : null;
+      this.crumbs.set(key, crumb);
+      return crumb;
     } finally {
       clearTimeout(timer);
     }
-    if (response.status === 404) {
-      this.crumbs.set(key, null);
-      return null;
-    }
-    if (response.status >= 300 && response.status < 400) {
-      throw upstreamError('Jenkins redirect was refused', 'CI_REDIRECT_BLOCKED');
-    }
-    if (!response.ok) {
-      const text = await readTextBounded(response, 4096).catch(() => '');
-      throw upstreamError(
-        `Jenkins crumb request failed (${response.status})`,
-        response.status === 401 || response.status === 403 ? 'CI_AUTH_FAILED' : 'CI_UPSTREAM_FAILED',
-        { status: response.status, ...(text ? { detail: text.slice(0, 200) } : {}) }
-      );
-    }
-    const json = parseJson(await readTextBounded(response, 4096), 'crumb');
-    const crumb = json && json.crumbRequestField && json.crumb
-      ? { field: String(json.crumbRequestField), value: String(json.crumb) }
-      : null;
-    this.crumbs.set(key, crumb);
-    return crumb;
   }
 
   async requestWithCrumbRetry(config, path, options) {
+    const { crumbField = null, ...rest } = options;
+    const headers = { ...(rest.headers || {}) };
+    if (crumbField) delete headers[crumbField];
     const crumb = await this.getCrumb(config, { force: true });
-    const headers = { ...(options.headers || {}) };
-    if (crumb) headers[crumb.field] = crumb.value;
+    applyCrumbHeaders(headers, crumb);
     return this.request(config, path, {
-      ...options,
+      ...rest,
       headers,
       retryCrumb: false,
+      crumbField: crumb?.field || null,
     });
   }
 
@@ -268,12 +395,13 @@ class JenkinsClient {
     const headers = {
       'Content-Type': 'application/x-www-form-urlencoded',
     };
-    if (crumb) headers[crumb.field] = crumb.value;
+    applyCrumbHeaders(headers, crumb);
     return this.request(config, path, {
       method: 'POST',
       headers,
       body: body.toString(),
       retryCrumb: true,
+      crumbField: crumb?.field || null,
     });
   }
 

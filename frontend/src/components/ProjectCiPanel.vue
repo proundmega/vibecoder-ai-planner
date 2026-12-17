@@ -35,9 +35,10 @@ const checkName = ref('jenkins')
 const requiredCheck = ref(true)
 const enabled = ref(true)
 
+// Keep this in lockstep with CiIntegrationService.assertProjectManager:
+// server-side membership/owner checks still gate every mutating route.
 const canManage = computed(() => (
   authStore.hasPermission('PROJECT_MANAGE_MEMBERS')
-  || authStore.hasPermission('PROJECT_UPDATE')
   || authStore.isSuperAdmin()
 ))
 

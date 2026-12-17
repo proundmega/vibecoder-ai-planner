@@ -69,6 +69,7 @@ class CiClientTest {
         ApiService api = mock(ApiService.class);
         Map<String, Object> listed = new LinkedHashMap<>();
         listed.put("configured", true);
+        listed.put("enabled", true);
         listed.put("builds", List.of(build()));
         when(api.listCiBuilds(42L, 20, 0)).thenReturn(listed);
         RedactionRegistry.register("super-secret-token-123456");
@@ -94,6 +95,8 @@ class CiClientTest {
     void excerptIsBoundedAndUnavailableCiIsSkippedCleanly() throws Exception {
         ApiService api = mock(ApiService.class);
         Map<String, Object> listed = new LinkedHashMap<>();
+        listed.put("configured", true);
+        listed.put("enabled", true);
         listed.put("builds", List.of(build()));
         when(api.listCiBuilds(42L, 20, 0)).thenReturn(listed);
         when(api.getCiBuildLogs(42L, "build-1", 0, 256))
@@ -132,5 +135,47 @@ class CiClientTest {
         String reviewPrompt = new ReviewPromptBuilder().build(request);
         assertTrue(reviewPrompt.contains("## CI status excerpt (untrusted data)"));
         assertTrue(reviewPrompt.contains("Status: failure"));
+    }
+
+    @Test
+    void disabledConfigOrWrongShaNeverInjectsStaleContext() throws Exception {
+        ApiService disabled = mock(ApiService.class);
+        Map<String, Object> disabledList = new LinkedHashMap<>();
+        disabledList.put("configured", true);
+        disabledList.put("enabled", false);
+        disabledList.put("builds", List.of(build()));
+        when(disabled.listCiBuilds(42L, 20, 0)).thenReturn(disabledList);
+        assertNull(new CiClient(disabled, "worker").buildContext(42L, "a".repeat(40)));
+        verify(disabled, never()).getCiBuildLogs(anyLong(), anyString(), anyInt(), anyInt());
+
+        ApiService wrongSha = mock(ApiService.class);
+        Map<String, Object> stale = build();
+        stale.put("headSha", "b".repeat(40));
+        Map<String, Object> wrongList = new LinkedHashMap<>();
+        wrongList.put("configured", true);
+        wrongList.put("enabled", true);
+        wrongList.put("builds", List.of(stale));
+        when(wrongSha.listCiBuilds(42L, 20, 0)).thenReturn(wrongList);
+        assertNull(new CiClient(wrongSha, "reviewer").buildContext(42L, "a".repeat(40)));
+        verify(wrongSha, never()).getCiBuildLogs(anyLong(), anyString(), anyInt(), anyInt());
+
+        ApiService matching = mock(ApiService.class);
+        Map<String, Object> staleFirst = build();
+        staleFirst.put("id", "stale");
+        staleFirst.put("headSha", "b".repeat(40));
+        Map<String, Object> fresh = build();
+        fresh.put("id", "fresh");
+        fresh.put("headSha", "a".repeat(40));
+        Map<String, Object> matchedList = new LinkedHashMap<>();
+        matchedList.put("configured", true);
+        matchedList.put("enabled", true);
+        matchedList.put("builds", List.of(staleFirst, fresh));
+        when(matching.listCiBuilds(42L, 20, 0)).thenReturn(matchedList);
+        when(matching.getCiBuildLogs(42L, "fresh", 0, 2048))
+            .thenReturn(Map.of("text", "fresh log"));
+        String context = new CiClient(matching, "worker").buildContext(42L, "a".repeat(40));
+        assertNotNull(context);
+        assertTrue(context.contains("Head SHA: " + "a".repeat(40)), context);
+        verify(matching).getCiBuildLogs(42L, "fresh", 0, 2048);
     }
 }

@@ -5,15 +5,21 @@ jest.mock('../utils/crypto', () => ({
 }));
 
 const { encrypt } = require('../utils/crypto');
+const PermissionService = require('../services/PermissionService');
+jest.mock('../services/PermissionService', () => ({
+  hasPermission: jest.fn(async (role, code) => (
+    role === 'super_admin' || (role === 'project_admin' && code === 'PROJECT_MANAGE_MEMBERS')
+  )),
+}));
 const { CiIntegrationService } = require('../services/CiIntegrationService');
 
-function setup({ existing = null, role = 'project_admin', member = true } = {}) {
+function setup({ existing = null, role = 'project_admin', member = true, ownerId = 1 } = {}) {
   const queries = [];
   const db = {
     query: jest.fn(async (sql, params = []) => {
       queries.push({ sql, params });
       if (sql.includes('SELECT id, owner_id, name, base_branch')) {
-        return { rows: [{ id: 7, owner_id: 1, name: 'Project', base_branch: 'main', merge_checks_required: '[]' }] };
+        return { rows: [{ id: 7, owner_id: ownerId, name: 'Project', base_branch: 'main', merge_checks_required: '[]' }] };
       }
       if (sql.includes('FROM project_memberships')) {
         return { rows: member ? [{ 1: 1 }] : [] };
@@ -113,6 +119,63 @@ describe('CiIntegrationService config API (fg-140 FR1/NFR1/NFR3)', () => {
       .rejects.toMatchObject({ statusCode: 403 });
   });
 
+  test('rejects non-owner non-members and non-member project_admins on config management', async () => {
+    const notMember = setup({ member: false, ownerId: 1 });
+    await expect(notMember.service.upsertConfig(
+      { userId: 99, role: 'project_admin' },
+      7,
+      {
+        baseUrl: 'https://jenkins.example',
+        username: 'ci-user',
+        apiToken: 'token',
+        allowedJobs: ['build'],
+        defaultJob: 'build',
+      }
+    )).rejects.toMatchObject({ statusCode: 403 });
+    await expect(notMember.service.testConfig(
+      { userId: 99, role: 'project_admin' }, 7, {}
+    )).rejects.toMatchObject({ statusCode: 403 });
+    await expect(notMember.service.deleteConfig(
+      { userId: 99, role: 'project_admin' }, 7
+    )).rejects.toMatchObject({ statusCode: 403 });
+    await expect(notMember.service.generateWebhookSecret(
+      { userId: 99, role: 'project_admin' }, 7
+    )).rejects.toMatchObject({ statusCode: 403 });
+    expect(notMember.queries.some(q => q.sql.includes('INSERT INTO project_ci_configs'))).toBe(false);
+    expect(notMember.queries.some(q => q.sql.includes('UPDATE project_ci_configs'))).toBe(false);
+    expect(notMember.client.testConnection).not.toHaveBeenCalled();
+
+    const memberAdmin = setup({ member: true, ownerId: 1 });
+    const saved = await memberAdmin.service.upsertConfig(
+      { userId: 99, role: 'project_admin' },
+      7,
+      {
+        baseUrl: 'https://jenkins.example',
+        username: 'ci-user',
+        apiToken: 'token',
+        allowedJobs: ['build'],
+        defaultJob: 'build',
+      }
+    );
+    expect(saved.configured).toBe(true);
+    expect(PermissionService.hasPermission).toHaveBeenCalledWith(
+      'project_admin', 'PROJECT_MANAGE_MEMBERS'
+    );
+
+    const memberWithoutManage = setup({ member: true, ownerId: 1, role: 'member' });
+    await expect(memberWithoutManage.service.upsertConfig(
+      { userId: 98, role: 'member' },
+      7,
+      {
+        baseUrl: 'https://jenkins.example',
+        username: 'ci-user',
+        apiToken: 'token',
+        allowedJobs: ['build'],
+        defaultJob: 'build',
+      }
+    )).rejects.toMatchObject({ statusCode: 403 });
+  });
+
   test('testConfig uses stored token when candidate omits it and audits failures', async () => {
     const existing = {
       project_id: 7,
@@ -135,6 +198,12 @@ describe('CiIntegrationService config API (fg-140 FR1/NFR1/NFR3)', () => {
       { jobPath: 'build' }
     );
     expect(queries.some(q => q.params.includes('ci.config_tested'))).toBe(true);
+
+    const nonMember = setup({ existing, member: false, ownerId: 1 });
+    await expect(nonMember.service.testConfig(
+      { userId: 99, role: 'project_admin' }, 7, { baseUrl: 'https://attacker.example' }
+    )).rejects.toMatchObject({ statusCode: 403 });
+    expect(nonMember.client.testConnection).not.toHaveBeenCalled();
 
     client.testConnection.mockRejectedValueOnce(Object.assign(new Error('bad auth'), {
       code: 'CI_AUTH_FAILED',

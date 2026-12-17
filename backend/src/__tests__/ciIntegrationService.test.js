@@ -301,6 +301,31 @@ describe('CiIntegrationService (fg-140)', () => {
     expect(client.triggerBuild).not.toHaveBeenCalled();
   });
 
+  test('FR3 auto-trigger uses the published PR URL passed by the finish hook', async () => {
+    const { db } = makeDb();
+    const client = {
+      validateBaseUrl: jest.fn(async v => v),
+      triggerBuild: jest.fn().mockResolvedValue({
+        queueId: 78,
+        queueUrl: 'https://jenkins.example/queue/item/78/',
+      }),
+    };
+    const service = new CiIntegrationService({ db, client });
+    const prUrl = 'https://github.com/acme/gtd/pull/99';
+    await service.triggerBuildFromPublish({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      headSha: SHA,
+      prUrl,
+      runtimeId: 12,
+    });
+    expect(client.triggerBuild).toHaveBeenCalledWith(
+      expect.objectContaining({ baseUrl: 'https://jenkins.example' }),
+      'build',
+      expect.objectContaining({ PR_URL: prUrl, GIT_SHA: SHA })
+    );
+  });
+
   test('FR3 rejects non-allowlisted job and mismatched SHA', async () => {
     const { db } = makeDb();
     const client = { validateBaseUrl: jest.fn(async v => v), triggerBuild: jest.fn() };
@@ -506,6 +531,33 @@ describe('CiIntegrationService (fg-140)', () => {
       { 'x-vibecode-signature': signature, 'x-vibecode-delivery': 'd3' },
       body
     )).toEqual({ accepted: true, outcome: 'applied' });
+  });
+
+  test('FR4/NFR3 rejects signed webhook payloads with malformed fields or missing state', async () => {
+    const { db, queries } = makeDb();
+    const service = new CiIntegrationService({ db });
+    const invalidPayloads = [
+      {},
+      { jobPath: 'build', buildNumber: 5 },
+      { jobPath: '../bad', buildNumber: 5, result: 'SUCCESS' },
+      { jobPath: 'build', buildNumber: 5, result: 'SUCCESS', status: 'bogus' },
+      { queueId: 5, status: 'success', unexpected: 'field' },
+    ];
+    let index = 0;
+    for (const payload of invalidPayloads) {
+      const body = Buffer.from(JSON.stringify(payload));
+      const signature = `sha256=${crypto.createHmac('sha256', SECRET).update(body).digest('hex')}`;
+      await expect(service.receiveWebhook(
+        PROJECT_ID,
+        {
+          'x-vibecode-signature': signature,
+          'x-vibecode-delivery': `invalid-${index}`,
+        },
+        body
+      )).rejects.toMatchObject({ statusCode: 400 });
+      index += 1;
+    }
+    expect(queries.some(q => q.sql.includes('INSERT INTO ci_webhook_deliveries'))).toBe(false);
   });
 
   test('NFR4 reconcile transitions queue to running then build to success', async () => {

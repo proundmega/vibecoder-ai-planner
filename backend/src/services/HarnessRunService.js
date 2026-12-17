@@ -667,6 +667,7 @@ class HarnessRunService {
         projectId: run.project_id,
         ticketId: run.ticket_id,
         headSha: run.head_sha,
+        prUrl: run.pr_url || null,
         runtimeId: run.runtime_id || null,
       });
     } catch (error) {
@@ -881,7 +882,9 @@ class HarnessRunService {
     if (result.rows.length === 0) {
       throw new NotFoundError('Active harness run not found');
     }
-    await this.maybeTriggerCiForRun(result.rows[0]);
+    // Wait for finishRun (after PR URL/ticket update) before auto-triggering:
+    // recordPublish can arrive twice (head SHA, then PR URL) while the PR URL
+    // is still null and the first trigger would omit PR_URL.
     return result.rows[0];
   }
 
@@ -1110,7 +1113,12 @@ class HarnessRunService {
          RETURNING t.id
        )
        SELECT run.id AS run_id,
+              run.project_id,
               run.ticket_id,
+              run.runtime_id,
+              run.head_sha,
+              run.pr_url,
+              run.status AS run_status,
               (marked.id IS NOT NULL) AS marked,
               (
                 marked.id IS NOT NULL
@@ -1148,7 +1156,24 @@ class HarnessRunService {
       [id]
     );
 
-    return result.rows[0] || null;
+    const summary = result.rows[0] || null;
+    if (summary
+        && summary.marked
+        && (summary.adopted || summary.promoted)
+        && summary.head_sha) {
+      // Crash recovery: if the process died between publish evidence and
+      // finishRun, trigger Jenkins CI once after the reconciled run is adopted.
+      await this.maybeTriggerCiForRun({
+        id: summary.run_id,
+        project_id: summary.project_id,
+        ticket_id: summary.ticket_id,
+        runtime_id: summary.runtime_id,
+        head_sha: summary.head_sha,
+        pr_url: summary.pr_url,
+        status: summary.run_status,
+      });
+    }
+    return summary;
   }
 
   /**

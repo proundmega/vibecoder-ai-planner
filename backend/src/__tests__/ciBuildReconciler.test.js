@@ -1,6 +1,17 @@
 const { CiBuildReconciler, intervalSeconds, DEFAULT_BATCH } = require('../services/CiBuildReconciler');
 
 describe('CiBuildReconciler (fg-140 NFR4/NFR5)', () => {
+  const savedFlag = process.env.CI_INTEGRATION_ENABLED;
+
+  beforeEach(() => {
+    process.env.CI_INTEGRATION_ENABLED = 'true';
+  });
+
+  afterAll(() => {
+    if (savedFlag === undefined) delete process.env.CI_INTEGRATION_ENABLED;
+    else process.env.CI_INTEGRATION_ENABLED = savedFlag;
+  });
+
   test('sweeps bounded active builds and isolates per-build failures', async () => {
     const db = {
       query: jest.fn().mockResolvedValue({
@@ -37,20 +48,23 @@ describe('CiBuildReconciler (fg-140 NFR4/NFR5)', () => {
     expect(DEFAULT_BATCH).toBe(20);
   });
 
-  test('feature flag off makes start a no-op and returns cleanup', () => {
-    const saved = process.env.CI_INTEGRATION_ENABLED;
-    delete process.env.CI_INTEGRATION_ENABLED;
-    try {
-      const reconciler = new CiBuildReconciler({
-        db: { query: jest.fn() },
-        ci: { reconcileBuild: jest.fn() },
-      });
-      const stop = reconciler.start();
-      expect(typeof stop).toBe('function');
-      stop();
-      expect(reconciler.timer).toBeNull();
-    } finally {
-      if (saved !== undefined) process.env.CI_INTEGRATION_ENABLED = saved;
-    }
+  test('feature flag off makes sweep and start no-ops', async () => {
+    process.env.CI_INTEGRATION_ENABLED = 'false';
+    const db = { query: jest.fn() };
+    const ci = { reconcileBuild: jest.fn() };
+    const reconciler = new CiBuildReconciler({ db, ci });
+    await expect(reconciler.sweep()).resolves.toEqual({
+      processed: 0,
+      failed: 0,
+      scanned: 0,
+      skipped: 'CI integration disabled',
+    });
+    expect(db.query).not.toHaveBeenCalled();
+    expect(ci.reconcileBuild).not.toHaveBeenCalled();
+
+    const stop = reconciler.start();
+    expect(typeof stop).toBe('function');
+    stop();
+    expect(reconciler.timer).toBeNull();
   });
 });
