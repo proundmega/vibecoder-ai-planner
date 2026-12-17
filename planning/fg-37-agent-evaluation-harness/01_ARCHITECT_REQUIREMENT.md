@@ -52,7 +52,7 @@ Without measurement, "autonomy" is guesswork and model swaps are risky.
 | A2 | Objective checks can grade the initial corpus without an LLM judge; test files are identifiable by the existing path convention. | A judge or hidden tests become mandatory earlier. | Grader unit tests with fixture diffs; `00` D2/D4 record the deferred options. | open |
 | A3 | Eval manifests are trusted admin configuration; repository code/scripts are untrusted and execute only inside the sandbox. | A manifest could escape the sandbox or exfiltrate data. | Manifest validation rejects unsafe paths/limits; Docker sandbox is required (`NFR1`); failure-mode tests. | open |
 | A4 | The backend migration ledger is at 086; migration 087 can add eval tables additively with rollback. | Storage slice must rebase or choose another number. | `evalMigration.test.js` and real-PG `evalHarness.integration.test.js` verify 087 apply/rollback/re-apply after 086. | validated |
-| A5 | Reviewer calibration can use recorded reviewer verdicts/findings plus human labels without a live model call. | Calibration would require live review runs and credentials. | Calibration fixtures with labeled examples; `ReviewerCalibrationTest` in slice 7. | open |
+| A5 | Reviewer calibration can use recorded reviewer verdicts/findings plus human labels without a live model call. | Calibration would require live review runs and credentials. | `agent/src/test/resources/eval/calibration/samples.json` and `ReviewerCalibrationTest` verify labeled examples and offline metrics. | validated |
 
 ## Functional requirements
 

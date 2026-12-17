@@ -1,0 +1,49 @@
+{
+  "samples": [
+    {
+      "id": "sample-005",
+      "reviewer_verdict": "request_changes",
+      "reviewer_findings": [
+        {"id": "f-6", "severity": "blocking"}
+      ],
+      "human_verdict": "request_changes",
+      "human_blocking_finding_ids": ["f-6"]
+    },
+    {
+      "id": "sample-001",
+      "reviewer_verdict": "request_changes",
+      "reviewer_findings": [
+        {"id": "f-1", "severity": "blocking", "blocking": true},
+        {"id": "f-2", "severity": "warning", "blocking": false}
+      ],
+      "human_verdict": "request_changes",
+      "human_blocking_finding_ids": ["f-1"]
+    },
+    {
+      "id": "sample-003",
+      "reviewer_verdict": "approve",
+      "reviewer_findings": [],
+      "human_verdict": "request_changes",
+      "human_blocking_finding_ids": ["human-only-1"]
+    },
+    {
+      "id": "sample-002",
+      "reviewer_verdict": "request_changes",
+      "reviewer_findings": [
+        {"id": "f-3", "severity": "critical", "blocking": true},
+        {"id": "f-4", "severity": "warning"}
+      ],
+      "human_verdict": "approve",
+      "human_blocking_finding_ids": []
+    },
+    {
+      "id": "sample-004",
+      "reviewer_verdict": "approve",
+      "reviewer_findings": [
+        {"id": "f-5", "severity": "info"}
+      ],
+      "human_verdict": "approve",
+      "human_blocking_finding_ids": []
+    }
+  ]
+}

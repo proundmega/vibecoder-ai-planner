@@ -8,9 +8,9 @@ scope: "Both"
 template: full
 risk: "high"
 created: "2026-10-31"
-updated: "2026-12-16"
-pr: 578
-branch: "feat/fg-37-slice-6-comparison-gate"
+updated: "2026-12-17"
+pr: 579
+branch: "feat/fg-37-slice-7-calibration"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -53,7 +53,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Slice 3 (runner/CLI/report) | PR #575 (merged `a611ed8b`) | ☑ |
 | Slice 4 (adversarial fixtures/scoring) | PR #576 (merged `2eeea15c`) | ☑ |
 | Slice 5 (backend storage/ingest/reports) | PR #577 (merged `4efad310`) | ☑ |
-| Slice 6 (A/B comparison + local gate) | PR #578 (`9907a815`) | ☐ |
+| Slice 6 (A/B comparison + local gate) | PR #578 (merged `92933d20`) | ☑ |
+| Slice 7 (reviewer calibration) | PR #579 (`43e7886d`) | ☐ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 

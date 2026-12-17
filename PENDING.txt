@@ -44,7 +44,7 @@ Deliver these, in order, and postpone everything else except bugfixes:
    procedure in `planning/fg-139-auto-merge-milestone/05_RUNBOOK.md`.
 
 5. **fg-37** — agent evaluation harness. In progress: planning merged in #572;
-   slices 1–5 merged in #573/#574/#575/#576/#577; slice 6 in review (#578). Golden task corpus,
+   slices 1–6 merged in #573/#574/#575/#576/#577/#578; slice 7 in review (#579). Golden task corpus,
    objective grading, metrics, model/prompt A/B, reviewer calibration and
    adversarial security cases; `fg-37` provides the measurement/calibration
    inputs for fg-52/fg-139 follow-ups. Planned slices are in
