@@ -6,6 +6,7 @@ const AssessmentService = require('./AssessmentService');
 const TicketReadinessService = require('./TicketReadinessService');
 const RequirementTraceService = require('./RequirementTraceService');
 const GitProjectService = require('./GitProjectService');
+const CiIntegrationService = require('./CiIntegrationService');
 
 /**
  * fg-52 core: deterministic autonomy gates and the shadow decision.
@@ -34,7 +35,7 @@ function testFile(path) {
  * missing diff, check state or reviewed SHA fails closed; the caller cannot
  * hide a baseline path or assert a green CI.
  */
-async function collectEvidence(ticket) {
+async function collectEvidence(ticket, reviewedSha = null) {
   const diff = await GitProjectService.getReviewDiff(ticket.project_id, ticket.id);
   const files = Array.isArray(diff?.files) ? diff.files : [];
   if (files.length === 0) {
@@ -57,6 +58,35 @@ async function collectEvidence(ticket) {
       detail: error.message,
     };
   }
+  let jenkins = null;
+  try {
+    jenkins = await CiIntegrationService.getCheckEvidence(
+      ticket.project_id, ticket.id,
+      { headSha: reviewedSha || ticket.reviewed_sha || checks?.headSha || null }
+    );
+  } catch (error) {
+    if (CiIntegrationService.featureEnabled()) {
+      return {
+        unavailable: 'checks_unavailable',
+        detail: error.message,
+      };
+    }
+  }
+  const providerState = checks?.state || null;
+  let ciState = providerState;
+  let checksList = checks?.checks || [];
+  if (jenkins && jenkins.required) {
+    checksList = [...checksList, jenkins.check];
+    if (providerState === 'failure' || jenkins.check.state === 'failure') {
+      ciState = 'failure';
+    } else if (providerState === 'pending' || jenkins.check.state === 'pending') {
+      ciState = 'pending';
+    } else if (providerState === 'success' && jenkins.check.state === 'success') {
+      ciState = 'success';
+    } else {
+      ciState = providerState || jenkins.check.state || 'none';
+    }
+  }
   const testFiles = files.filter((file) => testFile(file.filename || file.path));
   return {
     paths,
@@ -64,9 +94,15 @@ async function collectEvidence(ticket) {
     changedLines,
     testsChanged: testFiles.some((file) => file.status !== 'removed'),
     testsDeleted: testFiles.some((file) => file.status === 'removed'),
-    ciState: checks?.state || null,
+    ciState,
     headSha: checks?.headSha || null,
-    checks: checks?.checks || [],
+    checks: checksList,
+    jenkins: jenkins ? {
+      checkName: jenkins.checkName,
+      requiredCheck: jenkins.requiredCheck,
+      required: jenkins.required,
+      check: jenkins.check,
+    } : null,
   };
 }
 
@@ -206,7 +242,7 @@ async function decide(ticketId, input = {}, {
   }
   let evidence = null;
   try {
-    evidence = await collectEvidence(ticket);
+    evidence = await collectEvidence(ticket, resolvedReviewedSha);
   } catch (error) {
     evidence = { unavailable: 'diff_unavailable', detail: error.message };
   }

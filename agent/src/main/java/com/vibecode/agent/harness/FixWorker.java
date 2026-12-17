@@ -3,6 +3,7 @@ package com.vibecode.agent.harness;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
+import com.vibecode.agent.service.CiClient;
 import com.vibecode.agent.service.GitHubTokenSource;
 import com.vibecode.agent.service.WorkspaceManager;
 import org.slf4j.Logger;
@@ -120,6 +121,8 @@ public final class FixWorker {
      */
     private final Map<String, PendingFailure> pendingFailures = new ConcurrentHashMap<>();
     private volatile String warnedAbout;
+    /** fg-140: optional CI broker client; null in package test seams. */
+    private CiClient ciClient;
 
     public FixWorker(
         AgentConfig config,
@@ -148,6 +151,7 @@ public final class FixWorker {
             new RepoProfileFetcher(api, config),
             Clock.systemUTC()
         );
+        this.ciClient = new CiClient(api, config);
     }
 
     FixWorker(
@@ -214,6 +218,7 @@ public final class FixWorker {
         this.environments = environments;
         this.harnesses = harnesses;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.ciClient = null;
     }
 
     /**
@@ -375,8 +380,16 @@ public final class FixWorker {
         Duration budget = fixBudget(config.getFixMaxDurationMinutes(), profile);
         Instant deadline = clock.instant().plus(budget);
         Ticket ticket = ticket(entry, ticketId);
+        String ciContext = null;
+        if (ciClient != null) {
+            try {
+                ciContext = ciClient.buildContext(ticketId, reviewedSha);
+            } catch (RuntimeException ignored) {
+                ciContext = null;
+            }
+        }
         FixTicketProcessor.FixClaim claim = claim(entry, request, ticketId, requestId,
-            branch, reviewedSha);
+            branch, reviewedSha, ciContext);
 
         WorkspaceManager workspace = workspaces.create();
         Environment[] environment = new Environment[1];
@@ -411,6 +424,13 @@ public final class FixWorker {
                     // D9: completing the request is independent of that
                     // warning; a failed completion is retried next cycle.
                     complete(ticketId, requestId, outcome.headSha());
+                    if (ciClient != null && outcome.headSha() != null) {
+                        try {
+                            ciClient.triggerRetry(ticketId, null, outcome.headSha());
+                        } catch (RuntimeException ignored) {
+                            // CI is optional; never lose a published fix here.
+                        }
+                    }
                 }
                 case SKIPPED -> log.info("Fix attempt for ticket {} skipped: {}",
                     ticketId, outcome.reason());
@@ -933,7 +953,8 @@ public final class FixWorker {
         long ticketId,
         String requestId,
         String branch,
-        String reviewedSha
+        String reviewedSha,
+        String ciContext
     ) {
         return new FixTicketProcessor.FixClaim(
             requestId,
@@ -949,7 +970,8 @@ public final class FixWorker {
             previousDiffSummary(entry.get("previous_diff_summary")),
             acceptanceCriteria(ticketId),
             planningDocuments(ticketId),
-            requirementIds(entry.get("requirement_ids"))
+            requirementIds(entry.get("requirement_ids")),
+            ciContext
         );
     }
 

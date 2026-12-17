@@ -8537,6 +8537,80 @@
         }
       }
     },
+    "/projects/{projectId}/ci-config": {
+      "get": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Read the project Jenkins CI configuration (secrets masked)"
+      },
+      "put": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Create or update the project Jenkins CI configuration"
+      }
+    },
+    "/projects/{projectId}/ci-config/test": {
+      "post": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Test the configured Jenkins connection and default job"
+      }
+    },
+    "/projects/{projectId}/ci-config/webhook-secret": {
+      "post": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Generate or rotate the project Jenkins webhook secret (revealed once)"
+      },
+      "delete": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Clear the project Jenkins webhook secret"
+      }
+    },
+    "/tickets/{ticketId}/ci/builds": {
+      "post": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Trigger an allowlisted Jenkins build for the ticket head SHA"
+      },
+      "get": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "List Jenkins builds linked to the ticket"
+      }
+    },
+    "/tickets/{ticketId}/ci/builds/{buildId}": {
+      "get": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Read a linked Jenkins build status"
+      }
+    },
+    "/tickets/{ticketId}/ci/builds/{buildId}/logs": {
+      "get": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Read a bounded redacted chunk of Jenkins build logs"
+      }
+    },
+    "/ci/jenkins/webhook/{projectId}": {
+      "post": {
+        "tags": [
+          "CI"
+        ],
+        "summary": "Receive a signed Jenkins build-status webhook"
+      }
+    },
     "/billing/projects/{id}/billing": {
       "get": {
         "tags": [

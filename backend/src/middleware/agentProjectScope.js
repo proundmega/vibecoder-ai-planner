@@ -104,7 +104,10 @@ function forTicketParam(param = 'ticketId') {
     if (!/^\d+$/.test(String(req.params[param]))) return next();
     try {
       const projectId = await projectForTicket(req.params[param]);
-      if (projectId != null && !assertAgentProject(req, projectId)) return deny(res);
+      if (projectId != null) {
+        req.ticketProjectId = projectId;
+        if (!assertAgentProject(req, projectId)) return deny(res);
+      }
       next();
     } catch (error) {
       next(error);

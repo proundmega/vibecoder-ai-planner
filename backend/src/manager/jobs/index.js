@@ -12,11 +12,13 @@
 const staleClaimSweep = require('./staleClaimSweep');
 const enrollmentTokenCleanup = require('./enrollmentTokenCleanup');
 const heartbeatExpiry = require('./heartbeatExpiry');
+const ciBuildReconcile = require('./ciBuildReconcile');
 
 const JOBS = [
   { name: 'stale_claim_sweep', run: staleClaimSweep },
   { name: 'enrollment_token_cleanup', run: enrollmentTokenCleanup },
   { name: 'heartbeat_expiry', run: heartbeatExpiry },
+  { name: 'ci_build_reconcile', run: ciBuildReconcile },
 ];
 
 module.exports = {
@@ -24,4 +26,5 @@ module.exports = {
   staleClaimSweep,
   enrollmentTokenCleanup,
   heartbeatExpiry,
+  ciBuildReconcile,
 };

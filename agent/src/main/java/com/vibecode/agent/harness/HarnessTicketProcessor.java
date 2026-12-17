@@ -4,6 +4,7 @@ import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.model.TicketMessage;
 import com.vibecode.agent.service.ApiService;
+import com.vibecode.agent.service.CiClient;
 import com.vibecode.agent.service.GitHubService;
 import com.vibecode.agent.service.GitService;
 import com.vibecode.agent.service.ReadinessException;
@@ -118,6 +119,8 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private volatile String pendingHeadSha;
     private volatile String pendingPrUrl;
     private volatile boolean releaseAfterTerminalFinish;
+    /** fg-140: optional CI broker client; null in package test seams. */
+    private CiClient ciClient;
 
     private volatile HarnessEventContext eventContext;
     private volatile WorkspaceManager activeStorageWorkspace;
@@ -202,6 +205,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 ? SandboxConfig.defaults()
                 : config.getSandboxConfig())
         );
+        this.ciClient = new CiClient(apiService, config);
     }
 
     public HarnessTicketProcessor(
@@ -322,6 +326,25 @@ public final class HarnessTicketProcessor implements TicketWorker {
         this.secretLeakGuard = new SecretLeakGuard(knownSecrets(provider, githubToken));
         this.redactor = new SecretRedactor(redactionSecrets(provider, githubToken));
         this.eventSink = new HttpHarnessEventSink(apiService);
+        this.ciClient = null;
+    }
+
+    private String currentCiContext(Ticket ticket) {
+        if (ciClient == null || ticket == null || ticket.getId() == null) return null;
+        try {
+            return ciClient.buildContext(ticket.getId(), ticket.getReviewedSha());
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private void retryCiForHead(long ticketId, String headSha) {
+        if (ciClient == null || headSha == null || headSha.isBlank()) return;
+        try {
+            ciClient.triggerRetry(ticketId, null, headSha);
+        } catch (RuntimeException ignored) {
+            // CI is optional; the harness result must not be lost here.
+        }
     }
 
     /**
@@ -1122,7 +1145,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
             currentStep = "implementing";
             String prompt = promptBuilder.build(
                 pickedUp, planningDocs, commands, bridge != null,
-                effectiveSandboxConfig.networkEnabled());
+                effectiveSandboxConfig.networkEnabled(), currentCiContext(pickedUp));
             HarnessPrivacyPolicy effectivePrivacy = privacyPolicy == null
                 ? HarnessPrivacyPolicy.defaults()
                 : privacyPolicy;
@@ -1381,6 +1404,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 postMessage(pickedUp.getId(), "status",
                     completionSummary(diff, verification, prUrl));
                 markReview(pickedUp.getId());
+                retryCiForHead(pickedUp.getId(), commitSha);
                 recordCheckpoint("done", Map.of(
                     "headSha", commitSha,
                     "prUrl", prUrl == null ? "" : prUrl));

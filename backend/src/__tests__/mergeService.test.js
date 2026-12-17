@@ -47,6 +47,7 @@ function setup({
     created_at: '2026-12-01T10:00:00.000Z',
   },
   config = {},
+  ci = undefined,
 } = {}) {
   const client = {
     query: jest.fn(async (sql) => {
@@ -90,6 +91,7 @@ function setup({
       ...config,
     },
     log,
+    ...(ci ? { ci } : {}),
   });
   return { service, client, pool, git, events, phase, metrics, log };
 }
@@ -534,6 +536,94 @@ describe('MergeService (fg-36c1)', () => {
     expect(result.checks).toMatchObject({ required: false, state: 'skipped' });
     expect(git.getReviewChecks).not.toHaveBeenCalled();
     expect(git.mergeReview).toHaveBeenCalled();
+  });
+
+  it('FR6 requires the Jenkins check in all-reported-checks mode when requiredCheck is true', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'failure', status: 'missing', missing: true },
+      }),
+    };
+    const { service, git } = setup({ ci });
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'check_failed' },
+    });
+    expect(ci.getCheckEvidence).toHaveBeenCalledWith(PROJECT_ID, TICKET_ID, expect.objectContaining({
+      headSha: HEAD,
+      requiredChecks: [],
+    }));
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
+  it('FR6 unions requiredCheck checkName with explicit merge_checks_required names', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'failure', status: 'missing', missing: true },
+      }),
+    };
+    const { service, git } = setup({
+      ci,
+      config: { MERGE_REQUIRED_CHECKS: 'test' },
+      checks: {
+        headSha: HEAD,
+        state: 'success',
+        checks: [{ name: 'test', state: 'success' }],
+      },
+    });
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'required_check_failed', missing: ['jenkins'] },
+    });
+    expect(ci.getCheckEvidence).toHaveBeenCalledWith(PROJECT_ID, TICKET_ID, expect.objectContaining({
+      requiredChecks: ['test'],
+    }));
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
+  it('FR6 ignores an optional Jenkins check unless named in merge_checks_required', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: false,
+        required: false,
+        check: { name: 'jenkins', state: 'failure', missing: false },
+      }),
+    };
+    const { service, git } = setup({
+      ci,
+      config: { MERGE_REQUIRED_CHECKS: 'test' },
+      checks: {
+        headSha: HEAD,
+        state: 'success',
+        checks: [{ name: 'test', state: 'success' }],
+      },
+    });
+    const result = await service.merge(PROJECT_ID, TICKET_ID);
+    expect(result.merged).toBe(true);
+    expect(git.mergeReview).toHaveBeenCalled();
+  });
+
+  it('NFR6 does not query Jenkins checks when merge_require_checks is off', async () => {
+    const ci = { getCheckEvidence: jest.fn() };
+    const { service } = setup({
+      ci,
+      config: { MERGE_REQUIRE_CHECKS: 'false' },
+    });
+    await service.merge(PROJECT_ID, TICKET_ID);
+    expect(ci.getCheckEvidence).not.toHaveBeenCalled();
   });
 
   it('fails closed for a provider without a checks API', async () => {

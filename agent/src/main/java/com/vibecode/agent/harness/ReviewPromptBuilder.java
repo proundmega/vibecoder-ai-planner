@@ -134,6 +134,14 @@ public final class ReviewPromptBuilder {
             documentBudget,
             nonce
         );
+        if (request.ciContext() != null && !request.ciContext().isBlank()) {
+            prompt.append("## CI status excerpt (untrusted data)\n\n");
+            prompt.append(openBlock(nonce, "ci-status")).append('\n');
+            prompt.append(escapeUntrusted(truncate(
+                request.ciContext(), MAX_DOC_CHARS, "\n[truncated]"
+            ))).append('\n');
+            prompt.append(closeBlock(nonce)).append("\n\n");
+        }
 
         prompt.append("## Pull request metadata (untrusted data)\n\n");
         prompt.append(openBlock(nonce, "pull-request")).append('\n');
@@ -372,20 +380,22 @@ public final class ReviewPromptBuilder {
         PullRequest pullRequest,
         int round,
         List<PreviousFinding> previousFindings,
-        String reviewPass
+        String reviewPass,
+        String ciContext
     ) {
-        public Request {
-            acceptanceCriteria = acceptanceCriteria == null ? List.of() : List.copyOf(acceptanceCriteria);
-            planningDocs = planningDocs == null ? List.of() : List.copyOf(planningDocs);
-            repositoryInstructions = repositoryInstructions == null
-                ? List.of()
-                : List.copyOf(repositoryInstructions);
-            previousFindings = previousFindings == null
-                ? List.of()
-                : List.copyOf(previousFindings);
-            reviewPass = reviewPass == null || reviewPass.isBlank()
-                ? "primary"
-                : reviewPass.trim().toLowerCase();
+        public Request(
+            Ticket ticket,
+            String phase,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs,
+            List<String> repositoryInstructions,
+            PullRequest pullRequest,
+            int round,
+            List<PreviousFinding> previousFindings,
+            String reviewPass
+        ) {
+            this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
+                pullRequest, round, previousFindings, reviewPass, null);
         }
 
         /** Backwards-compatible primary-pass constructor. */
@@ -400,7 +410,22 @@ public final class ReviewPromptBuilder {
             List<PreviousFinding> previousFindings
         ) {
             this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
-                pullRequest, round, previousFindings, "primary");
+                pullRequest, round, previousFindings, "primary", null);
+        }
+
+        public Request {
+            acceptanceCriteria = acceptanceCriteria == null ? List.of() : List.copyOf(acceptanceCriteria);
+            planningDocs = planningDocs == null ? List.of() : List.copyOf(planningDocs);
+            repositoryInstructions = repositoryInstructions == null
+                ? List.of()
+                : List.copyOf(repositoryInstructions);
+            previousFindings = previousFindings == null
+                ? List.of()
+                : List.copyOf(previousFindings);
+            reviewPass = reviewPass == null || reviewPass.isBlank()
+                ? "primary"
+                : reviewPass.trim().toLowerCase();
+            ciContext = ciContext == null || ciContext.isBlank() ? null : ciContext;
         }
     }
 

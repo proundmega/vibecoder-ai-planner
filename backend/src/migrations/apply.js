@@ -89,6 +89,7 @@ const SQL_FILES = [
   path.join(__dirname, './085_autonomy_canary.sql'),
   path.join(__dirname, './086_autonomy_allow_decision.sql'),
   path.join(__dirname, './087_eval_harness.sql'),
+  path.join(__dirname, './088_ci_jenkins.sql'),
 ];
 
 // 057 is the destructive clean cut and runs after 059. The migration ledger

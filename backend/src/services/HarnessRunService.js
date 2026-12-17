@@ -651,6 +651,33 @@ class HarnessRunService {
   }
 
   /**
+   * fg-140: automatically trigger the configured Jenkins job once per
+   * project/job/published head. Best effort: Jenkins unavailability must
+   * never turn a successful publish/finish into an error.
+   */
+  async maybeTriggerCiForRun(run) {
+    if (!run || !run.head_sha || run.project_id == null || run.ticket_id == null) {
+      return null;
+    }
+    try {
+      // Lazy require avoids a module cycle with the CI broker.
+      const CiIntegrationService = require('./CiIntegrationService');
+      if (!CiIntegrationService.featureEnabled()) return null;
+      return await CiIntegrationService.triggerBuildFromPublish({
+        projectId: run.project_id,
+        ticketId: run.ticket_id,
+        headSha: run.head_sha,
+        runtimeId: run.runtime_id || null,
+      });
+    } catch (error) {
+      logger.warn(
+        `Could not trigger Jenkins CI for ticket ${run.ticket_id} run ${run.id}: ${error.message}`
+      );
+      return null;
+    }
+  }
+
+  /**
    * Finish a run and release its lease. Repeated finishes are idempotent and
    * return the already-terminal row, which makes crash recovery safe.
    */
@@ -736,6 +763,7 @@ class HarnessRunService {
     if (result.rows.length > 0) {
       await this.recordTerminalEvent(result.rows[0]);
       await this.recordPrivacyBlock(result.rows[0]);
+      await this.maybeTriggerCiForRun(result.rows[0]);
       return result.rows[0];
     }
 
@@ -743,6 +771,7 @@ class HarnessRunService {
     if (TERMINAL_RUN_STATUSES.includes(existing.status)) {
       await this.recordTerminalEvent(existing);
       await this.recordPrivacyBlock(existing);
+      await this.maybeTriggerCiForRun(existing);
       return existing;
     }
     throw new ConflictError('Harness run is not active');
@@ -852,6 +881,7 @@ class HarnessRunService {
     if (result.rows.length === 0) {
       throw new NotFoundError('Active harness run not found');
     }
+    await this.maybeTriggerCiForRun(result.rows[0]);
     return result.rows[0];
   }
 
