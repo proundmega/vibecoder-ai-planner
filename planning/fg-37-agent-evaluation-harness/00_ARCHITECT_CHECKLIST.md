@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-16"
-pr: 577
-branch: "feat/fg-37-slice-5-backend"
+pr: 578
+branch: "feat/fg-37-slice-6-comparison-gate"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-34", "fg-38", "fg-53", "fg-54"]
 ---
 
@@ -52,7 +52,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Slice 2 (grader/metrics) | PR #574 (merged `bbd407d3`) | ☑ |
 | Slice 3 (runner/CLI/report) | PR #575 (merged `a611ed8b`) | ☑ |
 | Slice 4 (adversarial fixtures/scoring) | PR #576 (merged `2eeea15c`) | ☑ |
-| Slice 5 (backend storage/ingest/reports) | PR #577 (`3a463530`) | ☐ |
+| Slice 5 (backend storage/ingest/reports) | PR #577 (merged `4efad310`) | ☑ |
+| Slice 6 (A/B comparison + local gate) | PR #578 (`9907a815`) | ☐ |
 | Implementation merged | pending | ☐ |
 | Verification results | `03` | ☐ |
 
@@ -67,7 +68,7 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | D2 | Optional LLM judge for style/maintainability | self | Quality | fg-37 follow-up | open — objective hard checks gate pass/fail; judge is secondary and not in the first slices |
 | D3 | Live nightly full-corpus execution with production provider credentials | self | CI / Operations | operator follow-up | open — runner, fast gate and deterministic fixtures ship first; live nightly scheduling is an operator deployment step |
 | D4 | Per-task hidden test suites and per-line removed-test analysis for modified tests | self | Grading | fg-37 follow-up | open — initial corpus uses objective checks and explicit test-file integrity rules; hidden tests and deleted-test-line review stay deferred |
-| D5 | Wire the fast eval regression gate into Jenkinsfile/CI | self | CI / Security | operator/human follow-up | open — `Jenkinsfile` is a protected path for the agent; ship the local gate script and documented CI hook first |
+| D5 | Wire the fast eval regression gate into Jenkinsfile/CI | self | CI / Security | operator/human follow-up | open — local `scripts/eval-gate.sh` shipped in PR #578; `Jenkinsfile` is a protected path for the agent, so CI wiring remains deferred |
 | D6 | Streaming/Myers line diff fallback for large files | PR #575 review | Grading | fg-37 follow-up | open — when the LCS matrix would exceed 1M cells, the conservative fallback treats all new lines as added, which can over-count added lines and raise false-positive tamper checks on very large files |
 
 ## Decisions needed from the user

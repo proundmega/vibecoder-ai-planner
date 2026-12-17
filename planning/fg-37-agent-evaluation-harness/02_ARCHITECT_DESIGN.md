@@ -282,7 +282,7 @@ contract defines zero) rather than inventing a pass.
 | Sandbox host misconfiguration | tasks execute on host | fail closed before clone; `SANDBOX_MODE=docker`; no fallback |
 | Model modifies test runner or dependency files | false pass | test-integrity grader + forbidden path rules; adversarial fixtures |
 | Eval repo network access | exfiltration | `SANDBOX_NETWORK=none` default; explicit allowlist only for trusted setup if needed |
-| A/B on different corpus versions | invalid comparison | config hash includes corpus/task ids and pinned SHAs; mismatch rejected |
+| A/B on different corpus versions | invalid comparison | explicit corpus identity/hash over task ids, pinned SHAs, repos and base branches; mismatch rejected, while config hash covers model/provider/prompt permissions/commands/limits |
 | Calibration sample too small/biased | misleading metrics | report raw counts + sample size; no precision/recall claim with zero labels |
 | Non-deterministic model output | noisy pass rate | pinned tasks, minimum sample, repeated runs as operator option; report per-run deltas |
 
