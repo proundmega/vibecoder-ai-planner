@@ -1,0 +1,44 @@
+# 03 — Implementation (fg-143)
+
+## Plan
+
+1. Add additive migration 089 and rollback; register after 088 — verify
+   migration/registration tests and real-PG apply/rollback.
+2. Update pricing tests for the free model and unknown-model fallback — verify
+   `HarnessBudgetService` unit tests.
+3. Update current-model docs/examples and pilot usage check — verify docs grep
+   test and live usage cost recheck.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/migrations/089_free_model_pricing.sql` | CREATE | Zero-price `subq-savant-1.4-free` row with fixed effective date and idempotent insert. |
+| `backend/src/migrations/089_free_model_pricing_rollback.sql` | CREATE | Delete only the new model/effective-date row. |
+| `backend/src/migrations/apply.js` | MODIFY | Register 089 after 088 in array order. |
+| `backend/src/__tests__/ciMigration.test.js` (or dedicated migration test) | MODIFY | FR1/NFR1 registration, SQL contract and real-PG apply/rollback coverage. |
+| `backend/src/__tests__/harnessBudgetService.test.js` | MODIFY | FR2/NFR2 zero price for new model and default fallback for unknown model. |
+| `.env.example`, `agent/.env.example` | MODIFY | FR3 current free model examples; no stale active default. |
+| `backend/src/__tests__/integration/harnessBudgetMigration.test.js` | MODIFY | Real-PG 089 apply/rollback retention checks. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit + integration | `backend/src/__tests__/ciMigration.test.js`, `integration/harnessBudgetMigration.test.js` | 089 registered after 088; zero row inserted; idempotent; rollback removes only new row | `cd backend && npm test -- ciMigration.test.js` + `npm run test:integration -- harnessBudgetMigration` |
+| FR2 | Backend unit | `backend/src/__tests__/harnessBudgetService.test.js` | `subq-savant-1.4-free` prices at zero; unknown model still uses default fallback | `cd backend && npm test -- harnessBudgetService.test.js` |
+| FR3 | Backend/docs | `backend/src/__tests__/dockerComposeCiConfig.test.js` or docs check | Env examples/docs reference new free model and no active default points at retired model | `cd backend && npm test -- harnessBudgetService.test.js` |
+| NFR1 | Backend integration | `backend/src/__tests__/integration/harnessBudgetMigration.test.js` | Apply/re-apply/rollback preserves historical rows/tables | `cd backend && npm run test:integration -- harnessBudgetMigration` |
+| NFR2 | Backend unit | `backend/src/__tests__/harnessBudgetService.test.js` | No hard-coded free model in pricing logic; fallback unchanged | `cd backend && npm test -- harnessBudgetService.test.js` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | pending | pending planning review | — | — |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| — | — | — | Planned; not run |
