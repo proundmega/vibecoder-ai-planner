@@ -1,6 +1,6 @@
 # Harness Roadmap
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-17
 **Status:** planning index - no production code
 
 This index groups the autonomous coding harness work. It links the execution plans, the review loop, and the cross-cutting hardening tickets.
@@ -27,11 +27,12 @@ Deliver **fg-31**, **fg-47**, **fg-52** and then the **fg-139** auto-merge miles
   spec-pass backoff D15, with the pre-canary calibration/security evidence
   gate.
 
-`fg-37` is the **next milestone** after the four-suite delivery scope: agent
-evaluation harness, planning refresh in progress. It was a soft dependency only
-for fg-47/fg-52 calibration and estimated-vs-actual tuning. Postponed otherwise:
+`fg-37` is merged: agent evaluation harness, planning #572 and slices #573–#579;
+deferred D1–D6 remain in its register. It was a soft dependency only for
+fg-47/fg-52 calibration and estimated-vs-actual tuning. The four-suite delivery
+scope (fg-31, fg-47, fg-52, fg-139) remains active. Postponed otherwise:
 `fg-34` (D12/D24–D26), `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30`
-Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139/fg-37.
+Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 
 ## Suites
 
@@ -59,7 +60,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139/fg-37.
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
 | fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 closed by fg-137 (#523) and fg-138 (`8331217d`); D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |
-| fg-37 | `fg-37-agent-evaluation-harness` | In progress | Next milestone; planning merged (#572), slices 1–6 merged (#573/#574/#575/#576/#577/#578), slice 7 in review (#579). Golden task corpus, objective grading, metrics, A/B, reviewer calibration, adversarial cases | fg-30/31/32, fg-34, fg-38, fg-53, fg-54 |
+| fg-37 | `DONE/fg-37-agent-evaluation-harness` | Merged (#579 implementation; plan #572) | All seven slices delivered (#573–#579): golden task corpus, objective grading, metrics, A/B, reviewer calibration, adversarial cases; deferred D1–D6 in the suite register | fg-30/31/32, fg-34, fg-38, fg-53, fg-54 |
 | fg-38 | `DONE/fg-38-harness-budgets-routing` | Merged (#164) | Live budgets, hard stops, quotas, model routing/fallback | fg-30 Phase 1 |
 | fg-39 | `DONE/fg-39-repo-environment-profiles` | Merged (#161, #167, #225, #232, #237) | Slice 1 merged (#161); services/health checks and the Project Settings profile editor merged (#167); slice 3 adds flaky-test retries and test-data hooks (`e2b94f1`, #225); slice 4a adds prebuilt per-stack images and stack-image detection (#232, `8a38cb8`); slice 4b adds per-project dependency caches (`607ebf1`, #237); remaining follow-ups (D1-D4, D11, D15 and D18) are in the suite register | fg-34 |
 | fg-40 | `fg-40-multi-agent-orchestration` | Planned | Roles, task graph, worktrees, handoffs, integrator | fg-33, fg-36, fg-38, fg-39 |
