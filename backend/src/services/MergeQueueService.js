@@ -756,7 +756,10 @@ class MergeQueueService {
         [entry.ticketId]
       );
       const phase = ticket.rows[0] ? ticket.rows[0].phase : null;
-      if (phase === 'human_approval') {
+      // A provider-merged review is reconciled by MergeService regardless of
+      // the ticket's prior phase (internal reconciliation moves it to done).
+      // Terminal tickets are already finalized and need no second merge call.
+      if (phase !== 'done' && phase !== 'deployed') {
         const settings = await this.settings(entry.projectId);
         merge = await this.merge.merge(entry.projectId, entry.ticketId, {
           method: entry.mergeMethod,
@@ -768,9 +771,6 @@ class MergeQueueService {
           mergeQueueId: entry.id,
           internalReconcile: sameSha(review.headSha, entry.headSha),
         });
-      } else if (phase !== 'done' && phase !== 'deployed') {
-        warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} is in ${phase || 'unknown'}; not finalized`;
-        logger.warn(warning);
       }
     } catch (error) {
       warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} could not be finalized: ${error.message}`;

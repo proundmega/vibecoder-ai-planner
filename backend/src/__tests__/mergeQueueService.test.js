@@ -956,23 +956,45 @@ describe('MergeQueueService (fg-36c)', () => {
       });
     });
 
-    it('records the merge and warns when the ticket is not awaiting approval', async () => {
+    it('FR4 reconciles an externally merged moved-head review from a non-approval phase as external', async () => {
       const service = fakeService({
         git: {
-          getReviewRequestByNumber: jest.fn().mockResolvedValue(mergedReview()),
+          getReviewRequestByNumber: jest.fn().mockResolvedValue(
+            mergedReview({ headSha: OTHER })),
+        },
+        merge: {
+          merge: jest.fn().mockResolvedValue({
+            merged: true,
+            alreadyMerged: true,
+            externalMerge: true,
+            mergeCommitSha: OTHER,
+            checks: { required: false, state: 'skipped', checks: [] },
+          }),
         },
       });
       mockPool({
         staleRows: [staleRow()],
-        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+        updated: entryRow({
+          status: 'merged',
+          external_merge: true,
+          merge_commit_sha: OTHER,
+        }),
         ticketPhase: 'review',
       });
 
       const result = await service.reconcileStale();
 
-      expect(result).toMatchObject({ processed: 1, merged: 1 });
-      expect(result.entries[0].warning).toContain('not finalized');
-      expect(service.merge.merge).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ processed: 1, merged: 1, failed: 0 });
+      expect(result.entries[0].warning).toBeNull();
+      expect(service.merge.merge).toHaveBeenCalledWith(
+        1, 42, expect.objectContaining({
+          internalReconcile: false,
+          expectedHeadSha: HEAD,
+        }));
+      expect(result.entries[0].entry.externalMerge).toBe(true);
+      const mergedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'merged'"));
+      expect(mergedCall[1][4]).toBe(true);
     });
 
     it('fails an expired attempt that the provider confirms was not merged', async () => {
