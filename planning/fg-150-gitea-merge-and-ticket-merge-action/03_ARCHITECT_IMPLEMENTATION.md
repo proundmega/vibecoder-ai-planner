@@ -40,7 +40,7 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent implementation review (session `ses_d758658f2ffe2YNpu5l9s2S5nK`) | 2 blocking: post-merge read fail-open on read error/null; verification matrix named nonexistent `gitApi.test.ts` | Fixed in `92f1d8a7` (fail-closed/retryable read-back, bounded redaction, new tests) and this docs update (`git.test.js` matrix, CI refresh, evidence/checkboxes); non-blocking notes reconciled | Pending re-review |
+| 0 | Independent implementation review (session `ses_d758658f2ffe2YNpu5l9s2S5nK`) | 2 blocking: post-merge read fail-open on read error/null; verification matrix named nonexistent `gitApi.test.ts` | Fixed in `92f1d8a7` (fail-closed/retryable read-back, bounded redaction, new tests) and docs update `a0fac42a` (`git.test.js` matrix, CI refresh, evidence/checkboxes); non-blocking notes reconciled | Re-reviewed at `a0fac42a`: no blocking findings |
 
 ## Results
 
