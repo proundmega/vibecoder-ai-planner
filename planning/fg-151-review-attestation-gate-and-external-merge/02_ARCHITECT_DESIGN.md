@@ -75,7 +75,7 @@ so API/UI can show status.
   human-approval preconditions for merged reviews so the API path reaches
   reconciliation. Detect internal vs external through a persisted merged
   `merge_queue` row (not current in-flight claim); persist `external_merge` on
-  the queue row/ticket, preserve phase history, and audit `externalMerge`,
+  the queue row/ticket (cleared on later internal merges), preserve phase history, and audit `externalMerge`,
   `externalMergeDetails`, skipped checks and the reconciliation reason. Use
   `PhaseService.reconcileMerged` (internal transition from any prior phase to
   done, idempotent) instead of the normal phase graph.

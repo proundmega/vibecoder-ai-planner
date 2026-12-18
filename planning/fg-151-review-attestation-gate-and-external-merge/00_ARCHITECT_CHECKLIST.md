@@ -48,7 +48,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #598 merged as `1615ad17` | ☑ |
-| Implementation completed | PR #599 (`7e107475`, `a648eb2e`, `2f7cb293`) | ☐ |
+| Implementation completed | PR #599 (`7e107475`, `a648eb2e`, `d7093b66`, `dee403a7`) | ☐ |
 | Verification results | Backend `npm test` 244 suites / 3422 tests passed; targeted gate/project/identity/store/merge/queue/phase/route tests 354 tests passed; backend lint 0 errors; migration 090 apply+rollback SQL verified against PostgreSQL in a rolled-back transaction; frontend `npm test -- --run` 82 files / 803 tests passed; typecheck/lint/build passed; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
