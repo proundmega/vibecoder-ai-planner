@@ -73,6 +73,36 @@ export interface CiLogChunk {
   truncated: boolean
 }
 
+export interface TicketReviewCheck {
+  name: string
+  state: string
+  source?: string | null
+  status?: string | null
+  conclusion?: string | null
+  url?: string | null
+  missing?: boolean
+  buildId?: string | null
+  buildNumber?: number | null
+  headSha?: string | null
+  jobPath?: string | null
+}
+
+export interface TicketReviewChecks {
+  ticketId: string | number
+  reviewNumber?: number | null
+  provider?: string | null
+  headSha?: string | null
+  state: string
+  required?: boolean
+  requiredChecks?: string[]
+  checks: TicketReviewCheck[]
+  gate?: {
+    state: string
+    reason: string | null
+    missing: string[]
+  } | null
+}
+
 export function fetchProjectCiConfig(projectId: string): Promise<ProjectCiConfig> {
   return get<ProjectCiConfig>(`/api/v1/projects/${projectId}/ci-config`)
 }
@@ -117,6 +147,12 @@ export function triggerTicketCiBuild(
   options: { job?: string; sha?: string } = {},
 ): Promise<CiBuild> {
   return post<CiBuild>(`/api/v1/tickets/${ticketId}/ci/builds`, options)
+}
+
+export function fetchTicketReviewChecks(
+  ticketId: string | number,
+): Promise<TicketReviewChecks> {
+  return get<TicketReviewChecks>(`/api/v1/git/${ticketId}/review/checks`)
 }
 
 export function fetchTicketCiBuilds(

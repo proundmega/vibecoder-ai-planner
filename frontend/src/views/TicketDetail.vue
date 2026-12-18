@@ -14,6 +14,7 @@ import TicketQuestionCard from '@/components/TicketQuestionCard.vue'
 import ReadinessPanel from '@/components/ReadinessPanel.vue'
 import TicketAutonomyPanel from '@/components/TicketAutonomyPanel.vue'
 import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
+import TicketCiPanel from '@/components/TicketCiPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -518,6 +519,12 @@ async function handleShowTemplateSelect() {
       />
 
       <TraceabilityPanel v-if="ticket" :ticket-id="ticketId" />
+
+      <TicketCiPanel
+        v-if="ticket"
+        :ticket-id="ticketId"
+        :has-review="Boolean(ticket?.pr_url || ticket?.prUrl)"
+      />
 
       <div v-if="ticket?.ready === false && ticket.blockedBy?.length" class="dependency-block">
         <h3>Blocked by dependencies</h3>
