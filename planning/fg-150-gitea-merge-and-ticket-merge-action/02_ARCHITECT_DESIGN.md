@@ -34,9 +34,11 @@
     head mismatch (`MergeHeadMovedError` when text indicates moved head/SHA) or
     `MergeBlockedError` with safe normalized provider message; 5xx/network →
     `MergeError` carrying `isRetryableStatus` metadata. Redact token/userinfo.
-  - On success read back the PR (`getReviewRequest` or GET endpoint) to return
-    `{ merged: true, sha: merge_commit_sha || null, method }`; if the read says
-    not merged, throw `MergeBlockedError`.
+  - On success read back the PR (`getReviewRequest`) to return
+    `{ merged: true, sha: merge_commit_sha, method }`; if the read says not
+    merged, returns null, or the read fails, fail closed (`MergeBlockedError`
+    for missing/not-merged; retryable `MergeError` for transient read failure
+    so `MergeService` can reconcile an already-merged review on retry).
 - `GitProjectService.mergeReview` already delegates and enforces ticket/review
   URL/number binding; no route contract change.
 
@@ -44,8 +46,8 @@
 - Add typed `mergeTicketReview(ticketId, expectedHeadSha)` to
   `frontend/src/api/git.ts` calling `POST /api/v1/git/:ticketId/review/merge`
   with `{ expectedHeadSha }`.
-- Add a small `TicketMergeAction.vue` (or component mounted in `TicketDetail`
-  near phase controls) shown only when `ticket.status === 'review'`,
+- Add a small `TicketMergeAction.vue` (mounted in `TicketDetail` near phase
+  controls) shown only when `ticket.status === 'review'`,
   `ticket.phase === 'human_approval'`, `ticket.reviewedSha` is present and
   `authStore.hasPermission('TICKET_STATUS_CHANGE')`.
 - Button click confirms and calls the API with the exact `reviewedSha`; show
@@ -73,14 +75,15 @@
 - Merge requires `TICKET_STATUS_CHANGE` (human) or authorized merger runtime;
   the model/reviewer remains unable to merge directly. Exact head pinning,
   phase, checks and traceability gates stay in `MergeService`/`MergeQueueService`.
-- Gitea API error bodies are bounded and normalized/redacted before returning;
-  token never enters URLs, logs, argv or stored audit metadata.
+- Gitea API error bodies are bounded to 500 chars and normalized/redacted
+  (token and URL userinfo) before returning; token never enters URLs, logs,
+  argv or stored audit metadata. The post-merge read also redacts/bounds errors.
 - No schema or permission migration; rollback is code-only.
 
 ## Review focus
 
-- Provider error classification (405/409/423 vs retryable 5xx) and already
-  merged/idempotent behavior.
+- Provider error classification (405/409/423 vs retryable 5xx), fail-closed
+  post-merge read verification and already-merged/idempotent behavior.
 - Queue request path must let checks gate explain `check_failed` before
   provider support rejection for Gitea; existing unsupported providers still
   fail closed.

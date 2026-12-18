@@ -483,7 +483,7 @@ describe('MergeQueueService (fg-36c)', () => {
 
     it('fails closed for a provider without merge support', async () => {
       const service = fakeService();
-      service.mergeability.check.mockResolvedValue(review({ provider: 'forgejo' }));
+      service.mergeability.check.mockResolvedValue(review({ provider: 'local' }));
       mockPool({ projectSettings: settings() });
 
       await expect(service.enqueue(1, 42))

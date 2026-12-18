@@ -15,11 +15,13 @@ import ReadinessPanel from '@/components/ReadinessPanel.vue'
 import TicketAutonomyPanel from '@/components/TicketAutonomyPanel.vue'
 import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
 import TicketCiPanel from '@/components/TicketCiPanel.vue'
+import TicketMergeAction from '@/components/TicketMergeAction.vue'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const ticket = ref(null)
+const ciRefreshKey = ref(0)
 const loading = ref(true)
 const error = ref(null)
 const newComment = ref('')
@@ -447,6 +449,21 @@ async function handleShowTemplateSelect() {
   }
   showTemplateSelect.value = true
 }
+
+function canMergeTicket() {
+  return Boolean(authStore.hasPermission && authStore.hasPermission('TICKET_STATUS_CHANGE'))
+}
+
+async function refreshAfterMerge() {
+  try {
+    ticket.value = await fetchTicket(ticketId)
+    comments.value = await fetchComments(ticketId)
+    await loadReadiness()
+    ciRefreshKey.value += 1
+  } catch (err) {
+    console.error('Failed to refresh ticket after merge:', err)
+  }
+}
 </script>
 
 <template>
@@ -524,6 +541,17 @@ async function handleShowTemplateSelect() {
         v-if="ticket"
         :ticket-id="ticketId"
         :has-review="Boolean(ticket?.pr_url || ticket?.prUrl)"
+        :refresh-key="ciRefreshKey"
+      />
+
+      <TicketMergeAction
+        v-if="ticket"
+        :ticket-id="ticketId"
+        :status="ticket.status"
+        :phase="ticket.phase"
+        :reviewed-sha="ticket.reviewedSha"
+        :can-merge="canMergeTicket()"
+        @merged="refreshAfterMerge"
       />
 
       <div v-if="ticket?.ready === false && ticket.blockedBy?.length" class="dependency-block">

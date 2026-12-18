@@ -199,6 +199,26 @@ export function createReview(
   }).then((row) => normalizeReview(row, baseUrl))
 }
 
+export interface MergeReviewResult {
+  merged?: boolean
+  alreadyMerged?: boolean
+  method?: string | null
+  headSha?: string | null
+  mergeCommitSha?: string | null
+  reviewNumber?: number | null
+  queued?: boolean
+  [key: string]: unknown
+}
+
+export function mergeTicketReview(
+  ticketId: string | number,
+  expectedHeadSha: string,
+): Promise<MergeReviewResult> {
+  return post<MergeReviewResult>(`/api/v1/git/${ticketId}/review/merge`, {
+    expectedHeadSha,
+  })
+}
+
 /** Webhook state returned by the owner-only read endpoint (never the secret). */
 export interface GitWebhookInfo {
   provider: string

@@ -72,8 +72,18 @@ const PROVIDERS = Object.freeze({
     revert: true,
     mergeMethods: ['merge', 'squash', 'rebase'],
   }),
-  forgejo: capabilities('forgejo', 'Forgejo', { requiresBase: true, authModes: ['pat', 'project_token'] }),
-  gitea: capabilities('gitea', 'Gitea', { requiresBase: true, authModes: ['pat', 'project_token'] }),
+  forgejo: capabilities('forgejo', 'Forgejo', {
+    requiresBase: true,
+    authModes: ['pat', 'project_token'],
+    merge: true,
+    mergeMethods: ['merge', 'squash', 'rebase'],
+  }),
+  gitea: capabilities('gitea', 'Gitea', {
+    requiresBase: true,
+    authModes: ['pat', 'project_token'],
+    merge: true,
+    mergeMethods: ['merge', 'squash', 'rebase'],
+  }),
   gitlab: capabilities('gitlab', 'GitLab', {
     requiresBase: true,
     reviewName: 'merge request',

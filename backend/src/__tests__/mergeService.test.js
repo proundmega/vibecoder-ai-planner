@@ -723,6 +723,33 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
+  it('FR2 merges a Gitea review when the required Jenkins check is green', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'success', status: 'success' },
+      }),
+    };
+    const { service, git } = setup({
+      reviewRow: review({ provider: 'gitea' }),
+      ci,
+    });
+
+    const result = await service.merge(PROJECT_ID, TICKET_ID);
+
+    expect(result.merged).toBe(true);
+    expect(result.checks).toMatchObject({ state: 'success' });
+    expect(git.mergeReview).toHaveBeenCalledWith(PROJECT_ID, TICKET_ID, {
+      method: 'squash',
+      expectedHeadSha: HEAD,
+      provider: null,
+    });
+  });
+
   it('FR6 still fails merge_unsupported for a provider without merge API when Jenkins is green', async () => {
     const ci = {
       getCheckEvidence: jest.fn().mockResolvedValue({
@@ -735,7 +762,7 @@ describe('MergeService (fg-36c1)', () => {
       }),
     };
     const { service, git } = setup({
-      reviewRow: review({ provider: 'forgejo' }),
+      reviewRow: review({ provider: 'local' }),
       ci,
     });
 
@@ -748,7 +775,7 @@ describe('MergeService (fg-36c1)', () => {
 
   it('refuses a provider without a merge API even when checks are off', async () => {
     const { service, git } = setup({
-      reviewRow: review({ provider: 'forgejo' }),
+      reviewRow: review({ provider: 'local' }),
       config: { MERGE_REQUIRE_CHECKS: 'false' },
     });
 

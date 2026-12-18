@@ -117,6 +117,19 @@ describe('TicketCiPanel (fg-149 ticket CI review/checks surface)', () => {
     expect(links[0].attributes('href')).toBe('http://jenkins.example/job/planner-test/1/')
   })
 
+  it('reloads builds and review checks when refreshKey changes after a merge', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(api.fetchTicketReviewChecks).toHaveBeenCalledTimes(1)
+    expect(api.fetchTicketCiBuilds).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ refreshKey: 1 })
+    await flushPromises()
+
+    expect(api.fetchTicketReviewChecks).toHaveBeenCalledTimes(2)
+    expect(api.fetchTicketCiBuilds).toHaveBeenCalledTimes(2)
+  })
+
   it('shows failing checks, the gate reason and missing required checks', async () => {
     api.fetchTicketReviewChecks.mockResolvedValue(reviewChecks({
       checks: [{
