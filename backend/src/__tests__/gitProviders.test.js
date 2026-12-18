@@ -1871,6 +1871,75 @@ describe('Git provider pagination', () => {
     }
   });
 
+  it('reads a Forgejo/Gitea review request for checks and mergeability', async () => {
+    const fetchMock = jest.fn().mockResolvedValueOnce(response(200, {
+      number: 2,
+      state: 'open',
+      merged: false,
+      mergeable: true,
+      html_url: 'https://git.example.com/acme/widgets/pulls/2',
+      head: { ref: 'vibecode/ticket-1-a', sha: 'a'.repeat(40) },
+      base: { ref: 'main', sha: 'b'.repeat(40) },
+      merge_commit_sha: null,
+    }));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const review = await forgejo().getReviewRequest({ repoUrl: 'acme/widgets' }, 2);
+      expect(fetchMock.mock.calls[0][0])
+        .toBe('https://git.example.com/api/v1/repos/acme/widgets/pulls/2');
+      expect(review).toMatchObject({
+        number: 2,
+        branch: 'vibecode/ticket-1-a',
+        headSha: 'a'.repeat(40),
+        url: 'https://git.example.com/acme/widgets/pulls/2',
+        state: 'open',
+        merged: false,
+        mergeable: true,
+        mergeableState: null,
+        baseBranch: 'main',
+        baseSha: 'b'.repeat(40),
+      });
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('maps merged/missing Gitea reviews and supports the gitea id', async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(200, {
+        number: 3,
+        state: 'closed',
+        merged: true,
+        merge_commit_sha: 'c'.repeat(40),
+        html_url: 'https://git.example.com/acme/widgets/pulls/3',
+        head: { ref: 'vibecode/ticket-2-b', sha: 'd'.repeat(40) },
+        base: { ref: 'main', sha: 'b'.repeat(40) },
+      }))
+      .mockResolvedValueOnce(response(404, { message: 'not found' }));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const provider = git.forgejo.createProvider({
+        baseUrl: 'https://git.example.com', credential: 'token',
+      }, 'gitea');
+      expect(provider.id).toBe('gitea');
+      await expect(provider.getReviewRequest({ repoUrl: 'acme/widgets' }, 3))
+        .resolves.toMatchObject({
+          number: 3,
+          state: 'closed',
+          merged: true,
+          mergeCommitSha: 'c'.repeat(40),
+          branch: 'vibecode/ticket-2-b',
+          headSha: 'd'.repeat(40),
+        });
+      await expect(provider.getReviewRequest({ repoUrl: 'acme/widgets' }, 404))
+        .resolves.toBeNull();
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('FR2: reads page 2 of GitLab branches and reviews', async () => {
     const firstBranches = Array.from({ length: 100 }, (_, i) => ({ name: `feature-${i}` }));
     firstBranches[99] = { name: 'vibecode/ticket-1-a' };
