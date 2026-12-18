@@ -261,7 +261,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-144** | `fg-144-publish-branch-metadata` | P2 | fg-33, fg-140 | **In review (#588)** — Backfill ticket `branch_name` from harness publish/reconcile evidence when blank without overwriting existing branch metadata. |
 | **fg-145** | `fg-145-fg140-closeout` | P1 | fg-140 | **In review (#585)** — Move fg-140 to DONE, record PR #583 merge/live evidence and reconcile index labels. |
 | **fg-146** | `fg-146-local-jenkins-refresh` | P2 | fg-140, fg-145 | **In review (#589)** — Configurable, locked local Jenkins refresh automation for multiple repos with duplicate skip, retry/backoff and redacted logs. |
-| **fg-147** | `fg-147-jenkins-project-onboarding` | P2 | fg-140, fg-145, fg-141, fg-146, fg-148 | **Planned** — Reusable Jenkinsfile template and idempotent pipeline-job onboarding script/runbook with backup and validation. |
+| **fg-147** | `fg-147-jenkins-project-onboarding` | P2 | fg-140, fg-145, fg-141, fg-146, fg-148 | **In review (#591)** — Reusable Jenkinsfile template and idempotent pipeline-job onboarding script/runbook with backup and validation. |
 | **fg-148** | `fg-148-ci-credential-hardening` | P1 | fg-35, fg-140, fg-145 | **In review (#590)** — Secure App-mode defaults, dedicated Jenkins service accounts, credential-hygiene check and rotation/cleanup checklist. |
 | **fg-149** | `fg-149-ci-failure-fix-drill` | P2 | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 | **Planned** — Disposable live Jenkins failure/fix drill: exact-SHA gate block, redacted failure context, fix green and UI/cleanup evidence. |
 
