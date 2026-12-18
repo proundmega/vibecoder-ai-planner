@@ -8,7 +8,7 @@ scope: "Infra"
 template: full
 risk: "high"
 created: "2026-12-17"
-updated: "2026-12-17"
+updated: "2026-12-18"
 pr: 592
 branch: "feat/fg-149-ci-failure-fix-drill"
 depends_on: ["fg-140", "fg-31", "fg-32", "fg-36", "fg-141", "fg-142", "fg-143", "fg-147"]
@@ -47,8 +47,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #584 merged as `48e2480f` | ☑ |
-| Implementation completed | PR #592 (`5fc2dd32`) | ☐ |
-| Verification results | `bash scripts/jenkins/run-ci-drill.test.sh` 35 tests passed; `bash scripts/check-credential-hygiene.sh` clean (2405 tracked files); backend `mergeService`/`autonomyGate`/`ciRoutes` 77 passed; live disposable Jenkins job clone/prepare/restore/cleanup (deleted, Jenkins GET 404); live exact-SHA `94afd7bc...` failure build #1 FAILURE and restored green build #2 SUCCESS; live pilot `verify-fix` on ticket 1 (gate success, check success, build #7 success, 3831-char bounded log, `ci.log_read` audit metadata limit=4096/returned=3831/truncated=false); full live failed-SHA broker/reviewer/UI rehearsal pending disposable PR fixture | ☑ |
+| Implementation completed | PR #592 (`5fc2dd32`; merged `e0eca652`) | ☑ |
+| Verification results | `bash scripts/jenkins/run-ci-drill.test.sh` 35 tests passed; `bash scripts/check-credential-hygiene.sh` clean (2405 tracked files); backend `mergeService`/`autonomyGate`/`ciRoutes` 77 passed; live disposable Jenkins job clone/prepare/restore/cleanup (deleted, Jenkins GET 404); live exact-SHA `94afd7bc...` failure build #1 FAILURE and restored green build #2 SUCCESS; live pilot `verify-fix` on ticket 1 (gate success, check success, build #7 success, 3831-char bounded log, `ci.log_read` audit metadata limit=4096/returned=3831/truncated=false); full live failed-SHA broker/reviewer/fix/UI drill on disposable project 12 / ticket 3 / job `fg149-drill-1797610502307` / PR #26: SHA `8f210e4c...` failure build #1 FAILURE with gate failure/check_failed, merge 409, bounded log 4052 chars, bounded agent `ci.log_read` (limit 2048/returned 2048/truncated true) for reviewer and fix worker; fix SHA `3f51a177...` build #2 SUCCESS with gate success; UI Cypress 3/3 (CI panel and ticket detail, token hidden); sentinel scan 6 secrets 0 hits; cleanup complete (PR/branch/job/project/ticket/config removed, 36 append-only `harness_events` retained, runtime restored); follow-up `/git/:projectId/reviews` 500 and missing ticket CI panel tracked for separate fix PR | ☑ |
 
 ## Deferred register (canonical)
 
