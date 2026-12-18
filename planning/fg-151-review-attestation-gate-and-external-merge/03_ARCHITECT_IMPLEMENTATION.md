@@ -42,7 +42,8 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent implementation review | 4 blocking: API/queue rejected moved-head or stale-pinned external merges before reconciliation; ticket stayed non-done outside `human_approval`; notice/replay lost `externalMerge`; `/review/checks` lacked `reviewGate` | Fixed in `a648eb2e`: queue/API bypasses merge-only guards for merged reviews, `PhaseService.reconcileMerged` transitions internal external reconciliation and records prior phase, additive `external_merge` on `merge_queue`/`tickets` drives replay notice + fresh UI load, and `MergeService.checks` returns fail-safe `reviewGate`; regression tests added for each | Pending re-review |
+| 0 | Independent implementation review | 4 blocking: API/queue rejected moved-head or stale-pinned external merges before reconciliation; ticket stayed non-done outside `human_approval`; notice/replay lost `externalMerge`; `/review/checks` lacked `reviewGate` | Fixed in `a648eb2e`: queue/API bypasses merge-only guards for merged reviews, `PhaseService.reconcileMerged` transitions internal external reconciliation and records prior phase, additive `external_merge` on `merge_queue`/`tickets` drives replay notice + fresh UI load, and `MergeService.checks` returns fail-safe `reviewGate`; regression tests added for each | Re-reviewed: 4 resolved; 1 residual stale-reconcile phase gate found |
+| 1 | Re-review (same session) | 1 blocking: stale reconciliation only called MergeService for `human_approval`, leaving non-approval external merges unfinalized/misclassified | Fixed in `2f7cb293` (latest): `_reconcileEntry` calls `MergeService.merge` for every non-terminal provider-merged review and tests `ticketPhase=review` moved-head external path (`external_merge=true`, no warning) | Pending re-review |
 
 ## Results
 
