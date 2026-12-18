@@ -62,7 +62,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #584 merged as `48e2480f` | ☑ |
-| Implementation completed | PR #588 (`bbd998ae`) | ☐ |
+| Implementation completed | PR #588 (`46f88425`, includes `bbd998ae`) | ☐ |
 | Verification results | Backend `npm test` 239 suites / 3373 tests passed; real-PG `harnessRuns` 57 tests passed and `fixQueue`/`fixQueueRequirements` 28 tests passed; lint 0 errors; planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)

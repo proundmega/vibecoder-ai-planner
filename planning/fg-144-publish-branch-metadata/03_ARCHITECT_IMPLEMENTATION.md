@@ -35,3 +35,4 @@
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-17 | `bbd998ae` | Unit SQL-shape tests plus real-PG finish/reconcile branch backfill, preservation, no-evidence, idempotency and foreign-ticket tests passed; full backend `npm test` 239 suites / 3373 tests; real-PG `harnessRuns` 57 tests and `fixQueue*` 28 tests; lint 0 errors | PR #588 in review; tests passed |
+| 2026-12-17 | `46f88425` | Extended branch backfill to fix-purpose runs on finish/reconcile while preserving existing adoption guards; `harnessRunService.test.js` 81 tests and real-PG `harnessRuns` 57 tests passed; lint 0 errors | PR #588 updated; re-review pending |
