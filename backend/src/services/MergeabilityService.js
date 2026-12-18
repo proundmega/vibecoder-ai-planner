@@ -1,4 +1,5 @@
 const GitProjectService = require('./GitProjectService');
+const DefaultReviewGateService = require('./ReviewGateService');
 
 /**
  * fg-36a2 (FR2): normalize the provider's review mergeability state.
@@ -156,20 +157,32 @@ function normalize(review) {
 }
 
 class MergeabilityService {
+  constructor({ git = GitProjectService, reviewGate = DefaultReviewGateService } = {}) {
+    this.git = git;
+    this.reviewGate = reviewGate;
+  }
+
   normalize(review) {
     return normalize(review);
   }
 
   async check(projectId, ticketId, options = {}) {
-    const review = await GitProjectService.getReviewRequest(
-      projectId, ticketId, options);
+    const { includeReviewGate = true, ...gitOptions } = options || {};
+    const review = await this.git.getReviewRequest(
+      projectId, ticketId, gitOptions);
     if (!review) {
       return {
         ...normalize(null),
         ticketId: Number(ticketId),
       };
     }
-    return normalize(review);
+    const result = normalize(review);
+    if (includeReviewGate && this.reviewGate && typeof this.reviewGate.evaluate === 'function'
+        && result.headSha) {
+      result.reviewGate = await this.reviewGate.evaluate(
+        projectId, ticketId, result.headSha);
+    }
+    return result;
   }
 }
 

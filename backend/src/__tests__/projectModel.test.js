@@ -323,7 +323,7 @@ describe('Project.update merge settings (fg-36c)', () => {
     expect(sql).toContain('merge_checks_required = $6::jsonb');
     expect(params).toEqual([
       'T', 'D', 'main', 'rebase', false, JSON.stringify(['build']),
-      false, 900, '[]', null, null, 600, 1,
+      false, 900, '[]', null, null, 600, 'enforce', true, false, true, 1,
     ]);
     expect(result).toMatchObject({
       mergeMethod: 'rebase',

@@ -50,6 +50,10 @@ const updateProjectSchema = Joi.object({
     .pattern(/^[^\u0000-\u001f\u007f-\u009f]*$/)
     .allow('', null).optional(),
   postMergeSmokeTimeoutSeconds: Joi.number().integer().min(30).max(86400).optional(),
+  reviewGateMode: Joi.string().lowercase().valid('off', 'warn', 'enforce').optional(),
+  reviewRequireDistinctSession: Joi.boolean().optional(),
+  reviewRequireDistinctModel: Joi.boolean().optional(),
+  reviewRequireAgentReviewer: Joi.boolean().optional(),
 });
 
 module.exports = { createProjectSchema, updateProjectSchema };

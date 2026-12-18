@@ -762,6 +762,7 @@ class MergeQueueService {
           requireChecks: settings.mergeRequireChecks,
           requiredChecks: settings.mergeChecksRequired,
           mergeQueueId: entry.id,
+          internalReconcile: true,
         });
       } else if (phase !== 'done' && phase !== 'deployed') {
         warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} is in ${phase || 'unknown'}; not finalized`;

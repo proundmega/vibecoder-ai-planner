@@ -39,7 +39,11 @@ class ProjectService {
       || data.postMergeVerifyRequiredChecks !== undefined
       || data.postMergeDeployEnvironment !== undefined
       || data.postMergeSmokeCommand !== undefined
-      || data.postMergeSmokeTimeoutSeconds !== undefined;
+      || data.postMergeSmokeTimeoutSeconds !== undefined
+      || data.reviewGateMode !== undefined
+      || data.reviewRequireDistinctSession !== undefined
+      || data.reviewRequireDistinctModel !== undefined
+      || data.reviewRequireAgentReviewer !== undefined;
     if (!mergeRequested) {
       return await Project.update(id, data.name, data.description, baseBranch);
     }
@@ -70,6 +74,13 @@ class ProjectService {
       postMergeSmokeCommand,
       postMergeSmokeTimeoutSeconds: data.postMergeSmokeTimeoutSeconds
         ?? project.postMergeSmokeTimeoutSeconds ?? 600,
+      reviewGateMode: data.reviewGateMode ?? project.reviewGateMode ?? 'enforce',
+      reviewRequireDistinctSession: data.reviewRequireDistinctSession
+        ?? project.reviewRequireDistinctSession ?? true,
+      reviewRequireDistinctModel: data.reviewRequireDistinctModel
+        ?? project.reviewRequireDistinctModel ?? false,
+      reviewRequireAgentReviewer: data.reviewRequireAgentReviewer
+        ?? project.reviewRequireAgentReviewer ?? true,
     };
     return await Project.update(
       id, data.name, data.description, baseBranch, mergeSettings);

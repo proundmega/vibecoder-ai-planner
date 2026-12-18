@@ -109,7 +109,7 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     expect(row).toEqual(expected);
     const [query, params] = pool.query.mock.calls[0];
     expect(query).toContain('INSERT INTO ticket_review_attempts');
-    expect(params).toEqual([TICKET_ID, SHA, 2, 'opencode-go', 'model/x', 'primary', null, null, null]);
+    expect(params).toEqual([TICKET_ID, SHA, 2, 'opencode-go', 'model/x', 'primary', null, null, null, null, null, null]);
   });
 
   it('starts a second pass linked to the primary attempt', async () => {
@@ -140,7 +140,31 @@ describe('ReviewAttemptStore (fg-31a)', () => {
     expect(query).toContain('review_pass');
     expect(params).toEqual([
       TICKET_ID, SHA, 0, null, null, 'second', ATTEMPT_ID, 'high_risk', 'v1',
+      null, null, null,
     ]);
+  });
+
+  it('persists server-resolved reviewer identity and optional session id', async () => {
+    const expected = attempt({ reviewer_runtime_id: 3, reviewer_session_id: 'ses-1', reviewer_kind: 'agent' });
+    pool.query.mockResolvedValueOnce({ rows: [expected] });
+
+    const row = await ReviewAttemptStore.start({
+      ticketId: TICKET_ID,
+      reviewedSha: SHA,
+      provider: 'opencode-go',
+      model: 'review-model',
+      reviewerRuntimeId: 3,
+      reviewerSessionId: 'ses-1',
+      reviewerKind: 'agent',
+    });
+
+    expect(row).toEqual(expected);
+    const [query, params] = pool.query.mock.calls[0];
+    expect(query).toContain('reviewer_runtime_id, reviewer_session_id, reviewer_kind');
+    expect(params.slice(9)).toEqual([3, 'ses-1', 'agent']);
+    await expect(ReviewAttemptStore.start({
+      ticketId: TICKET_ID, reviewedSha: SHA, reviewerKind: 'model',
+    })).rejects.toThrow('reviewerKind must be agent or human');
   });
 
   it('requires a parent for the second pass and rejects an unknown pass', async () => {

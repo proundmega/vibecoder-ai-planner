@@ -31,6 +31,10 @@ class Project {
     this.postMergeDeployEnvironment = data.postMergeDeployEnvironment ?? null;
     this.postMergeSmokeCommand = data.postMergeSmokeCommand ?? null;
     this.postMergeSmokeTimeoutSeconds = data.postMergeSmokeTimeoutSeconds ?? 600;
+    this.reviewGateMode = data.reviewGateMode ?? 'enforce';
+    this.reviewRequireDistinctSession = data.reviewRequireDistinctSession ?? true;
+    this.reviewRequireDistinctModel = data.reviewRequireDistinctModel ?? false;
+    this.reviewRequireAgentReviewer = data.reviewRequireAgentReviewer ?? true;
     this.createdAt = data.createdAt;
   }
 
@@ -79,6 +83,10 @@ class Project {
       postMergeDeployEnvironment: row.post_merge_deploy_environment ?? null,
       postMergeSmokeCommand: row.post_merge_smoke_command ?? null,
       postMergeSmokeTimeoutSeconds: row.post_merge_smoke_timeout_seconds ?? 600,
+      reviewGateMode: row.review_gate_mode ?? 'enforce',
+      reviewRequireDistinctSession: row.review_require_distinct_session !== false,
+      reviewRequireDistinctModel: row.review_require_distinct_model === true,
+      reviewRequireAgentReviewer: row.review_require_agent_reviewer !== false,
       createdAt: row.created_at,
     });
   }
@@ -106,8 +114,12 @@ class Project {
               post_merge_verify_required_checks = $9::jsonb,
               post_merge_deploy_environment = $10,
               post_merge_smoke_command = $11,
-              post_merge_smoke_timeout_seconds = $12
-        WHERE id = $13 RETURNING *`,
+              post_merge_smoke_timeout_seconds = $12,
+              review_gate_mode = $13,
+              review_require_distinct_session = $14,
+              review_require_distinct_model = $15,
+              review_require_agent_reviewer = $16
+        WHERE id = $17 RETURNING *`,
       [
         name,
         description,
@@ -121,6 +133,10 @@ class Project {
         mergeSettings.postMergeDeployEnvironment ?? null,
         mergeSettings.postMergeSmokeCommand ?? null,
         mergeSettings.postMergeSmokeTimeoutSeconds ?? 600,
+        mergeSettings.reviewGateMode ?? 'enforce',
+        mergeSettings.reviewRequireDistinctSession !== false,
+        mergeSettings.reviewRequireDistinctModel === true,
+        mergeSettings.reviewRequireAgentReviewer !== false,
         id,
       ]
     );

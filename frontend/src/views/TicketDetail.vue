@@ -22,6 +22,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const ticket = ref(null)
 const ciRefreshKey = ref(0)
+const mergeNotice = ref(null)
 const loading = ref(true)
 const error = ref(null)
 const newComment = ref('')
@@ -454,7 +455,10 @@ function canMergeTicket() {
   return Boolean(authStore.hasPermission && authStore.hasPermission('TICKET_STATUS_CHANGE'))
 }
 
-async function refreshAfterMerge() {
+async function refreshAfterMerge(result) {
+  if (result?.alreadyMerged && result?.externalMerge) {
+    mergeNotice.value = 'This was merged externally.'
+  }
   try {
     ticket.value = await fetchTicket(ticketId)
     comments.value = await fetchComments(ticketId)
@@ -543,6 +547,10 @@ async function refreshAfterMerge() {
         :has-review="Boolean(ticket?.pr_url || ticket?.prUrl)"
         :refresh-key="ciRefreshKey"
       />
+
+      <p v-if="mergeNotice" class="merge-external-notice" role="status">
+        {{ mergeNotice }}
+      </p>
 
       <TicketMergeAction
         v-if="ticket"
@@ -1717,5 +1725,13 @@ h1 {
 
 .btn-phase-flow:hover {
   background: #7c3aed;
+}
+.merge-external-notice {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 6px;
+  background: #fff7e6;
+  border: 1px solid #f0c36d;
+  color: #7a4a00;
 }
 </style>

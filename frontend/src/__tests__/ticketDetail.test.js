@@ -84,6 +84,10 @@ vi.mock('@/api/git', () => ({
     merged: true,
     mergeCommitSha: 'c'.repeat(40),
   })),
+  fetchReviewMergeability: vi.fn(() => Promise.resolve({
+    state: 'clean',
+    reviewGate: { mode: 'enforce', state: 'approved', approved: true, reason: null },
+  })),
 }))
 
 vi.mock('@/api/autonomy', () => ({
@@ -206,6 +210,33 @@ describe('TicketDetail', () => {
 
     expect(wrapper.findComponent({ name: 'TicketMergeAction' }).exists()).toBe(true)
     expect(findButton(wrapper, 'Merge pull request')).toBeUndefined()
+  })
+
+  it('FR4 keeps the external merge notice after the ticket refreshes to done', async () => {
+    const sha = 'a'.repeat(40)
+    const approved = baseTicket({
+      status: 'review',
+      phase: 'human_approval',
+      reviewedSha: sha,
+    })
+    ticketsApi.fetchTicket
+      .mockResolvedValueOnce(approved)
+      .mockResolvedValueOnce(baseTicket({ status: 'done', phase: 'done', reviewedSha: sha }))
+    gitApi.mergeTicketReview.mockResolvedValueOnce({
+      merged: true,
+      alreadyMerged: true,
+      externalMerge: true,
+      mergeCommitSha: 'c'.repeat(40),
+    })
+    const wrapper = mount(TicketDetail)
+    await flushPromises()
+    await findButton(wrapper, 'Merge pull request').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text().includes('Confirm merge')).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.merge-external-notice').text()).toBe('This was merged externally.')
+    expect(wrapper.find('.badge.status').text()).toContain('done')
   })
 
   it('renders the Jenkins CI ticket panel on the ticket', async () => {

@@ -5,6 +5,7 @@ const HarnessMetrics = require('./HarnessMetrics');
 const PhaseService = require('./PhaseService');
 const RequirementTraceService = require('./RequirementTraceService');
 const CiIntegrationService = require('./CiIntegrationService');
+const DefaultReviewGateService = require('./ReviewGateService');
 const { getCapabilities } = require('../providers/git/GitProvider');
 const logger = require('../utils/logger');
 const {
@@ -93,6 +94,7 @@ class MergeService {
     config = process.env,
     log = logger,
     ci = CiIntegrationService,
+    reviewGate = DefaultReviewGateService,
   } = {}) {
     this.pool = db;
     this.git = git;
@@ -102,6 +104,24 @@ class MergeService {
     this.config = config;
     this.log = log;
     this.ci = ci;
+    this.reviewGate = reviewGate;
+  }
+
+  async _isExternalMerge(client, projectId, ticketId, review, { internalReconcile = false } = {}) {
+    if (internalReconcile) return false;
+    if (!review || review.number == null) return true;
+    const result = await client.query(
+      `SELECT id
+         FROM merge_queue
+        WHERE project_id = $1
+          AND ticket_id = $2
+          AND pr_number = $3
+          AND status = 'merged'
+          AND head_sha = $4
+        LIMIT 1`,
+      [projectId, ticketId, review.number, review.headSha || null]
+    );
+    return !result.rows?.[0];
   }
 
   requireChecks(override = null) {
@@ -378,6 +398,9 @@ class MergeService {
     actorId,
     approval,
     alreadyMerged = false,
+    externalMerge = false,
+    externalMergeDetails = null,
+    reviewGate = null,
     mergeQueueId = null,
   }) {
     if (!this.events || typeof this.events.recordMerge !== 'function') {
@@ -395,6 +418,9 @@ class MergeService {
       headSha: review.headSha || null,
       method,
       alreadyMerged,
+      externalMerge,
+      externalMergeDetails,
+      reviewGate,
       checks: {
         required: checks.required,
         state: checks.state,
@@ -417,7 +443,9 @@ class MergeService {
           actorType: 'human',
           actorId,
           reason: alreadyMerged
-            ? 'review already merged; ticket reconciled'
+            ? (externalMerge
+              ? 'review was merged externally; ticket reconciled'
+              : 'review already merged; ticket reconciled')
             : 'review merged after human approval',
           beforeSha: review.baseSha || null,
           afterSha: merged.sha || review.headSha || null,
@@ -455,6 +483,7 @@ class MergeService {
     requireChecks = null,
     requiredChecks = null,
     mergeQueueId = null,
+    internalReconcile = false,
   } = {}) {
     const mergeMethod = this.resolveMethod(method);
     const pinnedHead = expectedHeadSha ? normalizeSha(expectedHeadSha, 'expected head SHA') : null;
@@ -473,6 +502,9 @@ class MergeService {
     let merged;
     let approval = null;
     let alreadyMerged = false;
+    let externalMerge = false;
+    let externalMergeDetails = null;
+    let reviewGate = null;
     try {
       await client.query('BEGIN');
       // One merge at a time per project. The lock is released on COMMIT or
@@ -487,19 +519,9 @@ class MergeService {
       );
       const ticket = ticketResult.rows[0];
       if (!ticket) throw new NotFoundError('Ticket not found');
-      if (ticket.phase !== 'human_approval') {
-        const error = new ConflictError(
-          `Ticket must be in human_approval before merging (is ${ticket.phase})`);
-        error.details = { phase: ticket.phase };
-        throw error;
-      }
       if (!ticket.pr_url) {
         throw new ValidationError('No review request is linked to this ticket');
       }
-      if (!ticket.reviewed_sha) {
-        throw new ConflictError('The ticket has no approved review SHA');
-      }
-
       review = await this.git.getReviewRequest(projectId, ticketId, { provider });
       if (!review) {
         throw new ValidationError('No review request is linked to this ticket');
@@ -518,77 +540,41 @@ class MergeService {
         throw error;
       }
 
-      // These checks run before the already-merged branch too: a PR merged
-      // outside the gate at a never-approved head must not mark the ticket
-      // done. The caller can reconcile it only after a matching approval.
-      const headSha = normalizeSha(review.headSha);
-      if (!sameSha(ticket.reviewed_sha, headSha)) {
-        const error = new ConflictError(
-          'The review head moved since approval; re-review before merging');
-        error.details = {
-          approvedHeadSha: ticket.reviewed_sha,
-          currentHeadSha: headSha,
-        };
-        throw error;
-      }
-      if (pinnedHead && !sameSha(pinnedHead, headSha)) {
-        const error = new ConflictError(
-          'expectedHeadSha does not match the current review head');
-        error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
-        throw error;
-      }
-
-      // fg-51 FR7: the merge path re-checks the trace snapshot at the reviewed
-      // head. A ticket approved under `warn`, a grandfathered ticket or a
-      // waiver that expired since human_approval must not merge silently in
-      // `enforce`; a stale snapshot is rejected in every mode via the details.
-      const traceGate = await RequirementTraceService.assertGate(ticketId, {
-        sha: ticket.reviewed_sha,
-        actor: actorId == null
-          ? { type: 'system' }
-          : { type: 'user', userId: actorId, role: 'user' },
-        db: client,
-      });
-      // The fg-36 merge rule is mode-independent: a snapshot computed for a
-      // different head cannot approve this merge. A missing snapshot remains
-      // grandfathered (NFR5); `assertGate` throws on gaps in `enforce`.
-      if (traceGate && traceGate.stale) {
-        const error = new ConflictError(
-          'The requirement trace snapshot does not match the merge head');
-        error.details = {
-          reason: 'trace_stale',
-          evidenceSha: traceGate.evidenceSha || null,
-          headSha,
-        };
-        throw error;
-      }
-
-      const approvalResult = await client.query(
-        `SELECT id, actor_type, actor_id, created_at
-           FROM ticket_phases
-          WHERE ticket_id = $1 AND to_phase = 'human_approval'
-          ORDER BY created_at DESC, id DESC
-          LIMIT 1`,
-        [ticketId]
-      );
-      const approvalRow = approvalResult.rows[0] || null;
-      approval = {
-        phase: 'human_approval',
-        reviewedSha: ticket.reviewed_sha,
-        // The phase-history row records how the ticket entered
-        // human_approval; it may be an automated fix escalation. The actual
-        // human approval is the authenticated merge caller (`mergeActorId`).
-        phaseHistory: approvalRow ? {
-          id: approvalRow.id,
-          actorType: approvalRow.actor_type,
-          actorId: approvalRow.actor_id,
-          at: approvalRow.created_at,
-        } : null,
-        mergeActorId: actorId == null ? null : String(actorId),
-      };
-
-      if (review.merged === true || review.state === 'merged') {
+      const mergedReview = review.merged === true || review.state === 'merged';
+      if (mergedReview) {
+        // A provider-merged review is accepted as done even when the merge
+        // happened outside this backend. Record whether it matched the
+        // approved head and why it is considered external; do not block
+        // reconciliation on merge-only gates.
         alreadyMerged = true;
+        externalMerge = await this._isExternalMerge(
+          client, projectId, ticketId, review, { internalReconcile });
+        externalMergeDetails = {
+          observedHeadSha: review.headSha || null,
+          approvedHeadSha: ticket.reviewed_sha || null,
+          headMatched: Boolean(ticket.reviewed_sha && review.headSha
+            && sameSha(ticket.reviewed_sha, review.headSha)),
+        };
+        const approvalResult = await client.query(
+          `SELECT id, actor_type, actor_id, created_at
+             FROM ticket_phases
+            WHERE ticket_id = $1 AND to_phase = 'human_approval'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1`,
+          [ticketId]
+        );
+        const approvalRow = approvalResult.rows?.[0] || null;
+        approval = {
+          phase: ticket.phase || null,
+          reviewedSha: ticket.reviewed_sha || null,
+          phaseHistory: approvalRow ? {
+            id: approvalRow.id,
+            actorType: approvalRow.actor_type,
+            actorId: approvalRow.actor_id,
+            at: approvalRow.created_at,
+          } : null,
+          mergeActorId: actorId == null ? null : String(actorId),
+        };
         merged = {
           merged: true,
           sha: review.mergeCommitSha || null,
@@ -596,6 +582,82 @@ class MergeService {
         };
         checks = { required: false, state: 'skipped', checks: [] };
       } else {
+        if (ticket.phase !== 'human_approval') {
+          const error = new ConflictError(
+            `Ticket must be in human_approval before merging (is ${ticket.phase})`);
+          error.details = { phase: ticket.phase };
+          throw error;
+        }
+        if (!ticket.reviewed_sha) {
+          throw new ConflictError('The ticket has no approved review SHA');
+        }
+
+        const headSha = normalizeSha(review.headSha);
+        if (!sameSha(ticket.reviewed_sha, headSha)) {
+          const error = new ConflictError(
+            'The review head moved since approval; re-review before merging');
+          error.details = {
+            approvedHeadSha: ticket.reviewed_sha,
+            currentHeadSha: headSha,
+          };
+          throw error;
+        }
+        if (pinnedHead && !sameSha(pinnedHead, headSha)) {
+          const error = new ConflictError(
+            'expectedHeadSha does not match the current review head');
+          error.details = { expectedHeadSha: pinnedHead, currentHeadSha: headSha };
+          throw error;
+        }
+
+        // fg-51 FR7: the merge path re-checks the trace snapshot at the reviewed
+        // head. A ticket approved under `warn`, a grandfathered ticket or a
+        // waiver that expired since human_approval must not merge silently in
+        // `enforce`; a stale snapshot is rejected in every mode via the details.
+        const traceGate = await RequirementTraceService.assertGate(ticketId, {
+          sha: ticket.reviewed_sha,
+          actor: actorId == null
+            ? { type: 'system' }
+            : { type: 'user', userId: actorId, role: 'user' },
+          db: client,
+        });
+        // The fg-36 merge rule is mode-independent: a snapshot computed for a
+        // different head cannot approve this merge. A missing snapshot remains
+        // grandfathered (NFR5); `assertGate` throws on gaps in `enforce`.
+        if (traceGate && traceGate.stale) {
+          const error = new ConflictError(
+            'The requirement trace snapshot does not match the merge head');
+          error.details = {
+            reason: 'trace_stale',
+            evidenceSha: traceGate.evidenceSha || null,
+            headSha,
+          };
+          throw error;
+        }
+
+        const approvalResult = await client.query(
+          `SELECT id, actor_type, actor_id, created_at
+             FROM ticket_phases
+            WHERE ticket_id = $1 AND to_phase = 'human_approval'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1`,
+          [ticketId]
+        );
+        const approvalRow = approvalResult.rows[0] || null;
+        approval = {
+          phase: 'human_approval',
+          reviewedSha: ticket.reviewed_sha,
+          // The phase-history row records how the ticket entered
+          // human_approval; it may be an automated fix escalation. The actual
+          // human approval is the authenticated merge caller (`mergeActorId`).
+          phaseHistory: approvalRow ? {
+            id: approvalRow.id,
+            actorType: approvalRow.actor_type,
+            actorId: approvalRow.actor_id,
+            at: approvalRow.created_at,
+          } : null,
+          mergeActorId: actorId == null ? null : String(actorId),
+        };
+
         if (review.state !== 'open') {
           throw new ConflictError(`The review request is ${review.state}, not open`);
         }
@@ -611,6 +673,10 @@ class MergeService {
           throw error;
         }
 
+        if (this.reviewGate && typeof this.reviewGate.assertMergeable === 'function') {
+          reviewGate = await this.reviewGate.assertMergeable(
+            projectId, ticketId, headSha, { db: client });
+        }
         checks = await this.gateChecks(projectId, ticketId, {
           provider,
           review,
@@ -666,6 +732,9 @@ class MergeService {
       actorId,
       approval,
       alreadyMerged,
+      externalMerge,
+      externalMergeDetails,
+      reviewGate,
       mergeQueueId,
     });
 
@@ -699,6 +768,9 @@ class MergeService {
     return {
       merged: true,
       alreadyMerged,
+      externalMerge,
+      externalMergeDetails,
+      reviewGate,
       method: mergeMethod,
       reviewNumber: review.number,
       provider: review.provider || provider || null,

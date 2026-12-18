@@ -537,6 +537,7 @@ async function mergeReview(req, res, next) {
     const merge = result.merge || (result.entry?.status === 'merged' ? {
       merged: true,
       alreadyMerged: true,
+      externalMerge: false,
       method: result.entry.mergeMethod || null,
       reviewNumber: result.entry.prNumber ?? null,
       headSha: result.entry.headSha || null,

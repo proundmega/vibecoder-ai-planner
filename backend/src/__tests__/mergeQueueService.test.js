@@ -887,6 +887,7 @@ describe('MergeQueueService (fg-36c)', () => {
         requireChecks: true,
         requiredChecks: [],
         mergeQueueId: entryRow().id,
+        internalReconcile: true,
       });
       expect(service.verification.start).toHaveBeenCalledWith(
         expect.objectContaining({
