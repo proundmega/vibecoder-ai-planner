@@ -265,6 +265,8 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-148** | `fg-148-ci-credential-hardening` | P1 | fg-35, fg-140, fg-145 | **In review (#590)** — Secure App-mode defaults, dedicated Jenkins service accounts, credential-hygiene check and rotation/cleanup checklist. |
 | **fg-149** | `fg-149-ci-failure-fix-drill` | P2 | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 | **In review (#592)** — Disposable live Jenkins failure/fix drill: exact-SHA gate block, redacted failure context, fix green and UI/cleanup evidence. |
 | **fg-150** | `fg-150-gitea-merge-and-ticket-merge-action` | P1 | fg-36, fg-57, fg-140, fg-149 | **In review (#597)** — Forgejo/Gitea provider merge support and ticket human-approval Merge button using the existing deterministic merge gate. |
+| **fg-151** | `fg-151-review-attestation-gate-and-external-merge` | P1 | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 | **Planned** — Exact-SHA review attestation gate with session/model identity plus external-merge reconciliation notice. |
+| **fg-152** | `fg-152-planning-matrix-verification` | P2 | fg-48, fg-49, fg-50, fg-51 | **Planned** — Deterministic allowlisted verification-matrix runner and static suite evidence preflight. |
 
 
 ## Security and Access (fg-53)
