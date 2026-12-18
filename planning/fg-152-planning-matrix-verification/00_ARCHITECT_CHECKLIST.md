@@ -1,7 +1,7 @@
 ---
 id: "fg-152"
 title: "Deterministic Planning Matrix Verification"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
@@ -9,8 +9,8 @@ template: full
 risk: "medium"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 600
+branch: "feat/fg-152-planning-matrix-verification"
 depends_on: ["fg-48", "fg-49", "fg-50", "fg-51"]
 ---
 
@@ -32,14 +32,14 @@ results.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for medium risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -47,9 +47,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #598 merged as `1615ad17` | ☑ |
+| Implementation completed | PR #600 (`3fb91cf9`, `191d307e`, `bda8d297`, `4e3f64a1`) | ☐ |
+| Verification results | `node --test planning/check-claims.test.js planning/check-planning.test.js planning/verify-matrix.test.js` 69 tests passed; `node planning/verify-matrix.js --suite fg-152` 5 passed; backend `npm test` 244 suites / 3422 tests passed (after PR #601 OpenAPI spec sync), lint 0 errors; frontend `npm test -- --run` 82 files / 803 tests, typecheck/build passed; `bash scripts/verify-local-agent.test.sh` 30 passed; `scripts/check-credential-hygiene.sh` clean; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 

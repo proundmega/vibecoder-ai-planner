@@ -28,24 +28,24 @@
     only spans that look like command tokens (`cd `, `node `, `npm `, `npx `,
     `bash `, `mvn `) are considered; prose outside spans (e.g. `+ live`) is
     ignored. If no command spans: fail closed with row-line error.
-  - `testFiles`: extract backticked path tokens from Test file cell that look
-    like repo paths (contain `/` or end in test extensions); raw cell tokens
-    also handled. Preflight: if path exists? For fixture root path checks; if a
-    path contains `*` glob, expand within root; then every existing test file
-    must include requirement ID text (case-sensitive token, e.g. `FR1`) OR
-    matching test fixture; if no test files exist and cell is prose/`n/a`, skip
-    warning. For our suites, paths may be `path/to/file.test.js` with no root
-    prefix relative repo root; resolve relative `<root>`.
+  - `testFiles`: extract path-like tokens from backticked spans and raw cell
+    tokens; explicit prose/`n/a` cells without path-like tokens are skipped,
+    while raw missing paths/globs fail closed. `*` globs expand only inside the
+    root (other glob metacharacters are rejected). Every resolved test file is
+    realpath-checked to stay inside root and at least one must contain the
+    requirement ID token.
 - Command safety parser:
   - Accept optional leading `cd <dir> && ` once; `<dir>` must be repo-relative
     safe segment(s) `[A-Za-z0-9._/-]+`, must stay within root, no `..`, no
     absolute; then core command.
-  - Allowed core argv patterns:
-    - `npm test` optionally with args (`--`, paths, flags) -> `[npm, test, ...]`
-    - `npx jest`/`npx vitest` with args (only safe tokens `[A-Za-z0-9_./=:@,-]+`, no `;|&><\`$()` etc)
-    - `node --test ...` / `node planning/...` with safe tokens
-    - `bash scripts/...[: args]` (script path under scripts/ or repo test .sh? allow `scripts/...`)
-    - `mvn ...`? maybe allow `mvn` with safe tokens but Java tests heavy; could allow `mvn test`/`mvn -q ...`.
+  - Allowed core argv patterns and runner flags:
+    - `npm test -- <files|--run>`
+    - `npx jest|vitest [--run] <relative files>`
+    - `node --test <relative files>` / `node planning|scripts/<file>.js [relative args]`
+    - `bash scripts/<file>.sh` (no args)
+    - `mvn [-B|-q|-ntp|-o] test` (single `test` goal only)
+  - Tokens with `=` values that are absolute or contain `..` are rejected;
+    every path argument is resolved within the safe cwd/root.
   - Reject shell metacharacters anywhere outside safe token pattern; no pipes,
     redirection, command substitution, env assignment, glob? Shell glob for test
     paths rarely used; reject glob metacharacters in commands; allow `--run`.
@@ -68,7 +68,7 @@
 | Failure | Detection | Mitigation / test | Operator action |
 |---|---|---|---|
 | Malicious/unsupported doc command | Token contains `;`, `&&` extra, `$()`, pipe/redirection, unknown bin, `..` cwd | Reject before spawn; fail closed with row/line | Use allowlisted command / update allowlist consciously |
-| Matrix command hangs | Timeout exceeded | Child killed (`SIGKILL`), row failed with timeout detail | Raise `--timeout` or fix test |
+| Matrix command hangs | Timeout exceeded | Child spawned in its own process group; timeout kills group with `SIGKILL`, destroys stdio and settles immediately; row failed with timeout detail | Raise `--timeout` or fix test |
 | Missing test file/requirement evidence | Preflight path missing or requirement ID absent | Fail before executing commands | Fix matrix/docs/tests |
 | JSON parse/table malformed | `sectionTable` no rows or malformed row | Fail with clear message | Fix `03` table |
 | Output too large/secrets | Child output cap/bounded tails | Only last bounded lines included; no full environment dump | Inspect locally with command |

@@ -4,7 +4,7 @@
 # This is not the full Jenkins pipeline: it does not run Docker integration,
 # Cypress e2e/component tests, agent packaging/image builds or sandbox checks.
 #
-# Usage: bash scripts/verify-local.sh [--quick | --coverage | --agent]
+# Usage: bash scripts/verify-local.sh [--quick | --coverage | --agent | --matrix <suite>]
 #   --quick     skip coverage and the Java agent tests
 #   --coverage  enforce the 60% coverage thresholds (implied unless --quick)
 #   --agent     install missing deps, run only changed layers and require a
@@ -18,16 +18,27 @@ QUICK=0
 COVERAGE=1
 COVERAGE_SET=0
 AGENT=0
-for arg in "$@"; do
+MATRIX_SUITE=""
+while [ "$#" -gt 0 ]; do
+  arg="$1"
   case "$arg" in
-    --quick) QUICK=1; COVERAGE=0 ;;
-    --coverage) COVERAGE=1; COVERAGE_SET=1 ;;
-    --agent) AGENT=1 ;;
+    --quick) QUICK=1; COVERAGE=0; shift ;;
+    --coverage) COVERAGE=1; COVERAGE_SET=1; shift ;;
+    --agent) AGENT=1; shift ;;
+    --matrix)
+      if [ "$#" -lt 2 ] || [ -z "$2" ] || [[ "$2" == --* ]]; then
+        echo "error: --matrix requires a suite id" >&2
+        exit 2
+      fi
+      MATRIX_SUITE="$2"
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: $0 [--quick | --coverage | --agent]"
-      echo "  --quick     skip coverage and the Java agent tests"
-      echo "  --coverage  enforce coverage (implied unless --quick)"
-      echo "  --agent     run only changed layers and require changed/new tests"
+      echo "Usage: $0 [--quick | --coverage | --agent | --matrix <suite>]"
+      echo "  --quick        skip coverage and the Java agent tests"
+      echo "  --coverage     enforce coverage (implied unless --quick)"
+      echo "  --agent        run only changed layers and require changed/new tests"
+      echo "  --matrix <suite>  run an allowlisted planning verification matrix"
       exit 0
       ;;
     *)
@@ -43,6 +54,10 @@ if [ "$QUICK" -eq 1 ] && [ "$COVERAGE_SET" -eq 1 ]; then
 fi
 if [ "$AGENT" -eq 1 ] && { [ "$QUICK" -eq 1 ] || [ "$COVERAGE_SET" -eq 1 ]; }; then
   echo "error: --agent cannot be combined with --quick or --coverage" >&2
+  exit 2
+fi
+if [ -n "$MATRIX_SUITE" ] && { [ "$AGENT" -eq 1 ] || [ "$QUICK" -eq 1 ] || [ "$COVERAGE_SET" -eq 1 ]; }; then
+  echo "error: --matrix cannot be combined with --quick, --coverage or --agent" >&2
   exit 2
 fi
 
@@ -248,7 +263,8 @@ run_agent_mode() {
       planning)
         (cd "$ROOT" && node planning/check-planning.js && node planning/check-templates.js \
           && node planning/check-claims.js && node --test planning/check-claims.test.js \
-          && node --test planning/check-planning.test.js)
+          && node --test planning/check-planning.test.js \
+          && node --test planning/verify-matrix.test.js)
         ;;
     esac
   done
@@ -258,6 +274,10 @@ run_agent_mode() {
     (cd "$ROOT/frontend" && ./node_modules/.bin/vitest --run src/__tests__/api-contract.test.ts)
   fi
 }
+
+if [ -n "$MATRIX_SUITE" ]; then
+  exec node planning/verify-matrix.js --suite "$MATRIX_SUITE"
+fi
 
 if [ "$AGENT" -eq 1 ]; then
   run_agent_mode
@@ -313,6 +333,7 @@ node planning/check-templates.js
 node planning/check-claims.js
 node --test planning/check-claims.test.js
 node --test planning/check-planning.test.js
+node --test planning/verify-matrix.test.js
 
 step "Agent verification gate tests"
 bash scripts/verify-local-agent.test.sh

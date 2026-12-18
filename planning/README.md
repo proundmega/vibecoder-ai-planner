@@ -279,6 +279,33 @@ not mandate specific claim names: done suites legitimately use `Plan merged`,
 variants, while `check-planning.js` still requires the table itself. It never
 interprets design prose; the reviewer and human still own design correctness.
 
+## Suite matrix verification (fg-152)
+
+`node planning/verify-matrix.js` is an opt-in runner for a suite's `03`
+Verification matrix. It parses requirement rows, preflights referenced test
+files and requirement IDs, and runs only allowlisted local commands with
+`shell: false` (no shell, no network by the runner). Unknown runners, shell
+metacharacters, path traversal and commands without a runnable inline-code span
+fail closed before execution.
+
+```bash
+node planning/verify-matrix.js --suite fg-152 --dry-run
+node planning/verify-matrix.js --suite fg-152 --json
+node planning/verify-matrix.js --suite fg-152 --timeout 600
+bash scripts/verify-local.sh --matrix fg-152
+```
+
+The matrix `Command` column lists runnable commands in backticked inline code:
+`npm test -- ...` (from `cd backend|frontend`), `npx jest|vitest ...`,
+`node --test ...`, `node planning|scripts/<file>.js`, `bash scripts/<file>.sh`
+or `mvn [-B|-q|-ntp|-o] test`, optionally prefixed by one
+`cd <safe-relative-dir> &&`. Flags outside the small allowlist (for example
+`--import`, `--config=/path`, `--prefix=..`, `-D...`) are rejected.
+Prose outside code spans (for example `+ live`) is ignored. `--dry-run` never
+spawns commands; `--json` reports per-command status, exit code, duration and
+bounded output tails. The runner intentionally does not replace agent/human
+review judgment: merge-time gates and `check-claims.js` remain independent.
+
 ## Migrating an older suite
 
 Older suites duplicate the pending-scope table in `01`/`02`/`03`/`04`, restate
