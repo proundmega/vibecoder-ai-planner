@@ -16,6 +16,11 @@ deferrals live in `00`/`01`; this file contains procedures only.
   one-time plaintext value into Jenkins, and never expect to read it again.
   Rotation/clear invalidates the old secret immediately; polling covers
   missed webhook events.
+- Reviewer runtimes on `opencode`/`opencode-go` project providers must set
+  `REVIEW_HARNESS_MODE=opencode` (allowed: `legacy` or `opencode`). The agent
+  Compose service forwards `REVIEW_HARNESS_MODE` (default `legacy`) and
+  `REVIEW_LEGACY_SHADOW` (default `false`, allowed `true`/`false`); OpenCode
+  providers never run the incompatible legacy direct reviewer.
 
 ## Stock Compose configuration
 
