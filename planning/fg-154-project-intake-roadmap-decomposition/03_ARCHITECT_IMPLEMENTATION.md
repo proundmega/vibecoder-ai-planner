@@ -45,10 +45,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent implementation review | pending | — | — |
+| 0 | Independent implementation review | 3 blocking: UI approval ignored unsaved draft edits; provider response body was read without a byte bound before status/JSON handling; raw provider usage objects were forwarded into telemetry without redaction/bounds | Fixed in `c1247a89`: IntakeDraftEditor tracks dirty state and ProjectIntake auto-saves current normalized items/revision before approval; IntakeModelClient checks content-length and reads streamed bodies with a hard 512 KiB cap/cancel before status/JSON handling; IntakeModelClient returns only numeric usage and ProjectIntakeService logs only fixed numeric token fields, with regression tests | Re-reviewed: no blocking findings |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-18 | `3b0520b4` | `bash scripts/verify-local.sh` passed: backend 249 suites / 3465 tests with coverage, frontend 87 files / 827 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1622 tests; `node planning/verify-matrix.js --suite fg-154 --timeout 900` 7/7 passed; migration 091 apply/rollback pilot PostgreSQL transaction check passed | Implementation PR #604 in review; full local verification and matrix passed |
+| 2026-12-18 | `c1247a89` | `bash scripts/verify-local.sh` passed: backend 249 suites / 3467 tests with coverage, frontend 87 files / 828 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1622 tests; `node planning/verify-matrix.js --suite fg-154 --timeout 900` 7/7 passed; migration 091 apply/rollback pilot PostgreSQL transaction check passed | Implementation PR #604 in review; full local verification and matrix passed after review fixes |
