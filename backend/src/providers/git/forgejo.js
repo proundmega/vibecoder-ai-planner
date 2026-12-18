@@ -137,7 +137,16 @@ function contentsPath(path) {
   return segments.map(encodeURIComponent).join('/');
 }
 
-function mergeErrorText(status, text, id = 'gitea') {
+function redactMergeMessage(value, secret = '') {
+  let out = String(value || '');
+  if (secret) out = out.split(String(secret)).join('[redacted]');
+  return out.replace(
+    /([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+)(?::[^/\s@]*)?@/gi,
+    '$1[redacted]@'
+  );
+}
+
+function mergeErrorText(status, text, id = 'gitea', secret = '') {
   let message = String(text || '').trim();
   try {
     const parsed = JSON.parse(text);
@@ -147,8 +156,8 @@ function mergeErrorText(status, text, id = 'gitea') {
     // The raw body is the best available message.
   }
   const label = id === 'forgejo' ? 'Forgejo' : 'Gitea';
-  return `${label} refused the merge${status ? ` (HTTP ${status})` : ''}: `
-    + `${String(message || '').trim() || 'not mergeable'}`;
+  const safeMessage = redactMergeMessage(message, secret).trim() || 'not mergeable';
+  return `${label} refused the merge${status ? ` (HTTP ${status})` : ''}: ${safeMessage}`;
 }
 
 function baseOrigin(baseUrl, id) {
@@ -647,13 +656,13 @@ class ForgejoGitProvider {
     } catch (error) {
       throw new MergeError(
         `${this.capabilities.label} could not merge the review: `
-          + `${error.message || 'network error'}`,
+          + `${redactMergeMessage(error.message || 'network error', this.token)}`,
         { retryable: true }
       );
     }
     if (!response.ok) {
       if (response.status === 404) {
-        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id), {
+        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id, this.token), {
           providerStatus: response.status,
           state: 'blocked',
         });
@@ -666,7 +675,7 @@ class ForgejoGitProvider {
             { providerStatus: response.status }
           );
         }
-        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id), {
+        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id, this.token), {
           providerStatus: response.status,
           state: 'blocked',
         });

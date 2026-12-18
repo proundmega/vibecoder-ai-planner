@@ -2003,7 +2003,7 @@ describe('Git provider pagination', () => {
       expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ Do: 'rebase' });
 
       global.fetch = jest.fn().mockResolvedValue(response(405, {
-        message: 'Pull request cannot be merged',
+        message: 'Pull request cannot be merged (https://user:pass@git.example.com secret-token-123)',
       }));
       const blockedProvider = git.forgejo.createProvider({
         baseUrl: 'https://git.example.com', credential: 'secret-token-123',
@@ -2019,6 +2019,7 @@ describe('Git provider pagination', () => {
       } catch (error) {
         expect(error.message).toContain('Gitea refused the merge');
         expect(error.message).not.toContain('secret-token-123');
+        expect(error.message).not.toContain('user:pass');
       }
 
       global.fetch = jest.fn().mockResolvedValue(response(500, { message: 'server error' }));
