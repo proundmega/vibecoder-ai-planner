@@ -17,6 +17,26 @@ deferrals live in `00`/`01`; this file contains procedures only.
   Rotation/clear invalidates the old secret immediately; polling covers
   missed webhook events.
 
+## Stock Compose configuration
+
+Root `docker-compose.yml` forwards the CI settings below to both `api` and
+`manager` and gives `manager` `ENCRYPTION_KEY=${ENCRYPTION_KEY}` so
+`ci_build_reconcile` can decrypt stored project Jenkins credentials. Set values
+in the Compose env file (`.env`/`.env.local`) and restart `api` and `manager`;
+no override file is required.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `CI_INTEGRATION_ENABLED` | `false` | Keep disabled until a project is configured for rollout. |
+| `CI_ALLOW_PRIVATE_HOSTS` | `0` | Set `1` only for a trusted LAN/private Jenkins endpoint; sandbox egress stays disabled. |
+| `CI_REQUEST_TIMEOUT_MS` | `15000` | Jenkins HTTP timeout, 1000..120000 ms. |
+| `CI_MAX_RESPONSE_BYTES` | `1048576` | Bounded Jenkins API response size, 1024..10485760 bytes. |
+| `CI_MAX_LOG_BYTES` | `1048576` | Bounded console log response size, 1024..10485760 bytes. |
+| `CI_BUILD_TIMEOUT_SECONDS` | `3600` | Build timeout, 60..604800 seconds. |
+| `CI_QUEUE_TIMEOUT_SECONDS` | `300` | Queue timeout, 10..86400 seconds. |
+| `CI_RECONCILE_INTERVAL_SECONDS` | `30` | Manager polling interval, 5..3600 seconds. |
+| `CI_TRIGGER_RATE_LIMIT_PER_MINUTE` | `20` | Per-project trigger limit, 1..1000 per minute. |
+
 ## Health signals
 
 | Signal | Normal | Investigate |

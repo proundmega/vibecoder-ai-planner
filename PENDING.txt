@@ -250,7 +250,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-140** | `fg-140-jenkins-ci-integration` | P1 | fg-35, fg-36, fg-54, fg-139 | **In review** — Implementation PR #583 (`698ad97c`) adds project-scoped encrypted Jenkins CI config, backend-brokered trigger/status/log routes, signed webhook plus reconciliation, exact-SHA merge/autonomy check integration, agent runtime access without Jenkins secrets, minimal project config UI and runbook. Full dashboard/log viewer, post-merge verification and other CI providers are deferred in the suite register. |
+| **fg-140** | `DONE/fg-140-jenkins-ci-integration` | P1 | fg-35, fg-36, fg-54, fg-139 | **Merged (#583)** — Implementation PR #583 (`c9d8ae1f`) adds project-scoped encrypted Jenkins CI config, backend-brokered trigger/status/log routes, signed webhook plus reconciliation, exact-SHA merge/autonomy check integration, agent runtime access without Jenkins secrets, minimal project config UI and runbook; live smoke passed on `planner-test` PR #25 / Jenkins build #7. Full dashboard/log viewer, post-merge verification and other CI providers are deferred in the suite register. |
 ## Jenkins CI follow-ups (fg-141+)
 
 | ID | Directory | Priority | Depends on | Description |
