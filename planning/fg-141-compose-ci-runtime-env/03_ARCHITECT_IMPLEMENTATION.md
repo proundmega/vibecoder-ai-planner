@@ -45,3 +45,4 @@
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-17 | `6e017b6e` | Compose CI env/defaults/interpolation tests, disabled CI reconciler tests, real-PG manager reconcile decryption test, backend `npm test` 236 suites / 3360 tests, lint, planning checks | PR #585 in review; tests passed |
+| 2026-12-17 | `df7dd963` | Manager per-job interval scheduling + fallback tests in `managerJobs.test.js`; backend `npm test` 236 suites / 3362 tests, lint 0 errors, planning/claim checks clean | PR #585 review fix pushed; re-review pending |

@@ -46,8 +46,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #584 merged as `48e2480f` | ☑ |
-| Implementation completed | PR #585 (`6e017b6e`) | ☐ |
-| Verification results | Backend `npm test` 236 suites / 3360 tests passed; `composeCiConfig.test.js` + `ciBuildReconciler.test.js` passed; real-PG `ciJenkins` passed on disposable PostgreSQL; `npm run lint` 0 errors; planning checks passed | ☑ |
+| Implementation completed | PR #585 (`df7dd963`, includes `6e017b6e`) | ☐ |
+| Verification results | Backend `npm test` 236 suites / 3362 tests passed; `composeCiConfig.test.js` + `managerJobs.test.js` + `ciBuildReconciler.test.js` passed; real-PG `ciJenkins` passed on disposable PostgreSQL; `npm run lint` 0 errors; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 
