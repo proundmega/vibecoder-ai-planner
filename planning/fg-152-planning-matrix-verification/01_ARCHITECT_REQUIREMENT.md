@@ -22,9 +22,9 @@ judgment about test quality, or auto-enforcing every suite in Jenkins (`00` D4).
 
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
-| A1 | Existing canonical matrix rows put runnable commands in backticked inline spans in the `Command` column; prose like `+ live` is not a shell command. | Parser needs a different extraction rule. | Sample matrices in `planning/fg-*` and parser fixtures. | open |
-| A2 | Local Node/npm/npx/node --test/bash script commands are the safe runnable set for this repo. | Allowlist too narrow for some suites; reject with clear message. | `planning/ENGINEERING_STANDARDS.md` command table and scripts. | open |
-| A3 | Matrix execution is opt-in per suite rather than automatically running all matrices in every PR. | CI runtime may grow; keep explicit opts. | `scripts/verify-local.sh` existing options. | open |
+| A1 | Existing canonical matrix rows put runnable commands in backticked inline spans in the `Command` column; prose like `+ live` is not a shell command. | Parser needs a different extraction rule. | Sample matrices in `planning/fg-*` and parser fixtures. | validated |
+| A2 | Local Node/npm/npx/node --test/bash script commands are the safe runnable set for this repo. | Allowlist too narrow for some suites; reject with clear message. | `planning/ENGINEERING_STANDARDS.md` command table, scripts and allowlist tests. | validated |
+| A3 | Matrix execution is opt-in per suite rather than automatically running all matrices in every PR. | CI runtime may grow; keep explicit opts. | `scripts/verify-local.sh` existing options. | validated |
 
 ## Functional requirements
 
