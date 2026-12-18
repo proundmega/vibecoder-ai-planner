@@ -46,7 +46,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #584 merged as `48e2480f` | ☑ |
-| Implementation completed | PR #589 (`cedeb3d0`) | ☐ |
+| Implementation completed | PR #589 (`bddd19c7`, includes `cedeb3d0`) | ☐ |
 | Verification results | `bash scripts/jenkins/refresh-projects.test.sh` 16 tests passed (FR1-FR4/NFR1-NFR3); planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)
