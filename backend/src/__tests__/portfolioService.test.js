@@ -9,6 +9,15 @@ const { ValidationError, ForbiddenError } = require('../errors/HttpError');
 
 const OWNER = { userId: 7, role: 'member' };
 const SUPER_ADMIN = { userId: 1, role: 'super_admin' };
+const ORIGINAL_AUTONOMY_KILL_SWITCH = process.env.AUTONOMY_GLOBAL_KILL_SWITCH;
+
+afterAll(() => {
+  if (ORIGINAL_AUTONOMY_KILL_SWITCH === undefined) {
+    delete process.env.AUTONOMY_GLOBAL_KILL_SWITCH;
+  } else {
+    process.env.AUTONOMY_GLOBAL_KILL_SWITCH = ORIGINAL_AUTONOMY_KILL_SWITCH;
+  }
+});
 
 function projectRow(overrides = {}) {
   return {
@@ -65,6 +74,8 @@ function overviewRows() {
       mode: 'shadow',
       project_kill_switch: false,
       global_kill_switch: false,
+      harness_global_kill_switch: false,
+      harness_project_kill_switch: false,
       rollout_stage: 'auto_approve',
       canary_project: true,
       evidence_kinds: 3,
@@ -156,13 +167,26 @@ function attentionRows() {
       updated_at: '2026-12-10T13:00:00.000Z',
       ticket_title: 'Add filtering',
       project_name: 'Alpha',
+      required_check: false,
+    }, {
+      build_id: '22222222-2222-4222-8222-222222222223',
+      project_id: 1,
+      ticket_id: 48,
+      check_name: 'jenkins-required',
+      status: 'failure',
+      updated_at: '2026-12-10T13:30:00.000Z',
+      ticket_title: 'Required CI ticket',
+      project_name: 'Alpha',
+      required_check: true,
     }],
     merge: [
       {
         queue_id: '33333333-3333-4333-8333-333333333333',
         project_id: 1,
         ticket_id: 45,
+        status: 'failed',
         error_code: 'MERGE_CONFLICT',
+        checks: null,
         updated_at: '2026-12-10T14:00:00.000Z',
         ticket_title: 'Conflict work',
         project_name: 'Alpha',
@@ -172,9 +196,40 @@ function attentionRows() {
         queue_id: '44444444-4444-4444-8444-444444444444',
         project_id: 1,
         ticket_id: 46,
-        error_code: 'CHECKS_FAILED',
+        status: 'failed',
+        error_code: 'MERGE_FAILED',
+        checks: null,
         updated_at: '2026-12-10T14:30:00.000Z',
         ticket_title: 'Failed merge',
+        project_name: 'Alpha',
+      },
+      {
+        queue_id: '33333333-3333-4333-8333-333333333335',
+        project_id: 1,
+        ticket_id: 49,
+        status: 'queued',
+        error_code: null,
+        checks: null,
+        next_attempt_at: '2026-12-10T15:10:00.000Z',
+        enqueued_at: '2026-12-09T15:10:00.000Z',
+        updated_at: '2026-12-10T15:10:00.000Z',
+        ticket_title: 'Stale queue work',
+        project_name: 'Alpha',
+      },
+      {
+        queue_id: '33333333-3333-4333-8333-333333333336',
+        project_id: 1,
+        ticket_id: 50,
+        status: 'failed',
+        error_code: 'CONFLICT',
+        checks: {
+          reason: 'required_check_failed',
+          state: 'failure',
+          missing: ['jenkins-required'],
+          checks: [],
+        },
+        updated_at: '2026-12-10T15:15:00.000Z',
+        ticket_title: 'Required gate work',
         project_name: 'Alpha',
       },
     ],
@@ -217,11 +272,20 @@ function attentionRows() {
       mode: 'auto_merge_low_risk',
       project_kill_switch: true,
       global_kill_switch: false,
+      harness_global_kill_switch: false,
+      harness_project_kill_switch: true,
+      rollout_stage: 'off',
       canary_project: false,
       evidence_kinds: 1,
       created_at: '2026-12-10T18:00:00.000Z',
     }],
   };
+}
+
+function emptyAttentionRows() {
+  const rows = attentionRows();
+  for (const key of Object.keys(rows)) rows[key] = [];
+  return rows;
 }
 
 function mockAttentionDb(rows, { projectVisible = true } = {}) {
@@ -256,7 +320,7 @@ function mockAttentionDb(rows, { projectVisible = true } = {}) {
     if (sql.includes('r.status IN (\'failed\', \'dead_letter\', \'budget_exceeded\')')) {
       return Promise.resolve({ rows: rows.errorRuns });
     }
-    if (sql.includes('bp.daily_cost_usd IS NOT NULL')) {
+    if (sql.includes('COALESCE(bp.daily_cost_usd, $6) AS cap_usd')) {
       return Promise.resolve({ rows: rows.budgets });
     }
     if (sql.includes('AS evidence_kinds')) {
@@ -269,6 +333,7 @@ function mockAttentionDb(rows, { projectVisible = true } = {}) {
 describe('PortfolioService fg-153', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.AUTONOMY_GLOBAL_KILL_SWITCH = 'false';
   });
 
   test('FR1/NFR1 overview scopes visible projects by owner, membership or super_admin', async () => {
@@ -322,6 +387,7 @@ describe('PortfolioService fg-153', () => {
         rolloutStage: 'auto_approve',
         canaryReady: true,
         killSwitch: false,
+        killSwitchSources: [],
       },
       repo: { connected: true, provider: 'github', ciConfigured: true },
     });
@@ -432,6 +498,15 @@ describe('PortfolioService fg-153', () => {
     expect(result.items.find(item => item.type === 'merge_conflict').severity).toBe('high');
     expect(result.items.find(item => item.type === 'budget_alert').severity).toBe('critical');
     expect(result.items.find(item => item.type === 'external_merge_reconciled').severity).toBe('info');
+    const staleQueue = result.items.find(item => item.id === 'merge_queue:33333333-3333-4333-8333-333333333335');
+    expect(staleQueue).toMatchObject({ type: 'merge_queue_failed', title: 'Merge queue entry stale' });
+    const checkGate = result.items.find(item => item.id === 'merge_queue:33333333-3333-4333-8333-333333333336');
+    expect(checkGate).toMatchObject({ type: 'check_failure', title: 'Required check failed' });
+    const requiredCi = result.items.find(item => item.id === 'ci:22222222-2222-4222-8222-222222222223');
+    expect(requiredCi).toMatchObject({ type: 'check_failure', title: 'Required check failed' });
+    const killSwitch = result.items.find(item => item.type === 'kill_switch');
+    expect(killSwitch.summary).toContain('autonomy_project');
+    expect(killSwitch.summary).toContain('harness_project');
 
     for (const item of result.items) {
       expect(item.title.length).toBeLessThanOrEqual(120);
@@ -531,6 +606,101 @@ describe('PortfolioService fg-153', () => {
     await expect(
       PortfolioService.getAttention(OWNER, { cursor: encodeCursor(1001) })
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test('FR2 budget alerts use the default daily cap when no policy row exists and treat 0 as disabled', async () => {
+    const rows = emptyAttentionRows();
+    rows.budgets = [{
+      project_id: 1,
+      project_name: 'Alpha',
+      spend_usd: '21',
+      cap_usd: null,
+      warn_ratio: 0.8,
+      created_at: '2026-12-10T17:00:00.000Z',
+    }];
+    mockAttentionDb(rows);
+    const critical = await PortfolioService.getAttention(OWNER);
+    expect(critical.items).toHaveLength(1);
+    expect(critical.items[0]).toMatchObject({
+      type: 'budget_alert',
+      severity: 'critical',
+    });
+    expect(critical.items[0].summary).toContain('$21.00 of $20.00');
+
+    const disabledRows = emptyAttentionRows();
+    disabledRows.budgets = [{
+      project_id: 1,
+      project_name: 'Alpha',
+      spend_usd: '500',
+      cap_usd: 0,
+      warn_ratio: 0.8,
+      created_at: '2026-12-10T17:00:00.000Z',
+    }];
+    mockAttentionDb(disabledRows);
+    const disabled = await PortfolioService.getAttention(OWNER);
+    expect(disabled.items).toHaveLength(0);
+  });
+
+  test('FR2/NFR1 canary readiness includes rollout stage and all kill-switch sources', async () => {
+    delete process.env.AUTONOMY_GLOBAL_KILL_SWITCH;
+    const overview = overviewRows();
+    overview.autonomy = [{
+      ...overview.autonomy[0],
+      mode: 'auto_approve',
+      rollout_stage: 'off',
+      canary_project: true,
+      evidence_kinds: 3,
+      harness_project_kill_switch: true,
+    }];
+    mockOverviewDb(overview);
+    const overviewResult = await PortfolioService.getOverview(OWNER);
+    expect(overviewResult.projects[0].autonomy).toMatchObject({
+      canaryReady: false,
+      killSwitch: true,
+    });
+    expect(overviewResult.projects[0].autonomy.killSwitchSources)
+      .toEqual(expect.arrayContaining(['env', 'harness_project']));
+
+    const rows = emptyAttentionRows();
+    rows.autonomy = [
+      {
+        project_id: 1,
+        project_name: 'Alpha',
+        mode: 'auto_approve',
+        rollout_stage: 'off',
+        project_kill_switch: false,
+        global_kill_switch: false,
+        harness_global_kill_switch: false,
+        harness_project_kill_switch: true,
+        canary_project: true,
+        evidence_kinds: 3,
+        created_at: '2026-12-10T18:00:00.000Z',
+      },
+      {
+        project_id: 2,
+        project_name: 'Beta',
+        mode: 'auto_merge_low_risk',
+        rollout_stage: 'low_risk',
+        project_kill_switch: false,
+        global_kill_switch: false,
+        harness_global_kill_switch: false,
+        harness_project_kill_switch: false,
+        canary_project: true,
+        evidence_kinds: 3,
+        created_at: '2026-12-10T18:05:00.000Z',
+      },
+    ];
+    mockAttentionDb(rows);
+    const attention = await PortfolioService.getAttention(OWNER, { limit: 100 });
+    expect(attention.items.some(item => (
+      item.type === 'canary_not_ready' && item.projectId === 1
+    ))).toBe(true);
+    expect(attention.items.some(item => (
+      item.type === 'canary_not_ready' && item.projectId === 2
+    ))).toBe(false);
+    const killed = attention.items.find(item => item.type === 'kill_switch' && item.projectId === 1);
+    expect(killed.summary).toContain('env');
+    expect(killed.summary).toContain('harness_project');
   });
 
   test('NFR2 bounds attention scans and query count for one project', async () => {

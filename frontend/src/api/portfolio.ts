@@ -34,6 +34,7 @@ export interface PortfolioOverviewProject {
     rolloutStage: string
     canaryReady: boolean
     killSwitch: boolean
+    killSwitchSources?: string[]
   }
   repo: {
     connected: boolean

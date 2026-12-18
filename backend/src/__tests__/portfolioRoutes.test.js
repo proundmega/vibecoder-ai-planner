@@ -70,6 +70,17 @@ describe('Portfolio routes fg-153', () => {
     );
   });
 
+  test('FR2 accepts check_failure as an attention type filter', async () => {
+    const response = await request(app)
+      .get('/api/v1/portfolio/attention?type=check_failure')
+      .set(authHeader());
+    expect(response.statusCode).toBe(200);
+    expect(PortfolioService.getAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 7 }),
+      expect.objectContaining({ type: 'check_failure' })
+    );
+  });
+
   test('NFR1/NFR2 rejects invalid query bounds and filters before the service runs', async () => {
     const badLimit = await request(app)
       .get('/api/v1/portfolio/attention?limit=101')

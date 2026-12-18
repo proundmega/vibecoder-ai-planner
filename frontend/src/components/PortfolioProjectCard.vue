@@ -44,6 +44,12 @@ const providerLabel = computed(() => {
   if (!repo.value?.connected) return 'Not connected'
   return repo.value.provider || 'connected'
 })
+
+const killSwitchLabel = computed(() => {
+  if (!autonomy.value?.killSwitch) return 'off'
+  const sources = autonomy.value.killSwitchSources || []
+  return sources.length > 0 ? `active (${sources.join(', ')})` : 'active'
+})
 </script>
 
 <template>
@@ -109,7 +115,7 @@ const providerLabel = computed(() => {
         <strong class="metric-value">{{ autonomy.rolloutStage }}</strong>
         <p class="metric-detail">
           Canary {{ autonomy.canaryReady ? 'ready' : 'not ready' }} ·
-          Kill switch {{ autonomy.killSwitch ? 'active' : 'off' }}
+          Kill switch {{ killSwitchLabel }}
         </p>
       </section>
 

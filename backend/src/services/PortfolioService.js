@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { redactText } = require('../utils/harnessRedaction');
+const AutonomyPolicyService = require('./AutonomyPolicyService');
 const {
   ValidationError,
   ForbiddenError,
@@ -139,6 +140,62 @@ function parseOptionalSeverity(value) {
 function defaultDailyCostUsd() {
   const parsed = Number(process.env.HARNESS_DEFAULT_DAILY_COST_USD);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DAILY_COST_USD;
+}
+
+function mergeLeaseSeconds() {
+  const parsed = Number.parseInt(process.env.MERGE_QUEUE_LEASE_SECONDS, 10);
+  if (!Number.isFinite(parsed) || parsed < 30) return 15 * 60;
+  return Math.min(parsed, 24 * 60 * 60);
+}
+
+function killSwitchSources(row, envKilled) {
+  const sources = [];
+  if (envKilled) sources.push('env');
+  if (row.global_kill_switch) sources.push('autonomy_global');
+  if (row.project_kill_switch) sources.push('autonomy_project');
+  if (row.harness_global_kill_switch) sources.push('harness_global');
+  if (row.harness_project_kill_switch) sources.push('harness_project');
+  return sources;
+}
+
+function canaryReadiness(mode, rolloutStage, canaryProject, evidenceKinds) {
+  const requiredStage = mode === 'auto_merge_low_risk' ? 'low_risk' : 'auto_approve';
+  const stageRank = AutonomyPolicyService.STAGE_RANK[rolloutStage] ?? 0;
+  const requiredRank = AutonomyPolicyService.STAGE_RANK[requiredStage];
+  return {
+    ready: Boolean(canaryProject && evidenceKinds >= 3 && stageRank >= requiredRank),
+    requiredStage,
+  };
+}
+
+function parseJsonObject(value) {
+  if (!value) return null;
+  if (typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value !== 'string') return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isMergeCheckFailure(row) {
+  if (String(row.status || '').toLowerCase() !== 'failed') return false;
+  const checks = parseJsonObject(row.checks);
+  if (!checks) return false;
+  const reason = String(checks.reason || '').trim().toLowerCase();
+  const state = String(checks.state || '').trim().toLowerCase();
+  const missing = Array.isArray(checks.missing) ? checks.missing : [];
+  const failing = Array.isArray(checks.failing) ? checks.failing : [];
+  if (reason.includes('check') || reason === 'no_checks_reported' || reason === 'checks_not_green') {
+    return true;
+  }
+  if (state === 'failure' || state === 'pending' || state === 'unsupported') return true;
+  if (missing.length > 0 || failing.length > 0) return true;
+  return Boolean(checks.noEvidence);
 }
 
 function toNumber(value, fallback = 0) {
@@ -392,6 +449,14 @@ class PortfolioService {
                 COALESCE(pol.mode, 'off') AS mode,
                 COALESCE(pol.kill_switch, FALSE) AS project_kill_switch,
                 COALESCE(ctrl.kill_switch, FALSE) AS global_kill_switch,
+                EXISTS (
+                  SELECT 1 FROM harness_kill_switches k
+                  WHERE k.enabled = TRUE AND k.scope = 'global'
+                ) AS harness_global_kill_switch,
+                EXISTS (
+                  SELECT 1 FROM harness_kill_switches k
+                  WHERE k.enabled = TRUE AND k.scope = 'project' AND k.project_id = p.id
+                ) AS harness_project_kill_switch,
                 COALESCE(ctrl.rollout_stage, 'off') AS rollout_stage,
                 EXISTS (
                   SELECT 1 FROM autonomy_canary_projects cp
@@ -442,6 +507,7 @@ class PortfolioService {
     const autonomy = indexByProject(autonomyResult.rows);
     const repos = indexByProject(repoResult.rows);
 
+    const envKilled = AutonomyPolicyService.envKillSwitch();
     const projects = projectRows.map((project) => {
       const id = Number(project.id);
       const ticketRow = tickets.get(id) || {};
@@ -460,8 +526,12 @@ class PortfolioService {
         ? defaultDailyCostUsd()
         : roundUsd(capCandidate);
       const utilization = capUsd > 0 ? roundRatio(spendUsd / capUsd) : null;
+      const mode = autonomyRow.mode || 'off';
+      const rolloutStage = autonomyRow.rollout_stage || 'off';
       const evidenceKinds = toNumber(autonomyRow.evidence_kinds, 0);
-      const canaryReady = Boolean(autonomyRow.canary_project && evidenceKinds >= 3);
+      const canary = canaryReadiness(
+        mode, rolloutStage, Boolean(autonomyRow.canary_project), evidenceKinds);
+      const killSwitch = killSwitchSources(autonomyRow, envKilled);
 
       return {
         id,
@@ -508,11 +578,11 @@ class PortfolioService {
           utilization,
         },
         autonomy: {
-          mode: autonomyRow.mode || 'off',
-          rolloutStage: autonomyRow.rollout_stage || 'off',
-          canaryReady,
-          killSwitch: Boolean(
-            autonomyRow.project_kill_switch || autonomyRow.global_kill_switch),
+          mode,
+          rolloutStage,
+          canaryReady: canary.ready,
+          killSwitch: killSwitch.length > 0,
+          killSwitchSources: killSwitch,
         },
         repo: {
           connected: Boolean(repoRow.connected),
@@ -557,6 +627,9 @@ class PortfolioService {
       Math.max(limit + offset + 1, 50)
     );
     const params = [actor.superAdmin, actor.userId, projectId, sourceLimit];
+    const envKilled = AutonomyPolicyService.envKillSwitch();
+    const defaultCap = defaultDailyCostUsd();
+    const leaseSeconds = mergeLeaseSeconds();
     const projectClause = 'AND ($3::bigint IS NULL OR p.id = $3)';
     const scopedWhere = `${VISIBILITY_PREDICATE} ${projectClause}`;
 
@@ -620,10 +693,24 @@ class PortfolioService {
       ),
       pool.query(
         `SELECT b.id AS build_id, b.project_id, b.ticket_id, b.check_name,
-                b.status, b.updated_at, t.title AS ticket_title, p.name AS project_name
+                b.status, b.updated_at, t.title AS ticket_title, p.name AS project_name,
+                (
+                  COALESCE(c.required_check, FALSE)
+                  OR EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements_text(
+                      COALESCE(p.merge_checks_required, '[]'::jsonb)
+                    ) AS req(name)
+                    WHERE req.name = b.check_name
+                  )
+                ) AS required_check
          FROM ci_builds b
          LEFT JOIN tickets t ON t.id = b.ticket_id
          JOIN projects p ON p.id = b.project_id AND p.deleted_at IS NULL
+         LEFT JOIN project_ci_configs c
+           ON c.project_id = b.project_id
+          AND c.enabled = TRUE
+          AND c.check_name = b.check_name
          WHERE b.status IN ('failure', 'error')
            AND b.updated_at >= NOW() - INTERVAL '7 days'
            AND ${scopedWhere}
@@ -632,17 +719,27 @@ class PortfolioService {
         params
       ),
       pool.query(
-        `SELECT m.id AS queue_id, m.project_id, m.ticket_id, m.error_code,
-                m.updated_at, t.title AS ticket_title, p.name AS project_name
+        `SELECT m.id AS queue_id, m.project_id, m.ticket_id, m.status,
+                m.error_code, m.checks, m.next_attempt_at, m.enqueued_at, m.updated_at,
+                t.title AS ticket_title, p.name AS project_name
          FROM merge_queue m
          JOIN tickets t ON t.id = m.ticket_id
          JOIN projects p ON p.id = m.project_id AND p.deleted_at IS NULL
-         WHERE m.status = 'failed'
-           AND m.updated_at >= NOW() - INTERVAL '7 days'
+         WHERE (
+           (m.status = 'failed' AND m.updated_at >= NOW() - INTERVAL '7 days')
+           OR (
+             m.status = 'merging'
+             AND m.updated_at < NOW() - make_interval(secs => $5)
+           )
+           OR (
+             m.status = 'queued'
+             AND COALESCE(m.next_attempt_at, m.enqueued_at) < NOW() - make_interval(secs => $5)
+           )
+         )
            AND ${scopedWhere}
          ORDER BY m.updated_at DESC, m.id DESC
          LIMIT $4`,
-        params
+        [...params, leaseSeconds]
       ),
       pool.query(
         `SELECT t.id AS ticket_id, t.project_id, t.title AS ticket_title,
@@ -686,7 +783,7 @@ class PortfolioService {
       pool.query(
         `SELECT p.id AS project_id, p.name AS project_name,
                 COALESCE(u.spend_usd, 0) AS spend_usd,
-                bp.daily_cost_usd AS cap_usd,
+                COALESCE(bp.daily_cost_usd, $6) AS cap_usd,
                 COALESCE(bp.warn_ratio, $5) AS warn_ratio,
                 COALESCE(bp.updated_at, p.updated_at, p.created_at) AS created_at
          FROM projects p
@@ -699,20 +796,28 @@ class PortfolioService {
          LEFT JOIN harness_budget_policies bp
            ON bp.project_id = p.id AND bp.scope = 'project'
          WHERE p.deleted_at IS NULL
-           AND bp.daily_cost_usd IS NOT NULL
-           AND bp.daily_cost_usd > 0
-           AND COALESCE(u.spend_usd, 0) >= bp.daily_cost_usd * COALESCE(bp.warn_ratio, $5)
+           AND COALESCE(bp.daily_cost_usd, $6) > 0
+           AND COALESCE(u.spend_usd, 0) >= COALESCE(bp.daily_cost_usd, $6) * COALESCE(bp.warn_ratio, $5)
            AND ${scopedWhere}
-         ORDER BY COALESCE(u.spend_usd, 0) / NULLIF(bp.daily_cost_usd, 0) DESC,
+         ORDER BY COALESCE(u.spend_usd, 0) / NULLIF(COALESCE(bp.daily_cost_usd, $6), 0) DESC,
                   p.id DESC
          LIMIT $4`,
-        [...params, DEFAULT_WARN_RATIO]
+        [...params, DEFAULT_WARN_RATIO, defaultCap]
       ),
       pool.query(
         `SELECT p.id AS project_id, p.name AS project_name,
                 COALESCE(pol.mode, 'off') AS mode,
                 COALESCE(pol.kill_switch, FALSE) AS project_kill_switch,
                 COALESCE(ctrl.kill_switch, FALSE) AS global_kill_switch,
+                EXISTS (
+                  SELECT 1 FROM harness_kill_switches k
+                  WHERE k.enabled = TRUE AND k.scope = 'global'
+                ) AS harness_global_kill_switch,
+                EXISTS (
+                  SELECT 1 FROM harness_kill_switches k
+                  WHERE k.enabled = TRUE AND k.scope = 'project' AND k.project_id = p.id
+                ) AS harness_project_kill_switch,
+                COALESCE(ctrl.rollout_stage, 'off') AS rollout_stage,
                 EXISTS (
                   SELECT 1 FROM autonomy_canary_projects cp
                   WHERE cp.project_id = p.id
@@ -820,15 +925,16 @@ class PortfolioService {
       const projectIdValue = Number(row.project_id);
       const ticketId = row.ticket_id == null ? null : Number(row.ticket_id);
       const checkName = cleanText(row.check_name || 'CI', 80);
+      const requiredCheck = row.required_check === true;
       items.push(buildAttentionItem({
         id: `ci:${row.build_id}`,
-        type: 'ci_failure',
+        type: requiredCheck ? 'check_failure' : 'ci_failure',
         projectId: projectIdValue,
         projectName: row.project_name,
         ticketId,
         severity: 'high',
-        title: 'CI build failed',
-        summary: `${row.project_name || `Project ${projectIdValue}`} · ${checkName} failed${ticketId ? ` for ticket #${ticketId}` : ''}`,
+        title: requiredCheck ? 'Required check failed' : 'CI build failed',
+        summary: `${row.project_name || `Project ${projectIdValue}`} · ${checkName} ${requiredCheck ? 'required check failed' : 'failed'}${ticketId ? ` for ticket #${ticketId}` : ''}`,
         createdAt: row.updated_at,
         link: ticketId
           ? linkForTicket(projectIdValue, ticketId)
@@ -839,8 +945,31 @@ class PortfolioService {
     for (const row of mergeResult.rows || []) {
       const projectIdValue = Number(row.project_id);
       const ticketId = Number(row.ticket_id);
-      const conflict = /conflict/i.test(String(row.error_code || ''));
-      const type = conflict ? 'merge_conflict' : 'merge_queue_failed';
+      const projectName = row.project_name || `Project ${projectIdValue}`;
+      const status = String(row.status || 'failed').toLowerCase();
+      const staleActive = status === 'queued' || status === 'merging';
+      const checkFailure = isMergeCheckFailure(row);
+      const conflict = !staleActive && !checkFailure && /conflict/i.test(String(row.error_code || ''));
+      let type = 'merge_queue_failed';
+      let title = 'Merge failed';
+      let summary = `${projectName} · Ticket #${ticketId}: merge queue entry failed`;
+      if (staleActive) {
+        title = 'Merge queue entry stale';
+        summary = `${projectName} · Ticket #${ticketId}: ${status} entry is stale`;
+      } else if (checkFailure) {
+        type = 'check_failure';
+        const checks = parseJsonObject(row.checks);
+        const reason = cleanText(checks?.reason || 'checks not green', 80);
+        title = 'Required check failed';
+        summary = `${projectName} · Ticket #${ticketId}: required checks not green (${reason})`;
+      } else if (conflict) {
+        type = 'merge_conflict';
+        title = 'Merge conflict';
+        summary = `${projectName} · Ticket #${ticketId}: merge has a conflict`;
+      }
+      const createdAt = staleActive
+        ? (row.next_attempt_at || row.enqueued_at || row.updated_at)
+        : row.updated_at;
       items.push(buildAttentionItem({
         id: `merge_queue:${row.queue_id}`,
         type,
@@ -848,9 +977,9 @@ class PortfolioService {
         projectName: row.project_name,
         ticketId,
         severity: 'high',
-        title: conflict ? 'Merge conflict' : 'Merge failed',
-        summary: `${row.project_name || `Project ${projectIdValue}`} · Ticket #${ticketId}: ${conflict ? 'merge has a conflict' : 'merge queue entry failed'}`,
-        createdAt: row.updated_at,
+        title,
+        summary,
+        createdAt,
         link: linkForTicket(projectIdValue, ticketId),
       }));
     }
@@ -911,7 +1040,10 @@ class PortfolioService {
     for (const row of budgetResult.rows || []) {
       const projectIdValue = Number(row.project_id);
       const spend = roundUsd(row.spend_usd);
-      const cap = roundUsd(row.cap_usd);
+      const capCandidate = row.cap_usd === null || row.cap_usd === undefined
+        ? defaultCap
+        : row.cap_usd;
+      const cap = roundUsd(capCandidate);
       if (!(cap > 0)) continue;
       const ratio = spend / cap;
       const warnRatio = toNumber(row.warn_ratio, DEFAULT_WARN_RATIO);
@@ -934,9 +1066,8 @@ class PortfolioService {
       const projectIdValue = Number(row.project_id);
       const projectName = row.project_name || `Project ${projectIdValue}`;
       const mode = row.mode || 'off';
-      const killedBy = [];
-      if (row.project_kill_switch) killedBy.push('project');
-      if (row.global_kill_switch) killedBy.push('global');
+      const rolloutStage = row.rollout_stage || 'off';
+      const killedBy = killSwitchSources(row, envKilled);
       if (killedBy.length > 0) {
         items.push(buildAttentionItem({
           id: `kill_switch:${projectIdValue}`,
@@ -944,23 +1075,25 @@ class PortfolioService {
           projectId: projectIdValue,
           projectName: row.project_name,
           severity: 'critical',
-          title: 'Autonomy kill switch active',
-          summary: `${projectName}: ${killedBy.join(' and ')} kill switch is active`,
+          title: 'Kill switch active',
+          summary: `${projectName}: active kill switches: ${killedBy.join(', ')}`,
           createdAt: row.created_at,
           link: `/projects/${projectIdValue}/tickets`,
         }));
       }
       const canaryMode = mode === 'auto_approve' || mode === 'auto_merge_low_risk';
       const evidenceKinds = toNumber(row.evidence_kinds, 0);
-      if (canaryMode && (!row.canary_project || evidenceKinds < 3)) {
+      const canary = canaryReadiness(
+        mode, rolloutStage, Boolean(row.canary_project), evidenceKinds);
+      if (canaryMode && !canary.ready) {
         items.push(buildAttentionItem({
           id: `canary_not_ready:${projectIdValue}`,
           type: 'canary_not_ready',
           projectId: projectIdValue,
           projectName: row.project_name,
           severity: 'high',
-          title: 'Canary evidence not ready',
-          summary: `${projectName}: ${mode} is configured but canary prerequisites are incomplete`,
+          title: 'Canary prerequisites not ready',
+          summary: `${projectName}: ${mode} is configured but prerequisites are incomplete (need ${canary.requiredStage} rollout stage, allowlist and current evidence)`,
           createdAt: row.created_at,
           link: `/projects/${projectIdValue}/tickets`,
         }));

@@ -160,6 +160,7 @@ describe('PortfolioProjectCard fg-153', () => {
         rolloutStage: 'off',
         canaryReady: false,
         killSwitch: true,
+        killSwitchSources: ['env', 'harness_project'],
       },
       repo: { connected: false, provider: null, ciConfigured: false },
     })
@@ -172,7 +173,7 @@ describe('PortfolioProjectCard fg-153', () => {
     expect(text).toContain('None')
     expect(text).toContain('Not connected')
     expect(text).toContain('Canary not ready')
-    expect(text).toContain('Kill switch active')
+    expect(text).toContain('Kill switch active (env, harness_project)')
     expect(wrapper.html()).not.toContain('SENTINELSECRET')
   })
 })
