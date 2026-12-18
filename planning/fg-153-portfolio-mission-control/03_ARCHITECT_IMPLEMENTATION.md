@@ -44,10 +44,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent implementation review | pending | — | — |
+| 0 | Independent implementation review | 3 blocking: budget alerts missed projects using the default daily cap; portfolio autonomy state omitted env/harness kill switches and stage-gated canary readiness; attention feed omitted stale active merge-queue rows and required-check/gate failures | Fixed in `987b2480`: attention derives the effective default daily cap (explicit 0 disabled); overview/attention include env, autonomy DB and harness kill-switch sources plus stage-aware canary readiness/alerting; merge queue emits stale active entries and `check_failure` from gate/required-CI check evidence with regression tests and route filter coverage | Re-reviewed: no blocking findings |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-18 | `e1787b55` | `bash scripts/verify-local.sh` passed: backend 246 suites / 3436 tests with coverage, frontend 85 files / 818 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1622 tests; `node planning/verify-matrix.js --suite fg-153 --timeout 900` 7/7 passed; local pilot PostgreSQL overview/attention SQL smoke passed | Implementation PR #603 in review; full local verification and matrix passed |
+| 2026-12-18 | `987b2480` | `bash scripts/verify-local.sh` passed: backend 246 suites / 3439 tests with coverage, frontend 85 files / 818 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1622 tests; `node planning/verify-matrix.js --suite fg-153 --timeout 900` 7/7 passed; local pilot PostgreSQL overview/attention SQL smoke passed | Implementation PR #603 in review; full local verification and matrix passed after review fixes |
