@@ -230,6 +230,7 @@ function buildCommand(raw, { root = path.resolve(__dirname, '..') } = {}) {
     if (!isTest && !isScript) {
       throw new MatrixError('only "node --test ..." or a planning/scripts JS file is allowlisted');
     }
+    if (isScript) pathArgs.push(sub);
     for (const arg of tokens.slice(2)) {
       if (arg.startsWith('-')) throw new MatrixError(`node flag "${arg}" is not allowlisted`);
       pathArgs.push(arg);
@@ -239,6 +240,7 @@ function buildCommand(raw, { root = path.resolve(__dirname, '..') } = {}) {
       throw new MatrixError('only "bash scripts/<file>.sh" is allowlisted');
     }
     if (tokens.length !== 2) throw new MatrixError('arguments to bash scripts are not allowlisted');
+    pathArgs.push(sub);
   } else if (bin === 'mvn') {
     const rest = tokens.slice(1);
     const goals = rest.filter(token => !token.startsWith('-'));

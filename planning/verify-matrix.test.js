@@ -340,6 +340,22 @@ test('NFR1 rejects symlink escapes for test files and suite directories', () => 
     () => require('./verify-matrix').resolveSuiteDir({ dir: 'escape-dir', root: suiteRoot }),
     /escapes the repository root/
   );
+
+  const scriptRoot = makeRoot();
+  const outsideScript = path.join(outside, 'outside.js');
+  fs.writeFileSync(outsideScript, 'process.stdout.write("OUTSIDE_EXECUTED");\n');
+  fs.mkdirSync(path.join(scriptRoot, 'planning'), { recursive: true });
+  fs.mkdirSync(path.join(scriptRoot, 'scripts'), { recursive: true });
+  fs.symlinkSync(outsideScript, path.join(scriptRoot, 'planning', 'evil.js'));
+  fs.symlinkSync(outsideScript, path.join(scriptRoot, 'scripts', 'evil.sh'));
+  assert.throws(
+    () => buildCommand('node planning/evil.js', { root: scriptRoot }),
+    /symlink escapes the repository root/
+  );
+  assert.throws(
+    () => buildCommand('bash scripts/evil.sh', { root: scriptRoot }),
+    /symlink escapes the repository root/
+  );
 });
 
 test('NFR1 rejects shell metacharacters, unsafe paths and unknown runners', () => {
