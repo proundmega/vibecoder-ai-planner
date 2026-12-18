@@ -227,8 +227,14 @@ test('FR2 preflight accepts requirement ID in any of multiple files and skips pr
   assert.equal(report.summary.passed, 2);
 });
 
-test('FR2 extracts referenced test files and rejects malformed prose-only command cells', () => {
+test('FR2 extracts referenced test files, raw paths/globs, and rejects malformed cells', () => {
   assert.deepEqual(parseTestFiles('`a.test.js`, `b.test.js`; see notes'), ['a.test.js', 'b.test.js']);
+  assert.deepEqual(parseTestFiles('missing.test.js'), ['missing.test.js']);
+  assert.deepEqual(parseTestFiles('planning/missing.test.js'), ['planning/missing.test.js']);
+  assert.deepEqual(parseTestFiles('`planning/*.test.js`'), ['planning/*.test.js']);
+  assert.deepEqual(parseTestFiles('n/a — manual verification'), []);
+  assert.deepEqual(parseTestFiles('existing backend/frontend suites; migration rollback'), []);
+  assert.throws(() => parseTestFiles('`planning/*.test.?s`'), /unsupported glob/);
   assert.throws(() => parseMatrix('## Verification matrix\n\n| Req | Layer | Test file | Test case | Command |\n|---|---|---|---|---|\n| FR1 | unit | x | y | prose only |\n'), /no runnable command/);
   assert.throws(() => parseMatrix('## Other\n'), /missing the canonical Verification matrix/);
 });
@@ -258,6 +264,84 @@ test('FR3 integrates with verify-local, docs and Jenkins planning checks', () =>
   assert.match(agents, /verify-matrix\.js/);
 });
 
+test('FR1 rejects an unsupported inline-code command span even beside a runnable span', () => {
+  const root = makeRoot();
+  writeTestFile(root, 'pass.test.js', { id: 'FR1' });
+  writeSuite(root, [row({
+    testFile: '`pass.test.js`',
+    command: '`node --test pass.test.js` + `curl http://example.com`',
+  })]);
+
+  const { result, report } = runJson(root, ['--dry-run']);
+
+  assert.equal(result.status, 1);
+  assert.ok(report.preflightErrors.some(error => /curl.*not allowlisted/.test(error.message)));
+});
+
+test('FR2 fails closed for raw missing paths and expands safe in-root globs', () => {
+  const missingRoot = makeRoot();
+  writeTestFile(missingRoot, 'pass.test.js', { id: 'FR2' });
+  writeSuite(missingRoot, [row({
+    req: 'FR2',
+    testFile: 'missing.test.js',
+    command: '`node --test pass.test.js`',
+  })]);
+  const missing = runJson(missingRoot);
+  assert.equal(missing.result.status, 1);
+  assert.match(missing.report.preflightErrors[0].message, /missing test file: missing[.]test[.]js/);
+
+  const globRoot = makeRoot();
+  const fixtureFile = path.join(globRoot, 'planning', 'fixture.test.js');
+  fs.mkdirSync(path.dirname(fixtureFile), { recursive: true });
+  fs.writeFileSync(fixtureFile, [
+    '// FR2',
+    "const test = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "test('FR2 glob fixture', () => assert.equal(1, 1));",
+    '',
+  ].join('\n'));
+  writeSuite(globRoot, [row({
+    req: 'FR2',
+    testFile: '`planning/*.test.js`',
+    command: '`node --test planning/fixture.test.js`',
+  })]);
+  const glob = runJson(globRoot);
+  assert.equal(glob.result.status, 0, glob.result.stderr || glob.result.stdout);
+  assert.equal(glob.report.requirements[0].preflight.status, 'ok');
+});
+
+test('NFR1 rejects symlink escapes for test files and suite directories', () => {
+  const root = makeRoot();
+  const outside = makeRoot();
+  const outsideFile = path.join(outside, 'outside.test.js');
+  fs.writeFileSync(outsideFile, '// FR1\nconst test = require(\'node:test\'); test(\'outside\', () => {});\n');
+  fs.symlinkSync(outsideFile, path.join(root, 'link.test.js'));
+  writeSuite(root, [row({
+    testFile: '`link.test.js`',
+    command: '`node --test link.test.js`',
+  })]);
+  const { result, report } = runJson(root);
+  assert.equal(result.status, 1);
+  assert.match(report.preflightErrors[0].message, /symlink escapes the repository root/);
+
+  const suiteRoot = makeRoot();
+  fs.mkdirSync(path.join(suiteRoot, 'planning'), { recursive: true });
+  const outsideSuite = path.join(outside, 'escape-suite');
+  fs.mkdirSync(outsideSuite, { recursive: true });
+  fs.writeFileSync(path.join(outsideSuite, '03_ARCHITECT_IMPLEMENTATION.md'), '# 03\n');
+  fs.symlinkSync(outsideSuite, path.join(suiteRoot, 'planning', 'fg-999-escape'));
+  assert.throws(
+    () => require('./verify-matrix').resolveSuiteDir({ suite: 'fg-999', root: suiteRoot }),
+    /escapes the repository root/
+  );
+  const dirLink = path.join(suiteRoot, 'escape-dir');
+  fs.symlinkSync(outsideSuite, dirLink);
+  assert.throws(
+    () => require('./verify-matrix').resolveSuiteDir({ dir: 'escape-dir', root: suiteRoot }),
+    /escapes the repository root/
+  );
+});
+
 test('NFR1 rejects shell metacharacters, unsafe paths and unknown runners', () => {
   const root = makeRoot();
   fs.mkdirSync(path.join(root, 'backend'), { recursive: true });
@@ -275,11 +359,20 @@ test('NFR1 rejects shell metacharacters, unsafe paths and unknown runners', () =
     'cd backend && npm run evil',
     'cd backend && npm test\nrm -rf .',
     'npx jest --config ../../x',
+    'node --test --import=/tmp/evil.mjs pass.test.js',
+    'node --test --test-reporter-destination=/tmp/out.txt pass.test.js',
+    'npx jest --config=/tmp/evil.js',
+    'npx jest --config=../evil.js',
+    'npm test --prefix=..',
+    'npm test --prefix=../outside',
+    'mvn -f../pom.xml test',
+    'mvn test deploy',
+    'node --test pass.test.js --test-reporter=spec',
   ];
   for (const command of unsafe) {
     assert.throws(
       () => buildCommand(command, { root }),
-      /unsupported|allowlisted|traversal|root|escapes|absolute|safe relative|single line|shell/,
+      /unsupported|allowlisted|unsafe|traversal|root|escapes|absolute|safe relative|single line|shell/,
       command
     );
   }
@@ -304,6 +397,36 @@ test('NFR1 CLI rejects an unsafe command before spawning and bounds captured out
   }, { root, timeoutMs: 5000 });
   assert.equal(output.status, 'passed');
   assert.ok(output.stdoutTail.length <= 4000);
+});
+
+test('NFR1 timeout kills the process group and settles even with a grandchild holding stdio', async () => {
+  const root = makeRoot();
+  const command = buildCommand('node --test pass.test.js', { root });
+  const script = [
+    "const { spawn } = require('child_process');",
+    "const grandchild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'inherit' });",
+    "process.stdout.write(String(grandchild.pid));",
+    "setTimeout(() => {}, 5000);",
+  ].join(' ');
+  let pid = null;
+  try {
+    const started = Date.now();
+    const result = await runCommand({
+      ...command,
+      argv: [process.execPath, '-e', script],
+    }, { root, timeoutMs: 100 });
+    assert.equal(result.timedOut, true);
+    assert.ok(Date.now() - started < 1500, 'timeout should settle promptly');
+    const match = String(result.stdoutTail).match(/\d+/);
+    assert.ok(match, `expected grandchild pid in output: ${result.stdoutTail}`);
+    pid = Number(match[0]);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.throws(() => process.kill(pid, 0));
+  } finally {
+    if (pid) {
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already dead */ }
+    }
+  }
 });
 
 test('NFR2 script is dependency-free and existing planning checkers remain runnable', () => {

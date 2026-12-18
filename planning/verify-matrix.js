@@ -20,6 +20,10 @@ const MAX_CAPTURE_CHARS = 65536;
 const MAX_TAIL_CHARS = 4000;
 const SAFE_TOKEN = /^[A-Za-z0-9_./:=@,+%-]+$/;
 const RUNNERS = new Set(['npm', 'npx', 'node', 'bash', 'mvn']);
+const SAFE_TEST_FLAGS = new Set([
+  '--run', '--runInBand', '--silent', '--coverage', '--ci', '--no-cache',
+]);
+const SAFE_MVN_FLAGS = new Set(['-B', '-q', '-ntp', '-o']);
 
 class MatrixError extends Error {
   constructor(message) {
@@ -128,6 +132,41 @@ function safeRelativePath(value, field) {
   return value;
 }
 
+function isWithinRoot(rootReal, candidate) {
+  return candidate === rootReal || candidate.startsWith(rootReal + path.sep);
+}
+
+function assertSafeToken(token) {
+  if (!SAFE_TOKEN.test(token)) {
+    throw new MatrixError(`unsupported shell token "${token}" in command`);
+  }
+  if (token.includes('..')) {
+    throw new MatrixError(`path traversal is not allowed in command: ${token}`);
+  }
+  const parts = token.split('=');
+  for (const part of parts.slice(1)) {
+    if (part.startsWith('/') || part.includes('..')) {
+      throw new MatrixError(`unsafe path value in command token: ${token}`);
+    }
+  }
+  if (token.startsWith('/') || token.includes('~') || token.includes('\\')) {
+    throw new MatrixError(`absolute paths are not allowed in command: ${token}`);
+  }
+}
+
+function assertArgWithinRoot(arg, cwdReal, rootReal) {
+  const resolved = path.resolve(cwdReal, arg);
+  if (!isWithinRoot(rootReal, resolved)) {
+    throw new MatrixError(`path argument escapes the repository root: ${arg}`);
+  }
+  if (fs.existsSync(resolved)) {
+    const real = fs.realpathSync(resolved);
+    if (!isWithinRoot(rootReal, real)) {
+      throw new MatrixError(`path argument symlink escapes the repository root: ${arg}`);
+    }
+  }
+}
+
 function buildCommand(raw, { root = path.resolve(__dirname, '..') } = {}) {
   const text = String(raw || '').trim();
   if (!text) throw new MatrixError('empty command');
@@ -145,58 +184,84 @@ function buildCommand(raw, { root = path.resolve(__dirname, '..') } = {}) {
   }
   if (!core) throw new MatrixError('command is empty');
   const tokens = core.split(/\s+/).filter(Boolean);
-  for (const token of tokens) {
-    if (!SAFE_TOKEN.test(token)) {
-      throw new MatrixError(`unsupported shell token "${token}" in command`);
-    }
-    if (/(^|\/)\.\.(\/|$)/.test(token)) {
-      throw new MatrixError(`path traversal is not allowed in command: ${token}`);
-    }
-    if (token.startsWith('/')) {
-      throw new MatrixError(`absolute paths are not allowed in command: ${token}`);
-    }
-  }
+  for (const token of tokens) assertSafeToken(token);
   const [bin, sub] = tokens;
   if (!RUNNERS.has(bin)) {
     throw new MatrixError(`command runner "${bin}" is not allowlisted`);
   }
-  if (bin === 'npm' && sub !== 'test') {
-    throw new MatrixError('only "npm test ..." is allowlisted');
-  }
-  if (bin === 'npx' && !['jest', 'vitest'].includes(sub)) {
-    throw new MatrixError('only "npx jest" and "npx vitest" are allowlisted');
-  }
-  if (bin === 'node') {
+  const pathArgs = [];
+  if (bin === 'npm') {
+    if (sub !== 'test') throw new MatrixError('only "npm test -- ..." is allowlisted');
+    const rest = tokens.slice(2);
+    if (rest.length > 0) {
+      if (rest[0] !== '--') {
+        throw new MatrixError('npm test arguments must follow "--"');
+      }
+      for (const arg of rest.slice(1)) {
+        if (arg === '--') throw new MatrixError('duplicate "--" in npm test command');
+        if (arg.startsWith('--')) {
+          if (!SAFE_TEST_FLAGS.has(arg)) throw new MatrixError(`npm test flag "${arg}" is not allowlisted`);
+        } else if (arg.startsWith('-')) {
+          throw new MatrixError(`npm test flag "${arg}" is not allowlisted`);
+        } else {
+          pathArgs.push(arg);
+        }
+      }
+    }
+  } else if (bin === 'npx') {
+    if (!['jest', 'vitest'].includes(sub)) {
+      throw new MatrixError('only "npx jest" and "npx vitest" are allowlisted');
+    }
+    let rest = tokens.slice(2);
+    if (sub === 'vitest' && rest[0] === 'run') rest = rest.slice(1);
+    for (const arg of rest) {
+      if (arg.startsWith('--')) {
+        if (!SAFE_TEST_FLAGS.has(arg)) throw new MatrixError(`test runner flag "${arg}" is not allowlisted`);
+      } else if (arg.startsWith('-')) {
+        throw new MatrixError(`test runner flag "${arg}" is not allowlisted`);
+      } else {
+        pathArgs.push(arg);
+      }
+    }
+  } else if (bin === 'node') {
     const isTest = sub === '--test';
     const isScript = sub != null
       && /^(?:planning|scripts)\/[A-Za-z0-9._/-]+\.(?:js|mjs|cjs)$/.test(sub);
     if (!isTest && !isScript) {
       throw new MatrixError('only "node --test ..." or a planning/scripts JS file is allowlisted');
     }
-  }
-  if (bin === 'bash') {
+    for (const arg of tokens.slice(2)) {
+      if (arg.startsWith('-')) throw new MatrixError(`node flag "${arg}" is not allowlisted`);
+      pathArgs.push(arg);
+    }
+  } else if (bin === 'bash') {
     if (!sub || !/^scripts\/[A-Za-z0-9._/-]+\.sh$/.test(sub)) {
       throw new MatrixError('only "bash scripts/<file>.sh" is allowlisted');
     }
-    if (tokens.includes('-c')) throw new MatrixError('bash -c is not allowlisted');
-  }
-  if (bin === 'mvn') {
-    if (!tokens.includes('test')) {
-      throw new MatrixError('only "mvn ... test ..." is allowlisted');
+    if (tokens.length !== 2) throw new MatrixError('arguments to bash scripts are not allowlisted');
+  } else if (bin === 'mvn') {
+    const rest = tokens.slice(1);
+    const goals = rest.filter(token => !token.startsWith('-'));
+    if (goals.length !== 1 || goals[0] !== 'test') {
+      throw new MatrixError('only the single Maven "test" goal is allowlisted');
+    }
+    for (const flag of rest.filter(token => token.startsWith('-'))) {
+      if (!SAFE_MVN_FLAGS.has(flag)) throw new MatrixError(`Maven flag "${flag}" is not allowlisted`);
     }
   }
   const rootReal = fs.existsSync(root) ? fs.realpathSync(root) : path.resolve(root);
   const cwd = path.resolve(rootReal, dir);
-  if (cwd !== rootReal && !cwd.startsWith(rootReal + path.sep)) {
+  if (!isWithinRoot(rootReal, cwd)) {
     throw new MatrixError(`working directory escapes the repository root: ${dir}`);
   }
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
     throw new MatrixError(`working directory does not exist: ${dir}`);
   }
   const cwdReal = fs.realpathSync(cwd);
-  if (cwdReal !== rootReal && !cwdReal.startsWith(rootReal + path.sep)) {
+  if (!isWithinRoot(rootReal, cwdReal)) {
     throw new MatrixError(`working directory symlink escapes the repository root: ${dir}`);
   }
+  for (const arg of pathArgs) assertArgWithinRoot(arg, cwdReal, rootReal);
   return {
     raw: text,
     cwd: cwdReal,
@@ -216,24 +281,97 @@ function extractCodeSpans(cell) {
   return spans;
 }
 
-function looksLikeCommand(span) {
-  const first = String(span || '').trim().split(/\s+/)[0];
-  if (first === 'cd') return true;
-  return RUNNERS.has(first);
+function looksLikePathCandidate(candidate) {
+  if (!candidate || candidate.length > 512) return false;
+  if (/[?\[\]{}]/.test(candidate)) return false;
+  const allowed = /^[A-Za-z0-9._/*-]+$/.test(candidate);
+  if (!allowed) return false;
+  if (candidate.includes('\\')) return false;
+  if (/[*?\[\]{}]/.test(candidate)) {
+    return /\.(?:[A-Za-z0-9]{1,8})$/.test(candidate) || candidate.includes('/');
+  }
+  if (!/\.(?:js|mjs|cjs|ts|tsx|jsx|vue|java|sh|sql|json|md|txt|yml|yaml)$/i.test(candidate)) {
+    return false;
+  }
+  return candidate.includes('/') || /^[A-Za-z0-9._-]+$/.test(candidate);
+}
+
+function tidyCandidate(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^[("'\[]+/, '')
+    .replace(/[)"'\],;:]+$/, '')
+    .trim();
 }
 
 function parseTestFiles(cell) {
+  const text = String(cell || '');
   const files = [];
-  for (const span of extractCodeSpans(cell)) {
-    for (const part of span.split(',')) {
-      const candidate = part.trim().replace(/[.;:]+$/, '');
-      if (!candidate) continue;
-      if (/^[A-Za-z0-9._/-]+\.[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*$/.test(candidate)) {
-        files.push(candidate);
+  const add = (value) => {
+    const candidate = tidyCandidate(value);
+    if (/[*?\[\]{}]/.test(candidate) && candidate.includes('.')) {
+      if (!/^[A-Za-z0-9._/*-]+$/.test(candidate)) {
+        throw new MatrixError(`unsupported glob in test file path: ${candidate}`);
       }
     }
+    if (looksLikePathCandidate(candidate)) files.push(candidate);
+  };
+  for (const span of extractCodeSpans(text)) {
+    for (const part of span.split(/[\s,]+/)) add(part);
   }
+  const withoutSpans = text.replace(/`[^`\n]*`/g, ' ');
+  for (const part of withoutSpans.split(/[\s,;]+/)) add(part);
   return [...new Set(files)];
+}
+
+function globToRegExp(segment) {
+  const escaped = segment.split('*').map(part =>
+    part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${escaped.join('.*')}$`);
+}
+
+function expandTestGlob(rootReal, pattern) {
+  if (!/^[A-Za-z0-9._/*-]+$/.test(pattern)
+      || pattern.startsWith('/')
+      || pattern.includes('\\')
+      || pattern.includes('..')
+      || /[?\[\]{}]/.test(pattern)) {
+    throw new MatrixError(`unsupported glob in test file path: ${pattern}`);
+  }
+  const segments = pattern.split('/');
+  if (segments.some(segment => segment === '')) {
+    throw new MatrixError(`invalid test file glob: ${pattern}`);
+  }
+  let current = [rootReal];
+  for (const segment of segments) {
+    const next = [];
+    for (const base of current) {
+      if (!segment.includes('*')) {
+        const candidate = path.join(base, segment);
+        if (!fs.existsSync(candidate)) continue;
+        const real = fs.realpathSync(candidate);
+        if (!isWithinRoot(rootReal, real)) {
+          throw new MatrixError(`test file glob escapes the repository root: ${pattern}`);
+        }
+        next.push(real);
+        continue;
+      }
+      const matcher = globToRegExp(segment);
+      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+        if (!matcher.test(entry.name)) continue;
+        const candidate = path.join(base, entry.name);
+        const real = fs.realpathSync(candidate);
+        if (!isWithinRoot(rootReal, real)) {
+          throw new MatrixError(`test file glob escapes the repository root: ${pattern}`);
+        }
+        next.push(real);
+      }
+    }
+    current = next;
+    if (current.length === 0) break;
+  }
+  const files = current.filter(candidate => fs.statSync(candidate).isFile());
+  return [...new Set(files)].sort();
 }
 
 function parseMatrix(text) {
@@ -251,7 +389,7 @@ function parseMatrix(text) {
     if (cells.length !== 5) {
       throw new MatrixError(`verification-matrix row ${first} at line ${row.line} must have 5 columns`);
     }
-    const commandSpans = extractCodeSpans(cells[4]).filter(looksLikeCommand);
+    const commandSpans = extractCodeSpans(cells[4]);
     if (!commandSpans.length) {
       throw new MatrixError(`verification-matrix row ${first} has no runnable command span`);
     }
@@ -282,13 +420,17 @@ function resolveSuiteDir({ suite, dir, root }) {
   const rootReal = fs.realpathSync(root);
   if (dir) {
     const candidate = path.resolve(rootReal, dir);
-    if (candidate !== rootReal && !candidate.startsWith(rootReal + path.sep)) {
+    if (!isWithinRoot(rootReal, candidate)) {
       throw new MatrixError('--dir must stay within --root');
     }
     if (!fs.existsSync(candidate) || !fs.statSync(candidate).isDirectory()) {
       throw new MatrixError(`suite directory not found: ${dir}`);
     }
-    return fs.realpathSync(candidate);
+    const real = fs.realpathSync(candidate);
+    if (!isWithinRoot(rootReal, real)) {
+      throw new MatrixError('suite directory escapes the repository root');
+    }
+    return real;
   }
   const bases = [path.join(rootReal, 'planning'), path.join(rootReal, 'planning', 'DONE')];
   const matches = [];
@@ -296,14 +438,22 @@ function resolveSuiteDir({ suite, dir, root }) {
     if (!fs.existsSync(base)) continue;
     for (const name of fs.readdirSync(base)) {
       const candidate = path.join(base, name);
-      if (!fs.statSync(candidate).isDirectory()) continue;
-      if (!fs.existsSync(path.join(candidate, '03_ARCHITECT_IMPLEMENTATION.md'))) continue;
-      if (name === suite || name.startsWith(`${suite}-`)) matches.push(candidate);
+      let real;
+      try { real = fs.realpathSync(candidate); } catch { continue; }
+      if (!isWithinRoot(rootReal, real)) {
+        if (name === suite || name.startsWith(`${suite}-`)) {
+          throw new MatrixError('suite directory escapes the repository root');
+        }
+        continue;
+      }
+      if (!fs.statSync(real).isDirectory()) continue;
+      if (!fs.existsSync(path.join(real, '03_ARCHITECT_IMPLEMENTATION.md'))) continue;
+      if (name === suite || name.startsWith(`${suite}-`)) matches.push(real);
     }
   }
   if (matches.length === 0) throw new MatrixError(`planning suite not found: ${suite}`);
   if (matches.length > 1) throw new MatrixError(`multiple planning suites match: ${suite}`);
-  return fs.realpathSync(matches[0]);
+  return matches[0];
 }
 
 function safeEnv(root) {
@@ -334,9 +484,11 @@ function runCommand(command, {
     let timedOut = false;
     let settled = false;
     let child;
+    let timer = null;
     const finish = (outcome) => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
       resolve({
         command: command.raw,
         cwd: command.cwd,
@@ -352,6 +504,7 @@ function runCommand(command, {
       child = spawn(command.argv[0], command.argv.slice(1), {
         cwd: command.cwd,
         shell: false,
+        detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
         env: safeEnv(root),
       });
@@ -365,9 +518,27 @@ function runCommand(command, {
       });
       return;
     }
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const killGroup = () => {
+      if (process.platform !== 'win32' && child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+          return;
+        } catch { /* fall back to child.kill */ }
+      }
       try { child.kill('SIGKILL'); } catch { /* best effort */ }
+    };
+    timer = setTimeout(() => {
+      timedOut = true;
+      killGroup();
+      try { child.stdout.destroy(); } catch { /* ignore */ }
+      try { child.stderr.destroy(); } catch { /* ignore */ }
+      finish({
+        status: 'failed',
+        exitCode: null,
+        signal: 'SIGKILL',
+        timedOut: true,
+        error: `timed out after ${timeoutMs}ms`,
+      });
     }, timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
     child.stdout.on('data', (chunk) => { stdout = appendCapped(stdout, chunk); });
@@ -433,6 +604,38 @@ function preflightRows(rows, { root, suiteDir }) {
       preflight.status = 'ok';
       const existing = [];
       for (const file of row.testFiles) {
+        let resolved = null;
+        if (file.includes('*')) {
+          try {
+            const expanded = expandTestGlob(rootReal, file);
+            if (expanded.length === 0) {
+              preflight.status = 'failed';
+              preflight.missingFiles.push(file);
+              errors.push({
+                type: 'preflight',
+                req: row.req,
+                line: row.line,
+                file,
+                message: `missing test file: ${file}`,
+              });
+              continue;
+            }
+            for (const real of expanded) {
+              existing.push({ file: path.relative(rootReal, real), resolved: real });
+            }
+            continue;
+          } catch (error) {
+            preflight.status = 'failed';
+            errors.push({
+              type: 'preflight',
+              req: row.req,
+              line: row.line,
+              file,
+              message: error.message,
+            });
+            continue;
+          }
+        }
         try {
           safeRelativePath(file, `test file path for ${row.req}`);
         } catch (error) {
@@ -446,8 +649,8 @@ function preflightRows(rows, { root, suiteDir }) {
           });
           continue;
         }
-        const resolved = path.resolve(rootReal, file);
-        if (resolved !== rootReal && !resolved.startsWith(rootReal + path.sep)) {
+        resolved = path.resolve(rootReal, file);
+        if (!isWithinRoot(rootReal, resolved)) {
           preflight.status = 'failed';
           errors.push({
             type: 'preflight',
@@ -470,7 +673,19 @@ function preflightRows(rows, { root, suiteDir }) {
           });
           continue;
         }
-        existing.push({ file, resolved });
+        const real = fs.realpathSync(resolved);
+        if (!isWithinRoot(rootReal, real)) {
+          preflight.status = 'failed';
+          errors.push({
+            type: 'preflight',
+            req: row.req,
+            line: row.line,
+            file,
+            message: `test file symlink escapes repository root: ${file}`,
+          });
+          continue;
+        }
+        existing.push({ file, resolved: real });
       }
       if (preflight.missingFiles.length > 0) {
         // Already recorded.
@@ -513,6 +728,9 @@ async function runMatrix({
 } = {}) {
   const rootReal = fs.realpathSync(root);
   const suiteReal = fs.realpathSync(suiteDir);
+  if (!isWithinRoot(rootReal, suiteReal)) {
+    throw new MatrixError('suite directory escapes the repository root');
+  }
   const implementationPath = path.join(suiteReal, '03_ARCHITECT_IMPLEMENTATION.md');
   if (!fs.existsSync(implementationPath)) {
     throw new MatrixError('03_ARCHITECT_IMPLEMENTATION.md is missing from the suite');
