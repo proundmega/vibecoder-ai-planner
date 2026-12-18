@@ -268,7 +268,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-151** | `fg-151-review-attestation-gate-and-external-merge` | P1 | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 | **In review (#599)** — Exact-SHA review attestation gate with session/model identity plus external-merge reconciliation notice. |
 | **fg-152** | `fg-152-planning-matrix-verification` | P2 | fg-48, fg-49, fg-50, fg-51 | **In review (#600)** — Deterministic allowlisted verification-matrix runner and static suite evidence preflight. |
 | **fg-153** | `fg-153-portfolio-mission-control` | P1 | fg-45, fg-51, fg-139, fg-140, fg-151, fg-152 | **In review (#603)** — Portfolio Mission Control overview, ranked attention feed and unified per-item action surface. |
-| **fg-154** | `fg-154-project-intake-roadmap-decomposition` | P1 | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 | **Planned** — Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation. |
+| **fg-154** | `fg-154-project-intake-roadmap-decomposition` | P1 | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 | **In review (#604)** — Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation. |
 | **fg-155** | `fg-155-ephemeral-worker-pool-scheduler` | P1 | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 | **Planned** — Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup. |
 | **fg-156** | `fg-156-risk-tiered-autonomy-rollout` | P1 | fg-139, fg-52, fg-37, fg-151, fg-153 | **Planned** — Deterministic risk tiers/templates, cohort rollout pause triggers, human audit sampling queue and escaped-defect metrics. |
 

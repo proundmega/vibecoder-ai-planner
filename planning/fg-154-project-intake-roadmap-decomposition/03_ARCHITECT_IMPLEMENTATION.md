@@ -16,16 +16,18 @@
 
 | File | Action | Change |
 |---|---|---|
-| `backend/src/migrations/*_project_intake_proposals.sql` + rollback | CREATE | Additive proposal table with bounded JSON/provenance/revision/status. |
-| `backend/src/migrations/apply.js` | MODIFY | Register additive proposal migration in array order. |
-| `backend/src/services/ProjectIntakeService.js`, `IntakeModelClient.js` | CREATE | Bounded generation via provider policy, strict validation/DAG, draft/approve/reject and transactional ticket creation. |
-| `backend/src/controllers/projectIntakeController.js`, `backend/src/api/intake.js`, `backend/src/api/v1/index.js` | CREATE/MODIFY | Authenticated project intake proposal routes. |
-| `backend/src/validators/intake.js` | CREATE | Bounded idea/constraints/draft/approval Joi schemas. |
-| `backend/src/__tests__/projectIntakeMigration.test.js`, `projectIntakeService.test.js`, `projectIntakeRoutes.test.js` | CREATE | FR1–FR4/NFR1–NFR3 coverage. |
+| `backend/src/migrations/091_project_intake_proposals.sql` + rollback | CREATE | Additive bounded proposal table, append-only intake audit events, ticket intake-link columns and indexes. |
+| `backend/src/migrations/apply.js` | MODIFY | Register 091 after 090 in migration array order. |
+| `backend/src/services/IntakeModelClient.js` | CREATE | Registry-scoped model resolution, server-side credential use, bounded timeout/one retry, token caps and safe errors. |
+| `backend/src/services/ProjectIntakeService.js` | CREATE | Strict proposal schema/DAG validation, privacy/budget enforcement, draft revisions, atomic/idempotent approval and reject. |
+| `backend/src/services/TicketService.js`, `backend/src/services/TicketPlanningService.js`, `backend/src/models/ticket.js`, `backend/src/models/project.js` | MODIFY | Optional transaction client path for existing ticket/template services and intake-link ticket fields. |
+| `backend/src/controllers/projectIntakeController.js`, `backend/src/api/intake.js`, `backend/src/validators/intake.js`, `backend/src/validators/pathParams.js`, `backend/src/api/v1/index.js` | CREATE/MODIFY | Authenticated project intake proposal routes, bounded Joi schemas and route mounting before generic project routes. |
+| `backend/src/__tests__/projectIntakeMigration.test.js`, `projectIntakeService.test.js`, `projectIntakeRoutes.test.js` | CREATE | FR1–FR4/NFR1–NFR3 coverage including model client, DAG/rollback and route validation tests. |
 | `frontend/src/api/intake.ts` | CREATE | Typed proposal/generate/update/approve/reject wrappers. |
-| `frontend/src/views/ProjectIntake.vue`, `frontend/src/components/IntakeDraftEditor.vue` | CREATE | Idea form, draft review/edit/errors/approve/reject and links. |
-| `frontend/src/router/index.ts`, `frontend/src/views/ProjectDetail.vue` | MODIFY | Intake route and project entry link. |
-| `frontend/src/__tests__/projectIntake.test.ts`, `projectIntakeView.test.ts` | CREATE | API/UI/error/approval/dependency coverage. |
+| `frontend/src/views/ProjectIntake.vue`, `frontend/src/components/IntakeDraftEditor.vue` | CREATE | Idea form, bounded constraints/budget/cost display, draft edit/remove/dependency validation, confirm approve/reject and created-ticket links. |
+| `frontend/src/router/index.ts`, `frontend/src/views/ProjectDetail.vue` | MODIFY | Project intake route and project quick link. |
+| `frontend/src/__tests__/projectIntake.test.ts`, `projectIntakeView.test.ts` | CREATE | API and UI/error/dependency/approval/reject/token-free coverage. |
+| `backend/src/api/openapi-generated.json`, `frontend/src/api/generated/services/ProjectsService.ts` | MODIFY | Regenerated OpenAPI/frontend client artifacts for intake routes. |
 
 ## Verification matrix (canonical)
 
@@ -49,4 +51,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-18 | `3b0520b4` | `bash scripts/verify-local.sh` passed: backend 249 suites / 3465 tests with coverage, frontend 87 files / 827 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1622 tests; `node planning/verify-matrix.js --suite fg-154 --timeout 900` 7/7 passed; migration 091 apply/rollback pilot PostgreSQL transaction check passed | Implementation PR #604 in review; full local verification and matrix passed |
