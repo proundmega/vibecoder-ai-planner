@@ -24,7 +24,8 @@
   `review_require_distinct_session` (default true),
   `review_require_distinct_model` (default false),
   `review_require_agent_reviewer` (default true), wired through Project model,
-  ProjectService, controller and Joi validator.
+  ProjectService, controller and Joi validator. Additive `external_merge`
+  booleans on `merge_queue` and `tickets` persist replay/UI notice state.
 - `ticket_review_attempts`: add `reviewer_runtime_id` (FK `agent_runtimes`,
   `ON DELETE SET NULL`), `reviewer_session_id`, `reviewer_kind` (`agent|human`).
 - `ReviewerIdentityService` resolves the authenticated runtime/human to
@@ -69,16 +70,19 @@ so API/UI can show status.
   provider merge: enforce blocks 409 (no provider call), warn logs/includes
   `reviewGate` warning, off skips; include gate evidence in result/audit.
 - For an already provider-merged review (after `ticket`/`review`/`sameReviewUrl`),
-  skip phase/head/pin/trace/checks/attestation gates and reconcile to done as
-  `alreadyMerged: true`. Detect internal vs external through a merged
-  `merge_queue` row for project/ticket/pr/head; `externalMerge` is true when
-  none exists. Preserve latest phase approval evidence if present and audit
-  `externalMerge`, `externalMergeDetails: { observedHeadSha, approvedHeadSha,
-  headMatched }`, skipped checks and the external reconciliation reason.
-- Controller payload carries `externalMerge`; frontend `TicketMergeAction`
-  emits result and parent `TicketDetail` shows a persistent notice "This was
-  merged externally." Add typed mergeability wrapper and display review-gate
-  status/blocked reason in the action.
+  skip phase/head/pin/trace/checks/attestation gates and reconcile as
+  `alreadyMerged: true`. `MergeQueueService` also bypasses expected-head/phase/
+  human-approval preconditions for merged reviews so the API path reaches
+  reconciliation. Detect internal vs external through a persisted merged
+  `merge_queue` row (not current in-flight claim); persist `external_merge` on
+  the queue row/ticket, preserve phase history, and audit `externalMerge`,
+  `externalMergeDetails`, skipped checks and the reconciliation reason. Use
+  `PhaseService.reconcileMerged` (internal transition from any prior phase to
+  done, idempotent) instead of the normal phase graph.
+- Controller replay returns persisted `externalMerge`; frontend
+  `TicketMergeAction` emits result and `TicketDetail` initializes/syncs the
+  persistent notice "This was merged externally." from `ticket.externalMerge`,
+  adding typed mergeability wrapper and review-gate status/blocked reason.
 
 ## Failure modes and recovery
 
