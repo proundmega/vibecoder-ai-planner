@@ -694,7 +694,7 @@ export class GitService {
     }
     /**
      * Read the checks attached to the review head
-     * Returns the provider's check runs and legacy commit statuses normalized to `success`/`pending`/`failure`, plus the aggregate `state` (`success`, `pending`, `failure`, `none` or `unsupported`). A provider without a checks API is `unsupported`; the merge gate then fails closed when `MERGE_REQUIRE_CHECKS` is on.
+     * Returns the provider's check runs and legacy commit statuses normalized to `success`/`pending`/`failure`, plus the aggregate `state` (`success`, `pending`, `failure`, `none` or `unsupported`). A provider without a checks API is `unsupported`; the merge gate then fails closed when `MERGE_REQUIRE_CHECKS` is on. The response also includes `reviewGate` with the exact-SHA review-attestation state (`mode`, `state`, `approved`, `reason`, reviewer/writer evidence).
      *
      * @param ticketId
      * @param provider
