@@ -129,13 +129,17 @@ class TicketPlanningService {
     }
   }
 
-  async applyTemplate(ticketId, templateName, userId, role = 'member') {
-    const ticket = await Ticket.findById(ticketId);
+  async applyTemplate(ticketId, templateName, userId, role = 'member', options = {}) {
+    const externalClient = options.client || null;
+    const ticket = externalClient
+      ? await Ticket.findById(ticketId, externalClient)
+      : await Ticket.findById(ticketId);
     if (!ticket) throw new NotFoundError('Ticket not found');
 
-    const client = await pool.connect();
+    const client = externalClient || await pool.connect();
+    const ownsTransaction = !externalClient;
     try {
-      await client.query('BEGIN');
+      if (ownsTransaction) await client.query('BEGIN');
 
       let templateFiles;
       let getContent;
@@ -153,7 +157,9 @@ class TicketPlanningService {
         templateFiles = TemplateService.getSpecificationTemplate();
         getContent = TemplateService.getSpecificationTemplateContent;
       } else {
-        templateFiles = await this._getCustomTemplate(ticketId, templateName);
+        templateFiles = externalClient
+          ? await this._getCustomTemplate(ticketId, templateName, client)
+          : await this._getCustomTemplate(ticketId, templateName);
         getContent = (key) => {
           const fileDef = templateFiles.find(f => f.key === key);
           return fileDef?.content || '';
@@ -182,7 +188,9 @@ class TicketPlanningService {
         [templateName, ticketId]
       );
 
-      await client.query('COMMIT');
+      if (ownsTransaction) await client.query('COMMIT');
+
+      if (!ownsTransaction) return templateFiles;
 
       const fileContents = {};
       for (const fileDef of templateFiles) fileContents[fileDef.key] = getContent(fileDef.key);
@@ -207,10 +215,10 @@ class TicketPlanningService {
       await TicketReadinessService.refreshReadyState(ticketId, { type: 'user', userId, role });
       return templateFiles;
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (ownsTransaction) await client.query('ROLLBACK');
       throw error;
     } finally {
-      client.release();
+      if (ownsTransaction) client.release();
     }
   }
 
@@ -290,12 +298,14 @@ class TicketPlanningService {
     };
   }
 
-  async _getCustomTemplate(ticketId, templateName) {
+  async _getCustomTemplate(ticketId, templateName, db = pool) {
     
-    const ticket = await Ticket.findById(ticketId);
+    const ticket = db === pool
+      ? await Ticket.findById(ticketId)
+      : await Ticket.findById(ticketId, db);
     if (!ticket) throw new Error('Ticket not found');
 
-    const result = await pool.query(
+    const result = await db.query(
       'SELECT * FROM project_templates WHERE project_id = $1 AND name = $2',
       [ticket.projectId, templateName]
     );

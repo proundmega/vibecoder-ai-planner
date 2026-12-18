@@ -56,8 +56,8 @@ class Project {
     return result.rows.map(r => this.fromRow(r));
   }
 
-  static async findById(id) {
-    const result = await pool.query(
+  static async findById(id, db = pool) {
+    const result = await db.query(
       'SELECT p.*, u.name as owner_name FROM projects p ' +
       'LEFT JOIN users u ON p.owner_id = u.id WHERE p.id = $1 AND p.deleted_at IS NULL',
       [id]

@@ -84,6 +84,7 @@ const ROUTE_TAB_MAP = {
   CodeReview: 'tickets',
   ProjectMilestones: 'tickets',
   ProjectTemplates: 'tickets',
+  ProjectIntake: 'tickets',
   ProjectHarness: 'tickets',
   AIAssistant: 'ai',
   ProjectApprovals: 'approvals',
@@ -153,6 +154,13 @@ async function handleTabSwitch(tabId) {
     </div>
 
     <div class="quick-links">
+      <router-link :to="`/projects/${projectId}/intake`" class="quick-link-card" data-testid="project-intake-link">
+        <span class="quick-link-icon">🧭</span>
+        <div class="quick-link-info">
+          <span class="quick-link-title">Project Intake</span>
+          <span class="quick-link-desc">Turn an idea into a reviewed roadmap</span>
+        </div>
+      </router-link>
       <router-link :to="`/projects/${projectId}/templates`" class="quick-link-card">
         <span class="quick-link-icon">📄</span>
         <div class="quick-link-info">

@@ -32,12 +32,14 @@ class Ticket {
     this.milestoneId = data.milestoneId ?? data.milestone_id ?? null;
     this.estimate = data.estimate ?? null;
     this.dependsOn = data.dependsOn ?? data.depends_on ?? [];
+    this.intakeProposalId = data.intakeProposalId ?? data.intake_proposal_id ?? null;
+    this.intakeItemIndex = data.intakeItemIndex ?? data.intake_item_index ?? null;
     this.createdAt = data.createdAt;
     this.updatedAt = data.updatedAt;
   }
 
-  static async create(projectId, title, description, priority, ownerId) {
-    const result = await pool.query(
+  static async create(projectId, title, description, priority, ownerId, db = pool) {
+    const result = await db.query(
       `INSERT INTO tickets 
        (project_id, title, description, status, priority, owner_id, phase) 
        VALUES ($1, $2, $3, 'backlog', $4, $5, 'draft')
@@ -106,6 +108,8 @@ class Ticket {
       milestoneId: row.milestone_id,
       estimate: row.estimate,
       dependsOn: row.depends_on,
+      intake_proposal_id: row.intake_proposal_id,
+      intake_item_index: row.intake_item_index,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     });

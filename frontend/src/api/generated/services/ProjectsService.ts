@@ -285,6 +285,189 @@ export class ProjectsService {
         });
     }
     /**
+     * Generate a bounded draft roadmap proposal from an idea
+     * @param projectId
+     * @param requestBody
+     * @returns any Proposal record (draft or failed generation; never creates tickets)
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposals(
+        projectId: NumericId,
+        requestBody: {
+            idea: string;
+            constraints?: {
+                maxItems?: number;
+                defaultTemplate?: string;
+                baseBranch?: string;
+                budgetCapUsd?: number;
+                modelId?: number;
+                credentialId?: number;
+            };
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals',
+            path: {
+                'projectId': projectId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid input`,
+                403: `Project admin required`,
+            },
+        });
+    }
+    /**
+     * List recent intake proposals for a project
+     * @param projectId
+     * @param limit
+     * @returns any Recent bounded proposal records
+     * @throws ApiError
+     */
+    public static getProjectsIntakeProposals(
+        projectId: NumericId,
+        limit: number = 20,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/intake/proposals',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                403: `Project membership required`,
+            },
+        });
+    }
+    /**
+     * Fetch an intake proposal with its draft items
+     * @param projectId
+     * @param proposalId
+     * @returns any Proposal record
+     * @throws ApiError
+     */
+    public static getProjectsIntakeProposals1(
+        projectId: NumericId,
+        proposalId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            errors: {
+                403: `Project membership required`,
+                404: `Proposal not found`,
+            },
+        });
+    }
+    /**
+     * Edit draft proposal items or constraints with revision check
+     * @param projectId
+     * @param proposalId
+     * @param requestBody
+     * @returns any Updated draft proposal
+     * @throws ApiError
+     */
+    public static patchProjectsIntakeProposals(
+        projectId: NumericId,
+        proposalId: string,
+        requestBody: {
+            expectedRevision: number;
+            items?: any[];
+            constraints?: Record<string, any>;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'PATCH',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid draft`,
+                403: `Project admin required`,
+                404: `Proposal not found`,
+                409: `Stale revision or immutable proposal`,
+            },
+        });
+    }
+    /**
+     * Approve a draft proposal and atomically create its tickets
+     * @param projectId
+     * @param proposalId
+     * @param requestBody
+     * @returns any Approved proposal with created ticket links (idempotent replay)
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposalsApprove(
+        projectId: NumericId,
+        proposalId: string,
+        requestBody: {
+            expectedRevision: number;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/approve',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid approval request`,
+                403: `Project admin required`,
+                404: `Proposal not found`,
+                409: `Stale revision or proposal not draft`,
+            },
+        });
+    }
+    /**
+     * Reject a draft proposal with a recorded reason
+     * @param projectId
+     * @param proposalId
+     * @param requestBody
+     * @returns any Rejected proposal record
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposalsReject(
+        projectId: NumericId,
+        proposalId: string,
+        requestBody: {
+            expectedRevision: number;
+            reason: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/reject',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid rejection request`,
+                403: `Project admin required`,
+                404: `Proposal not found`,
+                409: `Stale revision or immutable proposal`,
+            },
+        });
+    }
+    /**
      * Read the project autonomy policy
      * @returns any Policy
      * @throws ApiError
