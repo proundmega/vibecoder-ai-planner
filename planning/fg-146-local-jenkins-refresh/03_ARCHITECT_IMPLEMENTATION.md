@@ -35,7 +35,7 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: runbook references moved to DONE, fg-145 dependencies added, matrix paths updated and concrete fixture writer target fixed | Re-reviewed and merged |
 
 ## Results
 
