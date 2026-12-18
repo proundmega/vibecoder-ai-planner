@@ -425,6 +425,10 @@ full suite adds `01_ARCHITECT_REQUIREMENT.md` and `02_ARCHITECT_DESIGN.md`.
 `04_SPECIFICATION.md` and `05_RUNBOOK.md` are optional. Repo-wide rules live in
 `planning/ENGINEERING_STANDARDS.md`.
 
+Run a suite verification matrix (allowlisted local commands, `shell: false`):
+`node planning/verify-matrix.js --suite <id> [--dry-run] [--json] [--timeout <sec>]`
+or `bash scripts/verify-local.sh --matrix <id>`. See `planning/README.md`.
+
 **Check existing infrastructure first** — if backend API exists, work frontend-only. If frontend exists, work backend-first. Both exist → extend. Neither → plan both.
 
 Create new planning suites in `planning/bp-XX-name/` for multi-file changes requiring architectural decisions.

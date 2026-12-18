@@ -27,7 +27,7 @@
 | FR2 | Node CLI unit | `planning/verify-matrix.test.js` | Existing/missing test files, requirement IDs present/missing, multiple files, prose/`n/a` cells | `node --test planning/verify-matrix.test.js` |
 | FR3 | Shell + docs/CI | `planning/verify-matrix.test.js`, `scripts/verify-local.sh` help; Jenkinsfile/docs assertions | `--matrix` option documented/invoked, help output, Jenkins planning test and docs references | `node --test planning/verify-matrix.test.js` |
 | NFR1 | Node CLI unit | `planning/verify-matrix.test.js` | Reject shell metacharacters/unknown commands/path traversal; shell-free spawn; timeout kill; bounded output | `node --test planning/verify-matrix.test.js` |
-| NFR2 | Planning suite | `planning/verify-matrix.test.js` + existing planning checks | No deps/new semantics break; planning checks and existing planning tests pass | `node --test planning/*.test.js` + planning checks |
+| NFR2 | Planning suite | `planning/verify-matrix.test.js` + existing planning checks | No deps/new semantics break; planning checks and existing planning tests pass | `node --test planning/verify-matrix.test.js planning/check-claims.test.js planning/check-planning.test.js` |
 
 ## Review record
 
