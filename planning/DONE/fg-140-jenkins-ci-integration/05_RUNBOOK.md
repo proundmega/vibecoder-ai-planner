@@ -14,6 +14,10 @@ deferrals live in `00`/`01`; this file contains procedures only.
 - For local/LAN Jenkins without an inbound GitHub webhook, use the outbound
   polling runner documented in `scripts/jenkins/README.md`; backend CI
   reconciliation remains authoritative for build status.
+- New projects should be onboarded with `scripts/jenkins/onboard-project.sh`
+  and the tracked `Jenkinsfile.example`/checklist in `scripts/jenkins/README.md`;
+  the fixed trigger contract remains `TICKET_ID`, `GIT_SHA`, `GIT_REF`,
+  `BASE_BRANCH` and `PR_URL`.
 - For optional webhooks, generate/rotate the project webhook secret through
   `POST /api/v1/projects/:projectId/ci-config/webhook-secret`, copy the
   one-time plaintext value into Jenkins, and never expect to read it again.

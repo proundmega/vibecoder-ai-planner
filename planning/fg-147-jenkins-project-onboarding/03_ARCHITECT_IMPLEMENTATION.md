@@ -35,10 +35,11 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, concrete FR4 fixture target | Resolved in `649d28d9` and `49512d72`: README moved to MODIFY over fg-146 runbook, fg-148 dependency added, DONE runbook path updated | Re-reviewed and merged |
+| 1 | Independent review (PR #591) | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `cf985e5a` | `bash scripts/jenkins/onboard-project.test.sh` 22/22 passed (template params/exact-SHA/timeout/failure toggle; dry-run create/update; create/update/backup/idempotent rerun; non-Pipeline refusal/force-recreate; rollback; missing args/env/params; validation failure+timeout; token/log/backup redaction; docs checklist); `bash scripts/check-credential-hygiene.sh` clean (2403 tracked files); local Jenkins outbound `--dry-run` planned creation for a nonexistent disposable job with no mutation; planning/template/claim checks pass | PR #591 in review; hermetic tests and outbound dry-run passed; full live create/update/validation smoke remains for disposable Jenkins rehearsal |
