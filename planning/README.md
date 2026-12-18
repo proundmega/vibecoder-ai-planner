@@ -296,9 +296,11 @@ bash scripts/verify-local.sh --matrix fg-152
 ```
 
 The matrix `Command` column lists runnable commands in backticked inline code:
-`npm test ...` (from `cd backend|frontend`), `npx jest|vitest ...`,
+`npm test -- ...` (from `cd backend|frontend`), `npx jest|vitest ...`,
 `node --test ...`, `node planning|scripts/<file>.js`, `bash scripts/<file>.sh`
-or `mvn ... test ...`, optionally prefixed by one `cd <safe-relative-dir> &&`.
+or `mvn [-B|-q|-ntp|-o] test`, optionally prefixed by one
+`cd <safe-relative-dir> &&`. Flags outside the small allowlist (for example
+`--import`, `--config=/path`, `--prefix=..`, `-D...`) are rejected.
 Prose outside code spans (for example `+ live`) is ignored. `--dry-run` never
 spawns commands; `--json` reports per-command status, exit code, duration and
 bounded output tails. The runner intentionally does not replace agent/human
