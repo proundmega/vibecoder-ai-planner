@@ -48,4 +48,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-18 | `7e107475` | Backend `npm test` 244 suites / 3413 tests; targeted gate/project/identity/store/merge tests; backend lint 0 errors; migration 090 apply+rollback SQL transaction check; frontend `npm test -- --run` 82 files / 802 tests; typecheck/lint/build; planning checks | Implementation PR #599 in review; tests passed |

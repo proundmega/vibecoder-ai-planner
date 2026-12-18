@@ -68,7 +68,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-148 | `fg-148-ci-credential-hardening` | In review (#590) | GitHub App defaults, least-privilege Jenkins service accounts, hygiene check, rotation/cleanup | fg-35, fg-140, fg-145 |
 | fg-149 | `fg-149-ci-failure-fix-drill` | In review (#592) | Live disposable Jenkins failure/fix drill for gate block, redacted context, fix green and UI/cleanup | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 |
 | fg-150 | `fg-150-gitea-merge-and-ticket-merge-action` | In review (#597) | Forgejo/Gitea provider merge support and ticket human-approval Merge button through the deterministic merge gate | fg-36, fg-57, fg-140, fg-149 |
-| fg-151 | `fg-151-review-attestation-gate-and-external-merge` | Planned | Exact-SHA review attestation gate with policy/session/model identity and external-merge reconciliation notice | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 |
+| fg-151 | `fg-151-review-attestation-gate-and-external-merge` | In review (#599) | Exact-SHA review attestation gate with policy/session/model identity and external-merge reconciliation notice | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 |
 | fg-152 | `fg-152-planning-matrix-verification` | Planned | Deterministic allowlisted suite verification-matrix runner and static evidence preflight | fg-48, fg-49, fg-50, fg-51 |
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
