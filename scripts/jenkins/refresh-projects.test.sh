@@ -136,6 +136,7 @@ case "$url" in
         session=1
       fi
       printf 'session_cookie=%s\n' "$session"
+      printf 'cookie_jar=%s\n' "$jar_read"
       body=""
       for item in "${dataurls[@]}"; do
         key="${item%%=*}"
@@ -232,14 +233,21 @@ write_config "# comment
 alpha|acme/alpha|alpha-job|main|TICKET_ID|job/alpha-job|CI_SMOKE_FAIL=false;EXTRA=value with space&more
 beta|acme/beta|beta-job|master|-|job/folder/job/beta-job|"
 run_refresh
+ALL_TRIGGERS_AUTH=1
+for f in $(trigger_files); do
+  grep -Fxq "crumb=Jenkins-Crumb: mock-crumb-value" "$f" || ALL_TRIGGERS_AUTH=0
+  grep -Fxq "session_cookie=1" "$f" || ALL_TRIGGERS_AUTH=0
+done
+DISTINCT_JARS=$(grep -h '^cookie_jar=' $(trigger_files) 2>/dev/null | sort -u | wc -l | tr -d ' ')
 if [ "$LAST_CODE" -eq 0 ] && [ "$(trigger_count)" -eq 4 ] \
+  && [ "$ALL_TRIGGERS_AUTH" -eq 1 ] && [ "$DISTINCT_JARS" -eq 2 ] \
   && grep -Fq "alpha: triggered Jenkins for $SHA_A" "$OUT" \
   && grep -Fq "alpha: triggered Jenkins for $SHA_B" "$OUT" \
   && grep -Fq "beta: triggered Jenkins for $SHA_C" "$OUT" \
   && grep -Fq "beta: triggered Jenkins for $SHA_D" "$OUT"; then
-  pass "FR1 multi-repo config processes both repos and all candidates"
+  pass "FR1 multi-repo config processes both repos with per-project crumb/session cookies"
 else
-  fail "FR1 multi-repo config processes both repos and all candidates (exit $LAST_CODE, triggers $(trigger_count), out: $(cat "$OUT"))"
+  fail "FR1 multi-repo config processes both repos with per-project crumb/session cookies (exit $LAST_CODE, triggers $(trigger_count), distinct_jars $DISTINCT_JARS, auth $ALL_TRIGGERS_AUTH, out: $(cat "$OUT"))"
 fi
 if grep -Fq "super-secret-jenkins-token-sentinel" "$OUT" "$MOCK_DIR/argv.log" "$STATE_DIR"/*.state; then
   fail "NFR1 sentinel token absent from logs/argv/state"

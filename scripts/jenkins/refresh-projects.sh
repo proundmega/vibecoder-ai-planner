@@ -42,6 +42,7 @@ JENKINS_TOKEN="${JENKINS_TOKEN:-}"
 CRUMB_FIELD=""
 CRUMB_VALUE=""
 CRUMB_READY=0
+CRUMB_JAR=""
 
 WORK_DIR=""
 STATUS=0
@@ -314,6 +315,7 @@ fetch_crumb() {
   CRUMB_FIELD=""
   CRUMB_VALUE=""
   CRUMB_READY=0
+  CRUMB_JAR=""
   code=$(curl_jenkins -sS \
     --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     -c "$jar" -o "$body" -w '%{http_code}' \
@@ -333,6 +335,7 @@ fetch_crumb() {
     *[!A-Za-z0-9_-]*|'') log_error "crumb field is invalid"; return 1 ;;
   esac
   CRUMB_READY=1
+  CRUMB_JAR="$jar"
   return 0
 }
 
@@ -498,7 +501,7 @@ apply_candidate() {
     return 0
   fi
 
-  if [ "$CRUMB_READY" -eq 0 ]; then
+  if [ "$CRUMB_READY" -eq 0 ] || [ "$CRUMB_JAR" != "$jar" ]; then
     fetch_crumb "$jar" || return 1
   fi
   if trigger_candidate "$name" "$job_root" "$ticket_param" "$fixed_params" "$jar" \
@@ -535,6 +538,11 @@ process_project_locked() {
   local jar="$WORK_DIR/$name.cookies"
   local seen_builds="" candidates
 
+  # Each project has its own cookie jar; never reuse another project's crumb.
+  CRUMB_FIELD=""
+  CRUMB_VALUE=""
+  CRUMB_READY=0
+  CRUMB_JAR=""
   job_root="${job_root:-job/$job}"
   log_info "$name: checking $repo (job $job_root, base $base_branch)"
 
