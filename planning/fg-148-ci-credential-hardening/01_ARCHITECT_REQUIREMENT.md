@@ -67,5 +67,5 @@ provider key issuance, or credential expiry dashboards (`00` D1).
 
 ## Dependencies
 
-- Depends on: `fg-35`, `fg-140`.
+- Depends on: `fg-35`, `fg-140`, `fg-145`.
 - Blocks: production onboarding sign-off in `fg-147`.

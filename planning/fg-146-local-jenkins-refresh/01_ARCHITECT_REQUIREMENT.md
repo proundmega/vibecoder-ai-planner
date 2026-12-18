@@ -68,5 +68,5 @@ reconciliation, desktop/chat alerting (`00` D1), or changing Jenkins job code.
 
 ## Dependencies
 
-- Depends on: `fg-140`.
+- Depends on: `fg-140`, `fg-145`.
 - Blocks: repeatable onboarding in `fg-147`.

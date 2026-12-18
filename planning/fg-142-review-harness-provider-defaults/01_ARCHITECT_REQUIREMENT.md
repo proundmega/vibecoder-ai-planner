@@ -66,5 +66,5 @@ without project grants.
 
 ## Dependencies
 
-- Depends on: `fg-31`, `fg-138`, `fg-140`.
+- Depends on: `fg-31`, `fg-138`, `fg-140`, `fg-145`.
 - Blocks: `fg-149` reviewer context drill in stock Compose.

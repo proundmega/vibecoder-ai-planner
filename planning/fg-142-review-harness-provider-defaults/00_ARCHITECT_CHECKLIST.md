@@ -11,7 +11,7 @@ created: "2026-12-17"
 updated: "2026-12-17"
 pr: null
 branch: null
-depends_on: ["fg-31", "fg-138", "fg-140"]
+depends_on: ["fg-31", "fg-138", "fg-140", "fg-145"]
 ---
 
 # 00 — Review Harness Provider Defaults (fg-142)

@@ -67,5 +67,5 @@ storage.
 
 ## Dependencies
 
-- Depends on: `fg-140`.
+- Depends on: `fg-140`, `fg-145`.
 - Blocks: stock Compose rollout validation in `fg-149`.
