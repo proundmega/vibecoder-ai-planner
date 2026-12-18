@@ -32,8 +32,10 @@ commit the key or put it in a workspace `.env`.
 
 The same `GITHUB_AUTH_MODE` and `ALLOW_PAT` values apply to the agent. The
 repository's `docker-compose.yml` forwards these variables to the `api`
-service, and `docker-compose.override.yml` defaults local development to
-`pat` + `ALLOW_PAT=true`. For a file-based key, set
+service, and `docker-compose.override.yml` defaults local development to safe
+`app` + `ALLOW_PAT=false` values (explicit PAT local opt-in requires setting
+`GITHUB_AUTH_MODE=pat` and `ALLOW_PAT=true` in the env file). For a file-based
+key, set
 `GITHUB_APP_PRIVATE_KEY=file:/run/secrets/github-app.pem` and mount the key
 read-only at that path (an example mount is commented in `docker-compose.yml`).
 

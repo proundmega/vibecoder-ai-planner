@@ -416,6 +416,39 @@ both the backend and agent set `GITHUB_AUTH_MODE=pat` and `ALLOW_PAT=true`
 `planning/DONE/fg-35-github-app-credentials/05_RUNBOOK.md` for registration,
 rotation, revocation and rollback.
 
+### Credential hygiene and rotation (fg-148)
+
+The safe defaults are GitHub App mode (`GITHUB_AUTH_MODE=app`) and
+`ALLOW_PAT=false` on the backend and agent; the root/backend/agent
+`.env.example` files and local Compose override use these defaults. PAT or
+shared-token mode is an explicit local-development-only opt-in (`GITHUB_AUTH_MODE=pat`
++ `ALLOW_PAT=true` on both sides) and must never be used for shared or
+production deployments.
+
+Run the Jenkins CI broker with a dedicated per-project Jenkins service account:
+only `Overall/Read` (for CSRF crumb), `Job/Read` and `Job/Build` on the
+allowlisted project job/folder. Never grant `Overall/Administer`, Script Console,
+Credentials, Nodes, Plugins or unrestricted job access. Onboarding uses a
+separate/folder-scoped account with only the target job/folder Create/Configure
+(and explicit Delete) permissions; never reuse a human/admin token. Disposable
+local smoke fixtures can be written with `scripts/jenkins/write-pilot-fixtures.sh`
+(PAT mode is refused unless `--allow-local-pat` or `ALLOW_LOCAL_PAT=1` is set;
+output files are mode `0600` and token fields are redacted).
+
+Run `bash scripts/check-credential-hygiene.sh` (also wired into
+`scripts/verify-local.sh`) to scan tracked files for committed `.env` files,
+private keys and credential-shaped tokens, and to verify example env defaults.
+It allows synthetic test/fixture paths, prints only `path:line: rule` with
+matched values redacted, and exits non-zero on findings.
+
+Rotation/cleanup checklist (details in
+`planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md`): rotate the
+Jenkins service-account token and provider API key, rotate/revoke GitHub App
+keys or local-only PATs, verify old credentials fail (401/revoked) while the
+new ones pass `POST /ci-config/test` and an exact-SHA validation build, then
+remove disposable smoke PRs/branches/projects, temporary jobs and local
+refresh/fixture/backup state. Never print or commit secrets during rotation.
+
 ## Planning
 
 Planning suites live in `planning/`:

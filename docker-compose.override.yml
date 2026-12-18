@@ -14,9 +14,11 @@ services:
       - INTEGRATION_TESTS=1
       - AGENT_ENROLLMENT_ENABLED=${AGENT_ENROLLMENT_ENABLED:-true}
       - ALLOW_INSECURE_AGENT_ENROLLMENT=${ALLOW_INSECURE_AGENT_ENROLLMENT:-1}
-      # Local development defaults to the explicit PAT fallback until an App is configured.
-      - GITHUB_AUTH_MODE=${GITHUB_AUTH_MODE:-pat}
-      - ALLOW_PAT=${ALLOW_PAT:-true}
+      # fg-148: local development defaults to safe App mode + ALLOW_PAT=false.
+      # Explicit PAT fallback is local-only opt-in: set GITHUB_AUTH_MODE=pat and
+      # ALLOW_PAT=true in .env.local (never for shared deployments).
+      - GITHUB_AUTH_MODE=${GITHUB_AUTH_MODE:-app}
+      - ALLOW_PAT=${ALLOW_PAT:-false}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 
