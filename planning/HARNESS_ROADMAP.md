@@ -61,7 +61,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-141 | `fg-141-compose-ci-runtime-env` | In review (#585) | Root Compose CI env wiring for API/manager and manager `ENCRYPTION_KEY` for reconcile decryption | fg-140, fg-145 |
 | fg-142 | `fg-142-review-harness-provider-defaults` | In review (#587) | Agent Compose review-mode forwarding and OpenCode-only reviewer guard against legacy direct-API failures | fg-31, fg-138, fg-140, fg-145 |
 | fg-143 | `fg-143-free-model-pricing` | In review (#586) | Additive zero-cost price row for `subq-savant-1.4-free` plus current free-model docs | fg-38, fg-113, fg-140 |
-| fg-144 | `fg-144-publish-branch-metadata` | Planned | Backfill ticket branch metadata from publish/reconcile evidence | fg-33, fg-140 |
+| fg-144 | `fg-144-publish-branch-metadata` | In review (#588) | Backfill ticket branch metadata from publish/reconcile evidence | fg-33, fg-140 |
 | fg-145 | `fg-145-fg140-closeout` | In review (#585) | Close out fg-140 planning/index/evidence after PR #583 merge and live smoke | fg-140 |
 | fg-146 | `fg-146-local-jenkins-refresh` | Planned | Configurable local-only Jenkins refresh cron automation with lock/duplicate/retry/redaction | fg-140, fg-145 |
 | fg-147 | `fg-147-jenkins-project-onboarding` | Planned | Jenkinsfile template and idempotent project/job onboarding script/runbook | fg-140, fg-145, fg-141, fg-146, fg-148 |

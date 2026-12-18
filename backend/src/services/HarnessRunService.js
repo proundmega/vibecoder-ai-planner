@@ -681,6 +681,10 @@ class HarnessRunService {
   /**
    * Finish a run and release its lease. Repeated finishes are idempotent and
    * return the already-terminal row, which makes crash recovery safe.
+   *
+   * <p>When the finished run carries publish evidence (head SHA or PR URL),
+   * backfill a blank `tickets.branch_name` from the run's branch without
+   * overwriting an existing branch value or touching PR/status evidence.</p>
    */
   async finishRun(runId, { status, error = null, headSha = null, prUrl = null } = {}) {
     const id = requiredUuid(runId, 'runId');
@@ -712,6 +716,21 @@ class HarnessRunService {
        ),
        released AS (
          DELETE FROM harness_leases WHERE run_id = $1
+       ),
+       branch_backfill AS (
+         UPDATE tickets t
+         SET branch_name = f.branch,
+             updated_at = NOW()
+         FROM finished f
+         WHERE t.id = f.ticket_id
+           AND t.status <> 'done'
+           AND (
+             NULLIF(BTRIM(f.head_sha), '') IS NOT NULL
+             OR NULLIF(BTRIM(f.pr_url), '') IS NOT NULL
+           )
+           AND NULLIF(BTRIM(f.branch), '') IS NOT NULL
+           AND NULLIF(BTRIM(t.branch_name), '') IS NULL
+         RETURNING t.id
        ),
        expired_questions AS (
          UPDATE ticket_questions q
@@ -987,6 +1006,7 @@ class HarnessRunService {
                 r.status,
                 r.purpose,
                 r.fix_request_id,
+                NULLIF(BTRIM(r.branch), '') AS branch,
                 NULLIF(BTRIM(r.pr_url), '') AS pr_url,
                 NULLIF(BTRIM(r.head_sha), '') AS head_sha,
                 t.status AS ticket_status,
@@ -1063,6 +1083,12 @@ class HarnessRunService {
                WHEN NULLIF(BTRIM(t.pr_url), '') IS NULL THEN run.pr_url
                ELSE t.pr_url
              END,
+             branch_name = CASE
+               WHEN NULLIF(BTRIM(t.branch_name), '') IS NULL
+                 AND run.branch IS NOT NULL
+               THEN run.branch
+               ELSE t.branch_name
+             END,
              status = CASE
                WHEN t.status IN ('in_progress', 'backlog') THEN 'review'
                ELSE t.status
@@ -1074,6 +1100,26 @@ class HarnessRunService {
            AND (run.pr_url IS NOT NULL OR run.head_sha IS NOT NULL)
            AND t.id = run.ticket_id
            AND t.status <> 'done'
+           AND NOT EXISTS (
+             SELECT 1 FROM harness_runs other
+             WHERE other.ticket_id = run.ticket_id
+               AND other.status = 'running'
+           )
+         RETURNING t.id
+       ),
+       fix_branch_backfill AS (
+         UPDATE tickets t
+         SET branch_name = run.branch,
+             updated_at = NOW()
+         FROM run, marked
+         WHERE marked.id = run.id
+           AND run.is_latest
+           AND run.purpose = 'fix'
+           AND (run.pr_url IS NOT NULL OR run.head_sha IS NOT NULL)
+           AND run.branch IS NOT NULL
+           AND t.id = run.ticket_id
+           AND t.status <> 'done'
+           AND NULLIF(BTRIM(t.branch_name), '') IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM harness_runs other
              WHERE other.ticket_id = run.ticket_id

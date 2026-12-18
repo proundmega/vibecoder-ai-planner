@@ -89,6 +89,9 @@ describe('HarnessRunService — PostgreSQL integration', () => {
 
   afterAll(async () => {
     const owners = [ownerId, otherOwnerId];
+    await pool.query('DELETE FROM ticket_fix_requests WHERE ticket_id = ANY($1)', [
+      [ticketId, otherTicketId],
+    ]);
     await pool.query('DELETE FROM harness_usage WHERE ticket_id = ANY($1)', [
       [ticketId, otherTicketId],
     ]);
@@ -115,14 +118,25 @@ describe('HarnessRunService — PostgreSQL integration', () => {
   });
 
   beforeEach(async () => {
+    await pool.query('DELETE FROM ticket_fix_requests WHERE ticket_id = ANY($1)', [
+      [ticketId, otherTicketId],
+    ]);
     await pool.query('DELETE FROM harness_runs WHERE ticket_id = ANY($1)', [
       [ticketId, otherTicketId],
     ]);
     await pool.query(
       `UPDATE tickets
-       SET status = 'in_progress', assigned_runtime_id = $2, pr_url = NULL
+       SET status = 'in_progress', assigned_runtime_id = $2, pr_url = NULL,
+           branch_name = NULL, reviewed_sha = NULL
        WHERE id = $1`,
       [ticketId, runtimeId]
+    );
+    await pool.query(
+      `UPDATE tickets
+       SET status = 'in_progress', assigned_runtime_id = $2, pr_url = NULL,
+           branch_name = NULL, reviewed_sha = NULL
+       WHERE id = $1`,
+      [otherTicketId, otherRuntimeId]
     );
   });
 
@@ -132,6 +146,17 @@ describe('HarnessRunService — PostgreSQL integration', () => {
     branch: overrides.branch || `harness/test-${Math.random()}`,
     ...overrides,
   });
+
+  async function claimFixRequest(branch, reviewedSha) {
+    const result = await pool.query(
+      `INSERT INTO ticket_fix_requests
+         (ticket_id, source, branch, reviewed_sha, state, claimed_by, lease_expires_at)
+       VALUES ($1, 'reviewer', $2, $3, 'claimed', $4, NOW() + INTERVAL '1 hour')
+       RETURNING id`,
+      [ticketId, branch, reviewedSha, runtimeId]
+    );
+    return result.rows[0].id;
+  }
 
   test('rejects a run for a ticket assigned to another owner', async () => {
     await expect(
@@ -277,6 +302,413 @@ describe('HarnessRunService — PostgreSQL integration', () => {
       [run.id]
     );
     expect(leases.rows).toHaveLength(0);
+  });
+
+  test('finish backfills a blank ticket branch from the run branch on publish evidence idempotently', async () => {
+    const reviewedSha = 'a'.repeat(40);
+    const run = await start({ branch: 'harness/finish-branch-backfill' });
+    await pool.query(
+      `UPDATE tickets
+       SET pr_url = 'https://github.com/o/r/pull/9', reviewed_sha = $2
+       WHERE id = $1`,
+      [ticketId, reviewedSha]
+    );
+
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'finish-head-111',
+      prUrl: 'https://github.com/o/r/pull/10',
+    });
+
+    let ticket = await pool.query(
+      `SELECT status, branch_name, pr_url, reviewed_sha
+         FROM tickets WHERE id = $1`,
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: 'harness/finish-branch-backfill',
+      pr_url: 'https://github.com/o/r/pull/9',
+      reviewed_sha: reviewedSha,
+    });
+
+    // A repeated finish is idempotent and leaves the branch untouched.
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    ticket = await pool.query(
+      'SELECT branch_name, pr_url, reviewed_sha FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      branch_name: 'harness/finish-branch-backfill',
+      pr_url: 'https://github.com/o/r/pull/9',
+      reviewed_sha: reviewedSha,
+    });
+  });
+
+  test('finish preserves an existing different ticket branch', async () => {
+    const run = await start({ branch: 'harness/new-branch-value' });
+    await pool.query(
+      "UPDATE tickets SET branch_name = 'existing/branch' WHERE id = $1",
+      [ticketId]
+    );
+
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'finish-head-222',
+      prUrl: 'https://github.com/o/r/pull/11',
+    });
+
+    const ticket = await pool.query(
+      'SELECT branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0].branch_name).toBe('existing/branch');
+  });
+
+  test('finish does not backfill a done ticket or overwrite its evidence', async () => {
+    const reviewedSha = 'd'.repeat(40);
+    const run = await start({ branch: 'harness/done-ticket-finish' });
+    await pool.query(
+      `UPDATE tickets
+       SET status = 'done', reviewed_sha = $2,
+           pr_url = 'https://github.com/o/r/pull/done'
+       WHERE id = $1`,
+      [ticketId, reviewedSha]
+    );
+
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'finish-head-done',
+      prUrl: 'https://github.com/o/r/pull/15',
+    });
+
+    const ticket = await pool.query(
+      `SELECT status, branch_name, pr_url, reviewed_sha
+         FROM tickets WHERE id = $1`,
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'done',
+      branch_name: null,
+      pr_url: 'https://github.com/o/r/pull/done',
+      reviewed_sha: reviewedSha,
+    });
+  });
+
+  test('fix-run finish backfills a blank ticket branch on publish evidence and preserves evidence/status', async () => {
+    const fixSha = 'e'.repeat(40);
+    const branch = 'harness/fix-finish-backfill';
+    const fixRequestId = await claimFixRequest(branch, fixSha);
+    const run = await start({
+      branch,
+      purpose: 'fix',
+      fixRequestId,
+      baseSha: fixSha,
+    });
+    await pool.query(
+      `UPDATE tickets
+       SET reviewed_sha = $2, pr_url = 'https://github.com/o/r/pull/20'
+       WHERE id = $1`,
+      [ticketId, fixSha]
+    );
+
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'fix-finish-head',
+      prUrl: 'https://github.com/o/r/pull/21',
+    });
+
+    let ticket = await pool.query(
+      `SELECT status, branch_name, pr_url, reviewed_sha
+         FROM tickets WHERE id = $1`,
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: branch,
+      pr_url: 'https://github.com/o/r/pull/20',
+      reviewed_sha: fixSha,
+    });
+
+    // Repeated finish remains idempotent.
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    ticket = await pool.query(
+      'SELECT branch_name, pr_url, reviewed_sha FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      branch_name: branch,
+      pr_url: 'https://github.com/o/r/pull/20',
+      reviewed_sha: fixSha,
+    });
+  });
+
+  test('fix-run finish preserves an existing branch and skips backfill without publish evidence', async () => {
+    const fixSha = 'f'.repeat(40);
+    const branch = 'harness/fix-finish-existing';
+    const fixRequestId = await claimFixRequest(branch, fixSha);
+    const run = await start({
+      branch,
+      purpose: 'fix',
+      fixRequestId,
+      baseSha: fixSha,
+    });
+    await pool.query(
+      "UPDATE tickets SET branch_name = 'existing/fix-branch' WHERE id = $1",
+      [ticketId]
+    );
+
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'fix-finish-existing-head',
+      prUrl: 'https://github.com/o/r/pull/22',
+    });
+    let ticket = await pool.query(
+      'SELECT status, branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: 'existing/fix-branch',
+    });
+
+    // No publish evidence: a blank branch stays blank.
+    await pool.query('UPDATE tickets SET branch_name = NULL WHERE id = $1', [ticketId]);
+    await pool.query('DELETE FROM ticket_fix_requests WHERE ticket_id = $1', [ticketId]);
+    const noEvidenceSha = '1'.repeat(40);
+    const noEvidenceBranch = 'harness/fix-finish-no-evidence';
+    const secondRequest = await claimFixRequest(noEvidenceBranch, noEvidenceSha);
+    const noEvidenceRun = await start({
+      branch: noEvidenceBranch,
+      purpose: 'fix',
+      fixRequestId: secondRequest,
+      baseSha: noEvidenceSha,
+    });
+    await HarnessRunService.finishRun(noEvidenceRun.id, { status: 'failed' });
+    ticket = await pool.query(
+      'SELECT status, branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: null,
+    });
+  });
+
+  test('fix-run reconcile backfills blank branch with publish evidence and preserves existing branch, status and no-evidence cases', async () => {
+    const fixSha = '2'.repeat(40);
+    const branch = 'harness/fix-reconcile-backfill';
+    const fixRequestId = await claimFixRequest(branch, fixSha);
+    const run = await start({
+      branch,
+      purpose: 'fix',
+      fixRequestId,
+      baseSha: fixSha,
+    });
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    let ticket = await pool.query(
+      'SELECT status, branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({ status: 'in_progress', branch_name: null });
+
+    await pool.query(
+      `UPDATE harness_runs
+       SET head_sha = 'fix-reconcile-head',
+           pr_url = 'https://github.com/o/r/pull/23'
+       WHERE id = $1`,
+      [run.id]
+    );
+    await pool.query(
+      'UPDATE tickets SET reviewed_sha = $2 WHERE id = $1',
+      [ticketId, fixSha]
+    );
+
+    const reconciled = await HarnessRunService.reconcileRun(run.id);
+    expect(reconciled.marked).toBe(true);
+    expect(reconciled.adopted).toBe(false);
+    expect(reconciled.released).toBe(false);
+    ticket = await pool.query(
+      'SELECT status, branch_name, pr_url, reviewed_sha FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: branch,
+      pr_url: null,
+      reviewed_sha: fixSha,
+    });
+    expect((await HarnessRunService.getRun(run.id)).status).toBe('succeeded');
+
+    // Existing branch preservation on a second fix run.
+    await pool.query('DELETE FROM ticket_fix_requests WHERE ticket_id = $1', [ticketId]);
+    const existingSha = '3'.repeat(40);
+    const existingBranch = 'harness/fix-reconcile-existing';
+    const existingRequest = await claimFixRequest(existingBranch, existingSha);
+    const existingRun = await start({
+      branch: existingBranch,
+      purpose: 'fix',
+      fixRequestId: existingRequest,
+      baseSha: existingSha,
+    });
+    await HarnessRunService.finishRun(existingRun.id, {
+      status: 'succeeded',
+      headSha: 'fix-reconcile-existing-head',
+      prUrl: 'https://github.com/o/r/pull/24',
+    });
+    await pool.query(
+      "UPDATE tickets SET branch_name = 'existing/reconcile-fix-branch' WHERE id = $1",
+      [ticketId]
+    );
+    await HarnessRunService.reconcileRun(existingRun.id);
+    ticket = await pool.query(
+      'SELECT status, branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'in_progress',
+      branch_name: 'existing/reconcile-fix-branch',
+    });
+
+    // No publish evidence on reconcile leaves a blank branch untouched.
+    await pool.query(
+      "UPDATE tickets SET branch_name = NULL, reviewed_sha = NULL WHERE id = $1",
+      [ticketId]
+    );
+    await pool.query('DELETE FROM ticket_fix_requests WHERE ticket_id = $1', [ticketId]);
+    const noEvidenceSha = '4'.repeat(40);
+    const noEvidenceBranch = 'harness/fix-reconcile-no-evidence';
+    const noEvidenceRequest = await claimFixRequest(noEvidenceBranch, noEvidenceSha);
+    const noEvidenceRun = await start({
+      branch: noEvidenceBranch,
+      purpose: 'fix',
+      fixRequestId: noEvidenceRequest,
+      baseSha: noEvidenceSha,
+    });
+    await HarnessRunService.finishRun(noEvidenceRun.id, { status: 'failed' });
+    const noEvidenceReconciled = await HarnessRunService.reconcileRun(noEvidenceRun.id);
+    expect(noEvidenceReconciled.marked).toBe(true);
+    ticket = await pool.query(
+      'SELECT status, branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({ status: 'in_progress', branch_name: null });
+  });
+
+  test('finish and reconcile do not backfill a branch without publish evidence', async () => {
+    const run = await start({ branch: 'harness/no-publish-branch' });
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    await HarnessRunService.reconcileRun(run.id);
+
+    const ticket = await pool.query(
+      'SELECT branch_name, status FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0].branch_name).toBeNull();
+    expect(ticket.rows[0].status).toBe('backlog');
+  });
+
+  test('reconcile backfills a blank ticket branch from stored publish evidence and preserves reviewed SHA', async () => {
+    const reviewedSha = 'b'.repeat(40);
+    const run = await start({ branch: 'harness/reconcile-branch-backfill' });
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    await pool.query(
+      `UPDATE harness_runs
+       SET head_sha = 'reconcile-head-333',
+           pr_url = 'https://github.com/o/r/pull/12'
+       WHERE id = $1`,
+      [run.id]
+    );
+    await pool.query(
+      'UPDATE tickets SET reviewed_sha = $2 WHERE id = $1',
+      [ticketId, reviewedSha]
+    );
+
+    const reconciled = await HarnessRunService.reconcileRun(run.id);
+    expect(reconciled.adopted).toBe(true);
+    expect(reconciled.promoted).toBe(true);
+
+    const ticket = await pool.query(
+      `SELECT status, branch_name, pr_url, reviewed_sha
+         FROM tickets WHERE id = $1`,
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      status: 'review',
+      branch_name: 'harness/reconcile-branch-backfill',
+      pr_url: 'https://github.com/o/r/pull/12',
+      reviewed_sha: reviewedSha,
+    });
+
+    // The one-time reconciliation gate prevents a repeat from changing it.
+    await pool.query(
+      "UPDATE tickets SET branch_name = 'later/manual' WHERE id = $1",
+      [ticketId]
+    );
+    const again = await HarnessRunService.reconcileRun(run.id);
+    expect(again.marked).toBe(false);
+    const after = await pool.query(
+      'SELECT branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(after.rows[0].branch_name).toBe('later/manual');
+  });
+
+  test('reconcile preserves an existing different branch', async () => {
+    const run = await start({ branch: 'harness/reconcile-new-branch' });
+    await HarnessRunService.finishRun(run.id, { status: 'failed' });
+    await pool.query(
+      "UPDATE tickets SET branch_name = 'existing/reconcile-branch' WHERE id = $1",
+      [ticketId]
+    );
+    await pool.query(
+      `UPDATE harness_runs
+       SET head_sha = 'reconcile-head-444',
+           pr_url = 'https://github.com/o/r/pull/13'
+       WHERE id = $1`,
+      [run.id]
+    );
+
+    const reconciled = await HarnessRunService.reconcileRun(run.id);
+    expect(reconciled.adopted).toBe(true);
+
+    const ticket = await pool.query(
+      'SELECT branch_name, status FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(ticket.rows[0]).toEqual({
+      branch_name: 'existing/reconcile-branch',
+      status: 'review',
+    });
+  });
+
+  test('branch backfill is scoped to the run ticket and leaves foreign/missing cases untouched', async () => {
+    const run = await start({ branch: 'harness/scoped-branch' });
+    await HarnessRunService.finishRun(run.id, {
+      status: 'succeeded',
+      headSha: 'scoped-head-555',
+      prUrl: 'https://github.com/o/r/pull/14',
+    });
+
+    const own = await pool.query(
+      'SELECT branch_name FROM tickets WHERE id = $1',
+      [ticketId]
+    );
+    expect(own.rows[0].branch_name).toBe('harness/scoped-branch');
+    const foreign = await pool.query(
+      'SELECT branch_name FROM tickets WHERE id = $1',
+      [otherTicketId]
+    );
+    expect(foreign.rows[0].branch_name).toBeNull();
+
+    await expect(
+      HarnessRunService.reconcileRun('00000000-0000-4000-8000-000000000000')
+    ).resolves.toBeNull();
+    const stillForeign = await pool.query(
+      'SELECT branch_name FROM tickets WHERE id = $1',
+      [otherTicketId]
+    );
+    expect(stillForeign.rows[0].branch_name).toBeNull();
   });
 
   test('checkpoints after finish are rejected and steps never move backwards', async () => {

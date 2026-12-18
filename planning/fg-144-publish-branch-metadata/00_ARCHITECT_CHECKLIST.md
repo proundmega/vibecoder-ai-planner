@@ -1,7 +1,7 @@
 ---
 id: "fg-144"
 title: "Persist Ticket Branch Metadata on Publish"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Backend"
@@ -9,8 +9,8 @@ template: light
 risk: "medium"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 588
+branch: "feat/fg-144-publish-branch-metadata"
 depends_on: ["fg-33", "fg-140"]
 ---
 
@@ -49,11 +49,11 @@ finish/reconcile transaction path.
 
 ## Readiness gate (before implementation)
 
-- [ ] Scope is one layer and the root cause is understood.
-- [ ] Every requirement has a testable acceptance statement.
-- [ ] Assumptions are listed (or explicitly none) with a validation path.
-- [ ] The verification command/test is identified.
-- [ ] No API, database, auth, migration or agent-boundary change is involved.
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed (or explicitly none) with a validation path.
+- [x] The verification command/test is identified.
+- [x] No API, database, auth, migration or agent-boundary change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -61,9 +61,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #588 (`7a972815`, includes `bbd998ae`) | ☐ |
+| Verification results | Backend `npm test` 239 suites / 3373 tests passed; real-PG `harnessRuns` 61 tests passed (including fix-run finish/reconcile blank/existing/no-evidence and done-ticket guard coverage) and `fixQueue`/`fixQueueRequirements` 28 tests passed; lint 0 errors; planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)
 
