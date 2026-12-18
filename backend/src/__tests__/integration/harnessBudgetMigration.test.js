@@ -6,6 +6,11 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 const FORWARD_SQL = path.join(__dirname, '../../migrations/052_harness_budgets.sql');
 const ROLLBACK_SQL = path.join(__dirname, '../../migrations/052_harness_budgets_rollback.sql');
+const FREE_MODEL_SQL = path.join(__dirname, '../../migrations/089_free_model_pricing.sql');
+const FREE_MODEL_ROLLBACK_SQL = path.join(
+  __dirname,
+  '../../migrations/089_free_model_pricing_rollback.sql'
+);
 const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
 
 describe('Migration 052 harness budgets (real DB, transactional)', () => {
@@ -161,6 +166,85 @@ describe('Migration 052 harness budgets (real DB, transactional)', () => {
         [schema]
       );
       expect(index.rows).toHaveLength(0);
+    } finally {
+      await client.query('ROLLBACK');
+    }
+  });
+
+  test('migration 089 applies idempotently, preserves history and rolls back only the new row', async () => {
+    const freeSchema = `free_model_prices_test_${suffix}`;
+    await client.query('BEGIN');
+    try {
+      await client.query(`CREATE SCHEMA ${freeSchema}`);
+      await client.query(`SET LOCAL search_path TO ${freeSchema}, public`);
+      await client.query('CREATE TABLE users (id BIGINT PRIMARY KEY)');
+      await client.query('CREATE TABLE projects (id BIGINT PRIMARY KEY)');
+      await client.query('CREATE TABLE tickets (id BIGINT PRIMARY KEY, project_id BIGINT)');
+      await client.query('CREATE TABLE agents (id BIGINT PRIMARY KEY)');
+      await client.query(
+        `CREATE TABLE harness_runs (
+           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+           ticket_id BIGINT,
+           started_at TIMESTAMPTZ DEFAULT NOW()
+         )`
+      );
+      await client.query(
+        `CREATE TABLE usage_logs (
+           id BIGSERIAL PRIMARY KEY,
+           project_id BIGINT,
+           agent_id BIGINT,
+           provider_type TEXT,
+           model TEXT,
+           tokens_in INTEGER DEFAULT 0,
+           tokens_out INTEGER DEFAULT 0,
+           cost_usd NUMERIC(12,6) DEFAULT 0,
+           duration_ms INTEGER DEFAULT 0,
+           ticket_id BIGINT,
+           request_type TEXT DEFAULT 'chat',
+           metadata JSONB DEFAULT '{}'
+         )`
+      );
+      await client.query(fs.readFileSync(FORWARD_SQL, 'utf8'));
+      const before = await client.query(
+        'SELECT COUNT(*)::int AS count FROM model_prices'
+      );
+      const beamBefore = await client.query(
+        "SELECT input_per_million, output_per_million, cached_per_million FROM model_prices WHERE model = 'beam-free'"
+      );
+      expect(beamBefore.rows).toHaveLength(1);
+
+      await client.query(fs.readFileSync(FREE_MODEL_SQL, 'utf8'));
+      await client.query(fs.readFileSync(FREE_MODEL_SQL, 'utf8'));
+
+      const inserted = await client.query(
+        `SELECT input_per_million, output_per_million, cached_per_million, effective_from
+           FROM model_prices
+          WHERE model = 'subq-savant-1.4-free'`
+      );
+      expect(inserted.rows).toHaveLength(1);
+      expect(Number(inserted.rows[0].input_per_million)).toBe(0);
+      expect(Number(inserted.rows[0].output_per_million)).toBe(0);
+      expect(Number(inserted.rows[0].cached_per_million)).toBe(0);
+      expect(new Date(inserted.rows[0].effective_from).toISOString())
+        .toBe('2026-12-17T00:00:00.000Z');
+      const after = await client.query('SELECT COUNT(*)::int AS count FROM model_prices');
+      expect(after.rows[0].count).toBe(before.rows[0].count + 1);
+      const beamAfter = await client.query(
+        "SELECT input_per_million, output_per_million, cached_per_million FROM model_prices WHERE model = 'beam-free'"
+      );
+      expect(beamAfter.rows).toEqual(beamBefore.rows);
+
+      await client.query(fs.readFileSync(FREE_MODEL_ROLLBACK_SQL, 'utf8'));
+      const remaining = await client.query(
+        "SELECT model FROM model_prices WHERE model = 'subq-savant-1.4-free'"
+      );
+      expect(remaining.rows).toHaveLength(0);
+      const finalCount = await client.query('SELECT COUNT(*)::int AS count FROM model_prices');
+      expect(finalCount.rows[0].count).toBe(before.rows[0].count);
+      const beamFinal = await client.query(
+        "SELECT model FROM model_prices WHERE model = 'beam-free'"
+      );
+      expect(beamFinal.rows).toHaveLength(1);
     } finally {
       await client.query('ROLLBACK');
     }

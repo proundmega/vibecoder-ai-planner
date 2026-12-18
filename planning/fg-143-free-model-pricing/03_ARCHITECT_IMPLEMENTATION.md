@@ -17,7 +17,7 @@
 | `backend/src/migrations/089_free_model_pricing.sql` | CREATE | Zero-price `subq-savant-1.4-free` row with fixed effective date and idempotent insert. |
 | `backend/src/migrations/089_free_model_pricing_rollback.sql` | CREATE | Delete only the new model/effective-date row. |
 | `backend/src/migrations/apply.js` | MODIFY | Register 089 after 088 in array order. |
-| `backend/src/__tests__/ciMigration.test.js` (or dedicated migration test) | MODIFY | FR1/NFR1 registration, SQL contract and real-PG apply/rollback coverage. |
+| `backend/src/__tests__/freeModelPricingMigration.test.js` | CREATE | FR1/NFR1 registration, SQL contract and rollback-shape coverage. |
 | `backend/src/__tests__/harnessBudgetService.test.js` | MODIFY | FR2/NFR2 zero price for new model and default fallback for unknown model. |
 | `.env.example`, `agent/.env.example` | MODIFY | FR3 current free model examples; no stale active default. |
 | `backend/src/__tests__/freeModelPricingDocs.test.js` | CREATE | FR3 env-example assertions: new free model present, no active retired default, historical migration/test fixtures excluded. |
@@ -27,20 +27,20 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit + integration | `backend/src/__tests__/ciMigration.test.js`, `integration/harnessBudgetMigration.test.js` | 089 registered after 088; zero row inserted; idempotent; rollback removes only new row | `cd backend && npm test -- ciMigration.test.js` + `npm run test:integration -- harnessBudgetMigration` |
+| FR1 | Backend unit + integration | `backend/src/__tests__/freeModelPricingMigration.test.js`, `backend/src/__tests__/integration/harnessBudgetMigration.test.js` | 089 registered after 088; zero row inserted; idempotent; rollback removes only new row | `cd backend && npm test -- freeModelPricingMigration.test.js` + `cd backend && npm run test:integration -- harnessBudgetMigration` |
 | FR2 | Backend unit | `backend/src/__tests__/harnessBudgetService.test.js` | `subq-savant-1.4-free` prices at zero; unknown model still uses default fallback | `cd backend && npm test -- harnessBudgetService.test.js` |
 | FR3 | Docs/config | `backend/src/__tests__/freeModelPricingDocs.test.js` | `.env.example` and `agent/.env.example` reference `subq-savant-1.4-free`; no active default selects `beam-free` | `cd backend && npm test -- freeModelPricingDocs.test.js` |
-| NFR1 | Backend integration | `backend/src/__tests__/integration/harnessBudgetMigration.test.js` | Apply/re-apply/rollback preserves historical rows/tables | `cd backend && npm run test:integration -- harnessBudgetMigration` |
+| NFR1 | Backend unit + integration | `backend/src/__tests__/freeModelPricingMigration.test.js`, `backend/src/__tests__/integration/harnessBudgetMigration.test.js` | Apply/re-apply/rollback preserves historical rows/tables | `cd backend && npm test -- freeModelPricingMigration.test.js` + `cd backend && npm run test:integration -- harnessBudgetMigration` |
 | NFR2 | Backend unit | `backend/src/__tests__/harnessBudgetService.test.js` | No hard-coded free model in pricing logic; fallback unchanged | `cd backend && npm test -- harnessBudgetService.test.js` |
 
 ## Review record
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: concrete docs assertion test, dependency graph aligned, runbook paths moved to DONE and fg-145 dependencies added | Re-reviewed and merged |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `b671e602` | Migration 089/rollback unit + real-PG checks passed; free-model pricing and unknown-model fallback tests passed; env docs assertion test passed; backend `npm test` 237 suites / 3360 tests, lint, planning checks | PR #586 in review; tests passed |
