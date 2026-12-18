@@ -141,9 +141,20 @@ test_ticket_project_membership() {
     -H "X-Agent-Runtime: $runtime_id")
   assert_status "Runtime without a project grant cannot pick up a ticket" "403" "$http_code"
 
-  docker_exec vibecode-postgres psql -U postgres -d vibecode -t -c \
-    "INSERT INTO agent_node_grants (node_id, project_id, role) VALUES ($node_id, $project_id, 'worker');" \
-    >/dev/null 2>&1 || true
+  local grant_body grant_code grant_id
+  grant_body=$(curl -sS -w '\n%{http_code}' -X POST "${BASE}/api/v1/agent-nodes/$node_id/grants" \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $owner_token" \
+    -d "{\"projectId\":$project_id,\"role\":\"worker\"}")
+  grant_code=$(echo "$grant_body" | tail -n1)
+  grant_body=$(echo "$grant_body" | sed '$d')
+  grant_id=$(echo "$grant_body" | jq -r '.data.id // empty' 2>/dev/null)
+  if [ "$grant_code" != "201" ] || [ -z "$grant_id" ]; then
+    fail "Grant FR4 runtime project scope" \
+      "HTTP $grant_code: $(echo "$grant_body" | jq -c '.error // .' 2>/dev/null)"
+    return
+  fi
+  pass "Granted FR4 runtime project scope"
 
   http_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "${BASE}/api/v1/tickets/$t_pickup_allowed/pickup" \
     -H "X-API-Key: $access_token" \
