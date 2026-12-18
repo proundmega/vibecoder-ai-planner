@@ -216,6 +216,95 @@ and a project `base_branch` aligned to `master`. The refresh row in
 with the five fixed parameters plus `CI_SMOKE_FAIL=false`. Keep the private
 Jenkins env file mode `0600`; never commit its token.
 
+## Failure/fix drill (fg-149)
+
+`scripts/jenkins/run-ci-drill.sh` drives a disposable Jenkins failure/fix
+drill without touching production jobs/projects. It reads Jenkins and backend
+credentials from a private mode-`0600`/`0400` env file (`JENKINS_URL`,
+`JENKINS_USER`, `JENKINS_TOKEN`, plus `BACKEND_URL` and `BACKEND_TOKEN` for
+verification phases); optional `JENKINS_WEBHOOK_SECRET`, `GITHUB_TOKEN` and
+`AI_API_KEY` values are redacted/scanned and never printed or stored in state.
+
+Every phase requires `--allow-disposable` plus explicit project, repo, job and
+URL allowlists. The script refuses production/non-allowlisted targets before any
+network call. State and backups are mode `0600` and contain only IDs, job
+references and config XML (no secrets).
+
+```bash
+# Env file is private and untracked (append backend vars for verify phases):
+#   BACKEND_URL=http://127.0.0.1:13001/api
+#   BACKEND_TOKEN=<disposable-jwt>
+
+scripts/jenkins/run-ci-drill.sh --allow-disposable \
+  --project-id 9 --repo proundmega/planner-test --job planner-drill-smoke \
+  --source-job planner-test \
+  --allowed-projects 9 \
+  --allowed-repos proundmega/planner-test \
+  --allowed-jobs planner-drill-smoke \
+  --allowed-source-jobs planner-test \
+  --allowed-jenkins-url http://192.168.3.51:8080 \
+  --allowed-backend-url http://127.0.0.1:13001/api \
+  --env-file "$HOME/.config/opencode/jenkins.env" \
+  --phase prepare --dry-run
+
+scripts/jenkins/run-ci-drill.sh ... --phase prepare
+# ... worker/reviewer publishes SHA-1; broker triggers failure build; reconciler records it ...
+scripts/jenkins/run-ci-drill.sh ... --phase verify-failure \
+  --ticket-id 1 --expected-sha <exact-40-or-64-hex-sha> \
+  --check-name planner-test --log-limit 4096
+
+# ... reviewer/fix context consumes bounded/redacted failure logs; fix publishes SHA-2 ...
+scripts/jenkins/run-ci-drill.sh ... --phase restore
+# ... broker triggers green build for SHA-2 ...
+scripts/jenkins/run-ci-drill.sh ... --phase verify-fix \
+  --ticket-id 1 --expected-sha <fix-40-or-64-hex-sha> \
+  --check-name planner-test --log-limit 4096
+
+scripts/jenkins/run-ci-drill.sh ... --phase cleanup
+```
+
+### Drill runbook
+
+1. **Prepare failure fixture:** dry-run first. `prepare` backs up a
+   pre-existing disposable job (or clones the explicit `--source-job`) into a
+   mode-`0600` backup, sets `CI_SMOKE_FAIL=true` default in the disposable job
+   only, verifies the fetched config kept `true`, and writes drill state. It
+   refuses missing `CI_SMOKE_FAIL`, wrong repo, existing state, or config with
+   secret material.
+2. **Exact-SHA failed gate:** a worker publishes disposable SHA-1; the broker
+   triggers the failure build at that exact SHA; polling/reconcile records
+   `failure` (no inbound webhook required). Run `verify-failure`: review checks
+   must be `failure` at SHA-1, merge must return `409` with failed-check
+   evidence (not success), and an exact-SHA `failure` build plus bounded
+   redacted log excerpt must be present.
+3. **Reviewer/fix context:** confirm the reviewer/fix workers receive only
+   bounded/redacted failure context from the broker (`ci.log_read` audit rows
+   exist, chip/clip length bounded, no raw token/webhook/provider secret in
+   prompts, messages or logs). Check `ci_audit_events` for `ci.log_read`
+   (`offset`/`limit`/`returned`/`truncated`) and confirm no sentinel values.
+4. **Green fix gate:** publish disposable fix SHA-2 and run `restore` so the
+   disposable job passes (`CI_SMOKE_FAIL=false` restored). Trigger the green
+   build at SHA-2. Run `verify-fix`: exact-SHA review checks and gate state must
+   be `success` with a bounded/redacted success build/log; stale SHA success
+   cannot satisfy it.
+5. **UI verification:** check the **Project Detail CI panel** (config/status,
+   default job, required check, enabled state) and the ticket
+   review/checks surface for the failed SHA (blocked/red) and fixed SHA
+   (green), with no token or secret displayed. Record IDs/SHAs/counts only.
+6. **Sentinel scan:** using private env values without echo/argv, scan the
+   disposable ticket/project rows in `tickets`, `ticket_messages`,
+   `review_diffs`, `ticket_review_attempts`, `ticket_fix_requests`,
+   `ci_builds`, `ci_audit_events` and `harness_events` for any sentinel token,
+   webhook secret, provider key or GitHub credential. Any hit fails the drill
+   and requires rotation per the fg-148 checklist.
+7. **Cleanup checklist:** `cleanup` deletes only a drill-created exact job or
+   restores a pre-existing job, then removes local drill state/backup. Close
+   any disposable PR, delete its branch, remove the disposable project/ticket
+   and CI config/webhook secret via authorized admin paths, remove refresh state
+   and fixture/backup files, and verify no lingering runtime/lease remains.
+   Never run broad Jenkins/Docker cleanup. Restore/rollback only the drill
+   job/config and disposable repo/project artifacts; no schema rollback.
+
 ## Troubleshooting
 
 | Symptom | Check |
