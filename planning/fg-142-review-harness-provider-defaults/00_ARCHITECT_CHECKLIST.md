@@ -1,7 +1,7 @@
 ---
 id: "fg-142"
 title: "Review Harness Provider Defaults"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Agent"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 587
+branch: "feat/fg-142-review-harness-provider-defaults"
 depends_on: ["fg-31", "fg-138", "fg-140", "fg-145"]
 ---
 
@@ -30,14 +30,14 @@ reviewer is enabled manually.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -45,9 +45,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #587 (`e3ee4c49`) | ☐ |
+| Verification results | Agent `mvn -B test` 1622 tests (10 Docker integration skipped), 0 failures; backend `npm test` 239 suites / 3371 tests passed; `agentReviewComposeWiring.test.js` + `AgentAppReviewModeTest` passed; backend lint 0 errors; planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)
 
