@@ -34,10 +34,13 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | Dependency graph gaps for follow-up drill | Resolved in `649d28d9`: added fg-141/fg-142/fg-143 dependencies and requirement references | Re-reviewed and merged |
+| 1 | Independent review (PR #592) | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `5fc2dd32` | `bash scripts/jenkins/run-ci-drill.test.sh` 35/35 passed (guards/dry-run, clone/update/restore/cleanup, secret rejection/redaction, exact-SHA failure merge block/log bounds/tokens, green fix exact-SHA/log bounds, docs checklist); `bash scripts/check-credential-hygiene.sh` clean (2405 tracked files); backend `mergeService.test.js`/`autonomyGate.test.js`/`ciRoutes.test.js` 77 passed | PR #592 in review; tests passed |
+| 2026-12-17 | `5fc2dd32` | Live local Jenkins disposable rehearsal: job `fg149-drill-smoke-1797566923` cloned from `planner-test`, prepared `CI_SMOKE_FAIL=true`, restored pass config, cleanup deleted job (Jenkins GET 404), state/backup removed; job `fg149-live-build-1797566966` exact SHA `94afd7bcc6de8d1d6af43e5268dd694a6b8818e0` build #1 FAILURE with `CI_SMOKE_FAIL=true` and restore/green build #2 SUCCESS; cleanup deleted job | FR1 live config/failure/green passed; full broker failed-SHA gate/reviewer-fix prompt/visual UI drill pending disposable ticket/PR fixture |
+| 2026-12-17 | `5fc2dd32` | Live pilot project 9 / ticket 1 `verify-fix` at SHA `94afd7bcc6de8d1d6af43e5268dd694a6b8818e0`: gate=success, check `planner-test`=success, build #7 success (`d9d2c58f-a517-4259-a023-9d39acbaef18`), bounded log 3831 chars <= 4096, `ci.log_read` audit metadata `{limit:4096, offset:0, returned:3831, truncated:false}`, no token output | FR3/NFR1 live green/audit/log-bound evidence passed; failed-SHA live broker gate and visual UI checklist remain pending |
