@@ -13,6 +13,10 @@ services:
       - ENROLLMENT_URL=${ENROLLMENT_URL:-}
       - AGENT_CREDENTIALS_FILE=${AGENT_CREDENTIALS_FILE:-/credentials/node.json}
       - AGENT_NODE_NAME=${AGENT_NODE_NAME:-}
+      # fg-142: reviewer rollout mode (legacy | opencode) and shadow flag.
+      # OpenCode / OpenCode Go providers require REVIEW_HARNESS_MODE=opencode.
+      - REVIEW_HARNESS_MODE=${REVIEW_HARNESS_MODE:-legacy}
+      - REVIEW_LEGACY_SHADOW=${REVIEW_LEGACY_SHADOW:-false}
       # Local Compose uses http://api; enrollment refuses non-loopback HTTP
       # unless this is explicitly enabled. Use HTTPS in production.
       - ALLOW_INSECURE_AGENT_ENROLLMENT=${ALLOW_INSECURE_AGENT_ENROLLMENT:-0}

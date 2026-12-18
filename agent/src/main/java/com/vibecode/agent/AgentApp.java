@@ -220,14 +220,21 @@ public class AgentApp {
         AiProvider aiProvider,
         GitHubWiring wiring
     ) {
+        boolean openCode = isOpenCodeProvider(settings);
         if (supportsLegacyProvider(settings)) {
             this.reviewProcessor = new ReviewProcessor(
                 apiService, aiProvider, config.getRuntimeId(),
                 reviewMode.legacyWritesAllowed(), reviewMode.harnessEnabled());
         } else {
             this.reviewProcessor = null;
-            log.warn("Review processing disabled: provider '{}' is only supported by the OpenCode harness",
-                settings.normalizedType());
+            if (openCode && !reviewMode.harnessEnabled()) {
+                log.warn("Review processing disabled for provider '{}': "
+                        + "set REVIEW_HARNESS_MODE=opencode to use the OpenCode harness",
+                    boundedProviderType(settings));
+            } else if (!openCode) {
+                log.warn("Review processing disabled: provider '{}' is not supported by the legacy reviewer",
+                    boundedProviderType(settings));
+            }
         }
 
         if (shouldRunHarnessReviewer(reviewMode) && ticketWorker instanceof HarnessTicketProcessor) {
@@ -315,10 +322,19 @@ public class AgentApp {
         return new GitHubWiring(gitHubService, ticketWorker, gitService);
     }
 
-    private static boolean supportsLegacyProvider(ProviderSettings settings) {
+    private static boolean isOpenCodeProvider(ProviderSettings settings) {
+        if (settings == null) return false;
         String type = settings.normalizedType();
-        boolean openCode = type.equals("opencode") || type.equals("opencode-go");
-        return !openCode || (settings.baseUrl() != null && !settings.baseUrl().isBlank());
+        return type.equals("opencode") || type.equals("opencode-go");
+    }
+
+    private static boolean supportsLegacyProvider(ProviderSettings settings) {
+        return settings != null && !isOpenCodeProvider(settings);
+    }
+
+    private static String boundedProviderType(ProviderSettings settings) {
+        String type = settings == null ? "unknown" : settings.normalizedType();
+        return type.length() > 32 ? type.substring(0, 32) : type;
     }
 
     private GitHubTokenProvider createGitHubTokenProvider() {
