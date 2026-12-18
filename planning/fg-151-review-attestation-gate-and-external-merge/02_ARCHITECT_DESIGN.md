@@ -12,10 +12,10 @@
   available for node agents.
 - `harness_runs` stores `runtime_id`, `session_id`, `provider`, `model` and
   published `head_sha`, enabling writer identity lookup per current head.
-- `MergeabilityService.check` exposes provider state only; frontend
-  `TicketMergeAction` notices are transient and disappear after refresh to
-  `done`. `MergeService` reconciles `review.merged` after approval/head/trace
-  gates, refuses moved external heads and exposes no `externalMerge` evidence.
+- `MergeabilityService.check` exposes provider state only; `TicketMergeAction`
+  notices vanish after refresh to `done`. `MergeService` reconciles
+  `review.merged` after approval/head/trace gates, refuses moved heads and
+  exposes no `externalMerge` evidence.
 
 ## Design
 
@@ -38,8 +38,7 @@
 `evaluate(projectId, ticketId, headSha, {settings?})` returns
 `{mode, state, required, approved, reason, attemptId, reviewedSha, reviewer,
 writer, secondPass}`:
-1. Load project policy (or passed settings); missing project defaults from env
-   for direct callers, fail closed for policy? Use strict defaults.
+1. Load project policy; use strict defaults when absent.
 2. Find the latest completed primary attempt for `(ticket, headSha)`. Expose
    verdict/reason: missing → `review_required`, non-approve → `review_not_approved`.
 3. Require `reviewer_kind === 'agent'` when `reviewRequireAgentReviewer`.
@@ -57,8 +56,7 @@ writer, secondPass}`:
    models; missing models fail closed when writer runs exist
    (`reviewer_model_unverifiable`), same normalized model blocks
    (`reviewer_model_not_distinct`).
-7. Provider-neutral: no provider/account special cases; same account passes when
-   sessions differ. Evidence includes no tokens/secrets.
+7. Provider-neutral: same account passes when sessions differ; evidence has no tokens.
 
 `assertMergeable` throws `ConflictError` 409 with
 `details: { reason, reviewGate }` for blocked states. `MergeabilityService.check`
