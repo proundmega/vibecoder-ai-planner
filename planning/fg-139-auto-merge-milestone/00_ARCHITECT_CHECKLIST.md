@@ -48,7 +48,7 @@ D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 
 ## Relationship to fg-156 (planned)
 
-`fg-156` builds on this suite for deterministic risk-tier templates, multi-project cohort rollout/pause triggers, human audit sampling and outcome/escaped-defect metrics. `fg-139` remains the owner of the merger role, canary stage/allowlist, `autonomy_canary_evidence` gate, daily caps and the D14 live shadow smoke prerequisite; no baseline or canary gate is weakened by `fg-156`.
+`fg-156` builds on this suite for deterministic risk-tier templates, multi-project cohort rollout/pause triggers, human audit sampling and outcome/escaped-defect metrics. `fg-139` remains the owner of the merger role, canary stage/allowlist, `autonomy_canary_evidence` gate, daily caps and the D14 live shadow smoke prerequisite; no baseline or canary gate is weakened by `fg-156`. The percentage/cohort rollout slice of `fg-139` D1 is owned and fulfilled by `fg-156`; only multi-tenant scheduling remains under `fg-139` D1.
 
 ## Status evidence
 
@@ -89,7 +89,7 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Canary expansion beyond the first allowlisted project(s) (percentage/cohort rollout, multi-tenant scheduling) | self | Rollout | fg-139 follow-up | open — only after the first canary passes its exit criteria |
+| D1 | Multi-tenant scheduling beyond single-tenant project cohorts (percentage/cohort rollout is owned by fg-156) | self | Rollout | fg-139 follow-up | open — only multi-tenant scheduling remains here; the cohort rollout slice is fulfilled by fg-156 after the first canary passes its exit criteria |
 | D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — canary starts with providers whose merge API is already wired; local/SSH stays branch-only |
 | D3 | Atomic reservation for the per-project daily auto-merge cap (`assertDailyCap` is check-then-enqueue; concurrent requests for one project can briefly overshoot the cap) | self | Backend / Concurrency | fg-139 follow-up | open — the per-project fail-closed cap is enforced before enqueue; make the count and reservation atomic under concurrent requests |
 

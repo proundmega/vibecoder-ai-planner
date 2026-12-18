@@ -61,8 +61,8 @@
 - Persist samples at decision/merge completion for sampled auto-approved or
   auto-merged tickets; `PortfolioService`/`fg-153` attention feed includes
   pending samples (and recently resolved auto decisions) with project filtering.
-  Confirm/veto routes require project owner/super-admin; rationale optional/
-  bounded; veto writes audit event and creates an incident/rollback handoff
+  Confirm/veto routes require project owner/super-admin and a non-empty bounded
+  rationale (missing/oversized is rejected); veto writes audit event and creates an incident/rollback handoff
   (existing rollback service or incident reference; no silent state rewrite);
   operations are idempotent and conflict-safe. Sample UI reuses `fg-153`
   attention card/evidence packet.

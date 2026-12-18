@@ -17,7 +17,7 @@ gate.
 
 **Non-goals:** threshold/gate/quota overrides (fg-52 D10), autonomy dashboards
 (fg-52 D12), estimated-vs-actual calibration modeling (fg-52 D2),
-percentage/cohort rollout beyond the first allowlist (fg-139 D1), provider
+percentage/cohort rollout beyond the first allowlist (owned by fg-156; multi-tenant scheduling remains fg-139 D1), provider
 parity outside the canary provider set (fg-139 D2), and any change to the fixed
 human-only security baseline.
 

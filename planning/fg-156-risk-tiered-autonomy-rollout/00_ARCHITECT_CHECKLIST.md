@@ -31,7 +31,7 @@ metrics that show whether autonomy is actually safe. `fg-156` builds on
 ## Relationship to fg-139
 `fg-139` remains the owner of the merger role, canary stage/allowlist,
 `autonomy_canary_evidence`, daily caps and live shadow smoke (D14). This suite
-adds risk-tier templates, cohort rollout/pause criteria (extending its D1),
+adds risk-tier templates, cohort rollout/pause criteria (fulfilling the rollout slice of `fg-139` D1; only multi-tenant scheduling remains there),
 audit sampling and outcome reporting, and depends on `fg-139` readiness; no
 non-shadow tier is enabled until current `fg-139` evidence and D14 are in place.
 

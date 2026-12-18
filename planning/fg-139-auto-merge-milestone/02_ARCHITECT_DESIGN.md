@@ -178,7 +178,7 @@ stuck ticket cannot starve later planning tickets (FR7).
    audit completeness.
 4. Stage `low_risk` for one allowlisted project; watch the daily cap, reverts
    and alerts.
-5. Only then expand the allowlist (further expansion is fg-139 D1).
+5. Only then expand the allowlist (cohort rollout expansion is owned by fg-156; multi-tenant scheduling remains fg-139 D1).
 
 ## Failure modes and recovery
 
