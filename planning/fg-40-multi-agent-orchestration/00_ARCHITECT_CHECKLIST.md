@@ -19,6 +19,10 @@ depends_on: ["fg-30", "fg-31", "fg-32", "fg-33", "fg-36", "fg-54"]
 
 **Related code:** `AgentApp`, `TicketWorker`, `HarnessTicketProcessor`, `PhaseService`
 
+## Relationship to fg-155 (planned)
+
+`fg-155` owns project-level ephemeral worker pool scheduling and per-lease isolation across projects. `fg-40` remains the owner of intra-ticket task graphs, worktrees, role handoffs and conflict avoidance; a pool lease can later host an `fg-40` task graph without changing this suite's semantics.
+
 ## Relationship to fg-54 (planned)
 
 `fg-54` owns node/runtime identity and the closed runtime role enum

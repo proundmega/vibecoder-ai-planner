@@ -46,6 +46,10 @@ D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 > **Owns:** status, deferred scope, readiness, decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
 
+## Relationship to fg-156 (planned)
+
+`fg-156` builds on this suite for deterministic risk-tier templates, multi-project cohort rollout/pause triggers, human audit sampling and outcome/escaped-defect metrics. `fg-139` remains the owner of the merger role, canary stage/allowlist, `autonomy_canary_evidence` gate, daily caps and the D14 live shadow smoke prerequisite; no baseline or canary gate is weakened by `fg-156`.
+
 ## Status evidence
 
 | Claim | Evidence | Checked |

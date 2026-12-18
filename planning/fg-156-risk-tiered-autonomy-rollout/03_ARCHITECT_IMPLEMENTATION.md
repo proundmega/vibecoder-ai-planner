@@ -1,0 +1,53 @@
+# 03 — Implementation (fg-156)
+
+## Plan
+
+1. Add `AutonomyRiskService` deterministic classifier/templates with
+   explainable reasons and baseline/unknown denial; tests
+   `autonomyRiskTiers.test.js`.
+2. Add additive migration/rollback + sampling selection/evidence packet/veto
+   handoff and rollout cohort/pause triggers extending `fg-139`; tests
+   `autonomyMigration.test.js`, `autonomyRollout.test.js`,
+   `autonomySampling.test.js`.
+3. Add `AutonomyMetricsService` + routes and `fg-153` attention/sample/project
+   autonomy integrations; tests `autonomyMetrics.test.js`, frontend
+   `autonomyAudit.test.ts`, `autonomySampling.test.ts`; run full suites,
+   lint/typecheck/build, planning checks and shadow/rollout smoke.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/migrations/*_autonomy_samples_cohorts.sql` + rollback | CREATE | Additive sample-review/cohort/template metadata tables or columns and indexes. |
+| `backend/src/migrations/apply.js` | MODIFY | Register additive migration after fg-139 migrations in array order. |
+| `backend/src/services/AutonomyRiskService.js`, `AutonomyMetricsService.js`, `AutonomySamplingService.js` | CREATE | Deterministic tiers/templates, sample selection/veto handoff, rollout pause triggers and outcome metrics. |
+| `backend/src/services/AutonomyPolicyService.js`, `AutonomyGateService.js`, `CanaryEvidenceService.js` | MODIFY | Template/cohort/pause integration without weakening fg-139 baseline. |
+| `backend/src/api/autonomy.js`, `backend/src/api/v1/index.js`, `backend/src/controllers/*` | MODIFY/CREATE | Risk/template, cohort/pause, sample review and metrics routes/controllers; project-scoped auth. |
+| `backend/src/services/PortfolioService.js` / `backend/src/api/portfolio.js` (`fg-153`) | MODIFY | Surface sample/exception items and autonomy health; no duplicate samples. |
+| `frontend/src/api/autonomy.ts`, `frontend/src/components/ProjectAutonomyPanel.vue` | MODIFY | Risk template/explanation, sample review actions, pause/metrics status and rollout gating UI. |
+| `frontend/src/components/PortfolioAttentionInbox.vue` (`fg-153`), `frontend/src/__tests__/autonomyAudit.test.ts`, `autonomySampling.test.ts` | MODIFY/CREATE | Sample cards/veto/confirm and metrics tests. |
+| `backend/src/__tests__/autonomyRiskTiers.test.js`, `autonomyRollout.test.js`, `autonomySampling.test.js`, `autonomyMetrics.test.js`, `autonomyMigration.test.js` | CREATE | FR1–FR4/NFR1–NFR3 regression coverage. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit | `backend/src/__tests__/autonomyRiskTiers.test.js` | Tier boundaries/explanations, template mappings, unknown/high/baseline fail closed, authorization/default off | `cd backend && npm test -- autonomyRiskTiers.test.js` |
+| FR2 | Backend unit + policy/gate | `autonomyRollout.test.js`, `autonomyPolicy.test.js`, `autonomyGate.test.js` | Cohort/percentage deterministic, three-key+evidence gating, pause/downgrade triggers, immediate kill/disable, audit | `cd backend && npm test -- autonomyRollout.test.js autonomyPolicy.test.js autonomyGate.test.js` |
+| FR3 | Backend + Frontend | `autonomySampling.test.js`, `autonomyMigration.test.js`, `autonomySampling.test.ts` | Deterministic/idempotent sample selection/rates/bounds, evidence packet token-free, confirm/veto auth/audit/handoff, portal attention integration | `cd backend && npm test -- autonomySampling.test.js autonomyMigration.test.js` + `cd frontend && npm test -- --run autonomySampling.test.ts` |
+| FR4 | Backend + Frontend | `autonomyMetrics.test.js`, `autonomyAudit.test.ts` | Seeded outcomes/rates/filters/dates/empty/bounds/authorization, calibration inputs and UI token-free rendering | `cd backend && npm test -- autonomyMetrics.test.js` + `cd frontend && npm test -- --run autonomyAudit.test.ts` |
+| NFR1 | Backend policy/gate regression | `autonomyRiskTiers.test.js`, `autonomyRollout.test.js`, `mergeService.test.js`, `reviewGateService.test.js` | Baseline immutable with permissive templates, missing/stale evidence denies, kill switch/actor/head/checks unchanged | `cd backend && npm test -- autonomyRiskTiers.test.js autonomyRollout.test.js mergeService.test.js reviewGateService.test.js` |
+| NFR2 | Backend + Frontend audit/sentinel | `autonomySampling.test.js`, `autonomyMetrics.test.js`, frontend sample/audit tests | Append-only audit/sample transitions, hash determinism, cross-project denial, sentinel secrets/prompts absent | `cd backend && npm test -- autonomySampling.test.js autonomyMetrics.test.js` + frontend tests |
+| NFR3 | Migration + full suites + build | `autonomyMigration.test.js`, full backend/frontend suites, lint/typecheck/build | Additive rollback safe; off/shadow/fg-139 compatibility; full quality gates | `cd backend && npm test -- autonomyMigration.test.js` + full suites/build |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | Independent implementation review | pending | — | — |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| — | — | — | Planned; not run |
