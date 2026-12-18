@@ -18,7 +18,11 @@ const JOBS = [
   { name: 'stale_claim_sweep', run: staleClaimSweep },
   { name: 'enrollment_token_cleanup', run: enrollmentTokenCleanup },
   { name: 'heartbeat_expiry', run: heartbeatExpiry },
-  { name: 'ci_build_reconcile', run: ciBuildReconcile },
+  {
+    name: 'ci_build_reconcile',
+    run: ciBuildReconcile,
+    intervalMs: ciBuildReconcile.intervalMs,
+  },
 ];
 
 module.exports = {
