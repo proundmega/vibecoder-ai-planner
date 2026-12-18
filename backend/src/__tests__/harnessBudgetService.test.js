@@ -301,6 +301,53 @@ describe('HarnessBudgetService', () => {
       });
       expect(cost).toBe(4);
     });
+
+    it('FR2/NFR2 prices subq-savant-1.4-free at zero while unknown models keep default fallback', async () => {
+      mockQueries({
+        prices: [{
+          model: 'subq-savant-1.4-free',
+          input_per_million: 0,
+          output_per_million: 0,
+          cached_per_million: 0,
+          effective_from: '2026-12-17T00:00:00Z',
+        }],
+        defaultPrice: {
+          model: 'default',
+          input_per_million: 1,
+          output_per_million: 3,
+          cached_per_million: 0,
+        },
+      });
+
+      const freeCost = await HarnessBudgetService.computeCost({
+        model: 'opencode-go/subq-savant-1.4-free',
+        inputTokens: 1_000_000,
+        outputTokens: 500_000,
+        cachedTokens: 250_000,
+      });
+      expect(freeCost).toBe(0);
+      const freePriceCall = pool.query.mock.calls.find(([sql, params]) =>
+        String(sql).includes('FROM model_prices')
+        && String(sql).includes('ANY($1')
+        && params?.[0]?.includes('subq-savant-1.4-free'));
+      expect(freePriceCall).toBeDefined();
+
+      mockQueries({
+        prices: [],
+        defaultPrice: {
+          model: 'default',
+          input_per_million: 1,
+          output_per_million: 3,
+          cached_per_million: 0,
+        },
+      });
+      const unknownCost = await HarnessBudgetService.computeCost({
+        model: 'not-in-the-table',
+        inputTokens: 1_000_000,
+        outputTokens: 1_000_000,
+      });
+      expect(unknownCost).toBe(4);
+    });
   });
 
   describe('policy and kill-switch writes', () => {
