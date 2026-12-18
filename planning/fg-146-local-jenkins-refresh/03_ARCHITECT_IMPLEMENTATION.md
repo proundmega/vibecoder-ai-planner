@@ -41,4 +41,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `cedeb3d0` | Hermetic shell suite 16/16 passed: multi-repo config, seen-build/state/409 skip, lock, retry/backoff, bounded state/log rotation/redaction, encoded params/crumb/cookie/malicious ref rejection, dry-run/check and runbook docs; planning/claim checks clean | PR #589 in review; tests passed |
