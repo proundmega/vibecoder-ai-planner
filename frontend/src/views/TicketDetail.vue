@@ -21,6 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const ticket = ref(null)
+const ciRefreshKey = ref(0)
 const loading = ref(true)
 const error = ref(null)
 const newComment = ref('')
@@ -458,6 +459,7 @@ async function refreshAfterMerge() {
     ticket.value = await fetchTicket(ticketId)
     comments.value = await fetchComments(ticketId)
     await loadReadiness()
+    ciRefreshKey.value += 1
   } catch (err) {
     console.error('Failed to refresh ticket after merge:', err)
   }
@@ -539,6 +541,7 @@ async function refreshAfterMerge() {
         v-if="ticket"
         :ticket-id="ticketId"
         :has-review="Boolean(ticket?.pr_url || ticket?.prUrl)"
+        :refresh-key="ciRefreshKey"
       />
 
       <TicketMergeAction

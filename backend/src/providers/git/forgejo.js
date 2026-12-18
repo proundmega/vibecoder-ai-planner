@@ -140,10 +140,11 @@ function contentsPath(path) {
 function redactMergeMessage(value, secret = '') {
   let out = String(value || '');
   if (secret) out = out.split(String(secret)).join('[redacted]');
-  return out.replace(
+  out = out.replace(
     /([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+)(?::[^/\s@]*)?@/gi,
     '$1[redacted]@'
   );
+  return out.slice(0, 500);
 }
 
 function mergeErrorText(status, text, id = 'gitea', secret = '') {
@@ -691,13 +692,19 @@ class ForgejoGitProvider {
     let mergedReview = null;
     try {
       mergedReview = await this.getReviewRequest(projectRepo, reviewNumber);
-    } catch {
-      // Gitea already accepted the merge; a failed read-back must not make the
-      // caller retry and risk an ambiguous result.
+    } catch (error) {
+      // A transient read failure after the POST must fail closed and stay
+      // retryable: MergeService reconciles an already-merged review before
+      // calling the provider again.
+      throw new MergeError(
+        `${this.capabilities.label} merged the review but could not verify it: `
+          + `${redactMergeMessage(error.message || 'read failed', this.token)}`,
+        { retryable: true, providerStatus: response.status }
+      );
     }
-    if (mergedReview && mergedReview.merged !== true) {
+    if (!mergedReview || mergedReview.merged !== true) {
       throw new MergeBlockedError(
-        `${this.capabilities.label} did not merge the review`,
+        `${this.capabilities.label} did not confirm the merge`,
         { state: 'blocked', providerStatus: response.status }
       );
     }

@@ -2064,6 +2064,62 @@ describe('Git provider pagination', () => {
     }
   });
 
+  it('FR1: fails closed when the post-merge read is missing or fails and stays retryable', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn()
+        .mockResolvedValueOnce(response(200, {}))
+        .mockResolvedValueOnce(response(404, { message: 'not found' }));
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'squash',
+      })).rejects.toMatchObject({
+        code: 'MERGE_BLOCKED',
+        details: { state: 'blocked' },
+      });
+
+      global.fetch = jest.fn()
+        .mockResolvedValueOnce(response(200, {}))
+        .mockResolvedValueOnce(response(500, { message: 'boom' }));
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'squash',
+      })).rejects.toMatchObject({
+        code: 'MERGE_FAILED',
+        details: { retryable: true },
+      });
+
+      global.fetch = jest.fn()
+        .mockResolvedValueOnce(response(200, {}))
+        .mockResolvedValueOnce(response(200, { number: 8, state: 'open' }));
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'squash',
+      })).rejects.toMatchObject({
+        code: 'MERGE_BLOCKED',
+        details: { state: 'blocked' },
+      });
+
+      const provider = git.forgejo.createProvider({
+        baseUrl: 'https://git.example.com', credential: 'secret-token-123',
+      }, 'forgejo');
+      jest.spyOn(provider, 'getReviewRequest')
+        .mockRejectedValue(new Error('read failed secret-token-123'));
+      global.fetch = jest.fn().mockResolvedValueOnce(response(200, {}));
+      let readError;
+      try {
+        await provider.mergeReview({ repoUrl: 'acme/widgets' }, 8, { method: 'squash' });
+      } catch (error) {
+        readError = error;
+      }
+      expect(readError).toMatchObject({
+        code: 'MERGE_FAILED',
+        details: { retryable: true },
+      });
+      expect(readError.message).not.toContain('secret-token-123');
+      expect(readError.message.length).toBeLessThanOrEqual(600);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   it('FR2: reads page 2 of GitLab branches and reviews', async () => {
     const firstBranches = Array.from({ length: 100 }, (_, i) => ({ name: `feature-${i}` }));
     firstBranches[99] = { name: 'vibecode/ticket-1-a' };

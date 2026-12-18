@@ -10,8 +10,10 @@ import {
 const props = withDefaults(defineProps<{
   ticketId: string
   hasReview?: boolean
+  refreshKey?: number
 }>(), {
   hasReview: false,
+  refreshKey: 0,
 })
 
 const builds = ref<CiBuild[]>([])
@@ -130,7 +132,7 @@ async function load(): Promise<void> {
 }
 
 onMounted(load)
-watch(() => [props.ticketId, props.hasReview], load)
+watch(() => [props.ticketId, props.hasReview, props.refreshKey], load)
 </script>
 
 <template>
