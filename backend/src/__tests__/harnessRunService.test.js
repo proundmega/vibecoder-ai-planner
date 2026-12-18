@@ -811,6 +811,28 @@ describe('HarnessRunService', () => {
         HarnessRunService.finishRun(RUN_ID, { status: 'failed' })
       ).rejects.toThrow('Harness run is not active');
     });
+
+    it('FR1/FR2 backfills only a blank ticket branch on finish with publish evidence', async () => {
+      pool.query.mockResolvedValueOnce({
+        rows: [{ id: RUN_ID, status: 'succeeded', head_sha: 'abc123', pr_url: 'https://example/pull/1' }],
+      });
+
+      await HarnessRunService.finishRun(RUN_ID, {
+        status: 'succeeded',
+        headSha: 'abc123',
+        prUrl: 'https://example/pull/1',
+      });
+
+      const [sql] = pool.query.mock.calls[0];
+      expect(sql).toContain('branch_backfill AS');
+      expect(sql).toContain('SET branch_name = f.branch');
+      expect(sql).toContain('t.id = f.ticket_id');
+      expect(sql).toContain("f.purpose <> 'fix'");
+      expect(sql).toContain("NULLIF(BTRIM(f.head_sha), '') IS NOT NULL");
+      expect(sql).toContain("NULLIF(BTRIM(f.pr_url), '') IS NOT NULL");
+      expect(sql).toContain("NULLIF(BTRIM(f.branch), '') IS NOT NULL");
+      expect(sql).toContain("NULLIF(BTRIM(t.branch_name), '') IS NULL");
+    });
   });
 
   describe('leases', () => {
@@ -930,6 +952,29 @@ describe('HarnessRunService', () => {
       expect(sql).toContain("fr.state IN ('queued', 'claimed', 'fixing')");
       expect(sql).toContain('t.assigned_runtime_id = run.runtime_id');
       expect(sql).not.toContain('agent_id');
+      expect(params).toEqual([RUN_ID]);
+    });
+
+    it('FR1/FR2 backfills a blank branch during reconciliation while preserving existing branch and PR evidence', async () => {
+      pool.query.mockResolvedValueOnce({
+        rows: [{
+          run_id: RUN_ID, ticket_id: 42, adopted: true, marked: true,
+          head_sha: 'abc123', pr_url: 'https://example/pull/1',
+        }],
+      });
+
+      await HarnessRunService.reconcileRun(RUN_ID);
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain("NULLIF(BTRIM(r.branch), '') AS branch");
+      expect(sql).toContain('branch_name = CASE');
+      expect(sql).toContain("WHEN NULLIF(BTRIM(t.branch_name), '') IS NULL");
+      expect(sql).toContain('AND run.branch IS NOT NULL');
+      expect(sql).toContain('THEN run.branch');
+      expect(sql).toContain('ELSE t.branch_name');
+      expect(sql).toContain('t.id = run.ticket_id');
+      expect(sql).toContain('run.purpose <> \'fix\'');
+      expect(sql).toContain("NULLIF(BTRIM(t.pr_url), '') IS NULL");
       expect(params).toEqual([RUN_ID]);
     });
 
