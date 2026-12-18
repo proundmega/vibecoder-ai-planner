@@ -591,6 +591,39 @@ class ForgejoGitProvider {
     return { files: parseDiff(text), prNumber: Number(reviewNumber) };
   }
 
+  /**
+   * Read one review request so mergeability and review checks work for
+   * Forgejo/Gitea just like GitHub/GitLab. Gitea exposes `mergeable` as a
+   * boolean and `merged` beside the open/closed state.
+   */
+  async getReviewRequest(projectRepo, reviewNumber) {
+    const parsed = this.parseRepoUrl(projectRepo.repoUrl);
+    const number = encodeURIComponent(reviewNumber);
+    const { response, text } = await this.request(
+      'GET',
+      `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls/${number}`
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new ValidationError(`Failed to read review request: HTTP ${response.status}`);
+    }
+    const data = JSON.parse(text);
+    if (!data || !data.head || !data.head.ref || !data.head.sha) return null;
+    return {
+      number: data.number,
+      branch: data.head.ref,
+      headSha: data.head.sha,
+      url: data.html_url || data.url || null,
+      state: data.state || null,
+      merged: data.merged === true,
+      mergeCommitSha: data.merge_commit_sha || null,
+      baseBranch: data.base?.ref || null,
+      baseSha: data.base?.sha || null,
+      mergeable: typeof data.mergeable === 'boolean' ? data.mergeable : null,
+      mergeableState: data.mergeable_state || null,
+    };
+  }
+
   _webhookHeader(headers, suffix) {
     for (const name of webhookHeaderNames(this.id, suffix)) {
       const value = webhookHeader(headers, name);

@@ -638,6 +638,114 @@ describe('MergeService (fg-36c1)', () => {
     expect(git.mergeReview).not.toHaveBeenCalled();
   });
 
+  it('FR6 shows required Jenkins check evidence for a provider without native checks', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'failure', status: 'failure' },
+      }),
+    };
+    const { service, git } = setup({
+      reviewRow: review({ provider: 'gitea' }),
+      ci,
+    });
+
+    const result = await service.checks(PROJECT_ID, TICKET_ID);
+
+    expect(git.getReviewChecks).not.toHaveBeenCalled();
+    expect(ci.getCheckEvidence).toHaveBeenCalledWith(PROJECT_ID, TICKET_ID, expect.objectContaining({
+      headSha: HEAD,
+      requiredChecks: [],
+    }));
+    expect(result.state).toBe('unsupported');
+    expect(result.checks).toEqual([
+      { name: 'jenkins', state: 'failure', status: 'failure' },
+    ]);
+    expect(result.gate).toEqual({
+      state: 'failure',
+      reason: 'check_failed',
+      missing: [],
+    });
+  });
+
+  it('FR6 passes the checks view when a required Jenkins check is green without native checks', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'success', status: 'success' },
+      }),
+    };
+    const { service } = setup({
+      reviewRow: review({ provider: 'forgejo' }),
+      ci,
+    });
+
+    const result = await service.checks(PROJECT_ID, TICKET_ID);
+
+    expect(result.checks).toEqual([
+      { name: 'jenkins', state: 'success', status: 'success' },
+    ]);
+    expect(result.gate).toEqual({
+      state: 'success',
+      reason: null,
+      missing: [],
+    });
+  });
+
+  it('FR6 blocks merge on a failed Jenkins check before reporting checks_unsupported', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'failure', status: 'failure' },
+      }),
+    };
+    const { service, git } = setup({
+      reviewRow: review({ provider: 'forgejo' }),
+      ci,
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'check_failed', state: 'failure' },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
+  it('FR6 still fails merge_unsupported for a provider without merge API when Jenkins is green', async () => {
+    const ci = {
+      getCheckEvidence: jest.fn().mockResolvedValue({
+        configured: true,
+        enabled: true,
+        checkName: 'jenkins',
+        requiredCheck: true,
+        required: true,
+        check: { name: 'jenkins', state: 'success', status: 'success' },
+      }),
+    };
+    const { service, git } = setup({
+      reviewRow: review({ provider: 'forgejo' }),
+      ci,
+    });
+
+    await expect(service.merge(PROJECT_ID, TICKET_ID)).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'merge_unsupported' },
+    });
+    expect(git.mergeReview).not.toHaveBeenCalled();
+  });
+
   it('refuses a provider without a merge API even when checks are off', async () => {
     const { service, git } = setup({
       reviewRow: review({ provider: 'forgejo' }),

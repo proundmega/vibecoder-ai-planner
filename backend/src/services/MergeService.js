@@ -215,27 +215,38 @@ class MergeService {
       throw error;
     }
     const caps = this.capabilities(review.provider || provider);
-    if (!caps || !caps.supportsChecks) {
-      return {
+    const supportsChecks = Boolean(caps && caps.supportsChecks);
+    const required = this.requireChecks(requireChecks);
+    const baseRequired = this.requiredChecks(requiredChecks);
+    const result = supportsChecks
+      ? await this.git.getReviewChecks(projectId, ticketId, { provider })
+      : {
         ticketId,
         reviewNumber: review.number,
         provider: review.provider || provider || null,
         state: 'unsupported',
-        required: this.requireChecks(requireChecks),
-        requiredChecks: this.requiredChecks(requiredChecks),
         checks: [],
         headSha: review.headSha || null,
       };
-    }
-    const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
-    const required = this.requireChecks(requireChecks);
-    const baseRequired = this.requiredChecks(requiredChecks);
     const combined = required
       ? await this._combineCiChecks(projectId, ticketId, result, {
         headSha: review.headSha || null,
         requiredList: baseRequired,
       })
       : { result, requiredList: baseRequired };
+    const combinedChecks = Array.isArray(combined.result.checks)
+      ? combined.result.checks
+      : [];
+    if (!supportsChecks && (!required || combinedChecks.length === 0)) {
+      return {
+        ...result,
+        required,
+        requiredChecks: combined.requiredList,
+        gate: required
+          ? { state: 'unsupported', reason: 'checks_unsupported', missing: [] }
+          : { state: 'skipped', reason: null, missing: [] },
+      };
+    }
     const gate = required
       ? this.evaluateChecks(combined.result, {
         requireChecks,
@@ -321,18 +332,24 @@ class MergeService {
       return { required: false, state: 'skipped', checks: [] };
     }
     const caps = this.capabilities(review.provider || provider);
-    if (!caps || !caps.supportsChecks) {
-      const error = new ConflictError(
-        'The Git provider cannot report required checks; merge is blocked');
-      error.details = { reason: 'checks_unsupported' };
-      throw error;
-    }
-    const result = await this.git.getReviewChecks(projectId, ticketId, { provider });
+    const supportsChecks = Boolean(caps && caps.supportsChecks);
+    const result = supportsChecks
+      ? await this.git.getReviewChecks(projectId, ticketId, { provider })
+      : { headSha: review.headSha || null, state: 'unsupported', checks: [] };
     const baseRequired = this.requiredChecks(requiredChecks);
     const combined = await this._combineCiChecks(projectId, ticketId, result, {
       headSha: review.headSha || null,
       requiredList: baseRequired,
     });
+    const combinedChecks = Array.isArray(combined.result.checks)
+      ? combined.result.checks
+      : [];
+    if (!supportsChecks && combinedChecks.length === 0) {
+      const error = new ConflictError(
+        'The Git provider cannot report required checks; merge is blocked');
+      error.details = { reason: 'checks_unsupported' };
+      throw error;
+    }
     const evaluated = this.evaluateChecks(combined.result, {
       requireChecks,
       requiredChecks: combined.requiredList,
