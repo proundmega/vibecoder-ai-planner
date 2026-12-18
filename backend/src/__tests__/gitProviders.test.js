@@ -1804,6 +1804,9 @@ describe('Git provider pagination', () => {
   const forgejo = () => git.forgejo.createProvider({
     baseUrl: 'https://git.example.com', credential: 'token',
   }, 'forgejo');
+  const giteaProvider = () => git.forgejo.createProvider({
+    baseUrl: 'https://git.example.com', credential: 'token',
+  }, 'gitea');
   const gitlab = () => git.gitlab.createProvider({
     baseUrl: 'https://gitlab.example.com', credential: 'token',
   });
@@ -1935,6 +1938,126 @@ describe('Git provider pagination', () => {
         });
       await expect(provider.getReviewRequest({ repoUrl: 'acme/widgets' }, 404))
         .resolves.toBeNull();
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR1: merges a Forgejo/Gitea review with the pinned head and returns the merge SHA', async () => {
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(response(200, {}))
+      .mockResolvedValueOnce(response(200, {
+        number: 8,
+        state: 'closed',
+        merged: true,
+        merge_commit_sha: 'c'.repeat(40),
+        html_url: 'https://git.example.com/acme/widgets/pulls/8',
+        head: { ref: 'vibecode/ticket-1-a', sha: 'a'.repeat(40) },
+        base: { ref: 'main', sha: 'b'.repeat(40) },
+      }));
+    const original = global.fetch;
+    global.fetch = fetchMock;
+    try {
+      const provider = forgejo();
+      expect(provider.capabilities).toMatchObject({
+        supportsMerge: true,
+        mergeMethods: ['merge', 'squash', 'rebase'],
+      });
+      await expect(provider.mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'squash',
+        expectedHeadSha: 'a'.repeat(40),
+        commitTitle: 'Merge title',
+        commitMessage: 'Merge body',
+      })).resolves.toEqual({
+        merged: true,
+        sha: 'c'.repeat(40),
+        message: null,
+        method: 'squash',
+      });
+      expect(fetchMock.mock.calls[0][0])
+        .toBe('https://git.example.com/api/v1/repos/acme/widgets/pulls/8/merge');
+      expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        Do: 'squash',
+        head_commit_id: 'a'.repeat(40),
+        MergeTitleField: 'Merge title',
+        MergeMessageField: 'Merge body',
+      });
+      expect(fetchMock.mock.calls[1][0])
+        .toBe('https://git.example.com/api/v1/repos/acme/widgets/pulls/8');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR1: maps Gitea merge methods, head mismatches, blocked and retryable errors', async () => {
+    const original = global.fetch;
+    try {
+      global.fetch = jest.fn().mockResolvedValue(response(409, {
+        message: 'head commit ID does not match',
+      }));
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'rebase',
+        expectedHeadSha: 'a'.repeat(40),
+      })).rejects.toMatchObject({ code: 'MERGE_HEAD_MOVED' });
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ Do: 'rebase' });
+
+      global.fetch = jest.fn().mockResolvedValue(response(405, {
+        message: 'Pull request cannot be merged',
+      }));
+      const blockedProvider = git.forgejo.createProvider({
+        baseUrl: 'https://git.example.com', credential: 'secret-token-123',
+      }, 'gitea');
+      await expect(blockedProvider.mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'merge',
+      })).rejects.toMatchObject({
+        code: 'MERGE_BLOCKED',
+        details: { providerStatus: 405, state: 'blocked' },
+      });
+      try {
+        await blockedProvider.mergeReview({ repoUrl: 'acme/widgets' }, 8, { method: 'merge' });
+      } catch (error) {
+        expect(error.message).toContain('Gitea refused the merge');
+        expect(error.message).not.toContain('secret-token-123');
+      }
+
+      global.fetch = jest.fn().mockResolvedValue(response(500, { message: 'server error' }));
+      await expect(giteaProvider().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'merge',
+      })).rejects.toMatchObject({
+        code: 'MERGE_FAILED',
+        details: { retryable: true, providerStatus: 500 },
+      });
+
+      global.fetch = jest.fn();
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'octopus',
+      })).rejects.toMatchObject({ code: 'MERGE_BLOCKED' });
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it('FR1: fails closed when Gitea accepts the merge but the PR is not merged', async () => {
+    const original = global.fetch;
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, {}))
+      .mockResolvedValueOnce(response(200, {
+        number: 8,
+        state: 'open',
+        merged: false,
+        html_url: 'https://git.example.com/acme/widgets/pulls/8',
+        head: { ref: 'vibecode/ticket-1-a', sha: 'a'.repeat(40) },
+        base: { ref: 'main', sha: 'b'.repeat(40) },
+      }));
+    try {
+      await expect(forgejo().mergeReview({ repoUrl: 'acme/widgets' }, 8, {
+        method: 'squash',
+      })).rejects.toMatchObject({
+        code: 'MERGE_BLOCKED',
+        details: { state: 'blocked' },
+      });
     } finally {
       global.fetch = original;
     }

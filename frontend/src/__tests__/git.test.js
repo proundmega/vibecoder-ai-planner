@@ -365,4 +365,24 @@ describe('git API', () => {
       + '?limit=10&outcome=ignored&event=pull_request_review&ticketId=42',
     )
   })
+
+  it('FR3 merges a ticket review with the exact approved head SHA', async () => {
+    const { post } = await import('../api/client')
+    post.mockResolvedValue({
+      merged: true,
+      method: 'squash',
+      mergeCommitSha: 'c'.repeat(40),
+      reviewNumber: 8,
+    })
+
+    const result = await git.mergeTicketReview('7', 'a'.repeat(40))
+
+    expect(post).toHaveBeenCalledWith('/api/v1/git/7/review/merge', {
+      expectedHeadSha: 'a'.repeat(40),
+    })
+    expect(result).toMatchObject({
+      merged: true,
+      mergeCommitSha: 'c'.repeat(40),
+    })
+  })
 })

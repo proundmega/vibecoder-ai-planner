@@ -79,6 +79,13 @@ vi.mock('@/api/ci', () => ({
   })),
 }))
 
+vi.mock('@/api/git', () => ({
+  mergeTicketReview: vi.fn(() => Promise.resolve({
+    merged: true,
+    mergeCommitSha: 'c'.repeat(40),
+  })),
+}))
+
 vi.mock('@/api/autonomy', () => ({
   fetchTicketAutonomy: vi.fn(() => Promise.resolve({
     specRevision: null,
@@ -110,6 +117,7 @@ import * as attachmentsApi from '@/api/ticketAttachments'
 import * as planningApi from '@/api/ticketPlanning'
 import * as clientApi from '@/api/client'
 import * as templatesApi from '@/api/templates'
+import * as gitApi from '@/api/git'
 
 function baseTicket(overrides = {}) {
   return {
@@ -164,6 +172,40 @@ describe('TicketDetail', () => {
 
     expect(wrapper.find('.autonomy-panel').exists()).toBe(true)
     expect(wrapper.text()).toContain('Autonomy')
+  })
+
+  it('FR3 renders the Merge action for an approved review ticket and refreshes after merge', async () => {
+    const sha = 'a'.repeat(40)
+    const wrapper = await mountDetail(baseTicket({
+      status: 'review',
+      phase: 'human_approval',
+      reviewedSha: sha,
+    }))
+    await flushPromises()
+
+    const merge = wrapper.findComponent({ name: 'TicketMergeAction' })
+    expect(merge.exists()).toBe(true)
+    const button = findButton(wrapper, 'Merge pull request')
+    expect(button).toBeTruthy()
+    await button.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text().includes('Confirm merge')).trigger('click')
+    await flushPromises()
+
+    expect(gitApi.mergeTicketReview).toHaveBeenCalledWith('t1', sha)
+    expect(ticketsApi.fetchTicket).toHaveBeenCalledTimes(2)
+  })
+
+  it('FR3 hides the Merge action outside human_approval', async () => {
+    const wrapper = await mountDetail(baseTicket({
+      status: 'review',
+      phase: 'implementation',
+      reviewedSha: 'a'.repeat(40),
+    }))
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'TicketMergeAction' }).exists()).toBe(true)
+    expect(findButton(wrapper, 'Merge pull request')).toBeUndefined()
   })
 
   it('renders the Jenkins CI ticket panel on the ticket', async () => {

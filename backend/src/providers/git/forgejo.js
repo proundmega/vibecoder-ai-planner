@@ -1,7 +1,13 @@
-const { ValidationError } = require('../../errors/HttpError');
+const {
+  ValidationError,
+  MergeBlockedError,
+  MergeHeadMovedError,
+  MergeError,
+} = require('../../errors/HttpError');
 const {
   getCapabilities, webhookHeader, verifyHmacSha256,
 } = require('./GitProvider');
+const { isRetryableStatus } = require('../retryable');
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_PAGES = 50;
@@ -129,6 +135,20 @@ function contentsPath(path) {
     throw new ValidationError('Repository file path is invalid');
   }
   return segments.map(encodeURIComponent).join('/');
+}
+
+function mergeErrorText(status, text, id = 'gitea') {
+  let message = String(text || '').trim();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.message === 'string') message = parsed.message;
+    else if (parsed && parsed.error) message = String(parsed.error);
+  } catch {
+    // The raw body is the best available message.
+  }
+  const label = id === 'forgejo' ? 'Forgejo' : 'Gitea';
+  return `${label} refused the merge${status ? ` (HTTP ${status})` : ''}: `
+    + `${String(message || '').trim() || 'not mergeable'}`;
 }
 
 function baseOrigin(baseUrl, id) {
@@ -596,6 +616,90 @@ class ForgejoGitProvider {
    * Forgejo/Gitea just like GitHub/GitLab. Gitea exposes `mergeable` as a
    * boolean and `merged` beside the open/closed state.
    */
+  async mergeReview(projectRepo, reviewNumber, {
+    method = 'squash',
+    expectedHeadSha = null,
+    commitTitle = null,
+    commitMessage = null,
+  } = {}) {
+    const mergeMethod = String(method || '').trim().toLowerCase();
+    if (!this.capabilities.mergeMethods.includes(mergeMethod)) {
+      throw new MergeBlockedError(
+        `The ${this.capabilities.label} provider does not support the `
+          + `${mergeMethod} merge method`,
+        { state: 'unsupported', mergeMethod }
+      );
+    }
+    const parsed = this.parseRepoUrl(projectRepo.repoUrl);
+    const number = encodeURIComponent(reviewNumber);
+    const body = { Do: mergeMethod };
+    if (expectedHeadSha) body.head_commit_id = String(expectedHeadSha);
+    if (commitTitle) body.MergeTitleField = String(commitTitle);
+    if (commitMessage) body.MergeMessageField = String(commitMessage);
+    let response;
+    let text;
+    try {
+      ({ response, text } = await this.request(
+        'POST',
+        `/repos/${repoPath(parsed.owner, parsed.repo)}/pulls/${number}/merge`,
+        { body }
+      ));
+    } catch (error) {
+      throw new MergeError(
+        `${this.capabilities.label} could not merge the review: `
+          + `${error.message || 'network error'}`,
+        { retryable: true }
+      );
+    }
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id), {
+          providerStatus: response.status,
+          state: 'blocked',
+        });
+      }
+      if ([400, 405, 406, 409, 422, 423].includes(response.status)) {
+        if (/(head|sha|commit)/i.test(text)
+            && /(mismatch|not match|match|modified|changed)/i.test(text)) {
+          throw new MergeHeadMovedError(
+            `${this.capabilities.label} rejected the merge because the head moved`,
+            { providerStatus: response.status }
+          );
+        }
+        throw new MergeBlockedError(mergeErrorText(response.status, text, this.id), {
+          providerStatus: response.status,
+          state: 'blocked',
+        });
+      }
+      throw new MergeError(
+        `${this.capabilities.label} could not merge the review (HTTP ${response.status})`,
+        {
+          retryable: isRetryableStatus(response.status, text),
+          providerStatus: response.status,
+        }
+      );
+    }
+    let mergedReview = null;
+    try {
+      mergedReview = await this.getReviewRequest(projectRepo, reviewNumber);
+    } catch {
+      // Gitea already accepted the merge; a failed read-back must not make the
+      // caller retry and risk an ambiguous result.
+    }
+    if (mergedReview && mergedReview.merged !== true) {
+      throw new MergeBlockedError(
+        `${this.capabilities.label} did not merge the review`,
+        { state: 'blocked', providerStatus: response.status }
+      );
+    }
+    return {
+      merged: true,
+      sha: mergedReview?.mergeCommitSha || null,
+      message: null,
+      method: mergeMethod,
+    };
+  }
+
   async getReviewRequest(projectRepo, reviewNumber) {
     const parsed = this.parseRepoUrl(projectRepo.repoUrl);
     const number = encodeURIComponent(reviewNumber);
