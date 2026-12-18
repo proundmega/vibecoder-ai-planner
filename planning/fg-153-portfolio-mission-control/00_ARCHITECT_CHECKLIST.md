@@ -1,7 +1,7 @@
 ---
 id: "fg-153"
 title: "Portfolio Mission Control and Unified Action Inbox"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 603
+branch: "feat/fg-153-portfolio-mission-control"
 depends_on: ["fg-45", "fg-51", "fg-139", "fg-140", "fg-151", "fg-152"]
 ---
 
@@ -31,14 +31,14 @@ actions. This suite adds the portfolio operating surface.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #602 merged as `359ed90d` | ☑ |
+| Implementation completed | PR #603 (`e1787b55`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed: backend 246 suites / 3436 tests with coverage; frontend 85 files / 818 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1622 tests; `node planning/verify-matrix.js --suite fg-153 --timeout 900` 7/7 passed; overview/attention SQL smoke executed against local pilot PostgreSQL | ☑ |
 
 ## Deferred register (canonical)
 
