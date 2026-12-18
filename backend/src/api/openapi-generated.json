@@ -4803,6 +4803,110 @@
         }
       }
     },
+    "/portfolio/overview": {
+      "get": {
+        "tags": [
+          "Portfolio"
+        ],
+        "summary": "Permission-scoped health overview across visible projects",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible project health overview with pagination"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Human user required"
+          }
+        }
+      }
+    },
+    "/portfolio/attention": {
+      "get": {
+        "tags": [
+          "Portfolio"
+        ],
+        "summary": "Permission-scoped unified attention feed across visible projects",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "normal",
+                "info"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked attention items with pagination"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Project is not visible or human user required"
+          }
+        }
+      }
+    },
     "/permissions/{roleName}": {
       "get": {
         "tags": [

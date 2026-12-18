@@ -1,0 +1,118 @@
+import { get } from './client'
+
+export type PortfolioSeverity = 'critical' | 'high' | 'normal' | 'info'
+
+export interface PortfolioPage {
+  limit: number
+  hasMore: boolean
+  nextCursor: string | null
+}
+
+export interface PortfolioTicketCounts {
+  total: number
+  backlog: number
+  inProgress: number
+  review: number
+  done: number
+  blocked: number
+  humanApproval: number
+}
+
+export interface PortfolioOverviewProject {
+  id: number
+  name: string
+  description: string | null
+  lastActivityAt: string | null
+  ticketCounts: PortfolioTicketCounts
+  runs: { active: number; stale: number }
+  pendingActions: { approvals: number; questions: number }
+  mergeQueue: { active: number; failed: number }
+  ci: { recentFailures: number; lastFailureAt: string | null }
+  budget: { spendUsd: number; capUsd: number; utilization: number | null }
+  autonomy: {
+    mode: string
+    rolloutStage: string
+    canaryReady: boolean
+    killSwitch: boolean
+    killSwitchSources?: string[]
+  }
+  repo: {
+    connected: boolean
+    provider: string | null
+    ciConfigured: boolean
+  }
+}
+
+export interface PortfolioOverviewResponse {
+  projects: PortfolioOverviewProject[]
+  page: PortfolioPage
+}
+
+export interface PortfolioAttentionAction {
+  type: string
+  actions?: string[]
+  questionKind?: string
+}
+
+export interface PortfolioAttentionItem {
+  id: string
+  type: string
+  projectId: number
+  projectName?: string | null
+  ticketId?: number | null
+  runId?: string | null
+  questionId?: number | null
+  approvalId?: number | null
+  severity: PortfolioSeverity
+  title: string
+  summary: string
+  createdAt: string | null
+  link: string
+  action?: PortfolioAttentionAction | null
+}
+
+export interface PortfolioAttentionResponse {
+  items: PortfolioAttentionItem[]
+  page: PortfolioPage
+}
+
+export interface PortfolioOverviewParams {
+  limit?: number
+  cursor?: string | null
+}
+
+export interface PortfolioAttentionFilters {
+  projectId?: number | string | null
+  type?: string | null
+  severity?: PortfolioSeverity | string | null
+  limit?: number
+  cursor?: string | null
+}
+
+function appendParams(params: URLSearchParams, key: string, value: unknown): void {
+  if (value === undefined || value === null || value === '') return
+  params.set(key, String(value))
+}
+
+export function fetchPortfolioOverview(
+  options: PortfolioOverviewParams = {},
+): Promise<PortfolioOverviewResponse> {
+  const params = new URLSearchParams()
+  appendParams(params, 'limit', options.limit)
+  appendParams(params, 'cursor', options.cursor)
+  const query = params.toString()
+  return get<PortfolioOverviewResponse>(`/api/v1/portfolio/overview${query ? `?${query}` : ''}`)
+}
+
+export function fetchPortfolioAttention(
+  filters: PortfolioAttentionFilters = {},
+): Promise<PortfolioAttentionResponse> {
+  const params = new URLSearchParams()
+  appendParams(params, 'projectId', filters.projectId)
+  appendParams(params, 'type', filters.type)
+  appendParams(params, 'severity', filters.severity)
+  appendParams(params, 'limit', filters.limit)
+  appendParams(params, 'cursor', filters.cursor)
+  const query = params.toString()
+  return get<PortfolioAttentionResponse>(`/api/v1/portfolio/attention${query ? `?${query}` : ''}`)
+}

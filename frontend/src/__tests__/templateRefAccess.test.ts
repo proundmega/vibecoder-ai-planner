@@ -27,6 +27,23 @@ vi.mock('@/api/tickets', () => ({
   fetchProjectUsers: vi.fn(),
   updateTicket: vi.fn(),
 }))
+vi.mock('@/api/portfolio', () => ({
+  fetchPortfolioOverview: vi.fn().mockResolvedValue({
+    projects: [],
+    page: { limit: 50, hasMore: false, nextCursor: null },
+  }),
+  fetchPortfolioAttention: vi.fn().mockResolvedValue({
+    items: [],
+    page: { limit: 50, hasMore: false, nextCursor: null },
+  }),
+}))
+vi.mock('@/api/approvals', () => ({
+  approveRequest: vi.fn(),
+  rejectRequest: vi.fn(),
+}))
+vi.mock('@/api/questions', () => ({
+  answerQuestion: vi.fn(),
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), currentRoute: { value: { path: '/' } } }),

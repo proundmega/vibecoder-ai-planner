@@ -5,14 +5,22 @@ import { useAuthStore } from '@/stores/auth'
 import { fetchProjects } from '@/api/projects'
 import { getUserUsage, getModelPricing, getProjectUsage } from '@/api/usage'
 import { listAgentNodes } from '@/api/agentNodes'
+import { fetchPortfolioOverview, fetchPortfolioAttention } from '@/api/portfolio'
+import PortfolioProjectCard from '@/components/PortfolioProjectCard.vue'
+import PortfolioAttentionInbox from '@/components/PortfolioAttentionInbox.vue'
+
+const props = defineProps({
+  pollIntervalMs: { type: Number, default: 30000 },
+})
 
 const authStore = useAuthStore()
 const router = useRouter()
 const projects = ref([])
 const loading = ref(true)
 const error = ref(null)
-const activeTab = ref('projects')
+const activeTab = ref('mission')
 const tabs = [
+  { id: 'mission', label: 'Mission Control' },
   { id: 'projects', label: 'Projects' },
   { id: 'usage', label: 'Usage' },
 ]
@@ -25,6 +33,49 @@ const projectUsages = ref([])
 
 const agentSummary = ref({ online: 0, idle: 0, offline: 0, total: 0 })
 let agentPollInterval = null
+
+const portfolioLoading = ref(true)
+const portfolioRefreshing = ref(false)
+const portfolioError = ref(null)
+const portfolioProjects = ref([])
+const attentionItems = ref([])
+let portfolioPollInterval = null
+let portfolioInFlight = false
+
+async function loadPortfolio({ background = false } = {}) {
+  if (portfolioInFlight) return
+  portfolioInFlight = true
+  if (background) portfolioRefreshing.value = true
+  else portfolioLoading.value = true
+  try {
+    const [overview, attention] = await Promise.all([
+      fetchPortfolioOverview({ limit: 50 }),
+      fetchPortfolioAttention({ limit: 50 }),
+    ])
+    portfolioProjects.value = Array.isArray(overview?.projects) ? overview.projects : []
+    attentionItems.value = Array.isArray(attention?.items) ? attention.items : []
+    portfolioError.value = null
+  } catch (err) {
+    portfolioError.value = err instanceof Error ? err.message : 'Failed to load portfolio data'
+  } finally {
+    portfolioLoading.value = false
+    portfolioRefreshing.value = false
+    portfolioInFlight = false
+  }
+}
+
+async function refreshPortfolio() {
+  await loadPortfolio({ background: true })
+}
+
+async function handlePortfolioChanged() {
+  await loadPortfolio({ background: true })
+}
+
+function portfolioPollTick() {
+  if (document.hidden) return
+  loadPortfolio({ background: true })
+}
 
 async function loadAgentSummary() {
   try {
@@ -43,6 +94,12 @@ async function loadAgentSummary() {
 }
 
 onMounted(async () => {
+  loadPortfolio()
+  loadAgentSummary()
+  agentPollInterval = setInterval(loadAgentSummary, 10000)
+  if (props.pollIntervalMs > 0) {
+    portfolioPollInterval = setInterval(portfolioPollTick, props.pollIntervalMs)
+  }
   try {
     projects.value = await fetchProjects()
   } catch (err) {
@@ -51,12 +108,11 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-  loadAgentSummary()
-  agentPollInterval = setInterval(loadAgentSummary, 10000)
 })
 
 onUnmounted(() => {
   if (agentPollInterval) clearInterval(agentPollInterval)
+  if (portfolioPollInterval) clearInterval(portfolioPollInterval)
 })
 
 async function loadUsageData() {
@@ -131,6 +187,73 @@ watch(activeTab, (newTab) => {
         >
           {{ tab.label }}
         </button>
+      </div>
+
+      <div
+        v-if="activeTab === 'mission'"
+        class="section"
+        data-testid="portfolio-mission-control"
+      >
+        <div class="section-header">
+          <div>
+            <h2>Mission Control</h2>
+            <p class="mission-subtitle">Health and human actions across your projects.</p>
+          </div>
+          <button
+            type="button"
+            class="btn-refresh"
+            data-testid="portfolio-refresh"
+            :disabled="portfolioLoading || portfolioRefreshing"
+            @click="refreshPortfolio"
+          >
+            {{ portfolioRefreshing ? 'Refreshing…' : 'Refresh' }}
+          </button>
+        </div>
+
+        <div v-if="portfolioLoading" class="loading" data-testid="portfolio-loading">
+          Loading portfolio...
+        </div>
+        <div
+          v-else-if="portfolioError && portfolioProjects.length === 0"
+          class="error"
+          data-testid="portfolio-error"
+        >
+          {{ portfolioError }}
+        </div>
+        <template v-else>
+          <div
+            v-if="portfolioProjects.length === 0"
+            class="empty-state"
+            data-testid="portfolio-empty"
+          >
+            <p>No visible projects yet</p>
+            <router-link to="/projects" class="btn-create">View Projects</router-link>
+          </div>
+          <div
+            v-else
+            class="portfolio-grid"
+            data-testid="portfolio-project-grid"
+          >
+            <PortfolioProjectCard
+              v-for="project in portfolioProjects"
+              :key="project.id"
+              :project="project"
+            />
+          </div>
+          <p
+            v-if="portfolioError"
+            class="portfolio-inline-error"
+            data-testid="portfolio-inline-error"
+          >
+            {{ portfolioError }}
+          </p>
+          <PortfolioAttentionInbox
+            :items="attentionItems"
+            :loading="portfolioLoading"
+            :error="attentionItems.length === 0 ? portfolioError : null"
+            @changed="handlePortfolioChanged"
+          />
+        </template>
       </div>
 
       <div v-if="activeTab === 'projects'" class="section">
@@ -512,5 +635,39 @@ watch(activeTab, (newTab) => {
 
 .project-link:hover {
   text-decoration: underline;
+}
+
+.mission-subtitle {
+  margin: 4px 0 0;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.btn-refresh {
+  padding: 8px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: white;
+  color: #374151;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.portfolio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.portfolio-inline-error {
+  margin: 0 0 16px;
+  color: #dc2626;
+  font-size: 14px;
 }
 </style>

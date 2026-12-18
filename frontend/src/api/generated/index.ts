@@ -45,6 +45,7 @@ export { MemoryService } from './services/MemoryService';
 export { NotificationsService } from './services/NotificationsService';
 export { PermissionsService } from './services/PermissionsService';
 export { PlanningService } from './services/PlanningService';
+export { PortfolioService } from './services/PortfolioService';
 export { ProjectsService } from './services/ProjectsService';
 export { ProvidersService } from './services/ProvidersService';
 export { RepoProfilesService } from './services/RepoProfilesService';
