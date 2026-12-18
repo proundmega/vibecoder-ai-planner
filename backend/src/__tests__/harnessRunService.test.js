@@ -827,7 +827,6 @@ describe('HarnessRunService', () => {
       expect(sql).toContain('branch_backfill AS');
       expect(sql).toContain('SET branch_name = f.branch');
       expect(sql).toContain('t.id = f.ticket_id');
-      expect(sql).toContain("f.purpose <> 'fix'");
       expect(sql).toContain("NULLIF(BTRIM(f.head_sha), '') IS NOT NULL");
       expect(sql).toContain("NULLIF(BTRIM(f.pr_url), '') IS NOT NULL");
       expect(sql).toContain("NULLIF(BTRIM(f.branch), '') IS NOT NULL");
@@ -974,6 +973,8 @@ describe('HarnessRunService', () => {
       expect(sql).toContain('ELSE t.branch_name');
       expect(sql).toContain('t.id = run.ticket_id');
       expect(sql).toContain('run.purpose <> \'fix\'');
+      expect(sql).toContain('fix_branch_backfill AS');
+      expect(sql).toContain("run.purpose = 'fix'");
       expect(sql).toContain("NULLIF(BTRIM(t.pr_url), '') IS NULL");
       expect(params).toEqual([RUN_ID]);
     });

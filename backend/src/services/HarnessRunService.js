@@ -684,8 +684,7 @@ class HarnessRunService {
    *
    * <p>When the finished run carries publish evidence (head SHA or PR URL),
    * backfill a blank `tickets.branch_name` from the run's branch without
-   * overwriting an existing branch value or touching PR/status evidence.
-   * Fix runs are owned by the fix completion flow and never backfill here.</p>
+   * overwriting an existing branch value or touching PR/status evidence.</p>
    */
   async finishRun(runId, { status, error = null, headSha = null, prUrl = null } = {}) {
     const id = requiredUuid(runId, 'runId');
@@ -724,7 +723,6 @@ class HarnessRunService {
              updated_at = NOW()
          FROM finished f
          WHERE t.id = f.ticket_id
-           AND f.purpose <> 'fix'
            AND (
              NULLIF(BTRIM(f.head_sha), '') IS NOT NULL
              OR NULLIF(BTRIM(f.pr_url), '') IS NOT NULL
@@ -1101,6 +1099,26 @@ class HarnessRunService {
            AND (run.pr_url IS NOT NULL OR run.head_sha IS NOT NULL)
            AND t.id = run.ticket_id
            AND t.status <> 'done'
+           AND NOT EXISTS (
+             SELECT 1 FROM harness_runs other
+             WHERE other.ticket_id = run.ticket_id
+               AND other.status = 'running'
+           )
+         RETURNING t.id
+       ),
+       fix_branch_backfill AS (
+         UPDATE tickets t
+         SET branch_name = run.branch,
+             updated_at = NOW()
+         FROM run, marked
+         WHERE marked.id = run.id
+           AND run.is_latest
+           AND run.purpose = 'fix'
+           AND (run.pr_url IS NOT NULL OR run.head_sha IS NOT NULL)
+           AND run.branch IS NOT NULL
+           AND t.id = run.ticket_id
+           AND t.status <> 'done'
+           AND NULLIF(BTRIM(t.branch_name), '') IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM harness_runs other
              WHERE other.ticket_id = run.ticket_id
