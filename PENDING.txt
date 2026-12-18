@@ -255,11 +255,11 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-141** | `fg-141-compose-ci-runtime-env` | P1 | fg-140, fg-145 | **Planned** — Wire CI runtime settings into root Compose for API/manager and give manager `ENCRYPTION_KEY`; document disabled defaults/private-host opt-in. |
+| **fg-141** | `fg-141-compose-ci-runtime-env` | P1 | fg-140, fg-145 | **In review (#585)** — Wire CI runtime settings into root Compose for API/manager and give manager `ENCRYPTION_KEY`; document disabled defaults/private-host opt-in. |
 | **fg-142** | `fg-142-review-harness-provider-defaults` | P1 | fg-31, fg-138, fg-140, fg-145 | **Planned** — Forward `REVIEW_HARNESS_MODE`/shadow env through agent Compose and prevent incompatible legacy reviewer retries for OpenCode providers. |
 | **fg-143** | `fg-143-free-model-pricing` | P1 | fg-38, fg-113, fg-140 | **In review (#586)** — Additive migration for zero-cost `subq-savant-1.4-free` pricing and current free-model docs/examples. |
 | **fg-144** | `fg-144-publish-branch-metadata` | P2 | fg-33, fg-140 | **Planned** — Backfill ticket `branch_name` from harness publish/reconcile evidence when blank without overwriting existing branch metadata. |
-| **fg-145** | `fg-145-fg140-closeout` | P1 | fg-140 | **Planned** — Move fg-140 to DONE, record PR #583 merge/live evidence and reconcile index labels. |
+| **fg-145** | `fg-145-fg140-closeout` | P1 | fg-140 | **In review (#585)** — Move fg-140 to DONE, record PR #583 merge/live evidence and reconcile index labels. |
 | **fg-146** | `fg-146-local-jenkins-refresh` | P2 | fg-140, fg-145 | **Planned** — Configurable, locked local Jenkins refresh automation for multiple repos with duplicate skip, retry/backoff and redacted logs. |
 | **fg-147** | `fg-147-jenkins-project-onboarding` | P2 | fg-140, fg-145, fg-141, fg-146, fg-148 | **Planned** — Reusable Jenkinsfile template and idempotent pipeline-job onboarding script/runbook with backup and validation. |
 | **fg-148** | `fg-148-ci-credential-hardening` | P1 | fg-35, fg-140, fg-145 | **Planned** — Secure App-mode defaults, dedicated Jenkins service accounts, credential-hygiene check and rotation/cleanup checklist. |

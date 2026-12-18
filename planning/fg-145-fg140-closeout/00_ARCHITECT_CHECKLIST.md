@@ -1,7 +1,7 @@
 ---
 id: "fg-145"
 title: "Close Out fg-140 Jenkins CI Integration"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Infra"
@@ -9,8 +9,8 @@ template: light
 risk: "low"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 585
+branch: "feat/fg-145-fg140-closeout"
 depends_on: ["fg-140"]
 ---
 
@@ -47,11 +47,11 @@ behavior changes.
 
 ## Readiness gate (before implementation)
 
-- [ ] Scope is one layer and the root cause is understood.
-- [ ] Every requirement has a testable acceptance statement.
-- [ ] Assumptions are listed (or explicitly none) with a validation path.
-- [ ] The verification command/test is identified.
-- [ ] No API, database, auth, migration or agent-boundary change is involved.
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed (or explicitly none) with a validation path.
+- [x] The verification command/test is identified.
+- [x] No API, database, auth, migration or agent-boundary change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -59,9 +59,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #585 (`6e017b6e`) | ☐ |
+| Verification results | fg-140 moved to DONE with merged/live evidence; `check-planning.js`, `check-templates.js`, `check-claims.js` passed; no stale pre-move runbook references | ☑ |
 
 ## Deferred register (canonical)
 

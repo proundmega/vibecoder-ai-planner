@@ -40,4 +40,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `6e017b6e` | fg-140 archived under DONE with PR #583 merge (`c9d8ae1f`) and live PR #25 / build #7 evidence; PENDING.txt and roadmap labels reconciled; planning checks passed | PR #585 in review |

@@ -33,10 +33,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: moved runbook references to DONE path and added fg-145 dependencies, aligned dependency graph, added concrete docs/reconcile/integration matrix entries, targeted fixture writer | Re-reviewed and merged |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `6e017b6e` | Compose CI env/defaults/interpolation tests, disabled CI reconciler tests, real-PG manager reconcile decryption test, backend `npm test` 236 suites / 3360 tests, lint, planning checks | PR #585 in review; tests passed |
