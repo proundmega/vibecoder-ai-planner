@@ -4907,6 +4907,200 @@
         }
       }
     },
+    "/pool/leases/current": {
+      "get": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Lease-scoped bootstrap context for the ephemeral pool worker",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The single project/ticket/role bound to the presented lease token"
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked lease token"
+          },
+          "403": {
+            "description": "Lease blocked by current project policy"
+          }
+        }
+      }
+    },
+    "/pool/leases/current/heartbeat": {
+      "post": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Extend the ephemeral pool lease heartbeat/expiry",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lease heartbeat recorded"
+          },
+          "401": {
+            "description": "Lease token is no longer active"
+          }
+        }
+      }
+    },
+    "/pool/leases/current/result": {
+      "post": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Report the single-ticket pool worker terminal result",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "failed"
+                    ]
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result recorded; lease enters cleanup and the token is revoked"
+          },
+          "400": {
+            "description": "Invalid result payload"
+          },
+          "409": {
+            "description": "Lease is no longer active"
+          }
+        }
+      }
+    },
+    "/pool/leases/current/provider-config": {
+      "get": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Decrypted provider config for the lease's ephemeral runtime",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-run provider config (no-store)"
+          },
+          "401": {
+            "description": "Lease token is inactive"
+          },
+          "404": {
+            "description": "Runtime/provider config is unavailable"
+          }
+        }
+      }
+    },
+    "/pool/status": {
+      "get": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Pool scheduler status and bounded recent lease inventory",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Redacted pool scheduler configuration, state counts and leases"
+          },
+          "403": {
+            "description": "Project membership or platform admin required"
+          }
+        }
+      }
+    },
+    "/pool/leases/{leaseId}/events": {
+      "get": {
+        "tags": [
+          "Pool"
+        ],
+        "summary": "Redacted audit events for one pool lease",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "leaseId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Append-only lease lifecycle/audit events without secrets"
+          },
+          "400": {
+            "description": "Invalid lease id"
+          },
+          "403": {
+            "description": "Project membership or platform admin required"
+          },
+          "404": {
+            "description": "Lease not found"
+          }
+        }
+      }
+    },
     "/permissions/{roleName}": {
       "get": {
         "tags": [

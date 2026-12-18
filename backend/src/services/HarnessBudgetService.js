@@ -280,6 +280,30 @@ class HarnessBudgetService {
   }
 
   /**
+   * Lightweight lease-auth admission check (fg-155): kill switch plus the
+   * project daily cap. Used on every ephemeral worker request without loading
+   * routing prices or reservation detail.
+   */
+  async getLeaseAdmission(projectId, { client = pool } = {}) {
+    const id = positiveInteger(projectId, 'projectId');
+    const killSwitch = await this.getKillSwitch(id, client);
+    const result = await client.query(
+      `SELECT daily_cost_usd
+         FROM harness_budget_policies
+        WHERE project_id = $1 AND scope = 'project'
+        LIMIT 1`,
+      [id]
+    );
+    const row = result.rows?.[0];
+    const dailyCostUsd = row && row.daily_cost_usd !== null
+      && row.daily_cost_usd !== undefined
+      ? Number(row.daily_cost_usd)
+      : defaults().dailyCostUsd;
+    const dailySpendUsd = dailyCostUsd > 0 ? await this.getDailySpend(id, client) : 0;
+    return { killSwitch, quotas: { dailyCostUsd }, dailySpendUsd };
+  }
+
+  /**
    * Shared quota gate. Called inside the startRun transaction (the advisory
    * lock is transaction-scoped) and must fail closed on any error.
    */

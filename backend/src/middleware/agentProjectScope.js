@@ -37,6 +37,29 @@ function deny(res) {
   });
 }
 
+function denyTicket(res) {
+  return res.status(403).json({
+    success: false,
+    error: { code: 'FORBIDDEN', message: 'Agent lease is not authorized for this ticket' },
+  });
+}
+
+function poolLeaseOf(req) {
+  if (req.agent && req.agent._poolLease) return req.agent._poolLease;
+  return req.poolLease || null;
+}
+
+/** An ephemeral pool lease may only touch its single assigned ticket. */
+function assertLeaseTicket(req, ticketId, res) {
+  const lease = poolLeaseOf(req);
+  if (!lease) return true;
+  if (ticketId == null || String(ticketId) !== String(lease.ticketId)) {
+    denyTicket(res);
+    return false;
+  }
+  return true;
+}
+
 function assertAgentProject(req, projectId) {
   const scope = scopedProject(req);
   if (scope == null) return true;
@@ -75,9 +98,12 @@ async function projectForTicket(ticketId) {
   return result.rows[0] ? result.rows[0].project_id : null;
 }
 
-async function projectForRun(runId) {
-  const result = await pool.query('SELECT project_id FROM harness_runs WHERE id = $1', [runId]);
-  return result.rows[0] ? result.rows[0].project_id : null;
+async function runFor(runId) {
+  const result = await pool.query(
+    'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
+    [runId]
+  );
+  return result.rows[0] || null;
 }
 
 function forBodyTicket(field = 'ticketId') {
@@ -87,6 +113,7 @@ function forBodyTicket(field = 'ticketId') {
       const ticketId = (req.body || {})[field];
       if (ticketId == null) return next();
       if (!/^\d+$/.test(String(ticketId))) return next();
+      if (!assertLeaseTicket(req, ticketId, res)) return;
       const projectId = await projectForTicket(ticketId);
       if (projectId != null && !assertAgentProject(req, projectId)) return deny(res);
       next();
@@ -102,6 +129,7 @@ function forTicketParam(param = 'ticketId') {
     // Leave malformed ids to validatePathParams (400) instead of sending them
     // to PostgreSQL, which would raise 22P02 and become a 500.
     if (!/^\d+$/.test(String(req.params[param]))) return next();
+    if (!assertLeaseTicket(req, req.params[param], res)) return;
     try {
       const projectId = await projectForTicket(req.params[param]);
       if (projectId != null) {
@@ -121,8 +149,11 @@ function forRunParam(param = 'runId') {
     // harness_runs.id is a UUID; let the path validator reject malformed ids.
     if (!/^[0-9a-fA-F-]{1,64}$/.test(String(req.params[param]))) return next();
     try {
-      const projectId = await projectForRun(req.params[param]);
-      if (projectId != null && !assertAgentProject(req, projectId)) return deny(res);
+      const run = await runFor(req.params[param]);
+      if (run) {
+        if (!assertAgentProject(req, run.project_id)) return deny(res);
+        if (!assertLeaseTicket(req, run.ticket_id, res)) return;
+      }
       next();
     } catch (error) {
       next(error);
@@ -132,7 +163,8 @@ function forRunParam(param = 'runId') {
 
 /**
  * Harness events may reference a project, ticket and/or run. Every reference
- * that is present must match the agent's project.
+ * that is present must match the agent's project, and a pool lease may only
+ * reference its assigned ticket/run.
  */
 function forHarnessEventBody() {
   return mark(async (req, res, next) => {
@@ -142,13 +174,17 @@ function forHarnessEventBody() {
       if (body.projectId != null && !assertAgentProject(req, body.projectId)) return deny(res);
       if (body.ticketId != null) {
         if (!/^\d+$/.test(String(body.ticketId))) return next();
+        if (!assertLeaseTicket(req, body.ticketId, res)) return;
         const projectId = await projectForTicket(body.ticketId);
         if (projectId != null && !assertAgentProject(req, projectId)) return deny(res);
       }
       if (body.runId != null) {
         if (!/^[0-9a-fA-F-]{1,64}$/.test(String(body.runId))) return next();
-        const projectId = await projectForRun(body.runId);
-        if (projectId != null && !assertAgentProject(req, projectId)) return deny(res);
+        const run = await runFor(body.runId);
+        if (run) {
+          if (!assertAgentProject(req, run.project_id)) return deny(res);
+          if (!assertLeaseTicket(req, run.ticket_id, res)) return;
+        }
       }
       next();
     } catch (error) {
@@ -172,6 +208,8 @@ function selfAgentOnly(param = 'agentId') {
 
 module.exports = {
   assertAgentProject,
+  assertLeaseTicket,
+  poolLeaseOf,
   isNodeToken,
   forProjectParam,
   forQueryProject,

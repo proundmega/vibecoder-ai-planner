@@ -349,6 +349,7 @@ class PortfolioService {
       budgetResult,
       autonomyResult,
       repoResult,
+      poolResult,
     ] = await Promise.all([
       pool.query(
         `SELECT t.project_id,
@@ -495,6 +496,21 @@ class PortfolioService {
          WHERE p.id = ANY($1::bigint[])`,
         [ids]
       ),
+      pool.query(
+        `SELECT project_id,
+                COUNT(*) FILTER (WHERE state IN ('queued', 'spawning', 'running'))::int AS active,
+                COUNT(*) FILTER (WHERE state = 'queued')::int AS queued,
+                COUNT(*) FILTER (WHERE state = 'cleanup')::int AS cleanup,
+                COUNT(*) FILTER (
+                  WHERE state IN ('failed', 'expired', 'cancelled')
+                    AND COALESCE(finished_at, created_at) >= NOW() - INTERVAL '7 days'
+                )::int AS recent_failed,
+                MAX(COALESCE(heartbeat_at, finished_at, created_at)) AS last_activity_at
+         FROM pool_leases
+         WHERE project_id = ANY($1::bigint[])
+         GROUP BY project_id`,
+        [ids]
+      ),
     ]);
 
     const tickets = indexByProject(ticketsResult.rows);
@@ -506,6 +522,7 @@ class PortfolioService {
     const budgets = indexByProject(budgetResult.rows);
     const autonomy = indexByProject(autonomyResult.rows);
     const repos = indexByProject(repoResult.rows);
+    const poolLeases = indexByProject(poolResult.rows);
 
     const envKilled = AutonomyPolicyService.envKillSwitch();
     const projects = projectRows.map((project) => {
@@ -519,6 +536,7 @@ class PortfolioService {
       const budgetRow = budgets.get(id) || {};
       const autonomyRow = autonomy.get(id) || {};
       const repoRow = repos.get(id) || {};
+      const poolRow = poolLeases.get(id) || {};
 
       const spendUsd = roundUsd(budgetRow.spend_usd);
       const capCandidate = budgetRow.cap_usd;
@@ -546,6 +564,7 @@ class PortfolioService {
           questionRow.last_activity_at,
           mergeRow.last_activity_at,
           ciRow.last_activity_at,
+          poolRow.last_activity_at,
         ]),
         ticketCounts: {
           total: toNumber(ticketRow.total, 0),
@@ -588,6 +607,12 @@ class PortfolioService {
           connected: Boolean(repoRow.connected),
           provider: repoRow.provider || null,
           ciConfigured: Boolean(repoRow.ci_configured),
+        },
+        pool: {
+          active: toNumber(poolRow.active, 0),
+          queued: toNumber(poolRow.queued, 0),
+          cleanup: toNumber(poolRow.cleanup, 0),
+          recentFailed: toNumber(poolRow.recent_failed, 0),
         },
       };
     });

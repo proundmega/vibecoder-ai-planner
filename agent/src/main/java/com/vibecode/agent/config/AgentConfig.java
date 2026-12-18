@@ -85,25 +85,48 @@ public class AgentConfig {
     private String repoProvider = "github";
     private String repoAuthMode;
     private final boolean allowPat;
+    private final boolean poolLeaseMode;
+    private final String poolLeaseToken;
+    private final String poolLeaseId;
+    private final String poolLeaseTicketId;
     private final HarnessConfig harnessConfig;
     private final SandboxConfig sandboxConfig;
 
     public AgentConfig() {
         this.backendUrl = requireEnv("BACKEND_URL");
+        this.poolLeaseMode = "true".equalsIgnoreCase(
+            getEnv("POOL_LEASE_MODE", getEnv("AGENT_POOL_LEASE_MODE", "false")));
+        this.poolLeaseToken = getEnv("POOL_LEASE_TOKEN", null);
+        this.poolLeaseId = getEnv("POOL_LEASE_ID", null);
+        this.poolLeaseTicketId = getEnv("POOL_LEASE_TICKET_ID", null);
         this.enrollmentToken = getEnv("ENROLLMENT_TOKEN", null);
         this.enrollmentUrl = getEnv("ENROLLMENT_URL", null);
         this.credentialsFile = getEnv("AGENT_CREDENTIALS_FILE", null);
-        if (!hasEnrollmentSource()) {
-            throw new IllegalStateException(
-                "No node credentials: set ENROLLMENT_TOKEN on first boot and mount "
-                    + "AGENT_CREDENTIALS_FILE on a persistent volume");
-        }
-        if (this.credentialsFile == null || this.credentialsFile.isBlank()) {
-            throw new IllegalStateException(
-                "AGENT_CREDENTIALS_FILE is required; mount a persistent volume so the "
-                    + "node does not need a new join token after restart");
+        if (this.poolLeaseMode) {
+            if (this.poolLeaseToken == null || this.poolLeaseToken.isBlank()) {
+                throw new IllegalStateException(
+                    "POOL_LEASE_MODE requires a short-lived POOL_LEASE_TOKEN");
+            }
+            if (this.poolLeaseTicketId == null || this.poolLeaseTicketId.isBlank()) {
+                throw new IllegalStateException(
+                    "POOL_LEASE_MODE requires POOL_LEASE_TICKET_ID for the single assigned ticket");
+            }
+        } else {
+            if (!hasEnrollmentSource()) {
+                throw new IllegalStateException(
+                    "No node credentials: set ENROLLMENT_TOKEN on first boot and mount "
+                        + "AGENT_CREDENTIALS_FILE on a persistent volume");
+            }
+            if (this.credentialsFile == null || this.credentialsFile.isBlank()) {
+                throw new IllegalStateException(
+                    "AGENT_CREDENTIALS_FILE is required; mount a persistent volume so the "
+                        + "node does not need a new join token after restart");
+            }
         }
         this.projectId = getEnv("PROJECT_ID", getEnv("AGENT_PROJECT_ID", null));
+        if (this.poolLeaseMode && (this.projectId == null || this.projectId.isBlank())) {
+            throw new IllegalStateException("POOL_LEASE_MODE requires AGENT_PROJECT_ID");
+        }
         this.repoOwner = getEnv("REPO_OWNER", null);
         this.repoName = getEnv("REPO_NAME", null);
         this.role = parseRole(getEnv("AGENT_ROLE", "worker"));
@@ -248,10 +271,22 @@ public class AgentConfig {
             || (credentialsFile != null && !credentialsFile.isBlank());
     }
 
-    /** Node enrollment is the only credential source after the fg-54 clean cut. */
+    /** Node enrollment is the credential source outside ephemeral pool mode. */
     public boolean usesEnrollment() {
-        return true;
+        return !poolLeaseMode;
     }
+
+    /** fg-155: single-ticket ephemeral worker bootstrap (off by default). */
+    public boolean isPoolLeaseMode() { return poolLeaseMode; }
+
+    /** Short-lived revocable lease token injected by the pool driver. */
+    public String getPoolLeaseToken() { return poolLeaseToken; }
+
+    /** Lease id supplied by the driver; validated against the bootstrap. */
+    public String getPoolLeaseId() { return poolLeaseId; }
+
+    /** The one assigned ticket; the worker refuses any other ticket/project. */
+    public String getPoolLeaseTicketId() { return poolLeaseTicketId; }
 
     public String getEnrollmentUrl() {
         if (enrollmentUrl != null && !enrollmentUrl.isBlank()) return enrollmentUrl;
@@ -539,6 +574,7 @@ public class AgentConfig {
             ", maxTicketsPerCycle=" + maxTicketsPerCycle +
             ", role='" + role + '\'' +
             ", runtimeId='" + runtimeId + '\'' +
+            ", poolLeaseMode=" + poolLeaseMode +
             ", modelRef='" + modelRef + '\'' +
             ", effort='" + effort + '\'' +
             ", repoCloneDir='" + repoCloneDir + '\'' +

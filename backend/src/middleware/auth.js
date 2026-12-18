@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
+const PoolLeaseService = require('../services/PoolLeaseService');
 const { recordAuthEvent } = require('./agentRole');
 const { authFailureCounter } = require('../services/AgentEnrollmentMetrics');
 const { getSecret } = require('../utils/jwt');
@@ -265,6 +266,65 @@ async function authenticateAgentByApiKey(apiKey, { mock = true, runtimeId = null
     }
   }
 
+  // fg-155: short-lived ephemeral pool lease credentials.
+  if (PoolLeaseService.isLeaseToken(apiKey)) {
+    const result = await PoolLeaseService.authenticateToken(apiKey);
+    if (result.status === 'ok') {
+      const { lease, runtime, node } = result;
+      if (runtimeId != null && String(runtimeId) !== String(runtime.id)) {
+        return null;
+      }
+      return {
+        id: runtime.id,
+        owner_id: node.owner_id,
+        name: `pool-lease-${lease.id}`,
+        project_id: lease.project_id,
+        role: 'member',
+        node_id: node.id,
+        runtime_id: runtime.id,
+        _node: true,
+        _nodeRecord: node,
+        _runtime: runtime,
+        _tokenKind: 'pool_lease',
+        _poolLease: {
+          id: lease.id,
+          projectId: Number(lease.project_id),
+          ticketId: Number(lease.ticket_id),
+          role: lease.role,
+          leaseExpiresAt: lease.lease_expires_at || null,
+        },
+      };
+    }
+    if (result.status === 'expired') {
+      return {
+        _tokenKind: 'pool_lease',
+        _expired: true,
+        _leaseFailure: true,
+        _leaseCode: result.code || 'LEASE_TOKEN_EXPIRED',
+        _leaseMessage: 'Pool lease credential or lease has expired',
+      };
+    }
+    if (result.status === 'revoked') {
+      return {
+        _tokenKind: 'pool_lease',
+        _revoked: true,
+        _leaseFailure: true,
+        _leaseCode: result.code || 'LEASE_TOKEN_REVOKED',
+        _leaseMessage: 'Pool lease credential has been revoked',
+      };
+    }
+    if (result.status === 'killed') {
+      return {
+        _tokenKind: 'pool_lease',
+        _leaseDenied: true,
+        _leaseStatus: 403,
+        _leaseCode: result.code || 'LEASE_POLICY_DENIED',
+        _leaseMessage: 'Pool lease is blocked by current project policy',
+      };
+    }
+    return null;
+  }
+
   // Node access tokens use the X-API-Key header.
   if (apiKey.startsWith('at_')) {
     const result = await AgentNodeService.authenticateAccessToken(apiKey);
@@ -329,7 +389,19 @@ exports.agentAuth = async (req, res, next) => {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } });
     }
 
+    if (agent._leaseDenied) {
+      return res.status(agent._leaseStatus || 403).json({
+        success: false,
+        error: { code: agent._leaseCode, message: agent._leaseMessage },
+      });
+    }
     if (agent._expired || agent._revoked) {
+      if (agent._leaseFailure) {
+        return res.status(401).json({
+          success: false,
+          error: { code: agent._leaseCode, message: agent._leaseMessage },
+        });
+      }
       return res.status(401).json({ success: false, error: agentAuthFailure(agent) });
     }
 
@@ -369,7 +441,19 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } });
     }
 
+    if (agent._leaseDenied) {
+      return res.status(agent._leaseStatus || 403).json({
+        success: false,
+        error: { code: agent._leaseCode, message: agent._leaseMessage },
+      });
+    }
     if (agent._expired || agent._revoked) {
+      if (agent._leaseFailure) {
+        return res.status(401).json({
+          success: false,
+          error: { code: agent._leaseCode, message: agent._leaseMessage },
+        });
+      }
       return res.status(401).json({ success: false, error: agentAuthFailure(agent) });
     }
 
@@ -380,6 +464,7 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
       req.node = agent._nodeRecord;
       req.runtime = agent._runtime;
     }
+    if (agent._poolLease) req.poolLease = agent._poolLease;
     req.user = {
       userId: agent.owner_id,
       id: agent.id,

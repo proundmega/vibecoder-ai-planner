@@ -67,6 +67,7 @@ function projectOverview(overrides: Partial<PortfolioOverviewProject> = {}): Por
       killSwitch: false,
     },
     repo: { connected: true, provider: 'github', ciConfigured: true },
+    pool: { active: 1, queued: 1, cleanup: 0, recentFailed: 0 },
     ...overrides,
   }
 }
@@ -136,6 +137,7 @@ describe('PortfolioProjectCard fg-153', () => {
     expect(text).toContain('auto_approve')
     expect(text).toContain('Canary ready')
     expect(text).toContain('Kill switch off')
+    expect(text).toContain('Active leases · Queued 1')
     expect(text).toContain('github')
     expect(text).toContain('Connected')
     expect(text).toContain('CI configured')

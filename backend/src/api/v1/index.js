@@ -41,6 +41,7 @@ const deploymentsRouter = require('../deployments');
 const mergeSmokeRouter = require('../mergeSmoke');
 const evalRouter = require('../eval');
 const intakeRouter = require('../intake');
+const poolRouter = require('../pool');
 const ciRouter = require('../ci');
 const computeNodesRouter = require('../compute-nodes');
 const IpWhitelistService = require('../../services/IpWhitelistService');
@@ -213,6 +214,9 @@ router.use('/projects', evalRouter);
 
 // Project intake proposal routes (under /projects/:projectId/intake/...) — must be before the generic /projects router.
 router.use('/', intakeRouter);
+
+// fg-155: ephemeral pool lease bootstrap/status routes.
+router.use('/pool', poolRouter);
 
 // Compute nodes routes
 router.use('/compute-nodes', computeNodesRouter);

@@ -301,6 +301,12 @@ if (process.env.NODE_ENV !== 'test') {
   const GitProjectService = require('./services/GitProjectService');
   const stopWebhookSecretCleanup = GitProjectService.startWebhookSecretCleanup();
 
+  // fg-155: opt-in ephemeral multi-project worker pool scheduler/reaper. Off
+  // by default (POOL_SCHEDULER_ENABLED=false); fixed-runtime deployments are
+  // untouched when disabled.
+  const PoolSchedulerService = require('./services/PoolSchedulerService');
+  const poolSchedulerInterval = PoolSchedulerService.start();
+
   gracefulShutdown(server, pool, [
     () => {
       if (reaperInterval) clearInterval(reaperInterval);
@@ -318,6 +324,10 @@ if (process.env.NODE_ENV !== 'test') {
     () => clearInterval(agentTokenRetentionInterval),
     () => stopGitWebhookDeliveryRetention(),
     () => stopWebhookSecretCleanup(),
+    () => {
+      if (poolSchedulerInterval) clearInterval(poolSchedulerInterval);
+      return PoolSchedulerService.stop({ cleanup: true });
+    },
   ]);
 }
 

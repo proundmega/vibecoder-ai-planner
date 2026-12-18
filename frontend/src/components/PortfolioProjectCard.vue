@@ -14,6 +14,7 @@ const ci = computed(() => props.project.ci)
 const budget = computed(() => props.project.budget)
 const autonomy = computed(() => props.project.autonomy)
 const repo = computed(() => props.project.repo)
+const pool = computed(() => props.project.pool)
 
 function money(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—'
@@ -82,6 +83,15 @@ const killSwitchLabel = computed(() => {
         <h4>Harness runs</h4>
         <strong class="metric-value">{{ runs.active }}</strong>
         <p class="metric-detail">Active runs · Stale {{ runs.stale }}</p>
+      </section>
+
+      <section class="metric" data-testid="pool-counts">
+        <h4>Ephemeral pool</h4>
+        <strong class="metric-value">{{ pool?.active ?? 0 }}</strong>
+        <p class="metric-detail">
+          Active leases · Queued {{ pool?.queued ?? 0 }} ·
+          Cleanup {{ pool?.cleanup ?? 0 }} · Recent failed {{ pool?.recentFailed ?? 0 }}
+        </p>
       </section>
 
       <section class="metric" data-testid="pending-actions">

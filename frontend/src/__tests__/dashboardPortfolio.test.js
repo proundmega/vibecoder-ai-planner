@@ -83,6 +83,7 @@ function projectOverview(overrides = {}) {
       killSwitch: false,
     },
     repo: { connected: true, provider: 'github', ciConfigured: true },
+    pool: { active: 1, queued: 1, cleanup: 0, recentFailed: 0 },
     ...overrides,
   }
 }
