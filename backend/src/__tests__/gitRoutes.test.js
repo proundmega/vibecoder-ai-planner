@@ -687,6 +687,33 @@ describe('Generic Git routes', () => {
     });
   });
 
+  it('FR4 returns externalMerge: true for an idempotent replay of an external merged row', async () => {
+    MergeQueueService.request.mockResolvedValue({
+      queued: false,
+      entry: {
+        id: 'queue-external',
+        status: 'merged',
+        externalMerge: true,
+        prNumber: 7,
+        headSha: 'a'.repeat(40),
+        mergeMethod: 'squash',
+        mergeCommitSha: 'c'.repeat(40),
+        checks: { required: false, state: 'skipped' },
+      },
+    });
+
+    const res = await auth(request(app)
+      .post('/api/v1/git/42/review/merge')
+      .send({}));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({
+      merged: true,
+      alreadyMerged: true,
+      externalMerge: true,
+    });
+  });
+
   it('rejects a legacy agent merge attempt', async () => {
     const res = await request(app)
       .post('/api/v1/git/42/review/merge')

@@ -48,6 +48,8 @@ async function updateProject(req, res, next) {
       postMergeVerify, postMergeVerifyTimeoutSeconds,
       postMergeVerifyRequiredChecks, postMergeDeployEnvironment,
       postMergeSmokeCommand, postMergeSmokeTimeoutSeconds,
+      reviewGateMode, reviewRequireDistinctSession, reviewRequireDistinctModel,
+      reviewRequireAgentReviewer,
     } = req.body;
     const project = await ProjectService.update(
       req.params.id,
@@ -64,6 +66,10 @@ async function updateProject(req, res, next) {
         postMergeDeployEnvironment,
         postMergeSmokeCommand,
         postMergeSmokeTimeoutSeconds,
+        reviewGateMode,
+        reviewRequireDistinctSession,
+        reviewRequireDistinctModel,
+        reviewRequireAgentReviewer,
       },
       req.user.userId);
     res.json({ success: true, data: project });

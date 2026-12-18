@@ -366,6 +366,28 @@ describe('git API', () => {
     )
   })
 
+  it('FR4 fetches review mergeability including the review gate status', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      ticketId: 7,
+      state: 'clean',
+      headSha: 'a'.repeat(40),
+      reviewGate: {
+        mode: 'enforce',
+        state: 'blocked',
+        reason: 'review_required',
+      },
+    })
+
+    const result = await git.fetchReviewMergeability('7')
+
+    expect(get).toHaveBeenCalledWith('/api/v1/git/7/review/mergeability')
+    expect(result.reviewGate).toMatchObject({
+      state: 'blocked',
+      reason: 'review_required',
+    })
+  })
+
   it('FR3 merges a ticket review with the exact approved head SHA', async () => {
     const { post } = await import('../api/client')
     post.mockResolvedValue({

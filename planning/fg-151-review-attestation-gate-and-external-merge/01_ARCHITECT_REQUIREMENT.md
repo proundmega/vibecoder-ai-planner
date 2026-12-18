@@ -49,7 +49,7 @@ semantics.
 | Area | Impact | Evidence / owner |
 |---|---|---|
 | API routes/contracts | Project CRUD accepts review policy; review attempt accepts optional `sessionId`; mergeability/checks includes `reviewGate`; merge result gains `externalMerge`. | Controller/validator/route tests |
-| Database/migrations | Additive migration 090 + rollback for project policy and review-attempt identity columns. | Migration tests + apply/rollback |
+| Database/migrations | Additive migration 090 + rollback for project policy, review-attempt identity and `external_merge` markers on merge queue/tickets. | Migration tests + apply/rollback |
 | Frontend | Merge action shows review gate and persistent external-merge notice; graphs refresh after reconciliation. | Vitest + typecheck/build |
 | Agent/harness | No Java change required; runtime identity/model is resolved server-side, optional `sessionId` accepted for future. | Existing agent tests + reviewer identity tests |
 | Permissions/auth | Existing human owner/super-admin and reviewer-runtime gates unchanged. | Route tests |

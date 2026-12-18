@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { mergeTicketReview, type MergeReviewResult } from '@/api/git'
+import { computed, ref, watch } from 'vue'
+import {
+  fetchReviewMergeability,
+  mergeTicketReview,
+  type MergeReviewResult,
+  type ReviewGateStatus,
+} from '@/api/git'
 
 const props = withDefaults(defineProps<{
   ticketId: string
@@ -23,6 +28,8 @@ const confirming = ref(false)
 const merging = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
+const reviewGate = ref<ReviewGateStatus | null>(null)
+const gateLoading = ref(false)
 
 const canShow = computed(() => (
   props.canMerge === true
@@ -33,6 +40,39 @@ const canShow = computed(() => (
 const shortSha = computed(() => (
   props.reviewedSha ? String(props.reviewedSha).slice(0, 12) : ''
 ))
+const gateLabel = computed(() => {
+  const gate = reviewGate.value
+  if (!gate) return ''
+  if (gate.mode === 'off' || gate.state === 'disabled') return 'Review gate disabled'
+  if (gate.state === 'approved') {
+    const model = gate.reviewer?.model ? ` (${gate.reviewer.model})` : ''
+    return `Review approved by agent${model}`
+  }
+  const reason = gate.reason ? ` — ${gate.reason}` : ''
+  return `Review gate blocked${reason}`
+})
+
+async function loadReviewGate(): Promise<void> {
+  if (!canShow.value) {
+    reviewGate.value = null
+    return
+  }
+  gateLoading.value = true
+  try {
+    const mergeability = await fetchReviewMergeability(props.ticketId)
+    reviewGate.value = mergeability?.reviewGate || null
+  } catch {
+    reviewGate.value = null
+  } finally {
+    gateLoading.value = false
+  }
+}
+
+watch(
+  () => [props.ticketId, props.status, props.phase, props.reviewedSha, props.canMerge],
+  loadReviewGate,
+  { immediate: true },
+)
 
 function short(value?: string | null): string {
   return value ? String(value).slice(0, 12) : ''
@@ -56,9 +96,11 @@ async function submitMerge(): Promise<void> {
     if (result?.queued) {
       notice.value = 'Merge queued.'
     } else if (result?.alreadyMerged) {
-      notice.value = result.mergeCommitSha
-        ? `Review was already merged (${short(result.mergeCommitSha)}).`
-        : 'Review was already merged.'
+      notice.value = result.externalMerge
+        ? 'This was merged externally.'
+        : result.mergeCommitSha
+          ? `Review was already merged (${short(result.mergeCommitSha)}).`
+          : 'Review was already merged.'
     } else {
       notice.value = result?.mergeCommitSha
         ? `Merged (${short(result.mergeCommitSha)}).`
@@ -81,6 +123,10 @@ async function submitMerge(): Promise<void> {
         <h3>Merge</h3>
         <p class="muted">
           Approved head: <span class="mono">{{ shortSha }}</span>
+        </p>
+        <p v-if="gateLoading" class="muted">Checking review gate…</p>
+        <p v-else-if="reviewGate" class="gate-status" :class="reviewGate.state">
+          {{ gateLabel }}
         </p>
       </div>
       <button
@@ -141,6 +187,9 @@ async function submitMerge(): Promise<void> {
 }
 .merge-row h3 { margin: 0; }
 .muted { color: var(--text-muted, #666); margin: 0.25rem 0 0; }
+.gate-status { margin: 0.25rem 0 0; font-size: 0.9rem; }
+.gate-status.approved { color: #1e6b35; }
+.gate-status.blocked { color: #9b1c1c; }
 .mono { font-family: monospace; font-size: 0.85rem; }
 .merge-confirm {
   margin-top: 0.75rem;

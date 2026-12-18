@@ -199,15 +199,67 @@ export function createReview(
   }).then((row) => normalizeReview(row, baseUrl))
 }
 
+export interface ReviewGateStatus {
+  mode?: string
+  state?: string
+  required?: boolean
+  approved?: boolean
+  reason?: string | null
+  reviewedSha?: string | null
+  attemptId?: string | null
+  reviewer?: {
+    kind?: string | null
+    runtimeId?: number | null
+    sessionId?: string | null
+    provider?: string | null
+    model?: string | null
+  } | null
+  writer?: {
+    runtimeIds?: string[]
+    sessionIds?: string[]
+    models?: string[]
+  } | null
+}
+
+export interface MergeReviewability {
+  ticketId?: number | null
+  reviewNumber?: number | null
+  provider?: string | null
+  state?: string
+  merged?: boolean
+  mergeable?: boolean | null
+  mergeableState?: string | null
+  baseBranch?: string | null
+  baseSha?: string | null
+  headRef?: string | null
+  headSha?: string | null
+  reviewGate?: ReviewGateStatus | null
+  checkedAt?: string
+  [key: string]: unknown
+}
+
 export interface MergeReviewResult {
   merged?: boolean
   alreadyMerged?: boolean
+  externalMerge?: boolean
+  externalMergeDetails?: {
+    observedHeadSha?: string | null
+    approvedHeadSha?: string | null
+    headMatched?: boolean
+  } | null
+  reviewGate?: ReviewGateStatus | null
   method?: string | null
   headSha?: string | null
   mergeCommitSha?: string | null
   reviewNumber?: number | null
   queued?: boolean
   [key: string]: unknown
+}
+
+export function fetchReviewMergeability(
+  ticketId: string | number,
+): Promise<MergeReviewability> {
+  return get<MergeReviewability>(`/api/v1/git/${ticketId}/review/mergeability`)
 }
 
 export function mergeTicketReview(

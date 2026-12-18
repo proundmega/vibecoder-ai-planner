@@ -117,6 +117,7 @@ function mapRow(row) {
     mergeMethod: row.merge_method,
     priority: row.priority == null ? 0 : Number(row.priority),
     status: row.status,
+    externalMerge: row.external_merge === true,
     checks: row.checks || null,
     mergeCommitSha: row.merge_commit_sha || null,
     retryable: row.retryable === true,
@@ -233,7 +234,8 @@ class MergeQueueService {
     if (review.state === 'unsupported') {
       throw new ValidationError('The provider does not support review merges');
     }
-    if (expectedHeadSha && !sameSha(expectedHeadSha, review.headSha)) {
+    const mergedReview = review.state === 'merged' || review.merged === true;
+    if (!mergedReview && expectedHeadSha && !sameSha(expectedHeadSha, review.headSha)) {
       throw new MergeHeadMovedError(
         'The review head moved; refresh and retry',
         { expectedHeadSha, headSha: review.headSha }
@@ -399,14 +401,15 @@ class MergeQueueService {
         if (!ticket.rows[0]) throw new NotFoundError('Ticket not found');
         const phase = ticket.rows[0].phase;
         const approvedHeadSha = ticket.rows[0].reviewed_sha;
-        if (phase !== 'human_approval') {
+        const mergedReview = review.state === 'merged' || review.merged === true;
+        if (!mergedReview && phase !== 'human_approval') {
           const error = new ConflictError(
             `Ticket must be in human_approval before superseding a queued merge (is ${phase})`
           );
           error.details = { reason: 'phase_not_mergeable', phase };
           throw error;
         }
-        if (!sameSha(approvedHeadSha, review.headSha)) {
+        if (!mergedReview && !sameSha(approvedHeadSha, review.headSha)) {
           const error = new ConflictError(
             'The review head is not the approved head; re-review before superseding the queued merge'
           );
@@ -727,7 +730,8 @@ class MergeQueueService {
       logger.warn('Merge queue {} has no readable review head', entry.id);
       return { status: 'error', row, error: 'The review head could not be read' };
     }
-    if (!sameSha(review.headSha, entry.headSha)) {
+    const mergedReview = review.merged === true || review.state === 'merged';
+    if (!mergedReview && !sameSha(review.headSha, entry.headSha)) {
       const failed = await this.markFailed(
         entry.id,
         'MERGE_HEAD_MOVED',
@@ -735,7 +739,7 @@ class MergeQueueService {
       );
       return { status: 'failed', row: failed };
     }
-    if (!(review.merged === true || review.state === 'merged')) {
+    if (!mergedReview) {
       const failed = await this.markFailed(
         entry.id,
         'MERGE_TIMEOUT',
@@ -752,7 +756,10 @@ class MergeQueueService {
         [entry.ticketId]
       );
       const phase = ticket.rows[0] ? ticket.rows[0].phase : null;
-      if (phase === 'human_approval') {
+      // A provider-merged review is reconciled by MergeService regardless of
+      // the ticket's prior phase (internal reconciliation moves it to done).
+      // Terminal tickets are already finalized and need no second merge call.
+      if (phase !== 'done' && phase !== 'deployed') {
         const settings = await this.settings(entry.projectId);
         merge = await this.merge.merge(entry.projectId, entry.ticketId, {
           method: entry.mergeMethod,
@@ -762,10 +769,8 @@ class MergeQueueService {
           requireChecks: settings.mergeRequireChecks,
           requiredChecks: settings.mergeChecksRequired,
           mergeQueueId: entry.id,
+          internalReconcile: sameSha(review.headSha, entry.headSha),
         });
-      } else if (phase !== 'done' && phase !== 'deployed') {
-        warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} is in ${phase || 'unknown'}; not finalized`;
-        logger.warn(warning);
       }
     } catch (error) {
       warning = `Queue row ${entry.id} merged but ticket ${entry.ticketId} could not be finalized: ${error.message}`;
@@ -778,6 +783,7 @@ class MergeQueueService {
     const updated = await this.markMerged(entry.id, mergeCommitSha, {
       checks: merge && merge.checks ? merge.checks : null,
       baseSha: review.baseSha || entry.baseSha,
+      externalMerge: merge?.externalMerge === true,
     });
     let verification = null;
     try {
@@ -867,16 +873,16 @@ class MergeQueueService {
           }
         );
       }
-      if (!sameSha(review.headSha, entry.headSha)) {
+      const mergedReview = review.state === 'merged' || review.merged === true;
+      if (!mergedReview && !sameSha(review.headSha, entry.headSha)) {
         throw new MergeHeadMovedError(
           'The review head moved after it was queued; enqueue the new head',
           { expectedHeadSha: entry.headSha, headSha: review.headSha }
         );
       }
-      // `merged` is not a mergeable state, but it must reach MergeService:
-      // that service owns the reconciliation of a review merged outside the
-      // gate (subject to the approved head). Blocking it here would leave the
-      // ticket stuck forever.
+      // `merged` is not a mergeable state, but it must reach MergeService so
+      // provider-merged reviews (including moved-head external merges) are
+      // reconciled.
       if (review.state !== 'merged' && !MERGEABLE_STATES.has(review.state)) {
         throw new MergeBlockedError(
           `The review is ${review.state} and cannot be merged`,
@@ -913,6 +919,7 @@ class MergeQueueService {
       const row = await this.markMerged(entry.id, merged.mergeCommitSha || null, {
         checks: merged.checks || null,
         baseSha: review.baseSha,
+        externalMerge: merged.externalMerge === true,
       });
       // fg-36d1: a confirmed merge may start post-merge verification. A
       // verifier failure must never undo or fail the merge.
@@ -1259,13 +1266,18 @@ class MergeQueueService {
     });
   }
 
-  async markMerged(id, mergeCommitSha, { checks = null, baseSha = null } = {}) {
+  async markMerged(id, mergeCommitSha, {
+    checks = null,
+    baseSha = null,
+    externalMerge = false,
+  } = {}) {
     const { rows } = await this.db.pool.query(
       `UPDATE merge_queue
           SET status = 'merged',
               merge_commit_sha = $2,
               base_sha = COALESCE($3, base_sha),
               checks = $4::jsonb,
+              external_merge = $5,
               error_code = NULL,
               error = NULL,
               retryable = FALSE,
@@ -1274,7 +1286,13 @@ class MergeQueueService {
               merged_at = NOW()
         WHERE id = $1 AND status = 'merging'
         RETURNING *`,
-      [id, mergeCommitSha || null, baseSha, checks ? JSON.stringify(checks) : null]
+      [
+        id,
+        mergeCommitSha || null,
+        baseSha,
+        checks ? JSON.stringify(checks) : null,
+        externalMerge === true,
+      ]
     );
     if (rows[0]) {
       this.recordQueueMetric('merged', rows[0].provider);

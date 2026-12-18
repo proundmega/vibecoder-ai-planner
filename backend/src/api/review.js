@@ -27,6 +27,7 @@ const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const FixEscalationService = require('../services/FixEscalationService');
 const AutonomyGateService = require('../services/AutonomyGateService');
+const ReviewerIdentityService = require('../services/ReviewerIdentityService');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -320,18 +321,22 @@ router.post(
       );
       if (ticket.rows.length === 0) throw new NotFoundError('Ticket not found');
 
-      // One advisory-locked transaction: a concurrent start cannot create a
-      // second open attempt for the same ticket/SHA/pass.
+      // Resolve reviewer session/model from the authenticated runtime before
+      // the advisory-locked attempt insert.
+      const identity = await ReviewerIdentityService.resolve(req, req.body);
       const result = await ReviewAttemptStore.begin({
         ticketId: req.params.ticketId,
         reviewedSha: req.body.reviewedSha,
         round: req.body.round,
-        provider: req.body.provider,
-        model: req.body.model,
+        provider: identity.provider,
+        model: identity.model,
         reviewPass: req.body.reviewPass || 'primary',
         parentAttemptId: req.body.parentAttemptId,
         triggerReason: req.body.triggerReason,
         promptVersion: req.body.promptVersion,
+        reviewerRuntimeId: identity.reviewerRuntimeId,
+        reviewerSessionId: identity.reviewerSessionId,
+        reviewerKind: identity.reviewerKind,
       });
       return res.json({ success: true, data: result });
     } catch (error) {

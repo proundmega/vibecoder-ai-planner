@@ -1,7 +1,7 @@
 ---
 id: "fg-151"
 title: "Review Attestation Gate and External Merge Reconciliation"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 599
+branch: "feat/fg-151-review-attestation-gate-and-external-merge"
 depends_on: ["fg-31", "fg-36", "fg-38", "fg-47", "fg-51", "fg-54", "fg-149", "fg-150"]
 ---
 
@@ -32,14 +32,14 @@ models, and reconcile PRs merged externally with an explicit
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -47,9 +47,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #598 merged as `1615ad17` | ☑ |
+| Implementation completed | PR #599 (`7e107475`, `a648eb2e`, `d7093b66`, `dee403a7`) | ☐ |
+| Verification results | Backend `npm test` 244 suites / 3422 tests passed; targeted gate/project/identity/store/merge/queue/phase/route tests 354 tests passed; backend lint 0 errors; migration 090 apply+rollback SQL verified against PostgreSQL in a rolled-back transaction; frontend `npm test -- --run` 82 files / 803 tests passed; typecheck/lint/build passed; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 

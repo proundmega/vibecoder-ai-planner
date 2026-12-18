@@ -1,8 +1,12 @@
 jest.mock('../services/GitProjectService', () => ({
   getReviewRequest: jest.fn(),
 }));
+jest.mock('../services/ReviewGateService', () => ({
+  evaluate: jest.fn(),
+}));
 
 const GitProjectService = require('../services/GitProjectService');
+const ReviewGateService = require('../services/ReviewGateService');
 const {
   MergeabilityService,
 } = require('../services/MergeabilityService');
@@ -27,6 +31,12 @@ describe('MergeabilityService (fg-36a2)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    ReviewGateService.evaluate.mockResolvedValue({
+      mode: 'enforce',
+      state: 'approved',
+      approved: true,
+      reason: null,
+    });
   });
 
   it.each([
@@ -157,6 +167,29 @@ describe('MergeabilityService (fg-36a2)', () => {
     expect(GitProjectService.getReviewRequest).toHaveBeenCalledWith(
       1, 42, { provider: 'github' });
     expect(result.state).toBe('clean');
+    expect(result.reviewGate).toMatchObject({ state: 'approved' });
+    expect(ReviewGateService.evaluate).toHaveBeenCalledWith(1, 42, 'a'.repeat(40));
+  });
+
+  it('exposes the blocked review gate status and supports skipping it', async () => {
+    GitProjectService.getReviewRequest.mockResolvedValue(review());
+    ReviewGateService.evaluate.mockResolvedValueOnce({
+      mode: 'enforce',
+      state: 'blocked',
+      approved: false,
+      reason: 'review_required',
+    });
+
+    const blocked = await service.check(1, 42);
+    expect(blocked.reviewGate).toMatchObject({
+      state: 'blocked',
+      reason: 'review_required',
+    });
+
+    ReviewGateService.evaluate.mockClear();
+    const skipped = await service.check(1, 42, { includeReviewGate: false });
+    expect(skipped.reviewGate).toBeUndefined();
+    expect(ReviewGateService.evaluate).not.toHaveBeenCalled();
   });
 
   it('returns unsupported with the ticket id when the provider has no review state', async () => {

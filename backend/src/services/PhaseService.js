@@ -284,6 +284,75 @@ class PhaseService {
   }
 
   /**
+   * Internal provider-merged reconciliation: a review already merged on the
+   * provider is accepted as done regardless of the ticket's prior phase. The
+   * phase history keeps the prior phase and metadata so external merges are
+   * auditable; direct callers cannot reach this through the generic route.
+   */
+  async reconcileMerged(ticketId, {
+    actorType = 'human',
+    actorId = null,
+    metadata = null,
+  } = {}) {
+    const client = await pool.connect();
+    let committed = false;
+    try {
+      await client.query('BEGIN');
+      const ticketResult = await client.query(
+        'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        [ticketId]
+      );
+      if (ticketResult.rows.length === 0) {
+        throw new NotFoundError('Ticket not found');
+      }
+      const ticket = ticketResult.rows[0];
+      const currentPhase = ticket.phase || 'draft';
+      if (currentPhase === 'done' && ticket.status === 'done') {
+        await client.query('COMMIT');
+        committed = true;
+        return {
+          ticketId,
+          fromPhase: currentPhase,
+          toPhase: 'done',
+          status: 'done',
+          idempotent: true,
+        };
+      }
+
+      await client.query(
+        "UPDATE tickets SET phase = 'done', status = 'done', updated_at = NOW() WHERE id = $1",
+        [ticketId]
+      );
+      await client.query(
+        `INSERT INTO ticket_phases
+           (ticket_id, from_phase, to_phase, actor_type, actor_id, metadata, created_at)
+         VALUES ($1, $2, 'done', $3, $4, $5, NOW())`,
+        [
+          ticketId,
+          currentPhase,
+          actorType,
+          actorId == null ? null : String(actorId),
+          JSON.stringify(metadata || { source: 'external_merge_reconcile' }),
+        ]
+      );
+      await client.query('COMMIT');
+      committed = true;
+      return {
+        ticketId,
+        fromPhase: currentPhase,
+        toPhase: 'done',
+        status: 'done',
+        idempotent: false,
+      };
+    } catch (error) {
+      if (!committed) await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
    * Validate and apply one transition inside a caller-owned transaction.
    *
    * <p>The caller has already locked the ticket row and owns commit/rollback.

@@ -168,6 +168,10 @@ describe('ProjectService', () => {
         postMergeDeployEnvironment: null,
         postMergeSmokeCommand: null,
         postMergeSmokeTimeoutSeconds: 600,
+        reviewGateMode: 'enforce',
+        reviewRequireDistinctSession: true,
+        reviewRequireDistinctModel: false,
+        reviewRequireAgentReviewer: true,
       });
     });
 
@@ -201,6 +205,10 @@ describe('ProjectService', () => {
         postMergeDeployEnvironment: null,
         postMergeSmokeCommand: null,
         postMergeSmokeTimeoutSeconds: 600,
+        reviewGateMode: 'enforce',
+        reviewRequireDistinctSession: true,
+        reviewRequireDistinctModel: false,
+        reviewRequireAgentReviewer: true,
       });
     });
 
@@ -294,6 +302,10 @@ describe('ProjectService', () => {
         postMergeDeployEnvironment: null,
         postMergeSmokeCommand: null,
         postMergeSmokeTimeoutSeconds: 600,
+        reviewGateMode: 'enforce',
+        reviewRequireDistinctSession: true,
+        reviewRequireDistinctModel: false,
+        reviewRequireAgentReviewer: true,
       });
     });
   });

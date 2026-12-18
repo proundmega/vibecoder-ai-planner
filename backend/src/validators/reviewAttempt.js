@@ -16,6 +16,7 @@ const attemptStartSchema = Joi.object({
   parentAttemptId: Joi.string().uuid().optional().allow(null),
   triggerReason: Joi.string().max(255).optional().allow(null, ''),
   promptVersion: Joi.string().max(64).optional().allow(null, ''),
+  sessionId: Joi.string().trim().max(255).optional().allow(null, ''),
 });
 
 const findingSchema = Joi.object({

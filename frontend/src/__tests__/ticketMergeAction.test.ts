@@ -3,6 +3,7 @@ import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
   mergeTicketReview: vi.fn(),
+  fetchReviewMergeability: vi.fn(),
 }))
 
 vi.mock('@/api/git', () => api)
@@ -29,6 +30,16 @@ function mountAction(overrides: Record<string, unknown> = {}) {
 describe('TicketMergeAction (fg-150 ticket human Merge action)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.fetchReviewMergeability.mockResolvedValue({
+      state: 'clean',
+      reviewGate: {
+        mode: 'enforce',
+        state: 'approved',
+        approved: true,
+        reason: null,
+        reviewer: { kind: 'agent', model: 'review-model' },
+      },
+    })
   })
 
   it('FR3 is hidden unless the ticket is approved, has a reviewed head and the user may merge', () => {
@@ -47,7 +58,10 @@ describe('TicketMergeAction (fg-150 ticket human Merge action)', () => {
       reviewNumber: 8,
     })
     const wrapper = mountAction()
+    await flushPromises()
 
+    expect(api.fetchReviewMergeability).toHaveBeenCalledWith('7')
+    expect(wrapper.text()).toContain('Review approved by agent (review-model)')
     expect(wrapper.text()).toContain('Approved head')
     expect(wrapper.text()).toContain(SHA.slice(0, 12))
     await wrapper.find('button.btn-primary').trigger('click')
@@ -101,5 +115,43 @@ describe('TicketMergeAction (fg-150 ticket human Merge action)', () => {
     expect(wrapper.find('.error').text()).toContain('check_failed')
     expect(wrapper.emitted('merged')).toBeUndefined()
     expect(wrapper.text()).not.toContain('token')
+  })
+
+  it('FR4 shows the persistent external merge note for an external result', async () => {
+    api.mergeTicketReview.mockResolvedValue({
+      merged: true,
+      alreadyMerged: true,
+      externalMerge: true,
+      mergeCommitSha: 'c'.repeat(40),
+    })
+    const wrapper = mountAction()
+    await flushPromises()
+
+    await wrapper.find('button.btn-primary').trigger('click')
+    await wrapper.findAll('button').find(b => b.text().includes('Confirm merge'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('This was merged externally.')
+    expect(wrapper.emitted('merged')).toHaveLength(1)
+    expect(wrapper.emitted('merged')![0][0]).toMatchObject({
+      alreadyMerged: true,
+      externalMerge: true,
+    })
+  })
+
+  it('FR4 displays a blocked review gate reason from mergeability', async () => {
+    api.fetchReviewMergeability.mockResolvedValue({
+      state: 'clean',
+      reviewGate: {
+        mode: 'enforce',
+        state: 'blocked',
+        approved: false,
+        reason: 'review_required',
+      },
+    })
+    const wrapper = mountAction()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Review gate blocked — review_required')
   })
 })

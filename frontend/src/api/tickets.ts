@@ -26,6 +26,8 @@ export interface Ticket {
   planningStatus?: string
   templateSchema?: string | null
   phase?: string
+  reviewedSha?: string | null
+  externalMerge?: boolean
   createdAt?: string
   updatedAt?: string
 }

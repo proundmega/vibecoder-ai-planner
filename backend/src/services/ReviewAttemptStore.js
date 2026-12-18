@@ -120,6 +120,9 @@ function normalizeStart({
   parentAttemptId = null,
   triggerReason = null,
   promptVersion = null,
+  reviewerRuntimeId = null,
+  reviewerSessionId = null,
+  reviewerKind = null,
 } = {}) {
   const ticket = positiveId(ticketId, 'ticketId');
   const reviewed = reviewedSha(sha);
@@ -130,6 +133,14 @@ function normalizeStart({
   const parent = parentAttemptId == null ? null : uuid(parentAttemptId, 'parentAttemptId');
   const trigger = optionalText(triggerReason, 'triggerReason', 255);
   const prompt = optionalText(promptVersion, 'promptVersion', 64);
+  const reviewerRuntime = reviewerRuntimeId == null
+    ? null
+    : positiveId(reviewerRuntimeId, 'reviewerRuntimeId');
+  const reviewerSession = optionalText(reviewerSessionId, 'reviewerSessionId', 255);
+  const reviewerKindValue = reviewerKind == null ? null : String(reviewerKind).trim().toLowerCase();
+  if (reviewerKindValue !== null && !['agent', 'human'].includes(reviewerKindValue)) {
+    throw new ValidationError('reviewerKind must be agent or human');
+  }
   if (pass === 'second' && !parent) {
     throw new ValidationError('parentAttemptId is required for a second review pass');
   }
@@ -139,6 +150,7 @@ function normalizeStart({
   return {
     ticket, reviewed, roundNumber, providerName, modelName,
     pass, parent, trigger, prompt,
+    reviewerRuntime, reviewerSession, reviewerKindValue,
   };
 }
 
@@ -175,8 +187,9 @@ function insertAttempt(db, normalized) {
   return db.query(
     `INSERT INTO ticket_review_attempts
        (ticket_id, reviewed_sha, status, round, provider, model,
-        review_pass, parent_attempt_id, trigger_reason, prompt_version)
-     VALUES ($1, $2, 'started', $3, $4, $5, $6, $7, $8, $9)
+        review_pass, parent_attempt_id, trigger_reason, prompt_version,
+        reviewer_runtime_id, reviewer_session_id, reviewer_kind)
+     VALUES ($1, $2, 'started', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING *`,
     [
       normalized.ticket,
@@ -188,6 +201,9 @@ function insertAttempt(db, normalized) {
       normalized.parent,
       normalized.trigger,
       normalized.prompt,
+      normalized.reviewerRuntime,
+      normalized.reviewerSession,
+      normalized.reviewerKindValue,
     ]
   );
 }
