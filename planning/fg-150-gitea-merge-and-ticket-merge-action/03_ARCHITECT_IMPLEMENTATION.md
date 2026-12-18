@@ -20,7 +20,10 @@
 | `frontend/src/api/git.ts` | MODIFY | Add typed `mergeTicketReview` wrapper. |
 | `frontend/src/components/TicketMergeAction.vue` | CREATE | Merge button/state for approved tickets. |
 | `frontend/src/views/TicketDetail.vue` | MODIFY | Mount Merge action and refresh ticket after merge. |
-| Backend/frontend test files | CREATE/MODIFY | FR1–FR3/NFR1–NFR2 regression coverage. |
+| `backend/src/__tests__/gitProviders.test.js` | MODIFY | FR1 provider merge mapping, errors, post-merge SHA and capabilities. |
+| `backend/src/__tests__/mergeService.test.js`, `mergeQueueService.test.js` | MODIFY | FR2 Gitea green-check merge and unsupported-provider fail-closed. |
+| `frontend/src/__tests__/ticketMergeAction.test.ts` | CREATE | FR3 visibility, confirm payload, success/queued/already-merged/error states. |
+| `frontend/src/__tests__/ticketDetail.test.js`, `git.test.js` | MODIFY | FR3 ticket mount/refresh and typed client payload coverage. |
 
 ## Verification matrix (canonical)
 
@@ -36,10 +39,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent planning review | pending | — | — |
+| 0 | Independent implementation review | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-18 | `4384b53a` | Backend `npm test` 240 suites / 3389 tests; targeted provider/merge/queue tests; backend lint 0 errors; frontend `npm test -- --run` 82 files / 797 tests; targeted UI/client tests; frontend typecheck/lint/build; live local Gitea disposable merge (wrong-head rejected, pinned-head merge + post-merge SHA verified, cleanup complete); planning checks | Implementation PR #597 in review; tests passed |

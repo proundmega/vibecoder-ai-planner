@@ -24,9 +24,9 @@ branches (`00` D4).
 
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
-| A1 | Gitea 1.22 `POST /repos/:owner/:repo/pulls/:index/merge` accepts `Do` (`merge`, `squash`, `rebase`) and `head_commit_id`. | Methods or pinning need adaptation; tests cover the contract. | Local Gitea Swagger schema and provider tests. | open |
-| A2 | After a successful merge, fetching the PR returns `merged=true` and `merge_commit_sha`. | Merge SHA may be absent; audit falls back to reviewed head. | Local Gitea API shape and provider unit test. | open |
-| A3 | Existing backend merge route already enforces phase/head/checks/queue/audit and UI only needs to submit the request. | Would need extra route validation changes. | `MergeQueueService.request`/`MergeService` tests. | open |
+| A1 | Gitea 1.22 `POST /repos/:owner/:repo/pulls/:index/merge` accepts `Do` (`merge`, `squash`, `rebase`) and `head_commit_id`. | Methods or pinning need adaptation; tests cover the contract. | Local Gitea Swagger schema, provider tests and live disposable merge with pinned head. | validated |
+| A2 | After a successful merge, fetching the PR returns `merged=true` and `merge_commit_sha`. | Merge SHA may be absent; audit falls back to reviewed head. | Local Gitea API shape, provider unit test and live post-merge read. | validated |
+| A3 | Existing backend merge route already enforces phase/head/checks/queue/audit and UI only needs to submit the request. | Would need extra route validation changes. | `MergeQueueService.request`/`MergeService` tests. | validated |
 
 ## Functional requirements
 

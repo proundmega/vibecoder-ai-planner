@@ -1,7 +1,7 @@
 ---
 id: "fg-150"
 title: "Gitea Merge Support and Ticket Merge Action"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 597
+branch: "feat/fg-150-gitea-merge-and-ticket-merge-action"
 depends_on: ["fg-36", "fg-57", "fg-140", "fg-149"]
 ---
 
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #596 merged as `7a9b049c` | ☑ |
+| Implementation completed | PR #597 (`4384b53a`) | ☐ |
+| Verification results | Backend `npm test` 240 suites / 3389 tests passed; `gitProviders.test.js`, `mergeService.test.js`, `mergeQueueService.test.js` targeted suites passed; backend `npm run lint` 0 errors; frontend `npm test -- --run` 82 files / 797 tests passed; `ticketMergeAction.test.ts`, `ticketDetail.test.js`, `git.test.js` targeted tests passed; `npm run typecheck`, `npm run lint` 0 errors, `npm run build` passed; live local Gitea disposable repo wrong-head rejected and pinned-head merge returned matching `merge_commit_sha` (repo/token cleaned); planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 
