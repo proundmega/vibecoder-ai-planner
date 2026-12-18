@@ -19,6 +19,9 @@ Add explicit environment entries to `api` and `manager`:
   `CI_RECONCILE_INTERVAL_SECONDS`, `CI_TRIGGER_RATE_LIMIT_PER_MINUTE`
   with defaults matching the service code.
 - `manager`: `ENCRYPTION_KEY=${ENCRYPTION_KEY}` alongside the CI variables.
+- Manager scheduler honors `CI_RECONCILE_INTERVAL_SECONDS` for the
+  `ci_build_reconcile` job (default 30s); the ticker runs at the shortest
+  configured cadence while other jobs remain on `MANAGER_JOB_INTERVAL_MS`.
 
 Update `.env.example` with the documented CI block and empty/disabled defaults.
 Update `fg-140` runbook to remove the need for an override file and explain

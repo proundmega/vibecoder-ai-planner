@@ -24,6 +24,24 @@ function managerPort() {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_PORT;
 }
 
+function jobIntervalMs(job, defaultMs = intervalMs()) {
+  if (typeof job.intervalMs === 'function') {
+    const value = Number(job.intervalMs());
+    if (Number.isFinite(value) && value > 0) return value;
+  }
+  return defaultMs;
+}
+
+function schedulerTickMs() {
+  const defaultMs = intervalMs();
+  return JOBS.reduce(
+    (smallest, job) => Math.min(smallest, jobIntervalMs(job, defaultMs)),
+    defaultMs
+  );
+}
+
+const scheduledLastRuns = new Map();
+
 /**
  * Run one job under a Postgres advisory lock.
  *
@@ -62,8 +80,18 @@ async function runWithLock(jobName, fn) {
 
 async function runTick(options = {}) {
   const results = [];
+  const now = options.now ?? Date.now();
+  const scheduled = options.schedule === true || options.lastRuns !== undefined;
+  const lastRuns = options.lastRuns || scheduledLastRuns;
+  const defaultMs = options.defaultIntervalMs ?? intervalMs();
   for (const job of JOBS) {
     if (options.jobs && !options.jobs.includes(job.name)) continue;
+    if (scheduled) {
+      const interval = jobIntervalMs(job, defaultMs);
+      const last = lastRuns.get(job.name);
+      if (last !== undefined && now - last < interval) continue;
+      lastRuns.set(job.name, now);
+    }
     try {
       const result = await runWithLock(job.name, (client) => job.run(client, options));
       results.push(result);
@@ -101,9 +129,10 @@ function createHealthServer() {
 async function start() {
   const port = managerPort();
   const tickMs = intervalMs();
+  const tickerMs = schedulerTickMs();
   const server = createHealthServer();
   server.listen(port, () => {
-    logger.info('manager listening', { port, tickMs });
+    logger.info('manager listening', { port, tickMs, tickerMs });
   });
 
   let running = false;
@@ -116,16 +145,16 @@ async function start() {
     }
     running = true;
     try {
-      await runTick();
+      await runTick({ schedule: true });
     } finally {
       running = false;
     }
   };
 
-  // First tick immediately, then a fixed interval. The interval is long enough
-  // that the manager is idle between ticks (no busy loop).
+  // First tick immediately, then at the shortest configured cadence. Per-job
+  // due checks keep each job on its own interval (e.g. CI reconcile).
   await tick();
-  timer = setInterval(tick, tickMs);
+  timer = setInterval(tick, tickerMs);
 
   const shutdown = async (signal) => {
     logger.info('manager shutting down', { signal });
@@ -168,5 +197,6 @@ module.exports = {
   runWithLock,
   createHealthServer,
   intervalMs,
+  schedulerTickMs,
   managerPort,
 };

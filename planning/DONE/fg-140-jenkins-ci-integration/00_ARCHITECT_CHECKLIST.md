@@ -1,7 +1,7 @@
 ---
 id: "fg-140"
 title: "Jenkins CI Integration Broker"
-status: in_review
+status: done
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -57,8 +57,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #582 merged as `5dbe7cbd` | ☑ |
-| Implementation merged | PR #583 in review (`698ad97c`) | ☐ |
+| Implementation merged | PR #583 merged as `c9d8ae1f` | ☑ |
 | Verification results | Review-fix SHAs `228a2c3e`/`fe83c61b`: backend 235 suites/3354 tests, coverage + lint; frontend 80 files/783 tests, lint + typecheck + build; agent 124 suites/1619 tests; real-PG `ciJenkins`, `harnessRuns`, `fixQueue`, `fixQueueRequirements`, `fixRequest` integration suites; planning + generated API checks | ☑ |
+| Live validation | `planner-test` PR #25 at head `94afd7bc`: ticket #1, Jenkins build #7 SUCCESS, review attempt approve, CI gate success at exact head SHA; no tokens/secrets recorded | ☑ |
 
 ## Deferred register (canonical)
 
@@ -88,9 +89,9 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 - [x] Every requirement is met and traced in `03`.
 - [x] `03` matrix is green and has a dated Results row at the reviewed SHA.
 - [x] No non-waived `missing`/`partial` requirement remains.
-- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [x] `status: done` only after the implementation PR merged, and `pr` is set.
 - [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Review record shows all blocking findings resolved.
 - [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

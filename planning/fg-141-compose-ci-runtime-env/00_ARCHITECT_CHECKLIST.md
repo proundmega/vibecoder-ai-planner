@@ -1,7 +1,7 @@
 ---
 id: "fg-141"
 title: "Compose CI Runtime Environment Wiring"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Infra"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 585
+branch: "feat/fg-145-fg140-closeout"
 depends_on: ["fg-140", "fg-145"]
 ---
 
@@ -45,9 +45,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #585 (`df7dd963`, includes `6e017b6e`) | ☐ |
+| Verification results | Backend `npm test` 236 suites / 3362 tests passed; `composeCiConfig.test.js` + `managerJobs.test.js` + `ciBuildReconciler.test.js` passed; real-PG `ciJenkins` passed on disposable PostgreSQL; `npm run lint` 0 errors; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 

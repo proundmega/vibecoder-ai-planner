@@ -186,3 +186,78 @@ describe('fg-54 manager replicas (NFR4)', () => {
     expect(client.release).toHaveBeenCalled();
   });
 });
+
+describe('fg-141 manager CI reconcile scheduling', () => {
+  const { schedulerTickMs } = require('../manager');
+  const CiBuildReconciler = require('../services/CiBuildReconciler');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('schedules ci_build_reconcile on CI_RECONCILE_INTERVAL_SECONDS within the manager ticker', async () => {
+    const savedCiInterval = process.env.CI_RECONCILE_INTERVAL_SECONDS;
+    const savedTick = process.env.MANAGER_JOB_INTERVAL_MS;
+    const sweep = jest.spyOn(CiBuildReconciler, 'sweep').mockResolvedValue({
+      processed: 0,
+      failed: 0,
+      scanned: 0,
+    });
+    process.env.MANAGER_JOB_INTERVAL_MS = '30000';
+    process.env.CI_RECONCILE_INTERVAL_SECONDS = '120';
+    pool.connect.mockImplementation(async () => fakeClient((sql) => {
+      if (sql.includes('pg_try_advisory_lock')) return { rows: [{ acquired: true }] };
+      if (sql.includes('pg_advisory_unlock')) return { rows: [{ pg_advisory_unlock: true }] };
+      return { rowCount: 0, rows: [] };
+    }));
+    const state = new Map();
+    try {
+      expect(schedulerTickMs()).toBe(30000);
+      await runTick({
+        jobs: ['ci_build_reconcile'], schedule: true, lastRuns: state, now: 1000,
+      });
+      expect(sweep).toHaveBeenCalledTimes(1);
+      await runTick({
+        jobs: ['ci_build_reconcile'], schedule: true, lastRuns: state, now: 120999,
+      });
+      expect(sweep).toHaveBeenCalledTimes(1);
+      await runTick({
+        jobs: ['ci_build_reconcile'], schedule: true, lastRuns: state, now: 121000,
+      });
+      expect(sweep).toHaveBeenCalledTimes(2);
+
+      process.env.CI_RECONCILE_INTERVAL_SECONDS = '5';
+      expect(schedulerTickMs()).toBe(5000);
+      await runTick({
+        jobs: ['ci_build_reconcile'], schedule: true, lastRuns: state, now: 125999,
+      });
+      expect(sweep).toHaveBeenCalledTimes(2);
+      await runTick({
+        jobs: ['ci_build_reconcile'], schedule: true, lastRuns: state, now: 126000,
+      });
+      expect(sweep).toHaveBeenCalledTimes(3);
+    } finally {
+      sweep.mockRestore();
+      pool.connect.mockReset();
+      if (savedCiInterval === undefined) delete process.env.CI_RECONCILE_INTERVAL_SECONDS;
+      else process.env.CI_RECONCILE_INTERVAL_SECONDS = savedCiInterval;
+      if (savedTick === undefined) delete process.env.MANAGER_JOB_INTERVAL_MS;
+      else process.env.MANAGER_JOB_INTERVAL_MS = savedTick;
+    }
+  });
+
+  test('falls back to the 30s CI interval for invalid values and keeps due checks bounded', async () => {
+    const savedCiInterval = process.env.CI_RECONCILE_INTERVAL_SECONDS;
+    const savedTick = process.env.MANAGER_JOB_INTERVAL_MS;
+    process.env.MANAGER_JOB_INTERVAL_MS = '30000';
+    process.env.CI_RECONCILE_INTERVAL_SECONDS = 'not-a-number';
+    try {
+      expect(schedulerTickMs()).toBe(30000);
+    } finally {
+      if (savedCiInterval === undefined) delete process.env.CI_RECONCILE_INTERVAL_SECONDS;
+      else process.env.CI_RECONCILE_INTERVAL_SECONDS = savedCiInterval;
+      if (savedTick === undefined) delete process.env.MANAGER_JOB_INTERVAL_MS;
+      else process.env.MANAGER_JOB_INTERVAL_MS = savedTick;
+    }
+  });
+});

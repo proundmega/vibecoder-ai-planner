@@ -4,6 +4,7 @@ const path = require('path');
 const { runMigrationFile } = require('./migrationSupport');
 const { encrypt } = require('../../utils/crypto');
 const { CiIntegrationService } = require('../../services/CiIntegrationService');
+const { CiBuildReconciler } = require('../../services/CiBuildReconciler');
 
 const MIGRATION = path.join(__dirname, '../../migrations/088_ci_jenkins.sql');
 const ROLLBACK = path.join(__dirname, '../../migrations/088_ci_jenkins_rollback.sql');
@@ -128,6 +129,61 @@ describe('fg-140 Jenkins CI integration (real PostgreSQL)', () => {
     } finally {
       await client.query('ROLLBACK');
       client.release();
+    }
+  });
+
+  test('manager reconciler sweep decrypts stored Jenkins credentials and reconciles a queued build', async () => {
+    const savedFlag = process.env.CI_INTEGRATION_ENABLED;
+    process.env.CI_INTEGRATION_ENABLED = 'true';
+    const f = await fixture();
+    try {
+      await global.db.query(
+        `INSERT INTO project_ci_configs
+           (project_id, base_url, username, api_token_encrypted, allowed_jobs, default_job)
+         VALUES ($1, 'https://jenkins.example', 'ci-user', $2, ARRAY['build'], 'build')`,
+        [f.projectId, encrypt('manager-decrypt-token')]
+      );
+      const build = await global.db.query(
+        `INSERT INTO ci_builds
+           (project_id, ticket_id, job_path, check_name, head_sha, idempotency_key,
+            status, queue_id)
+         VALUES ($1, $2, 'build', 'jenkins', $3, $4, 'queued', 77)
+         RETURNING id`,
+        [f.projectId, f.ticketId, SHA, `manager-reconcile-${f.ticketId}`]
+      );
+      const getQueueItem = jest.fn().mockResolvedValue({
+        status: 'running',
+        buildNumber: 9,
+        buildUrl: 'https://jenkins.example/job/build/9/',
+      });
+      const service = new CiIntegrationService({
+        db: global.db,
+        client: { getQueueItem },
+      });
+      const reconciler = new CiBuildReconciler({ db: global.db, ci: service });
+
+      const result = await reconciler.sweep({ limit: 10 });
+
+      expect(result.scanned).toBeGreaterThanOrEqual(1);
+      expect(result.failed).toBe(0);
+      expect(getQueueItem).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseUrl: 'https://jenkins.example',
+          username: 'ci-user',
+          apiToken: 'manager-decrypt-token',
+        }),
+        '77'
+      );
+      const row = await global.db.query(
+        'SELECT status, build_number FROM ci_builds WHERE id = $1',
+        [build.rows[0].id]
+      );
+      expect(row.rows[0]).toEqual({ status: 'running', build_number: '9' });
+    } finally {
+      await global.db.query('DELETE FROM projects WHERE id = $1', [f.projectId]);
+      await global.db.query('DELETE FROM users WHERE id = $1', [f.userId]);
+      if (savedFlag === undefined) delete process.env.CI_INTEGRATION_ENABLED;
+      else process.env.CI_INTEGRATION_ENABLED = savedFlag;
     }
   });
 
