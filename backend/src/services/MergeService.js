@@ -721,7 +721,7 @@ class MergeService {
       await client.query(
         `UPDATE tickets
             SET pr_state = 'merged',
-                external_merge = CASE WHEN $2 THEN TRUE ELSE external_merge END,
+                external_merge = $2,
                 updated_at = NOW()
           WHERE id = $1`,
         [ticketId, externalMerge === true]
