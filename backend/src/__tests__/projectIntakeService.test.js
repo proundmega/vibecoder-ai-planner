@@ -965,6 +965,34 @@ describe('ProjectIntakeService fg-154', () => {
     expect(dailyExhausted.modelClient.generate).not.toHaveBeenCalled();
   });
 
+  test('NFR1/NFR2 normalizes provider usage before telemetry logging', async () => {
+    const h = makeHarness({
+      result: makeGenerateResult({
+        usage: { inputTokens: 100, outputTokens: 50 },
+        rawUsage: {
+          prompt_tokens: 100,
+          completion_tokens: 50,
+          injected_secret: 'ghp_SENTINEL_USAGE',
+        },
+      }),
+    });
+    const result = await h.service.createProposal(PROJECT_ID, OWNER, {
+      idea: 'Usage normalization',
+    });
+    expect(result.status).toBe('draft');
+    const logOptions = h.usageLogger.log.mock.calls[0][7];
+    expect(logOptions.rawUsage).toEqual({
+      prompt_tokens: 100,
+      completion_tokens: 50,
+    });
+    const serialized = JSON.stringify({
+      calls: h.usageLogger.log.mock.calls,
+      events: h.state.events,
+      result,
+    });
+    expect(serialized).not.toContain('SENTINEL_USAGE');
+  });
+
   test('NFR2 accepts valid constraint updates and rejects stale/invalid draft constraints', async () => {
     const h = makeHarness();
     const draft = await createDraft(h, { constraints: { maxItems: 2 } });
@@ -1046,6 +1074,19 @@ describe('IntakeModelClient fg-154', () => {
       timeoutMs: 100,
       maxRetries: 1,
     });
+    let sentinelInUsage = false;
+    fetchMock.mockImplementationOnce(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        choices: [{ message: { content: '{"items":[]}' } }],
+        usage: {
+          prompt_tokens: 12,
+          completion_tokens: 4,
+          injected_secret: 'ghp_SENTINEL_USAGE',
+        },
+      }),
+    }));
     const result = await client.generate({
       provider: 'openai',
       baseUrl: 'https://api.openai.com',
@@ -1054,6 +1095,9 @@ describe('IntakeModelClient fg-154', () => {
       maxTokens: 99999,
       prompt: 'Build a roadmap',
     });
+    sentinelInUsage = JSON.stringify(result).includes('ghp_SENTINEL_USAGE');
+    expect(sentinelInUsage).toBe(false);
+    expect(result.rawUsage).toBeUndefined();
     expect(result).toMatchObject({
       text: '{"items":[]}',
       provider: 'openai',
@@ -1165,6 +1209,36 @@ describe('IntakeModelClient fg-154', () => {
       model: 'gpt-4o-mini',
       prompt: 'slow',
     })).rejects.toMatchObject({ code: 'INTAKE_PROVIDER_TIMEOUT' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IntakeModelClient response bounds fg-154', () => {
+  test('NFR1/NFR2 rejects an oversized provider response without reading it unbounded', async () => {
+    const reader = {
+      read: jest.fn().mockResolvedValueOnce({
+        done: false,
+        value: new Uint8Array(IntakeModelClient.MAX_RESPONSE_BYTES + 1),
+      }),
+      cancel: jest.fn().mockResolvedValue(undefined),
+      releaseLock: jest.fn(),
+    };
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      headers: { get: () => null },
+      body: { getReader: () => reader },
+    });
+    const client = new IntakeModelClient({ fetchImpl: fetchMock, timeoutMs: 100 });
+    await expect(client.generate({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com',
+      apiKeyEncrypted: 'enc:sk',
+      model: 'gpt-4o-mini',
+      prompt: 'oversized',
+    })).rejects.toMatchObject({ code: 'INTAKE_RESPONSE_TOO_LARGE' });
+    expect(reader.read).toHaveBeenCalledTimes(1);
+    expect(reader.cancel).toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

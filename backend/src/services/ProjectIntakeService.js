@@ -728,6 +728,9 @@ class ProjectIntakeService {
           ? null
           : Math.round(effectiveCap * 1e6) / 1e6,
       };
+      const telemetryUsage = resultProvider === 'claude' || resultProvider === 'anthropic'
+        ? { input_tokens: inputTokens, output_tokens: outputTokens }
+        : { prompt_tokens: inputTokens, completion_tokens: outputTokens };
       await this.usageLogger.log(
         id,
         user.userId,
@@ -736,7 +739,7 @@ class ProjectIntakeService {
         { input_tokens: inputTokens, output_tokens: outputTokens },
         durationMs,
         null,
-        { planningStage: 'intake', rawUsage: result.rawUsage || {} }
+        { planningStage: 'intake', rawUsage: telemetryUsage }
       );
       if (Number(policy?.limits?.maxInputTokens) > 0
           && inputTokens > Number(policy.limits.maxInputTokens)) {

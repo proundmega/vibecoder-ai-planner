@@ -137,16 +137,28 @@ async function handleSave(payload: { expectedRevision: number; items: IntakeItem
   }
 }
 
-async function handleApprove(payload: { expectedRevision: number }): Promise<void> {
+async function handleApprove(payload: {
+  expectedRevision: number
+  items?: IntakeItem[]
+  dirty?: boolean
+}): Promise<void> {
   if (!proposal.value) return
   saving.value = true
   actionError.value = ''
   successMessage.value = ''
   try {
+    let expectedRevision = payload.expectedRevision
+    if (payload.dirty && payload.items) {
+      proposal.value = await updateIntakeDraft(projectId.value, proposal.value.id, {
+        expectedRevision,
+        items: payload.items,
+      })
+      expectedRevision = proposal.value.revision
+    }
     proposal.value = await approveIntakeProposal(
       projectId.value,
       proposal.value.id,
-      payload.expectedRevision,
+      expectedRevision,
     )
     successMessage.value = 'Roadmap approved and tickets created'
   } catch (err) {

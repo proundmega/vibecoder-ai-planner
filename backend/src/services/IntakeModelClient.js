@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { TextDecoder } = require('util');
 const { pool } = require('../db');
 const { decrypt } = require('../utils/crypto');
 const { resolveProviderEndpoint } = require('../utils/providerDefaults');
@@ -18,6 +19,7 @@ const MAX_TIMEOUT_MS = 120000;
 const DEFAULT_MAX_TOKENS = 4096;
 const HARD_MAX_TOKENS = 8192;
 const DEFAULT_MAX_RETRIES = 1;
+const MAX_RESPONSE_BYTES = 512 * 1024;
 
 function envInt(name, fallback, min, max) {
   const raw = process.env[name];
@@ -131,8 +133,61 @@ function extractUsage(body, providerType, prompt, content) {
   return {
     inputTokens: safeInput || Math.ceil(String(prompt || '').length / 4),
     outputTokens: safeOutput || Math.ceil(String(content || '').length / 4),
-    rawUsage: raw && typeof raw === 'object' ? raw : {},
   };
+}
+
+async function readBoundedResponseBody(response, maxBytes = MAX_RESPONSE_BYTES) {
+  const header = response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('content-length')
+    : null;
+  const declared = Number(header);
+  if (header !== null && Number.isFinite(declared) && declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch { /* ignore */ }
+    throw makeError(
+      'INTAKE_RESPONSE_TOO_LARGE',
+      'Intake provider response exceeded the size limit'
+    );
+  }
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let text = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw makeError(
+            'INTAKE_RESPONSE_TOO_LARGE',
+            'Intake provider response exceeded the size limit'
+          );
+        }
+        text += decoder.decode(chunk, { stream: true });
+      }
+      text += decoder.decode();
+      return text;
+    } finally {
+      try { reader.releaseLock?.(); } catch { /* ignore */ }
+    }
+  }
+  if (typeof response.text === 'function') {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw makeError(
+        'INTAKE_RESPONSE_TOO_LARGE',
+        'Intake provider response exceeded the size limit'
+      );
+    }
+    return text;
+  }
+  throw makeError(
+    'INTAKE_PROVIDER_INVALID_RESPONSE',
+    'Intake provider returned an unreadable response'
+  );
 }
 
 class IntakeModelClient {
@@ -317,7 +372,7 @@ class IntakeModelClient {
           body: JSON.stringify(payload),
           signal: controller.signal,
         });
-        const text = await response.text();
+        const text = await readBoundedResponseBody(response);
         if (!response.ok) {
           const error = makeError(
             'INTAKE_PROVIDER_HTTP_ERROR',
@@ -351,7 +406,6 @@ class IntakeModelClient {
             inputTokens: usage.inputTokens,
             outputTokens: usage.outputTokens,
           },
-          rawUsage: usage.rawUsage,
           durationMs: Math.max(0, Date.now() - started),
           attempts: attempt,
         };
@@ -382,4 +436,5 @@ class IntakeModelClient {
 module.exports = IntakeModelClient;
 module.exports.IntakeModelClient = IntakeModelClient;
 module.exports.DEFAULT_MAX_TOKENS = DEFAULT_MAX_TOKENS;
-module.exports._private = { extractText, extractUsage, v1Url, defaultBase };
+module.exports.MAX_RESPONSE_BYTES = MAX_RESPONSE_BYTES;
+module.exports._private = { extractText, extractUsage, v1Url, defaultBase, readBoundedResponseBody };

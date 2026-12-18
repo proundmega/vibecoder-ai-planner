@@ -12,7 +12,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'save', payload: { expectedRevision: number; items: IntakeItem[] }): void
-  (e: 'approve', payload: { expectedRevision: number }): void
+  (e: 'approve', payload: {
+    expectedRevision: number
+    items: IntakeItem[]
+    dirty: boolean
+  }): void
   (e: 'reject', payload: { expectedRevision: number; reason: string }): void
 }>()
 
@@ -128,22 +132,34 @@ const canSubmit = computed(() => (
   isDraft.value && !props.saving && validationIssues.value.length === 0
 ))
 
-function normalizedItems(): IntakeItem[] {
-  return draftItems.value.map((item, index) => ({
+function normalizeItem(item: IntakeItem): IntakeItem {
+  return {
     title: item.title.trim(),
     description: item.description.trim(),
-    acceptanceCriteria: (criteriaDrafts.value[index] || '')
-      .split(/\r?\n/)
-      .map(line => line.trim())
+    acceptanceCriteria: (item.acceptanceCriteria || [])
+      .map(line => String(line).trim())
       .filter(Boolean),
     priority: item.priority,
     estimate: Number(item.estimate),
     risk: item.risk,
     rationale: item.rationale.trim(),
-    dependsOn: [...item.dependsOn].sort((a, b) => a - b),
+    dependsOn: [...(item.dependsOn || [])].sort((a, b) => a - b),
     template: item.template || props.proposal.constraints.defaultTemplate || 'simple',
+  }
+}
+
+function normalizedItems(): IntakeItem[] {
+  return draftItems.value.map((item, index) => normalizeItem({
+    ...item,
+    acceptanceCriteria: (criteriaDrafts.value[index] || '').split(/\r?\n/),
   }))
 }
+
+const isDirty = computed(() => {
+  if (!isDraft.value) return false
+  const saved = (props.proposal.items || []).map(normalizeItem)
+  return JSON.stringify(normalizedItems()) !== JSON.stringify(saved)
+})
 
 function addItem(): void {
   if (!isDraft.value || draftItems.value.length >= 50) return
@@ -200,7 +216,11 @@ function requestApprove(): void {
 
 function confirmApprove(): void {
   if (!canSubmit.value || confirming.value !== 'approve') return
-  emit('approve', { expectedRevision: props.proposal.revision })
+  emit('approve', {
+    expectedRevision: props.proposal.revision,
+    items: normalizedItems(),
+    dirty: isDirty.value,
+  })
   confirming.value = null
 }
 

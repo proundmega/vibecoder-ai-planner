@@ -301,6 +301,39 @@ describe('ProjectIntake view fg-154', () => {
       .toBe('/projects/5/tickets')
   })
 
+  it('FR4 auto-saves unsaved draft edits before approval', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.find('[data-testid="intake-idea"]').setValue('Build an intake flow')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="intake-title-0"]').setValue('Edited title before approval')
+    await wrapper.find('[data-testid="intake-approve"]').trigger('click')
+    await wrapper.find('[data-testid="intake-confirm-approve"]').trigger('click')
+    await flushPromises()
+
+    expect(intakeApi.updateIntakeDraft).toHaveBeenCalledWith(
+      '5',
+      draftProposal().id,
+      {
+        expectedRevision: 1,
+        items: [
+          expect.objectContaining({ title: 'Edited title before approval' }),
+          expect.any(Object),
+        ],
+      }
+    )
+    expect(intakeApi.approveIntakeProposal).toHaveBeenCalledWith(
+      '5',
+      draftProposal().id,
+      2
+    )
+    const draftOrder = intakeApi.updateIntakeDraft.mock.invocationCallOrder[0]
+    const approveOrder = intakeApi.approveIntakeProposal.mock.invocationCallOrder[0]
+    expect(draftOrder).toBeLessThan(approveOrder)
+  })
+
   it('FR4 rejects with a required reason after confirmation', async () => {
     const wrapper = mountView()
     await flushPromises()
