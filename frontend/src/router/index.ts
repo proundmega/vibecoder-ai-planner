@@ -145,6 +145,12 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
+        path: 'intake',
+        name: 'ProjectIntake',
+        component: () => import('../views/ProjectIntake.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: 'tickets/:ticketId/flow',
         name: 'PhaseFlow',
         component: () => import('../views/PhaseFlow.vue'),

@@ -1,7 +1,7 @@
 ---
 id: "fg-154"
 title: "Project Intake and Roadmap Decomposition"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 604
+branch: "feat/fg-154-project-intake-roadmap-decomposition"
 depends_on: ["fg-38", "fg-42", "fg-45", "fg-51", "fg-52", "fg-153"]
 ---
 
@@ -30,14 +30,14 @@ safely. Proposal generation must never create or execute tickets directly.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -45,9 +45,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #602 merged as `359ed90d` | ☑ |
+| Implementation completed | PR #604 (`3b0520b4`, `c1247a89`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed: backend 249 suites / 3467 tests with coverage; frontend 87 files / 828 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1622 tests; `node planning/verify-matrix.js --suite fg-154 --timeout 900` 7/7 passed; migration 091 apply/rollback verified in a rolled-back pilot PostgreSQL transaction | ☑ |
 
 ## Deferred register (canonical)
 

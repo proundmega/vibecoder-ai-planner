@@ -18,7 +18,11 @@ class TicketService {
    * after the draft insert is compensated by removing the draft.
    */
   async create(projectId, title, description, priority, userId, options = {}) {
-    const project = await Project.findById(projectId);
+    const externalClient = options.client || null;
+    const db = externalClient || pool;
+    const project = externalClient
+      ? await Project.findById(projectId, externalClient)
+      : await Project.findById(projectId);
     if (!project) throw new NotFoundError('Project not found');
 
     const role = options.role || 'member';
@@ -40,7 +44,9 @@ class TicketService {
       await ProjectAccessService.assertProjectMember(userId, projectId, { role });
     }
 
-    const ticket = await Ticket.create(projectId, title, description, priority, userId);
+    const ticket = externalClient
+      ? await Ticket.create(projectId, title, description, priority, userId, externalClient)
+      : await Ticket.create(projectId, title, description, priority, userId);
 
     try {
       // Criteria are inserted before applying a template so a specification's
@@ -53,7 +59,17 @@ class TicketService {
         });
       }
       if (options.template) {
-        await TicketPlanningService.applyTemplate(ticket.id, options.template, userId, role);
+        if (options.client) {
+          await TicketPlanningService.applyTemplate(
+            ticket.id,
+            options.template,
+            userId,
+            role,
+            { client: options.client }
+          );
+        } else {
+          await TicketPlanningService.applyTemplate(ticket.id, options.template, userId, role);
+        }
       }
       if (options.smallFix && options.smallFix.reason) {
         await TicketReadinessService.smallFix(ticket.id, options.smallFix.reason, {
@@ -68,7 +84,7 @@ class TicketService {
       // a visible draft. Fall back to a soft delete if the hard delete is
       // blocked by a foreign key.
       try {
-        await pool.query('DELETE FROM tickets WHERE id = $1', [ticket.id]);
+        await db.query('DELETE FROM tickets WHERE id = $1', [ticket.id]);
       } catch (cleanupError) {
         logger.warn(
           `[readiness] could not delete draft ticket ${ticket.id} after create failure: ${cleanupError.message}`
