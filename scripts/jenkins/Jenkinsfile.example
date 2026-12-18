@@ -1,0 +1,85 @@
+// Sample Pipeline-from-SCM Jenkinsfile for a project onboarded with
+// scripts/jenkins/onboard-project.sh (fg-147).
+//
+// Copy this file to the repository's Jenkinsfile (or configured scriptPath).
+// The onboarding script creates the Jenkins job with the same parameter names,
+// branch spec, credentials id and repository URL. Fixed CI trigger parameters:
+// TICKET_ID, GIT_SHA, GIT_REF, BASE_BRANCH, PR_URL.
+// CI_SMOKE_FAIL is an optional manual failure toggle for onboarding/drill use.
+// VERIFY_COMMAND is the verification command hook (default below).
+
+pipeline {
+    agent any
+
+    options {
+        timeout(time: 15, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(name: 'TICKET_ID', defaultValue: '', description: 'Ticket identifier from the backend CI trigger')
+        string(name: 'GIT_SHA', defaultValue: '', description: 'Exact reviewed/published commit SHA to check out')
+        string(name: 'GIT_REF', defaultValue: '', description: 'Published branch/ref used for diagnostics')
+        string(name: 'BASE_BRANCH', defaultValue: 'main', description: 'Base branch for the reviewed change')
+        string(name: 'PR_URL', defaultValue: '', description: 'Provider review/PR URL, when available')
+        string(name: 'VERIFY_COMMAND', defaultValue: 'node --check script.js', description: 'Safe verification command hook')
+        booleanParam(name: 'CI_SMOKE_FAIL', defaultValue: false, description: 'Optional manual failure toggle for onboarding/drill validation')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    if (params.GIT_SHA?.trim()) {
+                        sh '''
+                            set -eu
+                            git fetch --no-tags origin "$GIT_SHA" || true
+                            git checkout --detach "$GIT_SHA"
+                        '''
+                    } else if (params.GIT_REF?.trim()) {
+                        sh '''
+                            set -eu
+                            git fetch --no-tags origin "$GIT_REF" || true
+                            git checkout --detach "$GIT_REF"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Parameters') {
+            steps {
+                echo "TICKET_ID=${params.TICKET_ID ?: ''}"
+                echo "GIT_SHA=${params.GIT_SHA ?: ''}"
+                echo "GIT_REF=${params.GIT_REF ?: ''}"
+                echo "BASE_BRANCH=${params.BASE_BRANCH ?: ''}"
+                echo "PR_URL=${params.PR_URL ?: ''}"
+                echo "VERIFY_COMMAND=${params.VERIFY_COMMAND ?: 'node --check script.js'}"
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                script {
+                    if (params.CI_SMOKE_FAIL) {
+                        error('CI_SMOKE_FAIL requested; failing onboarding validation build.')
+                    }
+                }
+                sh '''#!/usr/bin/env bash
+                    set -euo pipefail
+                    # Verification command hook. Keep this a deterministic check
+                    # for the repository; replace the default example as needed.
+                    VERIFY_COMMAND="${VERIFY_COMMAND:-node --check script.js}"
+                    sh -c "$VERIFY_COMMAND"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            echo "Finished ${env.JOB_NAME} #${env.BUILD_NUMBER} for ${params.GIT_SHA ?: params.GIT_REF ?: params.BASE_BRANCH ?: ''}"
+        }
+    }
+}
