@@ -28,10 +28,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: dependency/index/matrix fixes and concrete test paths updated | Re-reviewed and merged |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `bbd998ae` | Unit SQL-shape tests plus real-PG finish/reconcile branch backfill, preservation, no-evidence, idempotency and foreign-ticket tests passed; full backend `npm test` 239 suites / 3373 tests; real-PG `harnessRuns` 57 tests and `fixQueue*` 28 tests; lint 0 errors | PR #588 in review; tests passed |
