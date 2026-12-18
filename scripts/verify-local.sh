@@ -243,6 +243,7 @@ run_agent_mode() {
             scripts/*.test.sh) (cd "$ROOT" && bash "$path") ;;
           esac
         done
+        (cd "$ROOT" && bash scripts/check-credential-hygiene.sh)
         ;;
       planning)
         (cd "$ROOT" && node planning/check-planning.js && node planning/check-templates.js \
@@ -302,6 +303,9 @@ step "API contract test"
 
 step "Generated API artifacts"
 bash scripts/check-generated-api.sh
+
+step "Credential hygiene"
+bash scripts/check-credential-hygiene.sh
 
 step "Planning check"
 node planning/check-planning.js

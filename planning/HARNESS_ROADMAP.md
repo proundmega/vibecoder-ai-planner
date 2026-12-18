@@ -65,7 +65,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-145 | `fg-145-fg140-closeout` | In review (#585) | Close out fg-140 planning/index/evidence after PR #583 merge and live smoke | fg-140 |
 | fg-146 | `fg-146-local-jenkins-refresh` | In review (#589) | Configurable local-only Jenkins refresh cron automation with lock/duplicate/retry/redaction | fg-140, fg-145 |
 | fg-147 | `fg-147-jenkins-project-onboarding` | Planned | Jenkinsfile template and idempotent project/job onboarding script/runbook | fg-140, fg-145, fg-141, fg-146, fg-148 |
-| fg-148 | `fg-148-ci-credential-hardening` | Planned | GitHub App defaults, least-privilege Jenkins service accounts, hygiene check, rotation/cleanup | fg-35, fg-140, fg-145 |
+| fg-148 | `fg-148-ci-credential-hardening` | In review (#590) | GitHub App defaults, least-privilege Jenkins service accounts, hygiene check, rotation/cleanup | fg-35, fg-140, fg-145 |
 | fg-149 | `fg-149-ci-failure-fix-drill` | Planned | Live disposable Jenkins failure/fix drill for gate block, redacted context, fix green and UI/cleanup | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 |
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |

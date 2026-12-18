@@ -25,6 +25,78 @@ deferrals live in `00`/`01`; this file contains procedures only.
   `REVIEW_LEGACY_SHADOW` (default `false`, allowed `true`/`false`); OpenCode
   providers never run the incompatible legacy direct reviewer.
 
+## Credential hardening (fg-148)
+
+Defaults are GitHub App mode (`GITHUB_AUTH_MODE=app`, `ALLOW_PAT=false`) in
+`.env.example`, `backend/.env.example`, `agent/.env.example` and
+`docker-compose.override.yml`. PAT/shared-token mode is an explicit
+local-development-only opt-in: set both `GITHUB_AUTH_MODE=pat` and
+`ALLOW_PAT=true` on backend and agent for disposable local use only. Never use
+shared human/admin Jenkins tokens in production.
+
+### Dedicated per-project Jenkins service account
+
+Create one service account per project (or project-scoped folder) with only the
+permissions required for its allowlisted job(s). Prefer a separate, temporary
+onboarding account or folder-scoped grant for job creation/configuration.
+
+| Jenkins permission | Runtime CI broker | Onboarding (target folder/job only) |
+|---|---|---|
+| `Overall/Read` (CSRF crumb) | yes | yes |
+| `Job/Read` | yes, allowlisted job(s) | yes, target job/folder |
+| `Job/Build` | yes, allowlisted job(s) | yes, validation build |
+| `Job/Create` | no | yes, target folder only |
+| `Job/Configure` | no | yes, target job/folder only |
+| `Job/Delete` | no | only for explicit `--force-recreate` cleanup |
+| `Overall/Administer`, Script Console, Credentials, Nodes, Plugins, unrestricted jobs | **no** | **no** |
+
+Store the service account token in the project's encrypted CI config and in a
+private mode-`0600` local env file when using the refresh/onboarding scripts.
+Never pass tokens in argv, XML, backups, logs, prompts or tracked files. Run
+`scripts/check-credential-hygiene.sh` (also in `scripts/verify-local.sh`) to
+scan tracked files and validate example defaults; synthetic test fixtures are
+allowed by path policy and matched values are never printed.
+
+### Rotation and cleanup checklist
+
+- [ ] **Jenkins service-account token:** create a replacement API token in
+      Jenkins (it is shown once), update the project CI config via the
+      authenticated API/UI and the private `0600` env file for local scripts.
+      Verify the old token now returns `401`/is rejected using a private curl
+      config (never argv), then verify `POST /api/v1/projects/:id/ci-config/test`
+      and an exact-SHA validation build pass with the new token. Delete the old
+      token and rotate the project webhook secret if it existed; if the token
+      may have leaked, disable the account immediately.
+- [ ] **Provider API key:** issue a new key at the provider, update the
+      encrypted model/provider config, run a smoke completion/run, revoke the
+      old key and confirm it fails. Confirm the key never appears in agent env,
+      prompts, logs or tracked files.
+- [ ] **GitHub App installation/private key (or local-only PAT):** rotate the
+      App private key per `planning/DONE/fg-35-github-app-credentials/05_RUNBOOK.md`,
+      verify a new token mint and audit event, then delete the old key/revoke
+      the installation. For local-only PAT fallback, revoke the old PAT in
+      GitHub, issue a replacement only if explicit local PAT mode is still
+      needed, update the local `.env`/stored project token, verify the old PAT
+      fails and the new one works, then restore `GITHUB_AUTH_MODE=app` and
+      `ALLOW_PAT=false`. Never use PAT/shared-token mode for production.
+- [ ] **Disposable smoke artifacts:** close disposable smoke PRs, delete their
+      remote/local branches, remove disposable pilot projects/CI configs and
+      webhook secrets through authorized admin paths, delete temporary Jenkins
+      smoke jobs by exact name only (no broad cleanup), and remove local
+      fixture/refresh/onboarding backup state if no longer needed:
+      `${XDG_STATE_HOME:-$HOME/.local/state}/vibecode-jenkins-pilot`,
+      the refresh state dir and the onboarding backup dir.
+- [ ] **Post-rotation verification and hygiene:** confirm old credentials fail,
+      new credentials pass config test/build at the intended exact SHA, audit
+      rows contain no secret values, local logs/history contain no tokens,
+      `scripts/check-credential-hygiene.sh` is clean, and refresh state/private
+      env files remain mode `0600` with no secrets committed.
+
+Local disposable fixtures can be generated with
+`scripts/jenkins/write-pilot-fixtures.sh`: it writes mode-`0600`
+`fixtures.json` and `state.json`, redacts token fields and refuses PAT mode
+unless `--allow-local-pat` or `ALLOW_LOCAL_PAT=1` is set.
+
 ## Stock Compose configuration
 
 Root `docker-compose.yml` forwards the CI settings below to both `api` and

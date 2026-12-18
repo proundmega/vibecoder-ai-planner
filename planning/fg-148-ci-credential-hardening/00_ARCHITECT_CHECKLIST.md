@@ -1,7 +1,7 @@
 ---
 id: "fg-148"
 title: "CI Credential Hardening"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Infra"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 590
+branch: "feat/fg-148-ci-credential-hardening"
 depends_on: ["fg-35", "fg-140", "fg-145"]
 ---
 
@@ -30,14 +30,14 @@ procedures, and guardrails against committing real tokens.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -45,9 +45,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #590 (`2a2eb9fe`) | ☐ |
+| Verification results | `bash scripts/check-credential-hygiene.test.sh` 16 tests passed; `bash scripts/check-credential-hygiene.sh` clean; backend CI/auth/privacy tests and `agent` `CiClientTest` passed; planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)
 
