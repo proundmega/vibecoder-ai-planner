@@ -1,7 +1,7 @@
 ---
 id: "fg-143"
 title: "Free Model Pricing Update"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Small"
 scope: "Backend"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 586
+branch: "feat/fg-143-free-model-pricing"
 depends_on: ["fg-38", "fg-113", "fg-140"]
 ---
 
@@ -44,9 +44,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #586 (`b671e602`) | ☐ |
+| Verification results | Backend `npm test` 237 suites / 3360 tests passed; `freeModelPricingMigration.test.js`, `freeModelPricingDocs.test.js`, `harnessBudgetService.test.js` passed; real-PG `harnessBudgetMigration` passed on disposable PostgreSQL; `npm run lint` 0 errors; planning checks passed | ☑ |
 
 ## Deferred register (canonical)
 

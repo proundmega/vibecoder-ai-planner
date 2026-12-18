@@ -37,10 +37,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: concrete docs assertion test, dependency graph aligned, runbook paths moved to DONE and fg-145 dependencies added | Re-reviewed and merged |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `b671e602` | Migration 089/rollback unit + real-PG checks passed; free-model pricing and unknown-model fallback tests passed; env docs assertion test passed; backend `npm test` 237 suites / 3360 tests, lint, planning checks | PR #586 in review; tests passed |
