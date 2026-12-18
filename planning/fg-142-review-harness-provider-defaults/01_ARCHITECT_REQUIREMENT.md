@@ -57,7 +57,7 @@ without project grants.
 | Agent/harness | Reviewer selection and env propagation change; no new role or grant. | `AgentApp`, provider-mode tests |
 | Permissions/auth | None beyond existing runtime grants. | Authority check unaffected |
 | Background jobs/external calls | Prevents incompatible direct provider calls; harness reviewer uses existing OpenCode run path. | Agent logs/tests |
-| Downstream tickets | Unblocks reliable live reviewer runs in `fg-149` and onboarding in `fg-147`. | Cross-reference only |
+| Downstream tickets | Unblocks reliable live reviewer runs in `fg-149`. | Cross-reference only |
 | Rollback | Revert Compose/env/doc and guard; explicit env selection remains available. | `02` Rollout |
 
 ## Out of scope

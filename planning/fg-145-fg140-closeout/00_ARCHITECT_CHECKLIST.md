@@ -30,7 +30,7 @@ planning root, so index labels and closure evidence are stale.
 
 | ID | Requirement | Acceptance (testable) |
 |---|---|---|
-| FR1 | Move `planning/fg-140-jenkins-ci-integration` to `planning/DONE/`, set `status: done`, `pr: 583`, update status evidence/completion gates with merge commit `c9d8ae1f` and live evidence, and update `PENDING.txt`/`HARNESS_ROADMAP.md` to `DONE/` + `Merged (#583)`. | `node planning/check-planning.js`, `node planning/check-templates.js`, `node planning/check-claims.js` pass; index rows point to `DONE/fg-140-jenkins-ci-integration`. |
+| FR1 | Move `planning/fg-140-jenkins-ci-integration` to `planning/DONE/`, set `status: done`, `pr: 583`, update status evidence/completion gates with merge commit `c9d8ae1f` and live evidence, and update `PENDING.txt`/`HARNESS_ROADMAP.md` to `DONE/` + `Merged (#583)`. | `node planning/check-planning.js`, `node planning/check-templates.js`, `node planning/check-claims.js` pass; index rows point to `DONE/fg-140-jenkins-ci-integration`; active follow-up suites reference the moved runbook at `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md`. |
 | FR2 | Record concise, secret-free live validation evidence in `fg-140` Results (ticket #1, PR #25, head `94afd7bc`, Jenkins build #7 SUCCESS, review attempt approve, CI gate success) and keep deferred items open. | Results table has dated rows with IDs/hashes only; no tokens/keys appear; deferred register remains canonical. |
 | NFR1 | Docs-only change; no runtime, migration, API or test behavior changes. | Only planning/index files changed; planning checks pass. |
 

@@ -21,7 +21,7 @@
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
 | FR1 | Backend unit | `backend/src/__tests__/harnessRunService.test.js` | Finish/reconcile backfills blank branch; preserves existing branch; idempotent | `cd backend && npm test -- harnessRunService.test.js` |
-| FR2 | Backend unit + integration | `backend/src/__tests__/harnessRunService.test.js`, `integration/harnessRuns.test.js` | Exact ticket predicate, no cross-ticket update, PR/head evidence untouched | `cd backend && npm test -- harnessRunService.test.js` + `npm test -- --runInBand` integration harnessRuns |
+| FR2 | Backend unit + integration | `backend/src/__tests__/harnessRunService.test.js`, `backend/src/__tests__/integration/harnessRuns.test.js` | Exact ticket predicate, no cross-ticket update, PR/head evidence untouched | `cd backend && npm test -- harnessRunService.test.js` + `cd backend && npm run test:integration -- harnessRuns` |
 | NFR1 | Backend regression | existing `harnessRunService.test.js`, `fixQueue.integration.test.js` | No migration/API change; existing finish/reconcile/reaper behavior passes | `cd backend && npm test -- harnessRunService.test.js` |
 
 ## Review record

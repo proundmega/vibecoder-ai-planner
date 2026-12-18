@@ -21,11 +21,14 @@ PAT/local mode easy to copy.
   fixtures via explicit test-path/known-placeholder policy; validate example
   config safe defaults; print only file/line/rule, never matched value; exit
   non-zero on findings. Wire to local verification docs/workflow as practical.
-- Add rotation/cleanup checklist and optional tracked setup guard requiring
-  explicit `--allow-local-pat`/env for PAT mode, mode 0600 output and redacted
-  fixture writes.
+- Add rotation/cleanup checklist and `scripts/jenkins/write-pilot-fixtures.sh`
+  for disposable local pilot fixture/state JSON: it requires an explicit
+  `--allow-local-pat` flag or `ALLOW_LOCAL_PAT=1` before PAT/local mode, writes
+  the fixture file with mode `0600` (`umask 077` + `chmod 600`), and prints
+  only redacted token fields (never raw token/secret values).
 - Tests use temporary git repos/sentinels to prove clean pass, real-looking
-  finding, test-fixture allowance, guard refusal/opt-in and redaction.
+  finding, test-fixture allowance, fixture-writer refusal/opt-in, file mode and
+  redaction.
 
 ## Failure modes and recovery
 
@@ -33,7 +36,7 @@ PAT/local mode easy to copy.
 |---|---|---|---|
 | Real token committed | Hygiene script finding or CI secret guard | Fail locally/CI; remove/rotate token; do not print value | Rotate token/PAT and clean git history if needed |
 | False positive on synthetic fixture | Script finding in test path | Explicit allowlist/placeholder rules; tests cover clean repo | Refine fixture marker, not bypass globally |
-| PAT fallback accidentally enabled | Env docs/config test | Default app/ALLOW_PAT=false; setup guard refusal | Set explicit local flag only for disposable stack |
+| PAT fallback accidentally enabled | Env docs/config test | Default app/ALLOW_PAT=false; `write-pilot-fixtures.sh` refuses PAT without explicit opt-in | Set explicit local flag only for disposable stack |
 | Rotation missed in Jenkins | Old token still accepted during post-rotation check | Checklist verifies old token 401 and new token build succeeds | Revoke old token and update project config |
 
 ## Security considerations

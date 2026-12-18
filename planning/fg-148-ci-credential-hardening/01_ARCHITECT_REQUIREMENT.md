@@ -32,7 +32,7 @@ provider key issuance, or credential expiry dashboards (`00` D1).
 | FR1 | Update `.env.example`, agent env docs, README/CI runbook and workspace setup guidance to default to `GITHUB_AUTH_MODE=app`/`ALLOW_PAT=false`, describe a dedicated per-project Jenkins service account with least-privilege permissions, and mark PAT/shared-token mode as explicit local-only opt-in. | Docs/config tests assert defaults and required permission lists; no real secret values present. |
 | FR2 | Add `scripts/check-credential-hygiene.sh` (wired to local verification or docs) that scans tracked files for env files/private keys/credential-shaped values while allowing synthetic test fixtures, and validates example config defaults; it exits non-zero on real-looking findings with redacted output. | Shell tests cover clean repo, committed `.env`, real-looking token finding, test-fixture allowlist and non-disclosure of matched value. |
 | FR3 | Provide a rotation/cleanup checklist covering Jenkins service token, provider key, GitHub App installation/PAT, disposable test PRs/branches/projects and refresh state files, with steps that never log secrets and verify old credentials fail. | Runbook checklist and script/test assertions cover rotation/revocation commands and post-rotation validation; owner can execute without editing tracked files. |
-| FR4 | Tracking setup/fixture scripts in repo (if any) must reject PAT mode unless an explicit `--allow-local-pat` flag/env is set and must write fixtures/state with mode `0600`; token fields are redacted from stdout. | Script tests cover refusal without flag, success with explicit flag, file mode and redacted output. |
+| FR4 | Add tracked `scripts/jenkins/write-pilot-fixtures.sh` to write disposable pilot fixture/state JSON for local smoke runs; it rejects PAT mode unless `--allow-local-pat` or `ALLOW_LOCAL_PAT=1` is set, writes fixture/state files with mode `0600`, and redacts token fields from stdout/stderr. | Shell tests cover refusal without opt-in, success with explicit flag, file mode `0600` and redacted output for fixture JSON and logs. |
 
 ## Non-functional requirements
 
@@ -45,7 +45,7 @@ provider key issuance, or credential expiry dashboards (`00` D1).
 
 - Example env/docs/runbook updates and least-privilege credential guidance.
 - Tracked credential-hygiene script + tests.
-- Rotation/cleanup checklist and setup-script guard changes.
+- Rotation/cleanup checklist and tracked pilot fixture writer with PAT guard.
 
 ## Change impact
 

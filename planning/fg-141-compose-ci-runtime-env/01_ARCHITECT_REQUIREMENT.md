@@ -44,7 +44,7 @@ storage.
 ## In scope
 
 - `docker-compose.yml` environment entries for `api` and `manager`.
-- `.env.example` and `planning/fg-140-jenkins-ci-integration/05_RUNBOOK.md` docs.
+- `.env.example` and `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md` docs.
 - Compose contract tests.
 
 ## Change impact
@@ -57,7 +57,7 @@ storage.
 | Agent/harness | None. | — |
 | Permissions/auth | No new permission; encryption key reaches the manager through existing Compose interpolation. | Compose test, security review |
 | Background jobs/external calls | Manager CI reconcile becomes operational in stock Compose. | `CiBuildReconciler`, manager job tests |
-| Downstream tickets | Unblocks `fg-146`, `fg-147` and production rollout notes in `fg-140`. | Cross-reference only |
+| Downstream tickets | Complements `fg-146`, `fg-147` and production rollout notes in `fg-140`. | Cross-reference only |
 | Rollback | Revert Compose entries; CI defaults off and no schema changes. | `02` Rollout |
 
 ## Out of scope

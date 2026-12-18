@@ -25,8 +25,9 @@ repositories/PR heads. For each candidate:
 5. record SHA/state with atomic temp+rename; trim state/log bounds.
 
 Transient 5xx/timeouts retry with bounded exponential backoff; 401/403/404 are
-terminal with clear non-zero exit/log. Runbook gives cron/systemd snippets and
-mode/permission requirements.
+terminal with clear non-zero exit/log. Create `scripts/jenkins/README.md` as the
+local refresh runbook with cron/systemd snippets and mode/permission
+requirements; `fg-147` extends that file for onboarding.
 
 ## Failure modes and recovery
 

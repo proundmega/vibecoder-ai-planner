@@ -69,5 +69,5 @@ verification (`fg-140` D2), or changing merge queue semantics.
 
 ## Dependencies
 
-- Depends on: `fg-140`, `fg-31`, `fg-32`, `fg-36`, `fg-147`.
+- Depends on: `fg-140`, `fg-31`, `fg-32`, `fg-36`, `fg-141`, `fg-142`, `fg-143`, `fg-147`.
 - Blocks: closeout of live CI rollout confidence.

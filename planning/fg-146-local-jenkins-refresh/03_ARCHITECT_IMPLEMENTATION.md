@@ -16,7 +16,8 @@
 | `scripts/jenkins/refresh-projects.sh` | CREATE | Config-driven multi-repo local refresh with lock/state/retry/redaction. |
 | `scripts/jenkins/projects.example.conf` | CREATE | Documented example rows for planner-test and another repo. |
 | `scripts/jenkins/refresh-projects.test.sh` | CREATE | FR1-FR4/NFR1-NFR3 mock tests (duplicate skip, 409, lock, retry, redaction, params). |
-| `planning/fg-140-jenkins-ci-integration/05_RUNBOOK.md` or `scripts/jenkins/README.md` | CREATE/MODIFY | Cron/systemd install, permissions, troubleshooting and removal. |
+| `scripts/jenkins/README.md` | CREATE | Local refresh runbook: config format, cron/systemd install, permissions, troubleshooting, redaction and removal. |
+| `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md` | MODIFY | Link to the local refresh runbook and outbound polling guidance. |
 
 ## Verification matrix (canonical)
 

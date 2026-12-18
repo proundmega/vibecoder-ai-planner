@@ -24,10 +24,11 @@ Add:
   Pipeline XML; `POST createItem` or `config.xml`; verifies parameter list via
   `/job/<name>/api/json?tree=property[parameterDefinitions[name]]`.
   Never embeds token in XML/log; uses timeout and explicit error codes.
-- `scripts/jenkins/README.md` onboarding checklist: create repo Jenkinsfile and
-  choose default branch; create/update job; configure project repo and
-  branch/profile; configure CI config/test/checkName/requiredCheck; install
-  refresh cron (`fg-146`); verify build/gate/logs/audit; cleanup/rotation.
+- Extend `scripts/jenkins/README.md` (created by `fg-146`) with the onboarding
+  checklist: create repo Jenkinsfile and choose default branch; create/update
+  job; configure project repo and branch/profile; configure CI
+  config/test/checkName/requiredCheck; install refresh cron (`fg-146`); verify
+  build/gate/logs/audit; cleanup/rotation.
 
 ## Failure modes and recovery
 

@@ -5,8 +5,9 @@
 `052_harness_budgets.sql` seeds `beam-free`, `free`, paid models and `default`
 in `model_prices`. `HarnessBudgetService.getModelPrices` loads explicit rows and
 fills missing requested models from the `default` row. The new free model has no
-row, so live harness usage recorded a cost using default prices. `.env.example`
-comments still show `beam-free` as the example model.
+row, so live harness usage recorded a cost using default prices.
+`agent/.env.example` still shows `opencode-go/beam-free` as its example model,
+while `.env.example` has no free-model example yet.
 
 ## Design
 
@@ -16,11 +17,11 @@ comments still show `beam-free` as the example model.
   TIMESTAMPTZ '2026-12-17T00:00:00Z') ON CONFLICT (model, effective_from) DO NOTHING;`
 - Rollback deletes only that model/effective_from row. Register after
   `088_ci_jenkins.sql` in `apply.js`.
-- Update `.env.example`, `agent/.env.example` and relevant pilot/CI docs to use
-  `subq-savant-1.4-free` as the example; do not rewrite historical planning
-  evidence or `052`.
-- Add tests for migration registration, apply/rollback/idempotence and model
-  price resolution; add unknown-model fallback regression test.
+- Update `.env.example` and `agent/.env.example` to document
+  `subq-savant-1.4-free` as the current free-route example; do not rewrite
+  historical planning evidence, historical migration `052` or test fixtures.
+- Add tests for migration registration, apply/rollback/idempotence, model price
+  resolution, unknown-model fallback and env-example documentation assertions.
 
 ## Failure modes and recovery
 

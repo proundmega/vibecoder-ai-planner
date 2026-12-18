@@ -17,7 +17,7 @@
 | `agent/.env.example`, `.env.example` | MODIFY | Document review mode defaults and OpenCode guidance. |
 | `agent/src/main/java/com/vibecode/agent/AgentApp.java` | MODIFY | Treat OpenCode providers as harness-only; bounded warning when legacy requested; no repeated ticket message path. |
 | `agent/src/test/java/com/vibecode/agent/AgentAppReviewModeTest.java` (or existing review-mode test) | CREATE/MODIFY | FR1/FR2/FR3/NFR1/NFR2 selection, no-legacy-call, CI client wiring and redaction assertions. |
-| `planning/fg-140-jenkins-ci-integration/05_RUNBOOK.md` | MODIFY | Document `REVIEW_HARNESS_MODE=opencode` for local OpenCode reviewers. |
+| `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md` | MODIFY | Document `REVIEW_HARNESS_MODE=opencode` for local OpenCode reviewers. |
 
 ## Verification matrix (canonical)
 

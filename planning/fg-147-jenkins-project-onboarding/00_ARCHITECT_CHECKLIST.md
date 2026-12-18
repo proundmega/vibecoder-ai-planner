@@ -11,7 +11,7 @@ created: "2026-12-17"
 updated: "2026-12-17"
 pr: null
 branch: null
-depends_on: ["fg-140", "fg-141", "fg-146"]
+depends_on: ["fg-140", "fg-141", "fg-146", "fg-148"]
 ---
 
 # 00 — Jenkins Project Onboarding Template (fg-147)

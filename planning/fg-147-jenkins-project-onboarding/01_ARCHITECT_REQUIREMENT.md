@@ -70,5 +70,5 @@ backend CI broker contracts.
 
 ## Dependencies
 
-- Depends on: `fg-140`, `fg-141`, `fg-146`.
+- Depends on: `fg-140`, `fg-141`, `fg-146`, `fg-148`.
 - Blocks: smooth multi-project rollout.

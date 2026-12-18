@@ -16,8 +16,8 @@
 | `scripts/jenkins/Jenkinsfile.example` | CREATE | Parameterized pipeline template for project onboarding. |
 | `scripts/jenkins/onboard-project.sh` | CREATE | Idempotent Pipeline job onboarding with backup, validation and dry-run. |
 | `scripts/jenkins/onboard-project.test.sh` | CREATE | FR1-FR4/NFR1-NFR3 mock tests. |
-| `scripts/jenkins/README.md` | CREATE | Onboarding checklist, local refresh/systemd/cron links, credential handling, rollback. |
-| `planning/fg-140-jenkins-ci-integration/05_RUNBOOK.md` | MODIFY | Link onboarding flow and fixed parameter contract. |
+| `scripts/jenkins/README.md` | MODIFY | Extend the fg-146 refresh runbook with onboarding checklist, credential handling and rollback. |
+| `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md` | MODIFY | Link onboarding flow and fixed parameter contract. |
 
 ## Verification matrix (canonical)
 

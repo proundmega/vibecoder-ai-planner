@@ -32,7 +32,7 @@ adding automatic model discovery pricing, or adding price-fallback telemetry
 |---|---|---|
 | FR1 | Add `089_free_model_pricing.sql` + `_rollback.sql`, registered after 088, inserting `subq-savant-1.4-free` with zero input/output/cached prices and a fixed effective date; insert is idempotent and leaves `beam-free`/other rows untouched. | Real-PG migration test asserts row values, idempotent re-apply, rollback removes only the new row, and registration order. |
 | FR2 | Pricing a run/usage for `subq-savant-1.4-free` returns zero cost while an unknown model still uses the default price fallback. | Backend unit test using `HarnessBudgetService`/usage pricing asserts zero for the new model and non-zero default fallback for an unknown model. |
-| FR3 | `.env.example`, agent env example and CI/pilot docs reference `subq-savant-1.4-free` as the current free-route example; no tracked default code keeps the retired model active. | Docs grep/assertion test confirms current model references and no active default config points at `beam-free`. |
+| FR3 | `.env.example` and `agent/.env.example` document `subq-savant-1.4-free` as the current free-route example; no tracked non-test default config or active default code keeps `beam-free` active. | Docs assertion test reads both env examples, confirms `subq-savant-1.4-free` is present and no active default selects `beam-free` (historical migration 052 and test fixtures excluded). |
 
 ## Non-functional requirements
 
