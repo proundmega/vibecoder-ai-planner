@@ -260,6 +260,65 @@ describe('PhaseService', () => {
     });
   });
 
+  describe('reconcileMerged (fg-151 FR4)', () => {
+    it.each(['review', 'in_progress'])('moves a provider-merged ticket from %s to done with prior phase history', async (phase) => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'review', phase }] })
+          .mockResolvedValueOnce({}) // UPDATE
+          .mockResolvedValueOnce({}) // INSERT
+          .mockResolvedValueOnce({}), // COMMIT
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      const result = await phaseService.reconcileMerged('ticket-1', {
+        actorType: 'human',
+        actorId: 7,
+        metadata: { source: 'external_merge_reconcile', externalMerge: true },
+      });
+
+      expect(result).toEqual({
+        ticketId: 'ticket-1',
+        fromPhase: phase,
+        toPhase: 'done',
+        status: 'done',
+        idempotent: false,
+      });
+      const updateCall = mockClient.query.mock.calls.find(call =>
+        String(call[0]).includes("UPDATE tickets SET phase = 'done'"));
+      expect(updateCall[1]).toEqual(['ticket-1']);
+      const insertCall = mockClient.query.mock.calls.find(call =>
+        call[0].includes('INSERT INTO ticket_phases'));
+      expect(insertCall[1].slice(0, 4)).toEqual(['ticket-1', phase, 'human', '7']);
+      expect(JSON.parse(insertCall[1][4])).toMatchObject({
+        source: 'external_merge_reconcile',
+        externalMerge: true,
+      });
+      expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+    });
+
+    it('is idempotent when the ticket is already done', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', status: 'done', phase: 'done' }] })
+          .mockResolvedValueOnce({}), // COMMIT
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      await expect(phaseService.reconcileMerged('ticket-1')).resolves.toMatchObject({
+        fromPhase: 'done',
+        toPhase: 'done',
+        idempotent: true,
+      });
+      expect(mockClient.query.mock.calls.some(call =>
+        String(call[0]).includes('INSERT INTO ticket_phases'))).toBe(false);
+    });
+  });
+
   describe('transition', () => {
     test('should successfully transition from draft to planning', async () => {
       const mockClient = {

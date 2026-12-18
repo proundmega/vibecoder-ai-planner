@@ -990,7 +990,9 @@ router.post(
  *       normalized to `success`/`pending`/`failure`, plus the aggregate
  *       `state` (`success`, `pending`, `failure`, `none` or `unsupported`).
  *       A provider without a checks API is `unsupported`; the merge gate then
- *       fails closed when `MERGE_REQUIRE_CHECKS` is on.
+ *       fails closed when `MERGE_REQUIRE_CHECKS` is on. The response also
+ *       includes `reviewGate` with the exact-SHA review-attestation state
+ *       (`mode`, `state`, `approved`, `reason`, reviewer/writer evidence).
  *     parameters:
  *       - in: path
  *         name: ticketId

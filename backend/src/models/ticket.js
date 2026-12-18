@@ -28,6 +28,7 @@ class Ticket {
     this.fixBranch = data.fixBranch ?? data.fix_branch ?? null;
     this.reviewedSha = data.reviewedSha ?? data.reviewed_sha ?? null;
     this.reviewRound = data.reviewRound ?? data.review_round ?? 0;
+    this.externalMerge = data.externalMerge === true || data.external_merge === true;
     this.milestoneId = data.milestoneId ?? data.milestone_id ?? null;
     this.estimate = data.estimate ?? null;
     this.dependsOn = data.dependsOn ?? data.depends_on ?? [];
@@ -99,7 +100,9 @@ class Ticket {
       branch_name: row.branch_name,
       fix_branch: row.fix_branch,
       reviewed_sha: row.reviewed_sha,
+      reviewedSha: row.reviewed_sha,
       review_round: row.review_round,
+      externalMerge: row.external_merge === true,
       milestoneId: row.milestone_id,
       estimate: row.estimate,
       dependsOn: row.depends_on,

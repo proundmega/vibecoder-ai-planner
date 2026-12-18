@@ -239,6 +239,17 @@ describe('TicketDetail', () => {
     expect(wrapper.find('.badge.status').text()).toContain('done')
   })
 
+  it('FR4 renders the external merge notice from persisted ticket state on a fresh mount', async () => {
+    const wrapper = await mountDetail(baseTicket({
+      status: 'done',
+      phase: 'done',
+      externalMerge: true,
+    }))
+    await flushPromises()
+
+    expect(wrapper.find('.merge-external-notice').text()).toBe('This was merged externally.')
+  })
+
   it('renders the Jenkins CI ticket panel on the ticket', async () => {
     const wrapper = await mountDetail(baseTicket())
     await flushPromises()

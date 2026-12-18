@@ -113,6 +113,7 @@ async function loadReadiness() {
 onMounted(async () => {
   try {
     ticket.value = await fetchTicket(ticketId)
+    if (ticket.value?.externalMerge) mergeNotice.value = 'This was merged externally.'
     if (!ticket.value) {
       error.value = 'Ticket not found'
     } else {
@@ -461,6 +462,7 @@ async function refreshAfterMerge(result) {
   }
   try {
     ticket.value = await fetchTicket(ticketId)
+    if (ticket.value?.externalMerge) mergeNotice.value = 'This was merged externally.'
     comments.value = await fetchComments(ticketId)
     await loadReadiness()
     ciRefreshKey.value += 1

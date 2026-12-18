@@ -43,3 +43,9 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_review_attempts_reviewer_runtime
   ON ticket_review_attempts(reviewer_runtime_id)
   WHERE reviewer_runtime_id IS NOT NULL;
+
+ALTER TABLE merge_queue
+  ADD COLUMN IF NOT EXISTS external_merge BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS external_merge BOOLEAN NOT NULL DEFAULT FALSE;

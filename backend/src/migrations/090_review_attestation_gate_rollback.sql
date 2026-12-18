@@ -1,4 +1,10 @@
 -- Rollback: 090_review_attestation_gate.sql
+ALTER TABLE tickets
+  DROP COLUMN IF EXISTS external_merge;
+
+ALTER TABLE merge_queue
+  DROP COLUMN IF EXISTS external_merge;
+
 DROP INDEX IF EXISTS idx_review_attempts_reviewer_runtime;
 
 ALTER TABLE ticket_review_attempts

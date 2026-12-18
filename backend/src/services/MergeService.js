@@ -212,6 +212,7 @@ class MergeService {
     provider = null,
     requireChecks = null,
     requiredChecks = null,
+    includeReviewGate = true,
   } = {}) {
     const prUrl = await this.ticketPrUrl(ticketId);
     if (!prUrl) {
@@ -233,6 +234,23 @@ class MergeService {
         provider: review.provider || provider || null,
       };
       throw error;
+    }
+    let reviewGate = null;
+    if (includeReviewGate && review.headSha
+        && this.reviewGate && typeof this.reviewGate.evaluate === 'function') {
+      try {
+        reviewGate = await this.reviewGate.evaluate(projectId, ticketId, review.headSha);
+      } catch (error) {
+        this.log.warn(`Review gate evaluation failed for checks view: ${error.message}`);
+        reviewGate = {
+          mode: 'enforce',
+          state: 'blocked',
+          required: true,
+          approved: false,
+          reason: 'review_gate_unavailable',
+          reviewedSha: review.headSha,
+        };
+      }
     }
     const caps = this.capabilities(review.provider || provider);
     const supportsChecks = Boolean(caps && caps.supportsChecks);
@@ -262,6 +280,7 @@ class MergeService {
         ...result,
         required,
         requiredChecks: combined.requiredList,
+        ...(reviewGate ? { reviewGate } : {}),
         gate: required
           ? { state: 'unsupported', reason: 'checks_unsupported', missing: [] }
           : { state: 'skipped', reason: null, missing: [] },
@@ -280,6 +299,7 @@ class MergeService {
       provider: review.provider || provider || null,
       required,
       requiredChecks: combined.requiredList,
+      ...(reviewGate ? { reviewGate } : {}),
       gate: {
         state: gate.state,
         reason: gate.reason || null,
@@ -699,8 +719,12 @@ class MergeService {
 
       // Keep the ticket cache honest even if the fg-63 webhook is delayed.
       await client.query(
-        "UPDATE tickets SET pr_state = 'merged', updated_at = NOW() WHERE id = $1",
-        [ticketId]
+        `UPDATE tickets
+            SET pr_state = 'merged',
+                external_merge = CASE WHEN $2 THEN TRUE ELSE external_merge END,
+                updated_at = NOW()
+          WHERE id = $1`,
+        [ticketId, externalMerge === true]
       );
       await client.query('COMMIT');
       committed = true;
@@ -741,18 +765,35 @@ class MergeService {
     let ticketPhase = null;
     let phaseError = null;
     try {
-      const transition = await this.phase.transition(
-        ticketId,
-        'done',
-        'human',
-        actorId,
-        {
-          mergeCommitSha: merged.sha || null,
-          reviewNumber: review.number,
-          mergeMethod,
-          alreadyMerged,
-        }
-      );
+      const transition = alreadyMerged
+        && this.phase
+        && typeof this.phase.reconcileMerged === 'function'
+        ? await this.phase.reconcileMerged(ticketId, {
+          actorType: 'human',
+          actorId,
+          metadata: {
+            source: 'external_merge_reconcile',
+            externalMerge,
+            mergeCommitSha: merged.sha || null,
+            reviewNumber: review.number,
+            mergeMethod,
+            observedHeadSha: review.headSha || null,
+            approvedHeadSha: externalMergeDetails?.approvedHeadSha || null,
+            headMatched: externalMergeDetails?.headMatched ?? null,
+          },
+        })
+        : await this.phase.transition(
+          ticketId,
+          'done',
+          'human',
+          actorId,
+          {
+            mergeCommitSha: merged.sha || null,
+            reviewNumber: review.number,
+            mergeMethod,
+            alreadyMerged,
+          }
+        );
       ticketPhase = transition && transition.toPhase ? transition.toPhase : 'done';
     } catch (error) {
       phaseError = error.message;
@@ -785,7 +826,7 @@ class MergeService {
         evidence: checks.checks || [],
       },
       auditRecorded: audit.recorded,
-      ticketPhase: ticketPhase || 'human_approval',
+      ticketPhase: ticketPhase || (alreadyMerged ? null : 'human_approval'),
       warning: phaseError || (audit.recorded ? null : `audit not recorded: ${audit.error}`),
     };
   }

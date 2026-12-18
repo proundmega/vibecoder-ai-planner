@@ -27,6 +27,9 @@ describe('fg-151 migration 090_review_attestation_gate', () => {
     expect(sql).toContain('reviewer_kind TEXT');
     expect(sql).toContain("CHECK (reviewer_kind IS NULL OR reviewer_kind IN ('agent', 'human'))");
     expect(sql).toContain('ADD COLUMN IF NOT EXISTS');
+    expect(sql).toContain('ALTER TABLE merge_queue');
+    expect(sql).toContain('external_merge BOOLEAN NOT NULL DEFAULT FALSE');
+    expect(sql).toContain('ALTER TABLE tickets');
     expect(sql).not.toContain('DROP TABLE');
   });
 
@@ -40,6 +43,7 @@ describe('fg-151 migration 090_review_attestation_gate', () => {
     expect(rollback).toContain('DROP COLUMN IF EXISTS review_require_distinct_model');
     expect(rollback).toContain('DROP COLUMN IF EXISTS review_require_agent_reviewer');
     expect(rollback).toContain('DROP CONSTRAINT IF EXISTS projects_review_gate_mode_check');
+    expect(rollback).toContain('DROP COLUMN IF EXISTS external_merge');
     expect(rollback).not.toContain('DROP TABLE');
   });
 });

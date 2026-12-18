@@ -81,11 +81,21 @@ function setup({
     mergeReview: jest.fn().mockResolvedValue(mergeResult),
   };
   const events = { recordMerge: jest.fn().mockResolvedValue({ event: {} }) };
-  const phase = { transition: jest.fn().mockResolvedValue({ toPhase: 'done' }) };
+  const phase = {
+    transition: jest.fn().mockResolvedValue({ toPhase: 'done' }),
+    reconcileMerged: jest.fn().mockResolvedValue({ toPhase: 'done' }),
+  };
   const metrics = { recordMerge: jest.fn() };
   const log = { warn: jest.fn() };
   const gate = reviewGate || {
     assertMergeable: jest.fn().mockResolvedValue({
+      mode: 'enforce',
+      state: 'approved',
+      approved: true,
+      reason: null,
+      reviewedSha: HEAD,
+    }),
+    evaluate: jest.fn().mockResolvedValue({
       mode: 'enforce',
       state: 'approved',
       approved: true,
@@ -258,8 +268,8 @@ describe('MergeService (fg-36c1)', () => {
       }),
     }));
     expect(client.query).toHaveBeenCalledWith(
-      "UPDATE tickets SET pr_state = 'merged', updated_at = NOW() WHERE id = $1",
-      [TICKET_ID]
+      expect.stringContaining("SET pr_state = 'merged'"),
+      [TICKET_ID, false]
     );
     expect(phase.transition).toHaveBeenCalledWith(
       TICKET_ID,
@@ -302,7 +312,7 @@ describe('MergeService (fg-36c1)', () => {
   });
 
   it('reconciles an already-merged review at the approved head as external', async () => {
-    const { service, git, phase, metrics, events, reviewGate } = setup({
+    const { service, client, git, phase, metrics, events, reviewGate } = setup({
       reviewRow: review({ merged: true, mergeCommitSha: MERGED }),
     });
 
@@ -321,7 +331,21 @@ describe('MergeService (fg-36c1)', () => {
     });
     expect(git.mergeReview).not.toHaveBeenCalled();
     expect(reviewGate.assertMergeable).not.toHaveBeenCalled();
-    expect(phase.transition).toHaveBeenCalled();
+    expect(phase.reconcileMerged).toHaveBeenCalledWith(
+      TICKET_ID,
+      expect.objectContaining({
+        actorType: 'human',
+        metadata: expect.objectContaining({
+          source: 'external_merge_reconcile',
+          externalMerge: true,
+          headMatched: true,
+        }),
+      })
+    );
+    expect(client.query).toHaveBeenCalledWith(
+      expect.stringContaining('external_merge'),
+      [TICKET_ID, true]
+    );
     expect(metrics.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
       outcome: 'already_merged',
     }));
@@ -357,7 +381,15 @@ describe('MergeService (fg-36c1)', () => {
       },
     });
     expect(git.mergeReview).not.toHaveBeenCalled();
-    expect(phase.transition).toHaveBeenCalled();
+    expect(phase.reconcileMerged).toHaveBeenCalledWith(
+      TICKET_ID,
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          externalMerge: true,
+          headMatched: false,
+        }),
+      })
+    );
     expect(events.recordMerge).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({
         externalMergeDetails: expect.objectContaining({ headMatched: false }),
@@ -375,7 +407,7 @@ describe('MergeService (fg-36c1)', () => {
     });
 
     expect(result).toMatchObject({ merged: true, alreadyMerged: true, externalMerge: true });
-    expect(phase.transition).toHaveBeenCalled();
+    expect(phase.reconcileMerged).toHaveBeenCalled();
   });
 
   it('marks an internally recorded merged queue row as not external', async () => {
@@ -1001,4 +1033,46 @@ describe('MergeService (fg-36c1)', () => {
       missing: ['lint'],
     });
   });
+
+  it('FR2 includes the review gate in the checks view and supports includeReviewGate=false', async () => {
+    const { service, reviewGate } = setup();
+    const gate = {
+      mode: 'enforce',
+      state: 'blocked',
+      approved: false,
+      reason: 'review_required',
+      reviewedSha: HEAD,
+    };
+    reviewGate.evaluate.mockResolvedValueOnce(gate);
+
+    const result = await service.checks(PROJECT_ID, TICKET_ID);
+
+    expect(result.gate).toMatchObject({ state: 'success' });
+    expect(result.reviewGate).toEqual(gate);
+    expect(reviewGate.evaluate).toHaveBeenCalledWith(PROJECT_ID, TICKET_ID, HEAD);
+
+    reviewGate.evaluate.mockClear();
+    const skipped = await service.checks(PROJECT_ID, TICKET_ID, {
+      includeReviewGate: false,
+    });
+    expect(skipped.reviewGate).toBeUndefined();
+    expect(reviewGate.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('FR2 fails safely when the checks review gate cannot be evaluated', async () => {
+    const { service, reviewGate } = setup();
+    reviewGate.evaluate.mockRejectedValueOnce(new Error('db down'));
+
+    const result = await service.checks(PROJECT_ID, TICKET_ID);
+
+    expect(result.reviewGate).toMatchObject({
+      state: 'blocked',
+      approved: false,
+      reason: 'review_gate_unavailable',
+    });
+    expect(service.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Review gate evaluation failed')
+    );
+  });
+
 });

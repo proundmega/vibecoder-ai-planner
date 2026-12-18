@@ -470,6 +470,40 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(result.created).toBe(false);
       expect(result.entry.status).toBe('merged');
       expect(result.entry.mergeCommitSha).toBe(OTHER);
+      expect(result.entry.externalMerge).toBe(false);
+    });
+
+    it('FR4 enqueues a merged review with a moved head despite a stale expected pin', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(
+        review({ state: 'merged', merged: true, headSha: OTHER })
+      );
+      mockPool({ inserted: entryRow({ head_sha: OTHER }) });
+
+      const result = await service.enqueue(1, 42, { expectedHeadSha: HEAD });
+
+      expect(result.created).toBe(true);
+      expect(result.entry.headSha).toBe(OTHER);
+    });
+
+    it('FR4 supersedes a queued row for an externally merged moved head outside human_approval', async () => {
+      const service = fakeService();
+      service.mergeability.check.mockResolvedValue(
+        review({ state: 'merged', merged: true, headSha: OTHER })
+      );
+      mockPool({ active: entryRow({ head_sha: HEAD }) });
+      mockSupersede({
+        ticket: { phase: 'review', reviewed_sha: HEAD },
+        active: entryRow({ head_sha: HEAD }),
+        cancelled: entryRow({ head_sha: HEAD, status: 'cancelled' }),
+        inserted: entryRow({ head_sha: OTHER }),
+      });
+
+      const result = await service.enqueue(1, 42, { expectedHeadSha: HEAD });
+
+      expect(result.created).toBe(true);
+      expect(result.superseded).toMatchObject({ status: 'cancelled' });
+      expect(result.entry.headSha).toBe(OTHER);
     });
 
     it('fails closed on a merge method the provider does not support', async () => {
@@ -967,25 +1001,38 @@ describe('MergeQueueService (fg-36c)', () => {
       expect(service.merge.merge).not.toHaveBeenCalled();
     });
 
-    it('fails an expired attempt whose head moved', async () => {
+    it('FR4 reconciles an expired attempt whose provider review merged at a moved head as external', async () => {
       const service = fakeService({
         git: {
           getReviewRequestByNumber: jest.fn().mockResolvedValue(
             mergedReview({ headSha: OTHER })),
         },
+        merge: {
+          merge: jest.fn().mockResolvedValue({
+            merged: true,
+            alreadyMerged: true,
+            externalMerge: true,
+            mergeCommitSha: OTHER,
+            checks: { required: false, state: 'skipped', checks: [] },
+          }),
+        },
       });
       mockPool({
         staleRows: [staleRow()],
-        updated: entryRow({ status: 'failed', error_code: 'MERGE_HEAD_MOVED' }),
+        ticketPhase: 'human_approval',
+        updated: entryRow({ status: 'merged', external_merge: true, merge_commit_sha: OTHER }),
       });
 
       const result = await service.reconcileStale();
 
-      expect(result).toMatchObject({ processed: 1, failed: 1 });
-      expect(pool.query).toHaveBeenCalledWith(
-        expect.stringContaining("SET status = 'failed'"),
-        expect.arrayContaining([entryRow().id, 'MERGE_HEAD_MOVED']));
-      expect(service.merge.merge).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ processed: 1, merged: 1, failed: 0 });
+      expect(service.merge.merge).toHaveBeenCalledWith(
+        1, 42, expect.objectContaining({
+          internalReconcile: false,
+          expectedHeadSha: HEAD,
+        }));
+      expect(pool.query).not.toHaveBeenCalledWith(
+        expect.stringContaining("SET status = 'failed'"), expect.anything());
     });
 
     it('leaves the row for a later sweep when the provider cannot be read', async () => {
@@ -1601,6 +1648,43 @@ describe('MergeQueueService (fg-36c)', () => {
         }));
       expect(result.error).toBeUndefined();
       expect(result.merge).toMatchObject({ merged: true, alreadyMerged: true });
+    });
+
+    it('FR4 passes a moved-head already-merged review to MergeService and persists external_merge', async () => {
+      const service = fakeService();
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings({ merge_require_checks: false }),
+        updated: entryRow({
+          status: 'merged',
+          external_merge: true,
+          merge_commit_sha: OTHER,
+          merged_at: '2026-12-01T10:05:00Z',
+        }),
+      });
+      service.mergeability.check.mockResolvedValue(
+        review({ state: 'merged', merged: true, headSha: OTHER })
+      );
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        alreadyMerged: true,
+        externalMerge: true,
+        mergeCommitSha: OTHER,
+        checks: { required: false, state: 'skipped', checks: [] },
+      });
+
+      const result = await service.processNext(1);
+
+      expect(service.merge.merge).toHaveBeenCalledWith(
+        1, 42, expect.objectContaining({
+          expectedHeadSha: HEAD,
+          provider: 'github',
+        }));
+      expect(result.processed).toBe(true);
+      expect(result.entry.externalMerge).toBe(true);
+      const mergedCall = pool.query.mock.calls.find(
+        ([sql]) => String(sql).includes("SET status = 'merged'"));
+      expect(mergedCall[1][4]).toBe(true);
     });
   });
 
