@@ -62,6 +62,23 @@ vi.mock('@/api/templates', () => ({
   listTemplates: vi.fn(),
 }))
 
+vi.mock('@/api/ci', () => ({
+  fetchTicketCiBuilds: vi.fn(() => Promise.resolve({
+    configured: true,
+    enabled: true,
+    builds: [],
+    limit: 10,
+    offset: 0,
+  })),
+  fetchTicketReviewChecks: vi.fn(() => Promise.resolve({
+    ticketId: 't1',
+    headSha: null,
+    state: 'none',
+    checks: [],
+    gate: { state: 'skipped', reason: null, missing: [] },
+  })),
+}))
+
 vi.mock('@/api/autonomy', () => ({
   fetchTicketAutonomy: vi.fn(() => Promise.resolve({
     specRevision: null,
@@ -147,6 +164,16 @@ describe('TicketDetail', () => {
 
     expect(wrapper.find('.autonomy-panel').exists()).toBe(true)
     expect(wrapper.text()).toContain('Autonomy')
+  })
+
+  it('renders the Jenkins CI ticket panel on the ticket', async () => {
+    const wrapper = await mountDetail(baseTicket())
+    await flushPromises()
+
+    expect(wrapper.find('.ticket-ci-panel').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Jenkins CI')
+    expect(wrapper.text()).toContain('Review checks')
+    expect(wrapper.text()).toContain('No review request linked yet.')
   })
 
   it('allows deleting a backlog ticket', async () => {

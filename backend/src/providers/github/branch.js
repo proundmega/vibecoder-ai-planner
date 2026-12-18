@@ -1,4 +1,5 @@
 const slugify = require('slugify');
+const { repoCoordinates } = require('./auth');
 
 function createBranchName(ticketId, ticketTitle) {
   const slug = slugify(ticketTitle, {
@@ -11,10 +12,11 @@ function createBranchName(ticketId, ticketTitle) {
 
 async function createTicketBranch(api, projectRepo, ticketId, ticketTitle) {
   const branchName = createBranchName(ticketId, ticketTitle);
+  const { owner, repo } = repoCoordinates(projectRepo);
 
   await api.createBranch(
-    projectRepo.owner,
-    projectRepo.repo,
+    owner,
+    repo,
     branchName,
     projectRepo.defaultBranch
   );
@@ -23,18 +25,13 @@ async function createTicketBranch(api, projectRepo, ticketId, ticketTitle) {
 }
 
 async function deleteTicketBranch(api, projectRepo, branchName) {
-  await api.deleteBranch(
-    projectRepo.owner,
-    projectRepo.repo,
-    branchName
-  );
+  const { owner, repo } = repoCoordinates(projectRepo);
+  return api.deleteBranch(owner, repo, branchName);
 }
 
 async function listTicketBranches(api, projectRepo) {
-  const branches = await api.listBranches(
-    projectRepo.owner,
-    projectRepo.repo
-  );
+  const { owner, repo } = repoCoordinates(projectRepo);
+  const branches = await api.listBranches(owner, repo);
   return branches.filter(b => b.startsWith('vibecode/ticket-'));
 }
 

@@ -52,6 +52,9 @@ describe('CI API client (fg-140 FR8)', () => {
     await ci.fetchTicketCiBuild(42, 'build-1')
     expect(client.get).toHaveBeenCalledWith('/api/v1/tickets/42/ci/builds/build-1')
 
+    await ci.fetchTicketReviewChecks(42)
+    expect(client.get).toHaveBeenCalledWith('/api/v1/git/42/review/checks')
+
     await ci.fetchTicketCiBuildLogs(42, 'build-1', { offset: 5, limit: 128 })
     expect(client.get).toHaveBeenCalledWith(
       '/api/v1/tickets/42/ci/builds/build-1/logs?offset=5&limit=128',

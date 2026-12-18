@@ -1,10 +1,13 @@
+const { repoCoordinates } = require('./auth');
+
 async function createTicketPR(api, projectRepo, ticketId, ticketTitle, branchName, ticketDescription) {
   const prTitle = `[Ticket #${ticketId}] ${ticketTitle}`;
   const prBody = buildPRBody(ticketId, ticketTitle, ticketDescription, branchName);
+  const { owner, repo } = repoCoordinates(projectRepo);
 
   const pr = await api.createPR(
-    projectRepo.owner,
-    projectRepo.repo,
+    owner,
+    repo,
     prTitle,
     prBody,
     branchName,
@@ -29,10 +32,8 @@ function buildPRBody(ticketId, ticketTitle, ticketDescription, branchName) {
 }
 
 async function listTicketPRs(api, projectRepo) {
-  const prs = await api.listPRs(
-    projectRepo.owner,
-    projectRepo.repo
-  );
+  const { owner, repo } = repoCoordinates(projectRepo);
+  const prs = await api.listPRs(owner, repo);
   return prs.filter(pr => pr.head.startsWith('vibecode/ticket-'));
 }
 
