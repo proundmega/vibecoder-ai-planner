@@ -35,10 +35,12 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | pending | pending planning review | — | — |
+| 0 | Independent planning review (PR #584) | 4 blocking: runbook path conflicts, dependency graph gaps, verification matrix gaps, fg-148 FR4 concrete target | Resolved in `649d28d9` and `49512d72`: runbook references moved to DONE, fg-145 dependencies added, matrix paths updated and concrete fixture writer target fixed | Re-reviewed and merged |
+| 1 | Independent review (PR #589) | 1 blocking: crumb/session cookie state was not explicitly scoped to each project jar; multi-repo test did not assert every trigger's crumb/session cookie | Fixed in `bddd19c7`: crumb state reset per project and keyed by jar, FR1 test now asserts every trigger has crumb and session cookie with two distinct per-project jars | Pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-17 | `cedeb3d0` | Hermetic shell suite 16/16 passed: multi-repo config, seen-build/state/409 skip, lock, retry/backoff, bounded state/log rotation/redaction, encoded params/crumb/cookie/malicious ref rejection, dry-run/check and runbook docs; planning/claim checks clean | PR #589 in review; tests passed |
+| 2026-12-17 | `bddd19c7` | Per-project crumb reset/jar keying fixed; FR1 multi-repo test asserts crumb and session cookie on every trigger and two distinct cookie jars; hermetic shell suite 16/16 passed | PR #589 updated; re-review pending |

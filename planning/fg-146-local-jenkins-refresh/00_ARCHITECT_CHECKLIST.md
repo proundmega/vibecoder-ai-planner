@@ -1,7 +1,7 @@
 ---
 id: "fg-146"
 title: "Local Jenkins Refresh Automation"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-17"
 updated: "2026-12-17"
-pr: null
-branch: null
+pr: 589
+branch: "feat/fg-146-local-jenkins-refresh"
 depends_on: ["fg-140", "fg-145"]
 ---
 
@@ -30,14 +30,14 @@ duplicate builds and secret leakage.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -45,9 +45,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #584 merged as `48e2480f` | ☑ |
+| Implementation completed | PR #589 (`bddd19c7`, includes `cedeb3d0`) | ☐ |
+| Verification results | `bash scripts/jenkins/refresh-projects.test.sh` 16 tests passed (FR1-FR4/NFR1-NFR3); planning/claim checks clean | ☑ |
 
 ## Deferred register (canonical)
 
