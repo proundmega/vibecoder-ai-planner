@@ -723,6 +723,7 @@ class HarnessRunService {
              updated_at = NOW()
          FROM finished f
          WHERE t.id = f.ticket_id
+           AND t.status <> 'done'
            AND (
              NULLIF(BTRIM(f.head_sha), '') IS NOT NULL
              OR NULLIF(BTRIM(f.pr_url), '') IS NOT NULL
