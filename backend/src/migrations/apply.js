@@ -95,6 +95,7 @@ const SQL_FILES = [
   path.join(__dirname, './091_project_intake_proposals.sql'),
   path.join(__dirname, './092_pool_leases.sql'),
   path.join(__dirname, './093_autonomy_samples_cohorts.sql'),
+  path.join(__dirname, './094_autonomy_merge_quota_reservations.sql'),
 ];
 
 // 057 is the destructive clean cut and runs after 059. The migration ledger

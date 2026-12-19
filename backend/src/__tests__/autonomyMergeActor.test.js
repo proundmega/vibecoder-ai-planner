@@ -1,5 +1,6 @@
 jest.mock('../db', () => ({
   pool: { query: jest.fn() },
+  transaction: jest.fn(),
 }));
 
 jest.mock('../services/AutonomyPolicyService', () => ({
@@ -19,7 +20,7 @@ jest.mock('../services/AutonomySamplingService', () => ({
   maybeCreateSampleForDecision: jest.fn(),
 }));
 
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const AutonomyGateService = require('../services/AutonomyGateService');
 const MergeQueueService = require('../services/MergeQueueService');
@@ -29,6 +30,7 @@ const AutoMergeService = require('../services/AutoMergeService');
 const SHA = 'a'.repeat(40);
 const MERGE_SHA = 'c'.repeat(40);
 const RUNTIME = { id: 9, role: 'merger', status: 'running' };
+let reserveClient = null;
 
 function ticket(overrides = {}) {
   return {
@@ -48,6 +50,8 @@ function ticket(overrides = {}) {
 function setup({
   ticketRow = ticket(),
   mergedToday = 0,
+  activeReservations = 0,
+  reservationId = 'reservation-1',
   policy = {
     mode: 'auto_merge_low_risk',
     maxAutoMergesPerDay: 5,
@@ -77,11 +81,34 @@ function setup({
   AutonomyGateService.decide.mockResolvedValue(gate);
   MergeQueueService.request.mockResolvedValue(queueResult);
   AutonomySamplingService.maybeCreateSampleForDecision.mockResolvedValue({ sampled: false });
+  transaction.mockImplementation(async (fn) => {
+    reserveClient = {
+      query: jest.fn(async (sql) => {
+        if (String(sql).includes('merged_today')) {
+          return {
+            rows: [{
+              merged_today: mergedToday,
+              active_reservations: activeReservations,
+            }],
+          };
+        }
+        if (String(sql).includes('INSERT INTO autonomy_merge_quota_reservations')) {
+          return {
+            rows: [{
+              id: reservationId,
+              project_id: 5,
+              ticket_id: 42,
+              decision_id: 'decision-1',
+            }],
+          };
+        }
+        return { rows: [] };
+      }),
+    };
+    return fn(reserveClient);
+  });
   pool.query.mockImplementation((sql) => {
     if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticketRow] });
-    if (sql.includes('merged_today')) {
-      return Promise.resolve({ rows: [{ merged_today: mergedToday }] });
-    }
     return Promise.resolve({ rows: [] });
   });
 }
@@ -244,7 +271,7 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
       ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
     })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
     expect(MergeQueueService.request).not.toHaveBeenCalled();
-    const capCall = pool.query.mock.calls.find(([sql]) => sql.includes('merged_today'));
+    const capCall = reserveClient.query.mock.calls.find(([sql]) => sql.includes('merged_today'));
     expect(capCall[0]).toContain('t.project_id = $1');
     expect(capCall[1]).toEqual([5]);
   });
@@ -449,5 +476,117 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
     ));
     expect(mergedInsert).toBeTruthy();
     expect(mergedInsert[0]).toContain('policy_template, risk_tier');
+  });
+
+  test('fg-139 D3 reserves a quota slot atomically under the project advisory lock', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+      mergedToday: 0,
+      activeReservations: 0,
+    });
+    await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(reserveClient.query).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+      ['autonomy-daily-cap:5']
+    );
+    expect(reserveClient.query).toHaveBeenCalledWith(
+      expect.stringContaining('r.queue_id IS NULL'),
+      [5]
+    );
+    const insertCall = reserveClient.query.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO autonomy_merge_quota_reservations'));
+    expect(insertCall[1]).toEqual([5, 42, 'decision-1']);
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE autonomy_merge_quota_reservations'),
+      ['reservation-1', 'queue-1']
+    );
+  });
+
+  test('fg-139 D3 counts active reservations toward the daily cap', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+      mergedToday: 0,
+      activeReservations: 1,
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({
+      code: 'AUTO_MERGE_QUOTA',
+      details: {
+        cap: 1,
+        mergedToday: 1,
+        merged: 0,
+        activeReservations: 1,
+      },
+    });
+    expect(reserveClient.query.mock.calls.some(([sql]) =>
+      String(sql).includes('INSERT INTO autonomy_merge_quota_reservations'))).toBe(false);
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+  });
+
+  test('fg-139 D3 releases the reservation when the queue request fails', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+    });
+    MergeQueueService.request.mockRejectedValueOnce(new Error('merge queue unavailable'));
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toThrow('merge queue unavailable');
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM autonomy_merge_quota_reservations'),
+      ['reservation-1']
+    );
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE autonomy_merge_quota_reservations'),
+      expect.anything()
+    );
+  });
+
+  test('fg-139 D3 links the reservation when a retryable queue failure leaves the entry queued', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+    });
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticket()] });
+      if (sql.includes('FROM merge_queue')) {
+        return Promise.resolve({ rows: [{ id: 'queue-retry', status: 'queued' }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    MergeQueueService.request.mockRejectedValueOnce(new Error('provider state unknown'));
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toThrow('provider state unknown');
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE autonomy_merge_quota_reservations'),
+      ['reservation-1', 'queue-retry']
+    );
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM autonomy_merge_quota_reservations'),
+      expect.anything()
+    );
+  });
+
+  test('fg-139 D3 leaves the reservation counted when queue reconciliation lookup fails', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+    });
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticket()] });
+      if (sql.includes('FROM merge_queue')) {
+        return Promise.reject(new Error('database unavailable'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    MergeQueueService.request.mockRejectedValueOnce(new Error('ambiguous queue error'));
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toThrow('ambiguous queue error');
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM autonomy_merge_quota_reservations'),
+      expect.anything()
+    );
   });
 });

@@ -111,9 +111,12 @@ any kill switch is active); the ticket/project UI reads it from
   identities, re-runs the final-diff `allow` decision (distinct error codes:
   `FINAL_DIFF_BLOCKED` for final-diff mismatches, `AUTO_MERGE_BLOCKED` for
   other deterministic gates), links the decision before the queue can process
-  it, enforces a per-project daily cap (fail closed; concurrent check-then-enqueue
-  reservation is deferred in `00` D3) and records the `merged` decision when
-  the queue completes. Audit links are best-effort after a successful merge.
+  it, enforces a per-project daily cap (fail closed; migration 094 reserves slots
+  atomically under a per-project quota lock, counting merged decisions plus
+  active queue entries, merged entries still missing their merged decision,
+  and same-day unlinked in-flight reservations; queue request failures
+  reconcile conservatively and only proven pre-enqueue/terminal failures
+  release the slot) and records the `merged` decision when the queue completes. Audit links are best-effort after a successful merge.
 - **Final-diff:** the merger calls the D11 endpoint with the reviewed SHA
   before the merge request. `downgraded`, error, unresolved diff or moved head
   returns `409 FINAL_DIFF_BLOCKED`; the ticket falls back to human merge and
