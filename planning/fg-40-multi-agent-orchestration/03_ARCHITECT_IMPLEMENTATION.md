@@ -41,7 +41,7 @@
 ## Review record
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent planning refresh review | pending | — | — |
+| 0 | Independent planning refresh review | 8 blocking: task-run/lease path did not reconcile harness_leases/assignment/publish-evidence/active-run/purpose invariants; per-task budget enforcement lacked fg-38 propagation/attribution; risky/baseline approval had no state/route/audit; task leases bypassed fg-155 admission/spawn/env allowlist/privacy; task token scope lacked cross-route task binding; verification matrix had vague/ellipsis paths and missing regression commands; handoff schema omitted findings/planRef; fixed-runtime fallback contradicted one-task-per-lease | Fixed in `9cd12333`: separate task-run path (`purpose=task`, `work_task_id`, `harness_task_leases`, task-aware `assertCanStart`/lease methods, taskless invariants unchanged); task cap propagation + `harness_usage.work_task_id` via HarnessBudgetService/HarnessUsageService; baseline/risky human approval table/route bound to plan/task/head SHA via fg-52/156 classifier; task leases through fg-155 PoolSchedulerService admission/spawn + DockerPoolDriver allowlist + fg-42 privacy; task-bound lease context denied sibling/non-task routes; concrete test paths/commands; handoff findings/planRef; every task requires fg-155 lease; added shared-contract relationship notes | pending re-review |
 
 ## Results
 | Date | Commit | Suites | Outcome |
