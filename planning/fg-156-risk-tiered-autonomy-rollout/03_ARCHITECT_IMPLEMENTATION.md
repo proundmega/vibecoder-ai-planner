@@ -44,10 +44,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent implementation review | pending | — | — |
+| 0 | Independent implementation review | 4 blocking: explicit cohort defaulted to 100% and allowlisted non-members; template maxRisk was never enforced; fg-153 attention/UI omitted the curated sample evidence packet; auto-merge samples omitted verification and could be created before queued merge completion with no merge SHA | Fixed in `b0dbbfd2`: explicit project-list cohorts default to membership-only (percentage 0, migration default fail closed); classifier denies risk > template maxRisk; attention feed curates bounded redacted evidence and the inbox renders it with owner/super_admin-scoped actions; sync auto-merge samples include verification, queued samples are created only at queue completion with merge SHA/verification; also tightened pause threshold overrides, resume D14/concurrency handling and null average approval time | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-18 | `a3f1c36d` | `bash scripts/verify-local.sh` passed: backend 261 suites / 3576 tests with coverage, frontend 89 files / 840 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction | Implementation PR #606 in review; full local verification, matrix and migration forward/rollback check passed |
+| 2026-12-18 | `a3f1c36d`, `b0dbbfd2` | `bash scripts/verify-local.sh` passed with review fixes: backend 261 suites / 3584 tests with coverage, frontend 89 files / 841 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction | Implementation PR #606 in review; review-fix verification, matrix and migration forward/rollback check passed |

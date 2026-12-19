@@ -51,8 +51,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #602 merged as `359ed90d` | ☑ |
-| Implementation completed | PR #606 (`a3f1c36d`) | ☐ |
-| Verification results | `bash scripts/verify-local.sh` passed: backend 261 suites / 3576 tests with coverage; frontend 89 files / 840 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction (objects/columns absent after rollback; fg-52/fg-139 tables preserved) | ☑ |
+| Implementation completed | PR #606 (`a3f1c36d`, `b0dbbfd2`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed: backend 261 suites / 3584 tests with coverage; frontend 89 files / 841 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction (objects/columns absent after rollback; fg-52/fg-139 tables preserved) | ☑ |
 
 ## Deferred register (canonical)
 | ID | Item | Source | Category | Follow-up | State |
