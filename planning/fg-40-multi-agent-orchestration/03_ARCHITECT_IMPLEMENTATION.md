@@ -1,60 +1,51 @@
 # 03 — Implementation (fg-40)
 
-> **Owns:** work order, per-file changes, verification matrix, results.
-> **Not here:** design rationale (`02`), exact signatures (`04`), status (`00`).
-
 ## Plan
-
-- [ ] Define roles and permissions (architect, builder, reviewer, fixer, integrator)
-- [ ] Define the task graph and handoff schema
-- [ ] Define worktree/branch ownership and locking
-- [ ] Define the orchestrator and scheduling policy
-- [ ] Define conflict avoidance and merge ordering
-- [ ] Define per-agent budgets and quotas
-- [ ] Define human gates and escalation
-- [ ] Add failure isolation and partial-completion handling
-- [ ] Test parallel tasks, conflicts, handoffs and agent failure
+1. Add additive migration `095_work_orchestration.sql` + rollback (`work_plans`/`work_tasks`/append-only `work_task_handoffs`/`work_task_approvals`, `harness_task_leases`, nullable `work_task_id` on `harness_runs`/`harness_usage`/`pool_leases`, task purpose, split active indexes) and pure plan/DAG/scope/budget/handoff/conflict/approval classifiers; add human plan/risky-approval and task/handoff/status routes with task-bound lease auth and event schemas — verify migration, graph/plan/handoff/conflict/route tests.
+2. Add task-aware fg-155 admission/spawn/lease/run/budget/privacy path: `WorkOrchestratorService`, task-aware `PoolSchedulerService`/`PoolLeaseService`/`PoolConfig`/`DockerPoolDriver` with taskless-vs-plan pickup exclusion, `HarnessRunService.startTaskRun`/task leases/finish-dead-letter cleanup/ticket reconcile+reaper `purpose='task'` isolation, `HarnessBudgetService` task cap + `HarnessUsageService` task attribution, task token context and recovery/retry limits — verify scheduler/lease/auth/budget/migration/reaper tests.
+3. Add agent task-mode execution (env allowlist, branch/base/scope, read-only roles, sandbox verification, findings/planRef handoff) and backend `WorkIntegrationService` (baseline/risky head approval, actual-diff overlap checks, dependency-ordered integration, combined verification) without changing existing review/merge/autonomy gates; run full suites, agent tests, generated contract/validator checks, migration rollback and planning checks.
 
 ## Per-file changes
-
-To be filled in when implementation starts.
-
 | File | Action | Change |
 |---|---|---|
-| | | |
-
-## Dependencies
-
-- fg-30, fg-31, fg-32, fg-33, fg-36
+| `backend/src/migrations/095_work_orchestration.sql` + rollback | CREATE | Add work plans/tasks, append-only handoffs/approvals (no cascading FKs; retention guard), `harness_task_leases`, nullable `work_task_id` on `harness_runs`/`harness_usage`/`pool_leases`, purpose `'task'`, split active indexes. |
+| `backend/src/migrations/apply.js` | MODIFY | Register migration after `094` in array order. |
+| `backend/src/services/WorkPlanService.js`, `WorkGraphService.js`, `WorkHandoffService.js`, `WorkConflictService.js` | CREATE | Bounded DAG/scope/budget/approval validation, plan version/approval state, checksum/redaction, findings/planRef handoff validation, path overlap/baseline classification. |
+| `backend/src/services/WorkOrchestratorService.js`, `WorkIntegrationService.js` | CREATE | Task scheduler/claims/retries/recovery, task-aware pool admission requests, dependency-ordered integration, actual-diff approval/conflict checks, combined verification/escalation. |
+| `backend/src/services/HarnessRunService.js`, `HarnessBudgetService.js`, `HarnessUsageService.js`, `HarnessEventService.js` | MODIFY | `startTaskRun`/`finishTaskRun`/`deadLetterTaskRun`/task leases (`work_task_id`, purpose `task`, replace fix-request check, no ticket publish-evidence/assignment bypass leak, ticket reconcile/release/notify/reaper isolation, task lease cleanup), task-aware active-run/concurrency/task-cap reservation, task-attributed usage and closed event types/redaction. |
+| `backend/src/services/PoolSchedulerService.js`, `PoolLeaseService.js`, `PoolConfig.js`, `DockerPoolDriver.js`, `HarnessPrivacyService.js`, `TicketService.js` | MODIFY | Task-aware lease claims through fg-155 admission/spawn (caps/fair-share/kill-switch/model/fg-42 privacy), taskless pickup/startRun guard excluding non-terminal work-plan tickets (pool and fixed-runtime backlog pickup), split taskless/task active leases, closed task env allowlist, task-bound lease token/audit context. |
+| `backend/src/middleware/auth.js`, `leaseAuth.js`, `agentRole.js`, `backend/src/api/work.js`, `backend/src/api/harnessRuns.js`, `backend/src/api/v1/index.js`, `backend/src/validators/work.js` | CREATE/MODIFY | `work_task_id` in lease/runtime context; task/ticket binding or denial on task/non-task routes; plan/task/approval/handoff/claim/heartbeat routes; validators. |
+| `backend/src/api/openapi-generated.json`, `frontend/src/api/generated/**`, `frontend/src/api/validator.ts`, `frontend/src/__tests__/api-contract.test.ts` | MODIFY | Regenerated contracts/client/validator and API contract coverage for bounded work routes. |
+| `agent/src/main/java/com/vibecode/agent/config/AgentConfig.java`, `AgentApp.java`, `service/WorkspaceManager.java`, `harness/HarnessTicketProcessor.java`, `harness/WorkTaskProcessor.java`, `harness/WorkTaskHandoff.java` | MODIFY/CREATE | Optional task mode: task id/role/branch/base SHA/scope/handoff path, read-only planner/reviewer, scoped worker writes, sandbox verification, branch-only publish/no task PR/integration-target denial, validated findings/planRef handoff; taskless loop unchanged. |
+| `backend/src/__tests__/workPlanService.test.js`, `workGraphValidation.test.js`, `workRoutes.test.js`, `workHandoffService.test.js`, `workConflictService.test.js`, `workOrchestrator.test.js`, `workIntegrationService.test.js`, `workMigration.test.js`, `workBudgetFailure.test.js` | CREATE | FR1–FR10/NFR1–NFR3 unit/route/migration/concurrency/approval/budget/handoff/regression coverage. |
+| `backend/src/__tests__/harnessRunService.test.js`, `poolScheduler.test.js` | MODIFY | Task-run purpose/fix-request constraint, ticket reconcile/reaper/notify isolation, task lease cleanup, taskless pickup-vs-plan exclusion regressions. |
+| `agent/src/test/java/com/vibecode/agent/harness/WorkTaskModeTest.java`, `WorkHandoffTest.java`, `WorkTaskIsolationTest.java` | CREATE | Task branch/scope/role mode, findings/planRef handoff validation/redaction, taskless compatibility and isolation tests. |
+| `planning/fg-40-multi-agent-orchestration/05_RUNBOOK.md` | CREATE | Operator rollout/health/recovery/rollback procedure for opt-in orchestration. |
 
 ## Verification matrix (canonical)
-
-One row per requirement from `01`. A requirement with no row is not done.
-
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | | | | |
-| FR2 | | | | |
-| FR3 | | | | |
-| FR4 | | | | |
-| FR5 | | | | |
-| FR6 | | | | |
-| FR7 | | | | |
-| FR8 | | | | |
-| FR9 | | | | |
-| FR10 | | | | |
+| FR1 | Backend + Agent | `backend/src/__tests__/workRoutes.test.js`, `backend/src/__tests__/workPlanService.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkTaskModeTest.java` | Role mapping/enforcement, read-only planner/reviewer, worker scope-only writes, task-bound token denial, integrator/merger exclusions | `cd backend && npm test -- workRoutes.test.js workPlanService.test.js` `cd agent && mvn -B test` |
+| FR2 | Backend | `backend/src/__tests__/workPlanService.test.js`, `backend/src/__tests__/workGraphValidation.test.js`, `backend/src/__tests__/workRoutes.test.js` | DAG bounds/cycles/missing deps/invalid roles/scopes, plan version/approval/checksum, project/ticket scoping | `cd backend && npm test -- workPlanService.test.js workGraphValidation.test.js workRoutes.test.js` |
+| FR3 | Backend + Agent | `backend/src/__tests__/workOrchestrator.test.js`, `backend/src/__tests__/harnessRunService.test.js`, `backend/src/__tests__/poolLeaseMigration.test.js`, `backend/src/__tests__/poolScheduler.test.js`, `backend/src/__tests__/workMigration.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkTaskIsolationTest.java` | Fresh task lease/workspace/branch/token, fg-155 admission/privacy/kill-switch reuse, split active indexes, ticket reconcile/reaper/notify isolation + task lease cleanup, taskless compatibility, branch-only task push/no task PR, parallel non-interference | `cd backend && npm test -- workOrchestrator.test.js harnessRunService.test.js poolLeaseMigration.test.js poolScheduler.test.js workMigration.test.js` `cd agent && mvn -B test` |
+| FR4 | Backend + Agent | `backend/src/__tests__/workHandoffService.test.js`, `backend/src/__tests__/workPlanService.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkHandoffTest.java` | Schema/checksum/findings/planRef validation, malformed/oversize/secret rejection, dependent context curation | `cd backend && npm test -- workHandoffService.test.js workPlanService.test.js` `cd agent && mvn -B test` |
+| FR5 | Backend | `backend/src/__tests__/workOrchestrator.test.js`, `backend/src/__tests__/poolScheduler.test.js`, `backend/src/__tests__/harnessRunService.test.js` | Topological/priority/fairness order, parallel caps, idempotent claim, bounded retries, disabled/default off, single-T1 task path, taskless pickup/startRun exclusion while non-terminal plan exists, crash recovery | `cd backend && npm test -- workOrchestrator.test.js poolScheduler.test.js harnessRunService.test.js` |
+| FR6 | Backend + Agent | `backend/src/__tests__/workConflictService.test.js`, `backend/src/__tests__/workIntegrationService.test.js`, `backend/src/__tests__/workOrchestrator.test.js` | Scope normalization/overlap serialization, traversal rejection, runtime diff overlap detection/escalation | `cd backend && npm test -- workConflictService.test.js workIntegrationService.test.js workOrchestrator.test.js` |
+| FR7 | Backend + Agent | `backend/src/__tests__/workIntegrationService.test.js`, `backend/src/__tests__/workOrchestrator.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkTaskModeTest.java` | Task sandbox verification, failed task blocks integration, combined verification after integration, evidence recorded | `cd backend && npm test -- workIntegrationService.test.js workOrchestrator.test.js` `cd agent && mvn -B test` |
+| FR8 | Backend | `backend/src/__tests__/workBudgetFailure.test.js`, `backend/src/__tests__/workOrchestrator.test.js`, `backend/src/__tests__/harnessBudgetService.test.js` | Task cap propagation, task-attributed usage, task/project budget breach stops publish/spend, siblings preserved, human re-plan/retry | `cd backend && npm test -- workBudgetFailure.test.js workOrchestrator.test.js harnessBudgetService.test.js` |
+| FR9 | Backend + regression | `backend/src/__tests__/workRoutes.test.js`, `backend/src/__tests__/workPlanService.test.js`, `backend/src/__tests__/workIntegrationService.test.js`, `backend/src/__tests__/autonomyRiskTiers.test.js`, `backend/src/__tests__/autonomyMergeActor.test.js`, `backend/src/__tests__/mergeQueueService.test.js` | Human-only plan/risky baseline head approvals, agents cannot approve/waive/merge, existing review/merge/autonomy gates unchanged | `cd backend && npm test -- workRoutes.test.js workPlanService.test.js workIntegrationService.test.js autonomyRiskTiers.test.js autonomyMergeActor.test.js mergeQueueService.test.js` |
+| FR10 | Backend + Agent | `backend/src/__tests__/workOrchestrator.test.js`, `backend/src/__tests__/workIntegrationService.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkTaskModeTest.java` | Failed task blocks dependents only, siblings preserved, bounded retry/dead-letter, partial recovery/status | `cd backend && npm test -- workOrchestrator.test.js workIntegrationService.test.js` `cd agent && mvn -B test` |
+| NFR1 | Backend + Agent + security | `backend/src/__tests__/workRoutes.test.js`, `backend/src/__tests__/workConflictService.test.js`, `backend/src/__tests__/workPlanService.test.js`, `backend/src/__tests__/poolLeaseAuth.test.js`, `agent/src/test/java/com/vibecode/agent/harness/WorkTaskIsolationTest.java` | Cross-project/task denial, task token denied sibling/non-task routes, path/symlink/traversal rejection, secret sentinels absent, fg-42 privacy/actor gates preserved | `cd backend && npm test -- workRoutes.test.js workConflictService.test.js workPlanService.test.js poolLeaseAuth.test.js` `cd agent && mvn -B test` |
+| NFR2 | Backend | `backend/src/__tests__/workOrchestrator.test.js`, `backend/src/__tests__/workMigration.test.js`, `backend/src/__tests__/workIntegrationService.test.js` | Atomic claims/duplicate ticks, crash/lease-expiry recovery, deterministic ordering, bounded queries/payloads/audit events | `cd backend && npm test -- workOrchestrator.test.js workMigration.test.js workIntegrationService.test.js` |
+| NFR3 | Migration + full suites | `backend/src/__tests__/workMigration.test.js`, `backend/src/__tests__/harnessRunService.test.js`, `backend/src/__tests__/poolTicketReservation.test.js`, `frontend/src/__tests__/api-contract.test.ts` | Additive rollback safe, taskless/default-off compatibility, generated API/validator contract, full suites/lint/typecheck/build | `cd backend && npm test -- workMigration.test.js harnessRunService.test.js poolTicketReservation.test.js` `bash scripts/verify-local.sh` `cd frontend && npm test -- --run api-contract.test.ts` |
 
-## Review checklist
-
-- [ ] Every `FR*`/`NFR*` has a passing row in the matrix
-- [ ] Error paths and edge cases are covered, not only the happy path
-- [ ] Migration has a rollback and is registered in `apply.js`
-- [ ] API contract matches `02`; OpenAPI/types regenerated if it changed
-- [ ] No secret, `.env`, `Jenkinsfile`, or unrelated file touched
-- [ ] `04` (if present) matches what was actually built
+## Review record
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | Independent planning refresh review | 8 blocking: task-run/lease path did not reconcile harness_leases/assignment/publish-evidence/active-run/purpose invariants; per-task budget enforcement lacked fg-38 propagation/attribution; risky/baseline approval had no state/route/audit; task leases bypassed fg-155 admission/spawn/env allowlist/privacy; task token scope lacked cross-route task binding; verification matrix had vague/ellipsis paths and missing regression commands; handoff schema omitted findings/planRef; fixed-runtime fallback contradicted one-task-per-lease | Fixed in `9cd12333`: separate task-run path (`purpose=task`, `work_task_id`, `harness_task_leases`, task-aware `assertCanStart`/lease methods, taskless invariants unchanged); task cap propagation + `harness_usage.work_task_id` via HarnessBudgetService/HarnessUsageService; baseline/risky human approval table/route bound to plan/task/head SHA via fg-52/156 classifier; task leases through fg-155 PoolSchedulerService admission/spawn + DockerPoolDriver allowlist + fg-42 privacy; task-bound lease context denied sibling/non-task routes; concrete test paths/commands; handoff findings/planRef; every task requires fg-155 lease; added shared-contract relationship notes | Re-review found 2 remaining blocking findings |
+| 1 | Independent planning re-review | 2 blocking: `purpose='task'`/`harness_task_leases` was not reconciled with `harness_runs_fix_request_check`, ticket-level reconcile/release/notify/reaper/publish-evidence joins and `DISTINCT ON (ticket_id)` sweep; taskless fg-155 pickup could race an approved/active work plan and double-execute a ticket | Fixed in `8dd798ae`: migration 095 replaces `harness_runs_fix_request_check` for task/build/fix; task runs filter out of ticket reconcile/release/notify and reaper joins task leases, finish/dead-letter deletes task leases, task workers publish branch-only with no task PR/integration-target push; ticketless pickup/startRun excludes/denies tickets with non-terminal work plans and releases on terminal/cancel; matrix adds concrete harnessRunService/poolScheduler regressions and api-contract file | Re-reviewed clean: no blocking findings; planning check/templates/claims pass, 13 matrix rows parse with allowlisted commands and only expected missing future test files |
 
 ## Results
-
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| | | | |
+| — | — | — | Planning refresh; implementation not started |

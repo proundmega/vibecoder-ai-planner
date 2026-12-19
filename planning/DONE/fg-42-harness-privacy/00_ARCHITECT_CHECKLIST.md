@@ -17,6 +17,12 @@ depends_on: ["fg-30", "fg-34", "fg-41"]
 > **Owns:** status, ticket map, deferred scope, user decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
 
+## Relationship to fg-40
+
+`fg-40` reuses provider/residency/no-training privacy admission for task leases
+and adds task context to privacy audit records; classification, redaction,
+provider policy, retention and deletion remain owned here.
+
 **Related code:** `PromptBuilder`, `PlanningDocFetcher`, `HarnessEvent`, provider config
 
 ## Why this ticket exists

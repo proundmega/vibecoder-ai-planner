@@ -1,149 +1,59 @@
-# 02_ARCHITECT_DESIGN.md - Multi-Agent Orchestration (fg-40)
+# 02 — Design (fg-40)
 
-## Design summary
+## Current state
+- One ticket build flow runs `HarnessTicketProcessor` on one ticket branch; reviewer/fixer passes are separate `ReviewWorker`/`FixWorker` flows driven by fg-31/fg-32 queues. There is no task graph, task branch/workspace ownership, validated handoff artifact, task scheduler, task approval or backend integrator service.
+- Ticket-level harness invariants are incompatible with parallel tasks as-is: `harness_leases` is keyed by `ticket_id` PK; `tickets.assigned_runtime_id` is one runtime; `startRun` requires `status='in_progress'` and `assigned_runtime_id = runtime` with a build publish-evidence guard; `claimLease` upserts on `ticket_id`; `HarnessBudgetService.assertCanStart` rejects any active ticket run; `harness_runs.purpose` allows only `build`/`fix` with `harness_runs_fix_request_check`; ticket-level `reconcileRun`/`listTerminalRunsForReconcile`/`releaseTicketForRun`/`finishRun`/`deadLetterRun`/notifications and `reapExpiredLeases` assume ticket runs and `harness_leases`; `uq_harness_runs_active_ticket` allows one running run per ticket.
+- fg-155 provides fresh ephemeral project leases (`pool_leases` unique active ticket, `PoolSchedulerService` admission incl caps/fair-share/kill-switch/model/privacy/budget, `DockerPoolDriver` closed env allowlist); leases are taskless and pool mode is opt-in. Closed roles are `planner`, `worker`, `reviewer`, `merger` (fg-54/139); lease tokens carry project/ticket/role but no task id. `fg-38` budgets/usage, `fg-41` events, `fg-42` privacy, `fg-45` readiness, `fg-51` traceability, `fg-52`/`fg-139`/`fg-156` baseline/autonomy/review/merge gates remain authoritative.
 
-Add an orchestrator that turns a ticket into a task graph, assigns roles, provisions isolated worktrees, runs tasks within dependency/parallelism limits, and hands artifacts between roles. The existing supervisor remains the execution unit; the orchestrator is the scheduler.
+## Design
+### Storage and task-run model (additive migration)
+- Add `095_work_orchestration.sql` + rollback after `094`: `work_plans` (ticket, version, graph JSONB, status, checksum, created/approved by/at); `work_tasks` (plan, task_key, role/kind, title, depends_on, bounded write_scope, base_branch/base_sha, branch, acceptance checks, budget JSONB incl max USD, status, attempts, claimed runtime/task lease link, error code); append-only `work_task_handoffs` (task_id/attempt/schema_version/checksum/payload JSONB, no cascading FK; retention purge guard) and append-only `work_task_approvals` (task_id, plan_version, attempt/head_sha, decision approve/reject, actor/reason/checksum, no mutable updates/deletes).
+- Add nullable `work_task_id` to `pool_leases`, `harness_runs` and `harness_usage`; widen `harness_runs.purpose` to include `'task'` and replace `harness_runs_fix_request_check` so `(purpose='task' AND fix_request_id IS NULL AND work_task_id IS NOT NULL)` is valid alongside existing build/fix; add `harness_task_leases` (`work_task_id` PK/FK, unique `run_id`, runtime/model/expires_at/updated_at) for task-run leases. Split active unique indexes on `harness_runs` and `pool_leases` into taskless (`... AND work_task_id IS NULL`) and task (`(ticket_id, work_task_id) ... AND work_task_id IS NOT NULL`); existing `harness_leases`/`tickets.assigned_runtime_id` remain ticket-level build invariants.
+- Task execution uses `HarnessRunService.startTaskRun`/`claimTaskLease`/`renewTaskLease`/`releaseTaskLease`/`finishTaskRun`/`deadLetterTaskRun`: authorization comes from approved plan + claimed task + fg-155 task lease, not `tickets.assigned_runtime_id`; task runs insert `purpose='task', work_task_id`, never write `head_sha`/`pr_url` publish evidence (handoff branch/SHA lives in `work_task_handoffs`/task metadata), push task branches branch-only with no PR creation/target-integration-branch denied, and finish/dead-letter delete `harness_task_leases`. Ticket-level `reconcileRun`/`listTerminalRunsForReconcile`/`releaseTicketForRun`/`finishRun`/`deadLetterRun`/ticket notifications filter out `purpose='task'` so they cannot adopt/release/reconcile/notify task runs or let task runs displace ticket `DISTINCT ON (ticket_id)` sweep; task reaper queries join `harness_task_leases` for task runs and `harness_leases` only for ticket runs, so live task leases are never orphaned. `HarnessBudgetService.assertCanStart` accepts optional `workTaskId`: taskless ticket-level runs and task runs on the same ticket exclude each other, sibling task runs for different tasks are allowed, one active run per `work_task_id`, and project/global concurrency/budget reservations still include task runs. Taskless `startRun`/`claimLease` behavior is unchanged.
 
-```
-Ticket
-  -> Architect: plan + file ownership
-  -> Task graph (build A, build B, tests, docs)
-       -> parallel builders in isolated worktrees
-       -> reviewer
-       -> fixer (if needed)
-       -> integrator: combine + verify
-  -> human approval / merge queue
-```
+### Plan contracts, approvals and authorization
+- Add project/ticket-scoped routes under `/api/v1/tickets/:ticketId/work` and `/api/v1/projects/:projectId/work`: create/read/revise plan; human approve/reject/cancel plan; human approve/reject risky task or integration head; list tasks/handoffs/status; task lease/runtime claim/heartbeat/handoff endpoints. Human plan/risky approvals require `verifyToken` + project membership/`PROJECT_UPDATE`; agent/lease credentials are forbidden. Plan approval locks version/checksum/actor; revisions create new versions and never mutate approved history. `WORK_ORCHESTRATION_ENABLED=false` default blocks plan/lease/claim writes; fixed-runtime deployments remain taskless only.
+- Plan roles `architect|builder|fixer|reviewer` map to closed runtime roles `planner|worker|worker|reviewer`; integrator is backend service code (`integrator` actor), never a runtime role; `merger` stays fg-139-only. Validation bounds nodes/edges/deps/strings/scopes, unique keys, no cycles, valid role/scope/budget/acceptance shapes, path traversal/symlink normalization.
+- Reuse `AutonomyPolicyService.classifyPaths`/`AutonomyRiskService` fixed baseline plus project deny paths: plan scopes touching baseline/risky paths require a human task approval before claim; actual task/integration diff paths touching them require a human approval bound to the task attempt/head SHA/checksum before integration. Approval state is persisted/audited; agents cannot approve, waive or expand scope.
+- Add `work_task_id` to shared authenticated agent context for pool lease tokens and any task-bound runtime credentials (`middleware/auth.js`, `leaseAuth.js`, `agentRole.js`): task credentials may access only assigned task/ticket task routes/own run state; deny sibling task, project-wide queue and non-task harness/event/git/review routes unless explicitly task-scoped. Task lease tokens are minted by fg-155 admission/spawn and bound to task/ticket.
 
-## Roles and permissions
+### Scheduler, admission, isolation and budgets
+- `WorkOrchestratorService` selects ready tasks in deterministic `(priority, position, task_key)` order only for approved non-terminal plans and claims via fg-155 `PoolSchedulerService` admission/provisioning/spawn (same project/global caps, fair-share, kill switch, model resolution and fg-42 `HarnessPrivacyService` provider/residency check), not direct `pool_leases` inserts. fg-155 task-aware claim creates one fresh lease/container/volume/token per task; parallel tasks use distinct leases; overlapping normalized scopes serialize. `WORK_ORCHESTRATION_ENABLED=false` or pool disabled fails task claims closed. Ticketless pickup (`PoolSchedulerService.claimEligibleLeases`, fixed-runtime `TicketService` backlog pickup) and `HarnessRunService.startRun` exclude/deny any ticket with a non-terminal work plan (`pending_approval|approved|running|integrating`), so the fg-155 taskless scheduler cannot race an approved/running orchestration and double-execute a ticket; terminal/cancelled plan releases the ticket to the existing review/taskless path.
+- Extend `PoolSchedulerService`/`PoolLeaseService`/`PoolConfig`/`DockerPoolDriver` with task-aware claim/limits and closed env allowlist (`WORK_TASK_ID`, bounded task role, branch, base SHA, handoff path); scope/token/task binding remains server-enforced, not prompt-only. Task mode runs inside the existing fg-34 sandbox/repo-profile boundary; planner/reviewer are read-only, workers write only declared scope; task branches use `vibecode/ticket-<ticketId>/<planVersion>/<taskKey>` and never push to the integration/ticket branch.
+- Retries are bounded per task; typed failure blocks only dependents. Crash/expiry recovery reuses fg-155 reaper/task lease/run recovery: expired task leases are reaped, task state is requeued/failed by attempt budget, duplicate ticks cannot double-claim. Budgets: `HarnessBudgetService` propagates task budget cap (`maxCostUsd` min task remaining/project run cap/daily available) into `budget_reserved_usd`, `HarnessUsageService` records `work_task_id`, and existing live metering stops with `budget_exceeded` with no handoff/publish/further spend on breach; completed sibling tasks remain intact.
 
-| Role | Read | Write | Git | Review | Merge |
-|---|---|---|---|---|---|
-| Architect | yes | no | no | no | no |
-| Builder | yes | yes (scope) | supervisor publish | no | no |
-| Reviewer | yes | no | no | yes | no |
-| Fixer | yes | yes (findings scope) | supervisor publish | no | no |
-| Integrator | yes | conflict-only | supervisor publish | no | via queue |
+### Handoffs, verification and integration
+- Versioned handoff schema v1 includes task id/attempt, role, status, `planRef`/artifact reference, branch, head SHA, diff summary (paths/counts), `findings` (bounded severity/path/line/message), verification/test report results, decisions, residual risks and open questions. `WorkHandoffService` validates schema/sizes/SHA/role ownership/path and token/prompt redaction before append; malformed/out-of-scope handoffs fail closed; dependent context uses only curated fields.
+- Each task runs bounded acceptance checks in its sandbox and records evidence. Backend `WorkIntegrationService` (integrator) integrates completed branches in dependency order only after task verification/scope checks pass: re-checks actual changed paths against claims/scopes and baseline/risky approvals, detects overlap/conflicts, merges/cherry-picks into the ticket integration branch and runs combined verification. Conflicts/unapproved baseline paths/failed combined checks block or escalate; no silent overwrite.
+- Integration produces ticket branch/head SHA evidence for existing review/fix/readiness/traceability/merge-queue/autonomy path; fg-40 never calls provider merge directly or bypasses fg-139/fg-156 gates. Extend `HarnessEventService` closed event-type schema/validators for bounded redacted work-plan/task/handoff/approval/integration events correlated by project/ticket/plan/task/run.
 
-Permissions are enforced at the API/tool level, not only in prompts.
+## Failure modes and recovery
+| Failure | Detection | Mitigation / test | Operator action |
+|---|---|---|---|
+| Task run bypasses ticket/lease invariants or double-claims | Task-run/lease tests; unique task indexes + advisory locks | Separate task-run path + `harness_task_leases`, task-aware `assertCanStart`, one active run/lease per task, ticketless compatibility tests | Reap/disable orchestration; fix binding |
+| Cyclic/oversize/malformed graph or scope traversal | Plan validation error | Reject with bounded errors; no rows/claims created | Fix plan and resubmit |
+| Overlapping task scopes run concurrently | Scope normalization/overlap check; runtime diff check | Serialize overlapping scopes or escalate before integration | Approve serial plan or revise scopes |
+| Cross-task/workspace/token leak | Lease/token isolation + route denial tests | Fresh task lease/volume/token; task-bound context denied sibling/non-task routes; sandbox/path/symlink checks | Kill lease, revoke token, inspect audit |
+| Duplicate tick or crash mid-task/lease | Advisory lock/unique indexes + expired lease state | One claim/run; reaper recovery; bounded retry/requeue; completed handoffs preserved | Retry/reap task or disable orchestration |
+| Malformed/secret handoff | Schema/checksum/redaction validation | Fail closed without persisting payload; redact/log code only | Fix worker output/schema version |
+| Baseline/risky path lacks human approval | Plan-scope and actual-diff classifier; approval checksum/SHA mismatch | Block claim/integration; require human task/head approval; audit; agents denied | Human approves exact task/head or revises plan |
+| Task/combined verification fails | Sandbox/combined verification evidence | Block task/integration, preserve completed handoffs, escalate | Inspect evidence; fix or re-plan |
+| Task budget breach | Task-attributed fg-38 metering/cap check | Stop/fail before handoff/publish/spend; preserve siblings | Raise budget or revise plan |
+| Privacy/kill-switch/admission denies task lease | PoolSchedulerService/HarnessPrivacyService/budget checks | Fail closed before spawn/start; no lease created | Fix policy/provider or disable flag |
+| Task run routed through ticket reconcile/reaper/notifications or live task lease orphaned | HarnessRunService/reaper tests; purpose/reconcile/lease joins | Update fix-request constraint and filter `purpose='task'` from ticket reconcile/release/notify; task reaper joins `harness_task_leases`; task finish/dead-letter deletes task leases | Reap/recover task run or disable flag |
+| Taskless pickup races an approved/active work plan | PoolSchedulerService/startRun guard tests | Exclude/deny ticketless lease/run while any non-terminal work plan exists; release on terminal/cancel | Cancel plan or finish orchestration |
+| Existing gates/autonomy disabled | Regression suites | Taskless flow untouched; default off; review/merge gates unchanged | Turn orchestration off/rollback |
 
-## Task graph
+## Security considerations
+- Enforce authorization server-side on every plan/task/handoff/approval/claim route: project membership for humans, no agent plan/risky approval, task-bound lease context with `work_task_id`, and no runtime role expansion.
+- Preserve closed roles and actor separation: planner/reviewer read-only, workers write only declared scopes, integrator is backend service code that cannot merge and holds no model credential; fg-139/fg-156 baseline/canary gates remain authoritative.
+- Reject path traversal/symlink escapes and canonicalize scopes; verify actual diff paths stay inside scope and require human approval for baseline/risky paths tied to handoff/integration head SHA; one task per fresh fg-155/fg-34 sandbox/lease with no shared writable workspace/HOME/cache/volume/token; task workers publish branch-only with no task PR and target/integration-branch push denied by the task-mode publish guard; reuse fg-42 privacy checks and sanitized env/proxy rules.
+- Handoff/event/plan/approval payloads are bounded, schema-validated and redacted; no prompts, provider credentials, raw logs or secret sentinels in API/DB/UI. Plan revisions/approvals, task claims/retries/handoffs, budget stops and integration outcomes are append-only/bounded audit records; default off and rollback restores taskless behavior.
 
-```json
-{
-  "ticket_id": "...",
-  "plan_version": 1,
-  "tasks": [
-    {
-      "id": "T1",
-      "role": "builder",
-      "title": "Backend API",
-      "depends_on": [],
-      "write_scope": ["backend/src/**"],
-      "budget": { "minutes": 30, "usd": 2 },
-      "acceptance": ["cd backend && npm test"]
-    }
-  ]
-}
-```
-
-- Validate DAG (no cycles), scopes, roles and budgets.
-- Reject overlapping write scopes unless tasks are serialized.
-- Each task gets its own branch/worktree from the current integration branch.
-
-## Worktrees and branches
-
-- Integration branch per ticket; task branches `vibecode/ticket-<id>/<task>`.
-- A task's supervisor clones/creates the task branch; parallel tasks never share a writable workspace.
-- Completed tasks are merged/cherry-picked into the integration branch by the integrator, not by builders.
-- File claims are recorded before work starts; conflicts are detected from the plan and from actual diffs.
-
-## Handoff contract
-
-```json
-{
-  "task_id": "T1",
-  "role": "builder",
-  "status": "done",
-  "branch": "...",
-  "head_sha": "...",
-  "diff_summary": {...},
-  "verification": [...],
-  "decisions": ["..."],
-  "residual_risks": ["..."],
-  "open_questions": ["..."]
-}
-```
-
-Handoffs are persisted, schema-validated and included in the next role's prompt.
-
-## Orchestrator
-
-- Topological scheduler with max parallelism per project/agent.
-- Priority and fairness; retry with backoff; dead-letter.
-- Budget allocation per task; re-plan when a task exceeds budget.
-- Failure isolation: a failed task blocks dependents, not unrelated tasks.
-- Human escalation for plan approval, risky files, repeated failure and merge.
-
-## Conflict avoidance
-
-1. Plan-level: file/path scopes; overlapping scopes serialize.
-2. Runtime: check actual diffs before integration; detect overlap.
-3. Integration: merge tasks in dependency order; re-run combined verification.
-4. On conflict: integrator/fixer resolves; if semantic, human.
-
-## Data model
-
-```sql
-CREATE TABLE work_plans (
-  id UUID PRIMARY KEY,
-  ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-  version INT NOT NULL,
-  graph JSONB NOT NULL,
-  status TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE work_tasks (
-  id UUID PRIMARY KEY,
-  plan_id UUID REFERENCES work_plans(id) ON DELETE CASCADE,
-  role TEXT NOT NULL,
-  title TEXT NOT NULL,
-  branch TEXT,
-  write_scope JSONB,
-  depends_on JSONB,
-  status TEXT NOT NULL,
-  handoff JSONB,
-  budget JSONB
-);
-```
-
-## Tests
-
-- DAG validation (cycles, missing deps);
-- parallel independent tasks;
-- overlapping scopes serialize;
-- handoff schema validation;
-- failed task blocks dependents only;
-- budget breach re-plans/stops;
-- integration conflict escalation.
+## Review focus
+- Task-run/lease separation and taskless compatibility; task credentials/token isolation and path/scope enforcement; fg-155 admission/privacy/kill-switch reuse; deterministic DAG/scheduler/idempotent claims; baseline/risky human approval state; handoff findings/redaction; task-budget attribution/enforcement; conflict/integration behavior; existing review/merge/autonomy gates and migration rollback.
 
 ## Rollout
-
-1. Architect + single builder + reviewer (sequential).
-2. Add task graph with one task.
-3. Enable parallel independent tasks in one project.
-4. Add integrator and conflict policy.
-5. Add per-role budgets and human gates.
-
-## Open questions
-
-1. Centralized orchestrator vs peer-to-peer agents?
-2. How is the plan approved: human, architect, or both?
-3. Should tasks share a base commit or branch from each other?
-4. How do we handle cross-repo tasks?
-5. What is the maximum parallel fan-out per project?
-
-## Deferred scope
-
-See `00_ARCHITECT_CHECKLIST.md` → Deferred register. This document does not keep a copy.
+1. Sequential single-task orchestration (plan/task approval -> one fg-155 task lease -> handoff -> task/combined verification -> existing review path), default off; taskless flow unchanged.
+2. Add parallel independent tasks on fresh fg-155 task leases, overlap serialization, task-budget/usage attribution and recovery/retry tests.
+3. Enable opt-in per-project parallel orchestration after isolation/privacy/conflict/budget evidence with a disposable multi-task fixture; roll back by disabling the flag, reverting code/routes/agent task mode and running migration `095` rollback.

@@ -1,6 +1,6 @@
 # Harness Roadmap
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 **Status:** planning index - no production code
 
 This index groups the autonomous coding harness work. It links the execution plans, the review loop, and the cross-cutting hardening tickets.
@@ -30,9 +30,11 @@ Deliver **fg-31**, **fg-47**, **fg-52** and then the **fg-139** auto-merge miles
 `fg-37` is merged: agent evaluation harness, planning #572 and slices #573–#579;
 deferred D1–D6 remain in its register. It was a soft dependency only for
 fg-47/fg-52 calibration and estimated-vs-actual tuning. The four-suite delivery
-scope (fg-31, fg-47, fg-52, fg-139) remains active. Postponed otherwise:
-`fg-34` (D12/D24–D26), `fg-39` follow-ups, `fg-40`, `fg-46`, `fg-59`, `fg-30`
-Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
+scope (fg-31, fg-47, fg-52, fg-139) remains active. `fg-40` is explicitly
+scheduled next after fg-139 (planning refresh 2026-12-18; implementation
+follows the refreshed planning PR). Postponed otherwise: `fg-34`
+(D12/D24–D26), `fg-39` follow-ups, `fg-46`, `fg-59`, `fg-30` Phases 3–4 and
+deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 
 ## Suites
 
@@ -80,7 +82,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-37 | `DONE/fg-37-agent-evaluation-harness` | Merged (#579 implementation; plan #572) | All seven slices delivered (#573–#579): golden task corpus, objective grading, metrics, A/B, reviewer calibration, adversarial cases; deferred D1–D6 in the suite register | fg-30/31/32, fg-34, fg-38, fg-53, fg-54 |
 | fg-38 | `DONE/fg-38-harness-budgets-routing` | Merged (#164) | Live budgets, hard stops, quotas, model routing/fallback | fg-30 Phase 1 |
 | fg-39 | `DONE/fg-39-repo-environment-profiles` | Merged (#161, #167, #225, #232, #237) | Slice 1 merged (#161); services/health checks and the Project Settings profile editor merged (#167); slice 3 adds flaky-test retries and test-data hooks (`e2b94f1`, #225); slice 4a adds prebuilt per-stack images and stack-image detection (#232, `8a38cb8`); slice 4b adds per-project dependency caches (`607ebf1`, #237); remaining follow-ups (D1-D4, D11, D15 and D18) are in the suite register | fg-34 |
-| fg-40 | `fg-40-multi-agent-orchestration` | Planned | Roles, task graph, worktrees, handoffs, integrator | fg-33, fg-36, fg-38, fg-39 |
+| fg-40 | `fg-40-multi-agent-orchestration` | Planned | Intra-ticket task graphs, one fresh fg-155 lease per task, validated handoffs, conflict serialization, budgets/failure isolation and backend integrator (default off) | fg-30, fg-32, fg-33, fg-34, fg-36, fg-38, fg-41, fg-42, fg-45, fg-51, fg-52, fg-54, fg-139, fg-155, fg-156 |
 | fg-41 | `DONE/fg-41-harness-observability` | Merged (#163) | Event stream, traces, replay, dashboards, audit | fg-33 |
 | fg-42 | `DONE/fg-42-harness-privacy` | Merged (#166) | Classification, redaction, provider policy, retention | fg-34, fg-41 |
 | fg-53 | `DONE/fg-53-agent-enrollment` | Merged (#174, #175) | One-time project-scoped join tokens, enrollment endpoint and short-lived agent access tokens with rotating refresh; first-boot enrollment, 0600 credential store, uniform expiry/revocation, admin mint/list/revoke API and minimal UI; PATs deferred (`00` D1) | none |

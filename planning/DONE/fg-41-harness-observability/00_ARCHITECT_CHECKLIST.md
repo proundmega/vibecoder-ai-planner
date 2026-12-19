@@ -17,6 +17,12 @@ depends_on: ["fg-30", "fg-33"]
 > **Owns:** status, ticket map, deferred scope, user decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
 
+## Relationship to fg-40
+
+`fg-40` extends this event stream/schema with bounded work-plan/task/handoff/
+approval/integration event types and task/run correlation; event redaction,
+replay, dashboards and retention remain owned here.
+
 **Related code:** `HarnessEvent`, `HarnessTicketProcessor`, `AgentApp`, logging/metrics
 
 ## Why this ticket exists
