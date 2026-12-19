@@ -18,6 +18,13 @@ depends_on: ["fg-30"]
 > **Not here:** requirements (`01`), design (`02`), verification matrix
 > (`03`), file operations (`04`).
 
+## Relationship to fg-40
+
+`fg-40` adds a separate task-run path (`work_task_id`, purpose `task`,
+`harness_task_leases`, task-aware active/concurrency checks) on top of durable
+runs/checkpoints; ticket-level `harness_leases`, runtime assignment and
+publish-evidence invariants for taskless runs remain owned here.
+
 **Related code:** `HarnessTicketProcessor`, `WorkspaceManager`, `AgentApp`,
 `OpenCodeClient`, `HarnessRunService`, `api/harnessRuns.js`
 

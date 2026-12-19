@@ -17,6 +17,13 @@ depends_on: ["fg-30"]
 > **Owns:** status, ticket map, deferred scope, user decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
 
+## Relationship to fg-40
+
+`fg-40` adds nullable `work_task_id` on `harness_usage` and task-budget cap
+propagation through the existing `HarnessBudgetService`/`HarnessUsageService`
+accounting; project/daily budgets, routing, pricing and metering remain owned
+here.
+
 **Related code:** `HarnessConfig`, `OpenCodeClient`, `HarnessTicketProcessor`, usage/billing APIs
 
 ## Relationship to fg-54 (planned)

@@ -31,6 +31,14 @@ across projects, and destroys it after the run. `fg-155` owns project-level
 pool scheduling and lifecycle; `fg-40` keeps ownership of intra-ticket task
 graphs/worktree handoffs.
 
+## Relationship to fg-40
+
+`fg-40` reuses this suite's pool admission/provisioning/spawn and lease
+isolation for intra-ticket tasks by adding nullable `work_task_id`, task-aware
+lease claim/env allowlist and task-bound token context. Project-level
+scheduling, fairness, pruning and reaping remain owned here; taskless leases
+keep their current one-active-per-ticket behavior.
+
 ## Readiness gate (before implementation)
 
 - [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.

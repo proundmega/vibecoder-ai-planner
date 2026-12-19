@@ -11,7 +11,7 @@ created: "2026-10-31"
 updated: "2026-12-18"
 pr: null
 branch: null
-depends_on: ["fg-30", "fg-32", "fg-33", "fg-34", "fg-36", "fg-38", "fg-45", "fg-51", "fg-54", "fg-155"]
+depends_on: ["fg-30", "fg-32", "fg-33", "fg-34", "fg-36", "fg-38", "fg-41", "fg-42", "fg-45", "fg-51", "fg-52", "fg-54", "fg-139", "fg-155", "fg-156"]
 ---
 
 # 00 — Multi-Agent Orchestration (fg-40)
@@ -30,9 +30,10 @@ task leases and integrating their results.
 
 ## Relationships
 
-- **`fg-155`:** owns project-level ephemeral pool leases, workspace/token isolation and reaping. `fg-40` adds an optional `work_task_id`, keeps one fresh workspace per task lease and uses distinct leases for parallel tasks; taskless leases keep their current semantics.
+- **`fg-155`:** owns project-level pool admission, ephemeral leases, workspace/token isolation and reaping. `fg-40` adds `work_task_id` to `pool_leases`, routes task leases through `PoolSchedulerService` admission/provisioning/spawn, keeps one fresh workspace per task lease and splits active indexes for taskless/task rows.
+- **`fg-33`/`fg-38`/`fg-41`/`fg-42`:** durable runs/checkpoints, budgets/routing, events/audit and privacy/redaction remain authoritative. Task runs add a separate `harness_task_leases` path and task-attributed budget/usage/event context while taskless runs keep current ticket leases/assignment/publish-evidence behavior.
 - **`fg-54`/`fg-139`:** closed runtime roles stay `planner`, `worker`, `reviewer`, `merger`. Task roles map `architect -> planner`, `builder/fixer -> worker`, `reviewer -> reviewer`; `merger` stays fg-139-only and the integrator is a backend service actor, not a runtime role.
-- **`fg-32`/`fg-36`/`fg-45`/`fg-51`/`fg-52`/`fg-156`:** review/fix loop, merge queue, readiness, traceability, autonomy/canary gates and audit sampling stay authoritative; `fg-40` never bypasses review, merge-queue, actor-separation or policy checks.
+- **`fg-32`/`fg-36`/`fg-45`/`fg-51`/`fg-52`/`fg-156`:** review/fix loop, merge queue, readiness, traceability, baseline/autonomy/canary gates and audit sampling stay authoritative; `fg-40` never bypasses review, merge-queue, actor-separation or policy checks.
 - **`fg-154`:** decomposes an idea into roadmap tickets; `fg-40` decomposes one approved ticket into executable tasks (different levels).
 
 ## Readiness gate (before implementation)
@@ -61,16 +62,12 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D2 | Peer-to-peer agent chat/negotiation; orchestration remains a deterministic backend scheduler | self | Autonomy | deliberately excluded | open |
 | D3 | Task-graph visualization and interactive plan editor UI beyond bounded API/status reads | self | UX | follow-up suite | open |
 | D4 | Learned/adaptive re-planning or automatic scope expansion on failure/budget breach | self | Policy | follow-up suite | open |
-| D5 | Multiple nested task workers inside one sandbox/lease; one task per fresh lease is the boundary | self | Isolation | deliberately excluded | open |
+| D5 | Fixed-runtime task execution without fg-155 task leases or nested multiple workers per lease; one task per fresh lease is the boundary | self | Isolation | deliberately excluded | open |
 | D6 | Per-task repo-profile/image overrides beyond the ticket/project profile | self | Sandbox | follow-up suite | open |
 
 ## Decisions needed from the user
 
-*No blocking decisions: orchestration is off by default (`WORK_ORCHESTRATION_ENABLED=false`),
-one task runs per fresh lease, a human project member approves plans and risky
-or baseline-path changes, and the integrator is a deterministic backend service
-that only prepares the ticket integration branch; existing review, merge-queue
-and autonomy gates remain unchanged.*
+*No blocking decisions: orchestration is off by default (`WORK_ORCHESTRATION_ENABLED=false`), every task requires a fresh fg-155 pool lease (fixed-runtime task execution is deferred in D5), a human project member approves plans and baseline/risky task changes by head SHA, and the integrator is a deterministic backend service that only prepares the ticket integration branch; existing review, merge-queue and autonomy gates remain unchanged.*
 
 ## Completion gate
 
