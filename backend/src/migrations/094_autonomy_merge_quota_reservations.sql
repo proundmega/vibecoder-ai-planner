@@ -1,8 +1,8 @@
 -- Migration: 094_autonomy_merge_quota_reservations.sql
 -- fg-139 D3: atomic per-project daily auto-merge cap reservations. Additive
 -- only; a reservation is created under the per-project quota advisory lock and
--- counts until its queue entry reaches a terminal state (or a stale unlinked
--- reservation expires).
+-- counts while its queue entry is active or merged without a merged decision;
+-- unlinked reservations remain fail-closed for the current day.
 
 CREATE TABLE IF NOT EXISTS autonomy_merge_quota_reservations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

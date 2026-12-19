@@ -119,11 +119,12 @@ function resolveDailyCap(policy) {
 }
 
 /**
- * fg-139 D3: atomically count today's auto-merges plus active reservations
- * and reserve one slot under a per-project advisory lock. The reservation is
- * linked to the eventual merge_queue row and stops counting once that entry is
- * terminal; if the queue request fails, releaseDailyCapReservation removes the
- * unlinked slot immediately.
+ * fg-139 D3: atomically count today's auto-merges plus active/unreconciled
+ * reservations and reserve one slot under a per-project advisory lock. The
+ * reservation is linked to the merge_queue row and counts while the entry is
+ * active or merged without its merged decision; queue request failures
+ * reconcile conservatively against the queue and only proven pre-enqueue or
+ * terminal failures release the unlinked slot.
  */
 async function reserveDailyCap(policy, projectId, { ticketId, decisionId } = {}) {
   const project = Number(projectId);
