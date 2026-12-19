@@ -19,6 +19,9 @@ const pathParams = {
   buildId: Joi.string().uuid(),
   providerId: Joi.number().integer().positive(),
   proposalId: Joi.string().uuid(),
+  sampleId: Joi.string().uuid(),
+  cohortId: Joi.string().uuid(),
+  pauseId: Joi.string().uuid(),
 };
 
 module.exports = { pathParams };

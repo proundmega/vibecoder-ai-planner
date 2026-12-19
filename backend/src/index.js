@@ -307,6 +307,13 @@ if (process.env.NODE_ENV !== 'test') {
   const PoolSchedulerService = require('./services/PoolSchedulerService');
   const poolSchedulerInterval = PoolSchedulerService.start();
 
+  // fg-156: bounded periodic autonomy rollout pause evaluation and sample
+  // expiry sweep. Both are idempotent and unref'd; no provider calls.
+  const AutonomyRolloutService = require('./services/AutonomyRolloutService');
+  const AutonomySamplingService = require('./services/AutonomySamplingService');
+  const autonomyRolloutInterval = AutonomyRolloutService.startSweep();
+  const autonomySampleExpiryInterval = AutonomySamplingService.startExpirySweep();
+
   gracefulShutdown(server, pool, [
     () => {
       if (reaperInterval) clearInterval(reaperInterval);
@@ -327,6 +334,12 @@ if (process.env.NODE_ENV !== 'test') {
     () => {
       if (poolSchedulerInterval) clearInterval(poolSchedulerInterval);
       return PoolSchedulerService.stop({ cleanup: true });
+    },
+    () => {
+      if (autonomyRolloutInterval) clearInterval(autonomyRolloutInterval);
+    },
+    () => {
+      if (autonomySampleExpiryInterval) clearInterval(autonomySampleExpiryInterval);
     },
   ]);
 }

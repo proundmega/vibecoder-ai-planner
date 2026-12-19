@@ -4,6 +4,8 @@ import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 const api = vi.hoisted(() => ({
   fetchProjectAutonomyPolicy: vi.fn(),
   updateProjectAutonomyPolicy: vi.fn(),
+  fetchProjectAutonomyTemplate: vi.fn(),
+  fetchProjectAutonomyMetrics: vi.fn(),
   fetchGlobalAutonomyControl: vi.fn(),
   updateGlobalAutonomyControl: vi.fn(),
   fetchProjectCanaryState: vi.fn(),
@@ -56,6 +58,46 @@ describe('ProjectAutonomyPanel', () => {
     authState.superAdmin = false
     api.fetchProjectAutonomyPolicy.mockResolvedValue(policy())
     api.updateProjectAutonomyPolicy.mockResolvedValue(policy({ mode: 'shadow' }))
+    api.fetchProjectAutonomyTemplate.mockResolvedValue({
+      projectId: 1,
+      policyTemplate: 'conservative',
+      templateEnabled: false,
+      sampleRate: 100,
+      template: {
+        name: 'conservative',
+        description: 'Low-risk only, small diffs, 100% human audit sampling.',
+        maxTier: 'low', maxEffort: 12, maxRisk: 20, minConfidence: 0.9,
+        allowedAction: 'shadow', dailyCap: 2, sampleRate: 100,
+        maxFiles: 5, maxChangedLines: 150,
+        pauseThresholds: {
+          sampleVetoRate: 0, rollbackCount: 0,
+          verificationFailureRate: 0.05, budgetUtilization: 0.8, errorRate: 0.05,
+        },
+      },
+      tiers: ['low', 'medium', 'high', 'critical'],
+      actions: ['off', 'shadow', 'auto_approve', 'auto_merge_low_risk'],
+    })
+    api.fetchProjectAutonomyMetrics.mockResolvedValue({
+      projectId: 1,
+      range: { from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' },
+      decisions: {
+        total: 0, autoApproved: 0, allowed: 0, autoMerged: 0,
+        wouldMerge: 0, downgraded: 0, human: 0, vetoed: 0,
+        byMode: {}, byDecision: {}, byTier: {}, byTemplate: {}, byModel: {},
+      },
+      coverage: { lowRiskTotal: 0, lowRiskAuto: 0, autoCoverageOfLowRisk: 0 },
+      samples: {
+        total: 0, pending: 0, confirmed: 0, vetoed: 0, expired: 0,
+        resolved: 0, confirmRate: 0, vetoRate: 0,
+      },
+      merge: {
+        merged: 0, verificationTotal: 0, verificationFailed: 0,
+        verificationFailureRate: 0, incidents: 0, rollbacks: 0,
+        queueFailed: 0, postMergeCiFailures: 0, usageCostUsd: 0,
+        costPerMergedTicketUsd: null, avgTimeToApprovalSeconds: null,
+      },
+      rates: {}, calibration: {},
+    })
     api.fetchGlobalAutonomyControl.mockResolvedValue({
       killSwitch: false,
       envKillSwitch: true,
@@ -258,7 +300,7 @@ describe('ProjectAutonomyPanel', () => {
     await flushPromises()
 
     expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('auto_approve')
-    await wrapper.find('input[type="checkbox"]').setValue(true)
+    await wrapper.find('[data-testid="autonomy-kill-switch"]').setValue(true)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 

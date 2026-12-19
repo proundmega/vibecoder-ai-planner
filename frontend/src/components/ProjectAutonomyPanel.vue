@@ -4,15 +4,20 @@ import { useAuthStore } from '@/stores/auth'
 import {
   fetchGlobalAutonomyControl,
   fetchPlatformCanaryEvidence,
+  fetchProjectAutonomyMetrics,
   fetchProjectAutonomyPolicy,
+  fetchProjectAutonomyTemplate,
   fetchProjectCanaryState,
   updateCanaryProject,
   updateGlobalAutonomyControl,
   updateGlobalRolloutStage,
   updateProjectAutonomyPolicy,
+  type AutonomyMetrics,
   type AutonomyMode,
+  type AutonomyPolicyTemplateName,
   type AutonomyPolicyUpdate,
   type AutonomyRolloutStage,
+  type AutonomyTemplateResponse,
   type CanaryEvidenceGate,
   type CanaryEvidenceKind,
   type CanaryState,
@@ -34,6 +39,17 @@ const mode = ref<AutonomyMode>('off')
 const originalMode = ref<AutonomyMode>('off')
 const killSwitch = ref(false)
 const denyPaths = ref('')
+const policyTemplate = ref<AutonomyPolicyTemplateName>('conservative')
+const originalPolicyTemplate = ref<AutonomyPolicyTemplateName>('conservative')
+const templateEnabled = ref(false)
+const originalTemplateEnabled = ref(false)
+const sampleRate = ref<number | null>(null)
+const originalSampleRate = ref<number | null>(null)
+const templateInfo = ref<AutonomyTemplateResponse | null>(null)
+const templateError = ref<string | null>(null)
+const metrics = ref<AutonomyMetrics | null>(null)
+const metricsError = ref<string | null>(null)
+const metricsBusy = ref(false)
 const globalControl = ref<GlobalAutonomyControl | null>(null)
 const globalBusy = ref(false)
 const rolloutStage = ref<AutonomyRolloutStage>('off')
@@ -105,6 +121,29 @@ async function loadCanary() {
   }
 }
 
+async function loadTemplate() {
+  templateError.value = null
+  try {
+    templateInfo.value = await fetchProjectAutonomyTemplate(props.projectId)
+  } catch (err) {
+    templateError.value = (err as Error)?.message || 'Could not load the risk template'
+    templateInfo.value = null
+  }
+}
+
+async function loadMetrics() {
+  metricsBusy.value = true
+  metricsError.value = null
+  try {
+    metrics.value = await fetchProjectAutonomyMetrics(props.projectId)
+  } catch (err) {
+    metricsError.value = (err as Error)?.message || 'Could not load autonomy metrics'
+    metrics.value = null
+  } finally {
+    metricsBusy.value = false
+  }
+}
+
 async function load() {
   if (!props.projectId) return
   loading.value = true
@@ -116,12 +155,18 @@ async function load() {
     originalMode.value = policy.mode
     killSwitch.value = policy.killSwitch
     denyPaths.value = (policy.additionalDenyPaths || []).join('\n')
+    policyTemplate.value = policy.policyTemplate || 'conservative'
+    originalPolicyTemplate.value = policyTemplate.value
+    templateEnabled.value = policy.templateEnabled === true
+    originalTemplateEnabled.value = templateEnabled.value
+    sampleRate.value = policy.sampleRate ?? null
+    originalSampleRate.value = sampleRate.value
   } catch (err) {
     error.value = (err as Error)?.message || 'Could not load the autonomy policy'
   } finally {
     loading.value = false
   }
-  await loadCanary()
+  await Promise.all([loadCanary(), loadTemplate(), loadMetrics()])
   if (isSuperAdmin.value) {
     globalError.value = null
     try {
@@ -146,6 +191,21 @@ async function save() {
         .split('\n')
         .map(line => line.trim())
         .filter(Boolean),
+    }
+    // Omit unchanged template fields so existing callers/API mocks stay
+    // compatible while template/tier changes are explicitly persisted.
+    if (policyTemplate.value !== originalPolicyTemplate.value) {
+      patch.policyTemplate = policyTemplate.value
+    }
+    if (templateEnabled.value !== originalTemplateEnabled.value) {
+      patch.templateEnabled = templateEnabled.value
+    }
+    const normalizedSampleRate = sampleRate.value === null || sampleRate.value === undefined
+      || String(sampleRate.value) === ''
+      ? null
+      : Number(sampleRate.value)
+    if (normalizedSampleRate !== originalSampleRate.value) {
+      patch.sampleRate = normalizedSampleRate
     }
     // Omit an unchanged tier: a canary tier can stay selected while its keys
     // are currently blocked, and re-sending it would fail the canary gate.
@@ -263,8 +323,65 @@ watch(() => props.projectId, load)
           </select>
         </label>
 
+        <div class="template-controls" data-testid="autonomy-template">
+          <label>
+            Risk template
+            <select
+              v-model="policyTemplate"
+              :disabled="!canEdit || saving"
+              data-testid="autonomy-template-select"
+            >
+              <option value="conservative">Conservative</option>
+              <option value="standard">Standard</option>
+              <option value="high_throughput">High-throughput</option>
+            </select>
+          </label>
+          <label class="checkbox">
+            <input
+              v-model="templateEnabled"
+              type="checkbox"
+              :disabled="!canEdit || saving"
+              data-testid="autonomy-template-enabled"
+            />
+            Opt in to deterministic risk-template gating
+          </label>
+          <label>
+            Sample rate override (%)
+            <input
+              v-model="sampleRate"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              :disabled="!canEdit || saving"
+              data-testid="autonomy-sample-rate"
+              placeholder="Template default"
+            />
+          </label>
+          <p class="muted" data-testid="template-explanation">
+            <template v-if="templateInfo">
+              {{ templateInfo.template.description }}
+              Max tier {{ templateInfo.template.maxTier }} ·
+              Effort ≤ {{ templateInfo.template.maxEffort }} ·
+              Risk ≤ {{ templateInfo.template.maxRisk }} ·
+              Max {{ templateInfo.template.maxFiles }} files /
+              {{ templateInfo.template.maxChangedLines }} lines ·
+              Action {{ templateInfo.template.allowedAction }} ·
+              Daily cap {{ templateInfo.template.dailyCap }} ·
+              Sample {{ templateInfo.template.sampleRate }}%
+            </template>
+            <template v-else>Risk templates are advisory until opted in; fixed baseline paths always require a human.</template>
+          </p>
+          <p v-if="templateError" class="error">{{ templateError }}</p>
+        </div>
+
         <label class="checkbox">
-          <input v-model="killSwitch" type="checkbox" :disabled="!canEdit || saving" />
+          <input
+            v-model="killSwitch"
+            type="checkbox"
+            :disabled="!canEdit || saving"
+            data-testid="autonomy-kill-switch"
+          />
           Project kill switch
         </label>
 
@@ -307,6 +424,14 @@ watch(() => props.projectId, load)
               <dd>{{ canary.killSwitch ? 'on' : 'off' }}</dd>
             </div>
           </dl>
+
+          <div v-if="canary.paused" class="rollout-paused" data-testid="rollout-paused">
+            <strong>Rollout paused</strong>
+            <span v-if="canary.cohort"> · cohort {{ canary.cohort.name }}</span>
+            <p v-if="canary.pauseReasons?.length" class="muted">
+              {{ canary.pauseReasons.map(reason => reason.reason || reason.detail || reason.triggerCode || reason.code).filter(Boolean).join('; ') }}
+            </p>
+          </div>
 
           <div class="evidence-readiness">
             <h5>Pre-canary evidence</h5>
@@ -360,6 +485,61 @@ watch(() => props.projectId, load)
                 : 'Add to canary allowlist'
             }}
           </button>
+        </template>
+      </div>
+
+      <div class="autonomy-metrics" data-testid="autonomy-metrics">
+        <div class="panel-heading">
+          <h4>Outcome metrics</h4>
+          <button type="button" class="btn-small" :disabled="metricsBusy" @click="loadMetrics">
+            Refresh
+          </button>
+        </div>
+        <p v-if="metricsBusy" class="muted">Loading metrics…</p>
+        <p v-else-if="metricsError" class="error">{{ metricsError }}</p>
+        <p v-else-if="!metrics" class="muted">No metrics loaded.</p>
+        <template v-else>
+          <p v-if="metrics.decisions.total === 0" class="muted" data-testid="metrics-empty">
+            No autonomy decisions in the selected range.
+          </p>
+          <dl class="metrics-grid" data-testid="metrics-values">
+            <div>
+              <dt>Decisions</dt>
+              <dd>{{ metrics.decisions.total }}</dd>
+            </div>
+            <div>
+              <dt>Auto-approved</dt>
+              <dd>{{ metrics.decisions.autoApproved }}</dd>
+            </div>
+            <div>
+              <dt>Auto-merged</dt>
+              <dd>{{ metrics.decisions.autoMerged }}</dd>
+            </div>
+            <div>
+              <dt>Low-risk auto coverage</dt>
+              <dd>{{ Math.round(metrics.coverage.autoCoverageOfLowRisk * 100) }}%</dd>
+            </div>
+            <div>
+              <dt>Sample veto rate</dt>
+              <dd>{{ Math.round(metrics.samples.vetoRate * 100) }}%</dd>
+            </div>
+            <div>
+              <dt>Verification failure rate</dt>
+              <dd>{{ Math.round(metrics.merge.verificationFailureRate * 100) }}%</dd>
+            </div>
+            <div>
+              <dt>Incidents / rollbacks</dt>
+              <dd>{{ metrics.merge.incidents }} / {{ metrics.merge.rollbacks }}</dd>
+            </div>
+            <div>
+              <dt>Cost per merged ticket</dt>
+              <dd>
+                {{ metrics.merge.costPerMergedTicketUsd === null
+                  ? '—'
+                  : `$${Number(metrics.merge.costPerMergedTicketUsd).toFixed(2)}` }}
+              </dd>
+            </div>
+          </dl>
         </template>
       </div>
 
@@ -474,6 +654,13 @@ watch(() => props.projectId, load)
 .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: #eee; }
 .badge.good { background: #e6f4ea; color: #1e6b35; }
 .badge.warn { background: #fde8e8; color: #9b1c1c; }
+.template-controls { display: grid; gap: 0.5rem; padding: 0.5rem 0; border-top: 1px solid var(--border-color, #eee); }
+.template-controls input[type="number"] { max-width: 180px; padding: 0.4rem; border: 1px solid var(--border-color, #ccc); border-radius: 4px; font: inherit; }
+.rollout-paused { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid #f0c2c2; background: #fdf2f2; border-radius: 6px; color: #9b1c1c; }
+.autonomy-metrics { margin-top: 1.25rem; border-top: 1px solid var(--border-color, #eee); padding-top: 0.75rem; }
+.metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.metrics-grid dt { color: var(--text-muted, #666); font-size: 0.75rem; }
+.metrics-grid dd { margin: 0; font-weight: 600; }
 .global-stage { display: flex; align-items: end; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
 .global-stage label { display: grid; gap: 0.3rem; font-weight: 500; }
 .error { color: #9b1c1c; }

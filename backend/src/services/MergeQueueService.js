@@ -802,6 +802,12 @@ class MergeQueueService {
         `Post-merge verification could not start for reconciled queue ${entry.id}: ${error.message}`
       );
     }
+    await this.maybeSampleCompletedAutonomyMerge(entry, {
+      mergeCommitSha: mergeCommitSha || updated?.merge_commit_sha || null,
+      verification,
+      checks: merge && merge.checks ? merge.checks : null,
+      provider: entry.provider,
+    });
     return {
       status: 'merged',
       row: updated,
@@ -816,7 +822,11 @@ class MergeQueueService {
    * error is returned with the failed entry, so a caller that enqueued another
    * ticket does not receive someone else's failure.
    */
-  async processNext(projectId, { provider = null, queueId = null } = {}) {
+  async processNext(projectId, {
+    provider = null,
+    queueId = null,
+    skipAutonomySample = false,
+  } = {}) {
     // fg-68: confirm an expired attempt before letting it block the project.
     // A provider/DB error here must not prevent a normal claim attempt.
     let reconciliation = null;
@@ -937,6 +947,15 @@ class MergeQueueService {
       } catch (error) {
         logger.warn(
           `Post-merge verification could not start for ticket ${entry.ticketId}: ${error.message}`);
+      }
+      if (!skipAutonomySample && autonomy) {
+        await this.maybeSampleCompletedAutonomyMerge(entry, {
+          mergeCommitSha: merged.mergeCommitSha || row?.merge_commit_sha || null,
+          verification,
+          checks: merged.checks || null,
+          provider: entry.provider || provider || null,
+          autonomyDecision: autonomy,
+        });
       }
       return {
         processed: true,
@@ -1120,6 +1139,10 @@ class MergeQueueService {
 
     const result = await this.processNext(projectId, {
       provider: options.provider,
+      // AutoMergeService samples the completed synchronous merge with the full
+      // gate evidence it already holds; queued completions are sampled by the
+      // queue worker hook below.
+      skipAutonomySample: Boolean(options.autonomyDecisionId),
     });
     if (result.processed && result.entry && result.entry.id === entry.id) {
       if (result.error) throw result.error;
@@ -1327,7 +1350,8 @@ class MergeQueueService {
   async findAutonomyDecision(entry) {
     if (!entry || !entry.id) return null;
     const { rows } = await this.db.pool.query(
-      `SELECT id, merge_queue_id
+      `SELECT id, merge_queue_id, ticket_id, assessment_id, mode, decision,
+              reasons, reviewed_sha, policy_template, risk_tier, evidence_snapshot
          FROM autonomy_decisions
         WHERE mode = 'auto_merge_low_risk'
           AND decision = 'allow'
@@ -1343,6 +1367,132 @@ class MergeQueueService {
   }
 
   /**
+   * fg-156: persist an audit sample once a queued auto-merge actually
+   * completes (never before merge completion, so the immutable packet has the
+   * merge SHA and verification status). AutoMergeService handles the
+   * synchronous path with richer caller-side gate evidence.
+   */
+  async maybeSampleCompletedAutonomyMerge(entry, {
+    mergeCommitSha = null,
+    verification = null,
+    checks = null,
+    provider = null,
+    autonomyDecision = null,
+  } = {}) {
+    try {
+      if (!entry || !entry.id || !entry.ticketId) return null;
+      const allow = autonomyDecision || await this.findAutonomyDecision(entry);
+      if (!allow || !allow.id) return null;
+      const policy = await AutonomyPolicyService.getProjectPolicy(entry.projectId);
+      if (!policy || policy.templateEnabled !== true) return null;
+      const AutonomySamplingService = require('./AutonomySamplingService');
+      const decisionRow = allow.reasons !== undefined
+        ? allow
+        : (await this.db.pool.query(
+          `SELECT id, ticket_id, assessment_id, mode, decision, reasons,
+                  reviewed_sha, merge_queue_id, policy_template, risk_tier,
+                  evidence_snapshot
+             FROM autonomy_decisions
+            WHERE id = $1`,
+          [allow.id]
+        )).rows?.[0];
+      if (!decisionRow) return null;
+      let snapshot = decisionRow.evidence_snapshot ?? null;
+      if (typeof snapshot === 'string') {
+        try {
+          snapshot = JSON.parse(snapshot);
+        } catch {
+          snapshot = null;
+        }
+      }
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+        snapshot = {};
+      }
+      let assessment = snapshot.assessment || null;
+      if (!assessment && decisionRow.assessment_id) {
+        try {
+          assessment = (await this.db.pool.query(
+            `SELECT effort, risk, confidence, band, estimator_model
+               FROM ticket_assessments WHERE id = $1`,
+            [decisionRow.assessment_id]
+          )).rows?.[0] || null;
+        } catch {
+          assessment = null;
+        }
+      }
+      const reviewedSha = decisionRow.reviewed_sha || entry.headSha || null;
+      let attestation = snapshot.attestation || null;
+      if (!attestation && reviewedSha) {
+        try {
+          const ReviewGateService = require('./ReviewGateService');
+          attestation = await ReviewGateService.evaluate(
+            entry.projectId, entry.ticketId, reviewedSha
+          );
+        } catch {
+          attestation = null;
+        }
+      }
+      let checksSummary = snapshot.checks || null;
+      if (!checksSummary && checks && typeof checks === 'object') {
+        const rawState = String(checks.state || '').toLowerCase();
+        const state = rawState || 'missing';
+        checksSummary = {
+          state,
+          headSha: entry.headSha || reviewedSha,
+          requiredChecksOk: state === 'success' || state === 'skipped',
+        };
+      }
+      const riskTier = decisionRow.risk_tier || snapshot.riskTier || null;
+      const templateName = decisionRow.policy_template
+        || snapshot.template || policy.policyTemplate || null;
+      const risk = riskTier || templateName
+        ? {
+          tier: riskTier,
+          template: templateName,
+          reasons: Array.isArray(snapshot.reasons) ? snapshot.reasons : [],
+        }
+        : null;
+      return await AutonomySamplingService.maybeCreateSampleForDecision({
+        decisionId: allow.id,
+        projectId: entry.projectId,
+        ticketId: entry.ticketId,
+        policy,
+        decision: 'merged',
+        risk,
+        evidenceInputs: {
+          decision: {
+            id: allow.id,
+            mode: policy.mode,
+            decision: 'merged',
+            reasons: Array.isArray(decisionRow.reasons) ? decisionRow.reasons : [],
+            reviewed_sha: reviewedSha,
+            reviewedSha,
+          },
+          risk,
+          assessment,
+          attestation,
+          checks: checksSummary,
+          diff: snapshot.diff || null,
+          merge: {
+            queueId: entry.id,
+            mergeCommitSha,
+            reviewedSha,
+            provider: provider || entry.provider || null,
+          },
+          verification: verification || null,
+        },
+        actorType: 'agent',
+        actorId: null,
+      });
+    } catch (error) {
+      logger.warn(
+        `Autonomy sample selection for completed merge ${entry?.id || 'unknown'} failed: ${error.message}`
+      );
+      return null;
+    }
+  }
+
+  /**
    * fg-139: a queued auto-merge records its merged decision once the queue
    * completes it. Best effort and additive; non-autonomy merges are untouched.
    */
@@ -1352,9 +1502,11 @@ class MergeQueueService {
       await this.db.pool.query(
         `INSERT INTO autonomy_decisions
            (ticket_id, assessment_id, mode, decision, reasons, actor_type,
-            actor_id, reviewed_sha, merge_queue_id, merge_commit_sha)
+            actor_id, reviewed_sha, merge_queue_id, merge_commit_sha,
+            policy_template, risk_tier, evidence_snapshot)
          SELECT ad.ticket_id, ad.assessment_id, 'auto_merge_low_risk', 'merged',
-                '[]'::jsonb, 'agent', ad.actor_id, ad.reviewed_sha, $1, $4
+                '[]'::jsonb, 'agent', ad.actor_id, ad.reviewed_sha, $1, $4,
+                ad.policy_template, ad.risk_tier, ad.evidence_snapshot
            FROM autonomy_decisions ad
           WHERE ad.mode = 'auto_merge_low_risk'
             AND ad.decision = 'allow'

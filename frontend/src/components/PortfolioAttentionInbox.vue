@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { approveRequest, rejectRequest } from '@/api/approvals'
 import { answerQuestion } from '@/api/questions'
+import { respondAutonomySample } from '@/api/autonomy'
 import type { PortfolioAttentionItem } from '@/api/portfolio'
 import { useAuthStore } from '@/stores/auth'
 
@@ -23,10 +24,16 @@ const resolvedIds = ref<Set<string>>(new Set())
 const actionError = ref('')
 const submittingId = ref<string | null>(null)
 const drafts = reactive<Record<string, string>>({})
+const sampleDrafts = reactive<Record<string, string>>({})
 
 const canApprove = computed(() => authStore.hasPermission('APPROVAL_APPROVE'))
 const canReject = computed(() => authStore.hasPermission('APPROVAL_REJECT'))
 const canAnswerQuestions = computed(() => authStore.hasPermission('AGENT_READ'))
+
+function canReviewSample(item: PortfolioAttentionItem): boolean {
+  const actions = item.action?.actions || []
+  return actions.includes('confirm') && actions.includes('veto')
+}
 
 const projectOptions = computed(() => {
   const seen = new Map<number, string>()
@@ -75,6 +82,26 @@ async function runApproval(
     resolveItem(item, action)
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : `Could not ${action} request`
+  } finally {
+    submittingId.value = null
+  }
+}
+
+async function runSample(
+  item: PortfolioAttentionItem,
+  action: 'confirm' | 'veto',
+): Promise<void> {
+  const sampleId = item.action?.sampleId || item.sampleId
+  const rationale = (sampleDrafts[item.id] || '').trim()
+  if (submittingId.value || !rationale || !sampleId) return
+  submittingId.value = item.id
+  actionError.value = ''
+  try {
+    await respondAutonomySample(item.projectId, sampleId, action, rationale)
+    sampleDrafts[item.id] = ''
+    resolveItem(item, action)
+  } catch (err) {
+    actionError.value = err instanceof Error ? err.message : 'Could not record sample review'
   } finally {
     submittingId.value = null
   }
@@ -167,6 +194,105 @@ async function runQuestion(
         </div>
         <h3>{{ item.title }}</h3>
         <p class="item-summary">{{ item.summary }}</p>
+        <details
+          v-if="item.action?.type === 'autonomy_sample' && item.evidence"
+          class="sample-evidence"
+          :data-testid="`sample-evidence-${item.id}`"
+        >
+          <summary>Review evidence packet</summary>
+          <dl class="evidence-grid">
+            <div>
+              <dt>Risk tier</dt>
+              <dd>{{ item.evidence.riskTier || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Template</dt>
+              <dd>{{ item.evidence.template || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Decision</dt>
+              <dd>{{ item.evidence.mode || '—' }} / {{ item.evidence.decision || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Reviewed SHA</dt>
+              <dd class="mono">{{ item.evidence.reviewedSha || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Assessment</dt>
+              <dd>
+                <template v-if="item.evidence.assessment">
+                  effort {{ item.evidence.assessment.effort ?? '—' }} ·
+                  risk {{ item.evidence.assessment.risk ?? '—' }} ·
+                  confidence {{ item.evidence.assessment.confidence ?? '—' }} ·
+                  {{ item.evidence.assessment.band || '—' }}
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Review attestation</dt>
+              <dd>
+                <template v-if="item.evidence.attestation">
+                  {{ item.evidence.attestation.approved ? 'approved' : 'not approved' }} ·
+                  {{ item.evidence.attestation.state || '—' }}
+                  <span v-if="item.evidence.attestation.reason">
+                    · {{ item.evidence.attestation.reason }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Checks</dt>
+              <dd>
+                <template v-if="item.evidence.checks">
+                  {{ item.evidence.checks.state || '—' }} ·
+                  {{ item.evidence.checks.requiredChecksOk ? 'required checks ok' : 'required checks blocked' }}
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Diff</dt>
+              <dd>
+                <template v-if="item.evidence.diff">
+                  {{ item.evidence.diff.changedFiles ?? '—' }} files /
+                  {{ item.evidence.diff.changedLines ?? '—' }} lines ·
+                  tests {{ item.evidence.diff.testsChanged ? 'changed' : 'unchanged' }}
+                  <span v-if="item.evidence.diff.paths?.length">
+                    · {{ item.evidence.diff.paths.join(', ') }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Merge commit</dt>
+              <dd class="mono">
+                {{ item.evidence.merge?.mergeCommitSha || '—' }}
+                <span v-if="item.evidence.merge?.provider"> · {{ item.evidence.merge.provider }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Post-merge verification</dt>
+              <dd>
+                <template v-if="item.evidence.verification">
+                  {{ item.evidence.verification.status || '—' }}
+                  <span v-if="item.evidence.verification.errorCode">
+                    · {{ item.evidence.verification.errorCode }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+          </dl>
+          <ul v-if="item.evidence.reasons?.length" class="evidence-reasons">
+            <li v-for="(reason, index) in item.evidence.reasons" :key="index">
+              <strong>{{ reason.code || 'reason' }}</strong>
+              <span v-if="reason.message"> · {{ reason.message }}</span>
+            </li>
+          </ul>
+        </details>
         <div class="item-actions">
           <router-link
             :to="item.link"
@@ -197,6 +323,35 @@ async function runQuestion(
                 {{ submittingId === item.id ? 'Rejecting…' : 'Reject' }}
               </button>
             </template>
+          </template>
+
+          <template v-else-if="item.action?.type === 'autonomy_sample' && canReviewSample(item)">
+            <form class="sample-review-form" @submit.prevent>
+              <textarea
+                v-model="sampleDrafts[item.id]"
+                rows="2"
+                placeholder="Audit rationale (required)…"
+                :disabled="submittingId === item.id"
+                :data-testid="`sample-rationale-${item.id}`"
+              />
+              <button
+                type="button"
+                :disabled="submittingId === item.id || !(sampleDrafts[item.id] || '').trim()"
+                :data-testid="`sample-confirm-${item.id}`"
+                @click="runSample(item, 'confirm')"
+              >
+                {{ submittingId === item.id ? 'Saving…' : 'Confirm sample' }}
+              </button>
+              <button
+                type="button"
+                class="reject"
+                :disabled="submittingId === item.id || !(sampleDrafts[item.id] || '').trim()"
+                :data-testid="`sample-veto-${item.id}`"
+                @click="runSample(item, 'veto')"
+              >
+                Veto sample
+              </button>
+            </form>
           </template>
 
           <template v-else-if="item.action?.type === 'question' && canAnswerQuestions">
@@ -455,6 +610,65 @@ async function runQuestion(
   padding: 6px 8px;
   border: 1px solid var(--color-border, #cbd5e1);
   border-radius: 6px;
+}
+
+.sample-evidence {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 8px;
+  background: var(--color-bg-subtle, #f8fafc);
+  font-size: 13px;
+}
+
+.sample-evidence summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.evidence-grid dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--color-text-secondary, #64748b);
+}
+
+.evidence-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.evidence-grid .mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.evidence-reasons {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.sample-review-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.sample-review-form textarea {
+  min-width: 220px;
+  flex: 1;
+  padding: 6px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 6px;
+  font: inherit;
 }
 
 .action-error {

@@ -1,7 +1,10 @@
-import { get, post, put } from './client'
+import { del, get, post, put } from './client'
 
 export type AutonomyMode = 'off' | 'auto_approve' | 'shadow' | 'auto_merge_low_risk'
 export type AutonomyBand = 'low' | 'medium' | 'high'
+export type AutonomyTier = 'low' | 'medium' | 'high' | 'critical'
+export type AutonomyAction = 'off' | 'shadow' | 'auto_approve' | 'auto_merge_low_risk'
+export type AutonomyPolicyTemplateName = 'conservative' | 'standard' | 'high_throughput'
 
 export interface AutonomyPolicy {
   projectId: number | string | null
@@ -18,6 +21,9 @@ export interface AutonomyPolicy {
   maxFiles: number
   maxChangedLines: number
   killSwitch: boolean
+  policyTemplate?: AutonomyPolicyTemplateName
+  templateEnabled?: boolean
+  sampleRate?: number | null
   updatedAt?: string | null
 }
 
@@ -118,6 +124,94 @@ export interface CanaryEvidenceGate {
   evidence: Partial<Record<CanaryEvidenceKind, CanaryEvidence>>
 }
 
+export interface AutonomyPauseThresholds {
+  sampleVetoRate: number
+  rollbackCount: number
+  verificationFailureRate: number
+  budgetUtilization: number
+  errorRate: number
+}
+
+export interface AutonomyRiskTemplate {
+  name: AutonomyPolicyTemplateName
+  description: string
+  maxTier: AutonomyTier
+  maxEffort: number
+  maxRisk: number
+  minConfidence: number
+  allowedAction: AutonomyAction
+  dailyCap: number
+  sampleRate: number
+  maxFiles: number
+  maxChangedLines: number
+  pauseThresholds: AutonomyPauseThresholds
+}
+
+export interface AutonomyTemplateResponse {
+  projectId: number
+  policyTemplate: AutonomyPolicyTemplateName
+  templateEnabled: boolean
+  sampleRate: number
+  template: AutonomyRiskTemplate
+  tiers: AutonomyTier[]
+  actions: AutonomyAction[]
+}
+
+export interface AutonomyRolloutCohort {
+  id: string
+  name: string
+  stage: AutonomyRolloutStage
+  percentage: number
+  rolloutEpoch: number
+  position: number
+  active: boolean
+  projectIds: number[]
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+export interface AutonomyRolloutPause {
+  id: string
+  scope: 'global' | 'cohort' | 'project'
+  projectId?: number | null
+  cohortId?: string | null
+  triggerCode: string
+  reason: string
+  active: boolean
+  createdAt?: string | null
+  clearedAt?: string | null
+}
+
+export interface AutonomyPauseReason {
+  source: 'pause' | 'trigger'
+  id?: string
+  scope?: string
+  triggerCode?: string
+  code?: string
+  reason?: string
+  detail?: string
+}
+
+export interface AutonomyRolloutState {
+  projectId: number
+  rolloutStage: AutonomyRolloutStage
+  globalStage?: AutonomyRolloutStage
+  allowlisted: boolean
+  explicitAllowlisted?: boolean
+  cohort?: AutonomyRolloutCohort | null
+  killSwitch: boolean
+  evidenceOk?: boolean
+  d14Ready?: boolean
+  missingEvidence?: CanaryEvidenceKind[]
+  paused: boolean
+  pauseReasons: AutonomyPauseReason[]
+  triggers: Array<{ code: string; detail: string }>
+  thresholds?: AutonomyPauseThresholds
+  template?: AutonomyPolicyTemplateName
+  keysAllowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
+  allowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
+}
+
 export interface CanaryState {
   projectId: number | string
   rolloutStage: AutonomyRolloutStage
@@ -127,6 +221,93 @@ export interface CanaryState {
   missingEvidence: CanaryEvidenceKind[]
   keysAllowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
   allowed: { auto_approve: boolean; auto_merge_low_risk: boolean }
+  paused?: boolean
+  pauseReasons?: AutonomyPauseReason[]
+  triggers?: Array<{ code: string; detail: string }>
+  cohort?: AutonomyRolloutCohort | null
+  template?: AutonomyPolicyTemplateName
+  thresholds?: AutonomyPauseThresholds
+  evidenceOk?: boolean
+  d14Ready?: boolean
+  globalStage?: AutonomyRolloutStage
+}
+
+export interface AutonomyMetrics {
+  projectId: number
+  range: { from: string; to: string }
+  decisions: {
+    total: number
+    autoApproved: number
+    allowed: number
+    autoMerged: number
+    wouldMerge: number
+    downgraded: number
+    human: number
+    vetoed: number
+    byMode: Record<string, number>
+    byDecision: Record<string, number>
+    byTier: Record<string, number>
+    byTemplate: Record<string, number>
+    byModel: Record<string, number>
+  }
+  coverage: {
+    lowRiskTotal: number
+    lowRiskAuto: number
+    autoCoverageOfLowRisk: number
+  }
+  samples: {
+    total: number
+    pending: number
+    confirmed: number
+    vetoed: number
+    expired: number
+    resolved: number
+    confirmRate: number
+    vetoRate: number
+  }
+  merge: {
+    merged: number
+    verificationTotal: number
+    verificationFailed: number
+    verificationFailureRate: number
+    incidents: number
+    rollbacks: number
+    queueFailed: number
+    postMergeCiFailures: number
+    usageCostUsd: number
+    costPerMergedTicketUsd: number | null
+    avgTimeToApprovalSeconds: number | null
+  }
+  rates: Record<string, number>
+  calibration: Record<string, number>
+  filters?: Record<string, unknown>
+}
+
+export interface AutonomySampleReview {
+  id: string
+  projectId: number
+  ticketId: number
+  decisionId: string
+  policyTemplate: string
+  riskTier: AutonomyTier
+  sampleRateBasis: number
+  selectionHash: string
+  status: 'pending' | 'confirmed' | 'vetoed' | 'expired'
+  evidence: Record<string, unknown>
+  selectedAt: string | null
+  expiresAt: string | null
+  reviewedBy: number | null
+  reviewedAt: string | null
+  resolutionNote: string | null
+  rollbackIncidentId: string | null
+}
+
+export interface AutonomyMetricsParams {
+  from?: string | null
+  to?: string | null
+  tier?: AutonomyTier | string | null
+  template?: AutonomyPolicyTemplateName | string | null
+  model?: string | null
 }
 
 export interface CanaryEvidencePayload {
@@ -165,6 +346,9 @@ export interface AutonomyPolicyUpdate {
   mode?: AutonomyMode
   killSwitch?: boolean
   additionalDenyPaths?: string[]
+  policyTemplate?: AutonomyPolicyTemplateName
+  templateEnabled?: boolean
+  sampleRate?: number | null
   reason?: string
 }
 
@@ -260,4 +444,128 @@ export function recordPlatformCanaryEvidence(
     expiresAt: payload.expiresAt,
     reason: payload.reason?.trim() || undefined,
   })
+}
+
+
+export function fetchProjectAutonomyTemplate(
+  projectId: string,
+): Promise<AutonomyTemplateResponse> {
+  return get<AutonomyTemplateResponse>(
+    `/api/v1/projects/${projectId}/autonomy/template`,
+  )
+}
+
+export function fetchProjectAutonomyMetrics(
+  projectId: string,
+  params: AutonomyMetricsParams = {},
+): Promise<AutonomyMetrics> {
+  const query = new URLSearchParams()
+  if (params.from) query.set('from', params.from)
+  if (params.to) query.set('to', params.to)
+  if (params.tier) query.set('tier', String(params.tier))
+  if (params.template) query.set('template', String(params.template))
+  if (params.model) query.set('model', String(params.model))
+  const suffix = query.toString()
+  return get<AutonomyMetrics>(
+    `/api/v1/projects/${projectId}/autonomy/metrics${suffix ? `?${suffix}` : ''}`,
+  )
+}
+
+export function fetchProjectRollout(projectId: string): Promise<AutonomyRolloutState> {
+  return get<AutonomyRolloutState>(`/api/v1/projects/${projectId}/autonomy/rollout`)
+}
+
+export function fetchProjectAutonomySamples(
+  projectId: string,
+  params: { status?: string | null; limit?: number } = {},
+): Promise<AutonomySampleReview[]> {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString()
+  return get<AutonomySampleReview[]>(
+    `/api/v1/projects/${projectId}/autonomy/samples${suffix ? `?${suffix}` : ''}`,
+  )
+}
+
+export function fetchProjectAutonomySample(
+  projectId: string,
+  sampleId: string,
+): Promise<AutonomySampleReview> {
+  return get<AutonomySampleReview>(
+    `/api/v1/projects/${projectId}/autonomy/samples/${sampleId}`,
+  )
+}
+
+export function respondAutonomySample(
+  projectId: string | number,
+  sampleId: string,
+  action: 'confirm' | 'veto',
+  rationale: string,
+): Promise<{
+  sample: AutonomySampleReview
+  idempotent: boolean
+  action: 'confirm' | 'veto'
+  rollbackIncidentId?: string | null
+}> {
+  return post(
+    `/api/v1/projects/${projectId}/autonomy/samples/${sampleId}/respond`,
+    { action, rationale: rationale.trim() },
+  )
+}
+
+export function fetchRolloutCohorts(): Promise<AutonomyRolloutCohort[]> {
+  return get<AutonomyRolloutCohort[]>('/api/v1/autonomy/rollout/cohorts')
+}
+
+export function createRolloutCohort(
+  payload: Partial<AutonomyRolloutCohort> & { name: string; stage: AutonomyRolloutStage; reason?: string },
+): Promise<AutonomyRolloutCohort> {
+  return post<AutonomyRolloutCohort>('/api/v1/autonomy/rollout/cohorts', payload)
+}
+
+export function updateRolloutCohort(
+  cohortId: string,
+  payload: Partial<AutonomyRolloutCohort> & { name: string; stage: AutonomyRolloutStage; reason?: string },
+): Promise<AutonomyRolloutCohort> {
+  return put<AutonomyRolloutCohort>(`/api/v1/autonomy/rollout/cohorts/${cohortId}`, payload)
+}
+
+export function deleteRolloutCohort(cohortId: string): Promise<{ id: string; removed: boolean }> {
+  return del<{ id: string; removed: boolean }>(`/api/v1/autonomy/rollout/cohorts/${cohortId}`)
+}
+
+export function fetchRolloutPauses(): Promise<AutonomyRolloutPause[]> {
+  return get<AutonomyRolloutPause[]>('/api/v1/autonomy/rollout/pauses')
+}
+
+export function createRolloutPause(payload: {
+  scope: 'global' | 'cohort' | 'project'
+  projectId?: number | null
+  cohortId?: string | null
+  triggerCode?: string
+  reason: string
+}): Promise<{ pause: AutonomyRolloutPause; created: boolean }> {
+  return post<{ pause: AutonomyRolloutPause; created: boolean }>(
+    '/api/v1/autonomy/rollout/pauses',
+    payload,
+  )
+}
+
+export function resumeRolloutPause(
+  pauseId: string,
+  reason?: string,
+): Promise<AutonomyRolloutPause> {
+  return post<AutonomyRolloutPause>(
+    `/api/v1/autonomy/rollout/pauses/${pauseId}/resume`,
+    { reason: reason?.trim() || undefined },
+  )
+}
+
+export function evaluateAutonomyRollout(payload: {
+  projectId?: number
+  limit?: number
+  recordPause?: boolean
+} = {}): Promise<AutonomyRolloutState | Record<string, unknown>> {
+  return post('/api/v1/autonomy/rollout/evaluate', payload)
 }

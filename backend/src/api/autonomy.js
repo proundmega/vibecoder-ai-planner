@@ -20,8 +20,19 @@ const {
   assessmentSchema,
   decisionSchema,
   vetoSchema,
+  cohortSchema,
+  pauseSchema,
+  resumePauseSchema,
+  sampleRespondSchema,
+  sampleListQuerySchema,
+  metricsQuerySchema,
+  rolloutEvaluateSchema,
 } = require('../validators/autonomy');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
+const AutonomyRiskService = require('../services/AutonomyRiskService');
+const AutonomyRolloutService = require('../services/AutonomyRolloutService');
+const AutonomySamplingService = require('../services/AutonomySamplingService');
+const AutonomyMetricsService = require('../services/AutonomyMetricsService');
 const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const AutonomyGateService = require('../services/AutonomyGateService');
@@ -814,6 +825,742 @@ router.post(
       const data = await AutonomyGateService.veto(
         req.params.ticketId, req.body, actor(req));
       return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/template:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Read the effective risk template and bounded limits
+ *     description: >
+ *       Returns the effective policy template (conservative/standard/high_throughput),
+ *       the project opt-in state, explainable limits and the sample rate. Templates
+ *       never relax the fixed security baseline or fg-139 canary keys.
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Effective template and explanation defaults
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     projectId: { type: integer }
+ *                     policyTemplate: { type: string, enum: [conservative, standard, high_throughput] }
+ *                     templateEnabled: { type: boolean }
+ *                     sampleRate: { type: number }
+ *                     template: { type: object }
+ *                     tiers: { type: array, items: { type: string } }
+ *                     actions: { type: array, items: { type: string } }
+ */
+router.get(
+  '/projects/:projectId/autonomy/template',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const policy = await AutonomyPolicyService.getProjectPolicy(req.params.projectId);
+      const effective = AutonomyRiskService.effectiveTemplateFromPolicy(policy);
+      return res.json({
+        success: true,
+        data: {
+          projectId: Number(req.params.projectId),
+          policyTemplate: policy.policyTemplate || effective.template.name,
+          templateEnabled: effective.templateEnabled,
+          sampleRate: effective.template.sampleRate,
+          template: effective.template,
+          tiers: AutonomyRiskService.TIERS,
+          actions: AutonomyRiskService.ACTIONS,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/metrics:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Bounded outcome, sampling and escaped-defect metrics
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: from
+ *         schema: { type: string, format: date-time }
+ *       - in: query
+ *         name: to
+ *         schema: { type: string, format: date-time }
+ *       - in: query
+ *         name: tier
+ *         schema: { type: string, enum: [low, medium, high, critical] }
+ *       - in: query
+ *         name: template
+ *         schema: { type: string, enum: [conservative, standard, high_throughput] }
+ *       - in: query
+ *         name: model
+ *         schema: { type: string, maxLength: 120 }
+ *     responses:
+ *       200: { description: Project autonomy metrics }
+ *       400: { description: Invalid date range or metric filter }
+ */
+router.get(
+  '/projects/:projectId/autonomy/metrics',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  validate({ query: metricsQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyMetricsService.getProjectMetrics(
+        req.params.projectId,
+        req.query
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/rollout:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Read effective cohort stage, pause markers and triggers for a project
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Effective rollout state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     projectId: { type: integer }
+ *                     rolloutStage: { type: string, enum: [off, auto_approve, low_risk] }
+ *                     allowlisted: { type: boolean }
+ *                     paused: { type: boolean }
+ *                     cohort: { type: object, nullable: true }
+ *                     pauseReasons: { type: array, items: { type: object } }
+ *                     triggers: { type: array, items: { type: object } }
+ *                     keysAllowed: { type: object }
+ *                     allowed: { type: object }
+ */
+router.get(
+  '/projects/:projectId/autonomy/rollout',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.evaluateProject(req.params.projectId, {
+        recordPause: false,
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/samples:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: List deterministic human audit samples for a project
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [pending, confirmed, vetoed, expired] }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 200 }
+ *     responses:
+ *       200:
+ *         description: Sample review rows (token-free evidence packets)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { type: array, items: { type: object } }
+ */
+router.get(
+  '/projects/:projectId/autonomy/samples',
+  verifyToken,
+  validatePathParams({ projectId: pathParams.projectId }),
+  requireProjectPolicyAccess,
+  validate({ query: sampleListQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomySamplingService.listSamples(
+        req.params.projectId,
+        req.query
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/samples/{sampleId}:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: Read one audit sample with its curated evidence packet
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: sampleId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Sample review row }
+ *       404: { description: Sample not found in the project }
+ */
+router.get(
+  '/projects/:projectId/autonomy/samples/:sampleId',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    sampleId: pathParams.sampleId,
+  }),
+  requireProjectPolicyAccess,
+  async (req, res, next) => {
+    try {
+      const data = await AutonomySamplingService.getSample(
+        req.params.projectId,
+        req.params.sampleId
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+async function respondSample(req, res, next, forcedAction = null) {
+  try {
+    const data = await AutonomySamplingService.respond({
+      projectId: req.params.projectId,
+      sampleId: req.params.sampleId,
+      action: forcedAction || req.body.action,
+      rationale: req.body.rationale,
+    }, {
+      userId: req.user?.userId ?? req.user?.id ?? null,
+      role: req.user?.role ?? 'member',
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/samples/{sampleId}/respond:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Confirm or veto a pending audit sample with a required rationale
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: sampleId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action, rationale]
+ *             properties:
+ *               action: { type: string, enum: [confirm, veto] }
+ *               rationale: { type: string, minLength: 1, maxLength: 2000 }
+ *     responses:
+ *       200: { description: Sample transitioned (or idempotent replay) }
+ *       400: { description: Missing/oversized rationale or invalid action }
+ *       403: { description: Project owner or super_admin required }
+ *       409:
+ *         description: Sample already resolved, expired or conflicted
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/ApiResponse' }
+ */
+router.post(
+  '/projects/:projectId/autonomy/samples/:sampleId/respond',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    sampleId: pathParams.sampleId,
+  }),
+  requireProjectPolicyAccess,
+  validate({ body: sampleRespondSchema }),
+  async (req, res, next) => respondSample(req, res, next)
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/samples/{sampleId}/confirm:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Confirm a pending audit sample (owner or super_admin)
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: sampleId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [rationale]
+ *             properties:
+ *               rationale: { type: string, minLength: 1, maxLength: 2000 }
+ *     responses:
+ *       200: { description: Sample confirmed (or idempotent replay) }
+ *       400: { description: Missing or oversized rationale }
+ *       403: { description: Project owner or super_admin required }
+ *       409: { description: Sample already resolved, expired or conflicted }
+ */
+router.post(
+  '/projects/:projectId/autonomy/samples/:sampleId/confirm',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    sampleId: pathParams.sampleId,
+  }),
+  requireProjectPolicyAccess,
+  validate({ body: sampleRespondSchema.fork('action', (schema) => schema.optional()) }),
+  async (req, res, next) => respondSample(req, res, next, 'confirm')
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/autonomy/samples/{sampleId}/veto:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Veto a pending audit sample and open an incident/rollback handoff
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: sampleId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [rationale]
+ *             properties:
+ *               rationale: { type: string, minLength: 1, maxLength: 2000 }
+ *     responses:
+ *       200: { description: Sample vetoed with incident handoff (or idempotent replay) }
+ *       400: { description: Missing or oversized rationale }
+ *       403: { description: Project owner or super_admin required }
+ *       409: { description: Sample already resolved, expired or conflicted }
+ */
+router.post(
+  '/projects/:projectId/autonomy/samples/:sampleId/veto',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    sampleId: pathParams.sampleId,
+  }),
+  requireProjectPolicyAccess,
+  validate({ body: sampleRespondSchema.fork('action', (schema) => schema.optional()) }),
+  async (req, res, next) => respondSample(req, res, next, 'veto')
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/cohorts:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: List rollout cohorts (super_admin only)
+ *     responses:
+ *       200:
+ *         description: Ordered cohorts with explicit project membership
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { type: array, items: { type: object } }
+ */
+router.get(
+  '/autonomy/rollout/cohorts',
+  verifyToken,
+  requireSuperAdmin,
+  async (req, res, next) => {
+    try {
+      return res.json({ success: true, data: await AutonomyRolloutService.listCohorts() });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/cohorts:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Create a rollout cohort (super_admin only, audited)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name, stage]
+ *             properties:
+ *               name: { type: string, minLength: 1, maxLength: 100 }
+ *               stage: { type: string, enum: [off, auto_approve, low_risk] }
+ *               percentage: { type: number, minimum: 0, maximum: 100 }
+ *               rolloutEpoch: { type: integer, minimum: 1 }
+ *               position: { type: integer, minimum: 0, maximum: 100000 }
+ *               active: { type: boolean }
+ *               projectIds:
+ *                 type: array
+ *                 maxItems: 1000
+ *                 items: { type: integer }
+ *               reason: { type: string, maxLength: 500, nullable: true }
+ *     responses:
+ *       201: { description: Cohort created }
+ *       400: { description: Invalid cohort payload }
+ *       403: { description: super_admin required }
+ */
+router.post(
+  '/autonomy/rollout/cohorts',
+  verifyToken,
+  requireSuperAdmin,
+  validate({ body: cohortSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.upsertCohort(req.body, {
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+        reason: req.body.reason || null,
+      });
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/cohorts/{cohortId}:
+ *   put:
+ *     tags: [Autonomy]
+ *     summary: Update a rollout cohort (super_admin only, audited)
+ *     parameters:
+ *       - in: path
+ *         name: cohortId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [name, stage]
+ *             properties:
+ *               name: { type: string, minLength: 1, maxLength: 100 }
+ *               stage: { type: string, enum: [off, auto_approve, low_risk] }
+ *               percentage: { type: number, minimum: 0, maximum: 100 }
+ *               rolloutEpoch: { type: integer, minimum: 1 }
+ *               position: { type: integer, minimum: 0, maximum: 100000 }
+ *               active: { type: boolean }
+ *               projectIds:
+ *                 type: array
+ *                 maxItems: 1000
+ *                 items: { type: integer }
+ *               reason: { type: string, maxLength: 500, nullable: true }
+ *     responses:
+ *       200: { description: Cohort updated }
+ *       400: { description: Invalid cohort payload }
+ *       403: { description: super_admin required }
+ */
+router.put(
+  '/autonomy/rollout/cohorts/:cohortId',
+  verifyToken,
+  requireSuperAdmin,
+  validatePathParams({ cohortId: pathParams.cohortId }),
+  validate({ body: cohortSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.upsertCohort(req.body, {
+        cohortId: req.params.cohortId,
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+        reason: req.body.reason || null,
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/cohorts/{cohortId}:
+ *   delete:
+ *     tags: [Autonomy]
+ *     summary: Remove a rollout cohort immediately (super_admin only, audited)
+ *     parameters:
+ *       - in: path
+ *         name: cohortId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Cohort removed }
+ *       403: { description: super_admin required }
+ */
+router.delete(
+  '/autonomy/rollout/cohorts/:cohortId',
+  verifyToken,
+  requireSuperAdmin,
+  validatePathParams({ cohortId: pathParams.cohortId }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.removeCohort(req.params.cohortId, {
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+        reason: req.body?.reason || null,
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/pauses:
+ *   get:
+ *     tags: [Autonomy]
+ *     summary: List active rollout pause markers (super_admin only)
+ *     parameters:
+ *       - in: query
+ *         name: activeOnly
+ *         schema: { type: boolean, default: true }
+ *       - in: query
+ *         name: projectId
+ *         schema: { type: integer }
+ *     responses:
+ *       200: { description: Pause markers }
+ *       403: { description: super_admin required }
+ */
+router.get(
+  '/autonomy/rollout/pauses',
+  verifyToken,
+  requireSuperAdmin,
+  async (req, res, next) => {
+    try {
+      const activeOnly = String(req.query.activeOnly ?? 'true').toLowerCase() !== 'false';
+      const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+      return res.json({
+        success: true,
+        data: await AutonomyRolloutService.listPauses({ activeOnly, projectId }),
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/pauses:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Create a manual rollout pause marker (super_admin only, audited)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [scope, reason]
+ *             properties:
+ *               scope: { type: string, enum: [global, cohort, project] }
+ *               projectId: { type: integer, nullable: true }
+ *               cohortId: { type: string, format: uuid, nullable: true }
+ *               triggerCode: { type: string, maxLength: 64, nullable: true }
+ *               reason: { type: string, minLength: 1, maxLength: 1000 }
+ *     responses:
+ *       201: { description: Pause marker created }
+ *       400: { description: Invalid pause payload }
+ *       403: { description: super_admin required }
+ */
+router.post(
+  '/autonomy/rollout/pauses',
+  verifyToken,
+  requireSuperAdmin,
+  validate({ body: pauseSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.createManualPause({
+        ...req.body,
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      });
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/pauses/{pauseId}/resume:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Resume a rollout pause after fresh evidence is verified (super_admin only)
+ *     parameters:
+ *       - in: path
+ *         name: pauseId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason: { type: string, maxLength: 1000, nullable: true }
+ *     responses:
+ *       200: { description: Pause resumed }
+ *       403: { description: super_admin required }
+ *       409: { description: Canary evidence is missing or expired }
+ */
+router.post(
+  '/autonomy/rollout/pauses/:pauseId/resume',
+  verifyToken,
+  requireSuperAdmin,
+  validatePathParams({ pauseId: pathParams.pauseId }),
+  validate({ body: resumePauseSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await AutonomyRolloutService.resumePause(req.params.pauseId, {
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+        reason: req.body?.reason || null,
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /autonomy/rollout/evaluate:
+ *   post:
+ *     tags: [Autonomy]
+ *     summary: Evaluate rollout triggers for one project or a bounded batch (super_admin only)
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               projectId: { type: integer }
+ *               limit: { type: integer, minimum: 1, maximum: 500 }
+ *               recordPause: { type: boolean, default: true }
+ *     responses:
+ *       200: { description: Effective rollout state or bounded evaluation summary }
+ *       403: { description: super_admin required }
+ */
+router.post(
+  '/autonomy/rollout/evaluate',
+  verifyToken,
+  requireSuperAdmin,
+  validate({ body: rolloutEvaluateSchema }),
+  async (req, res, next) => {
+    try {
+      if (req.body?.projectId) {
+        const data = await AutonomyRolloutService.evaluateProject(req.body.projectId, {
+          recordPause: req.body.recordPause !== false,
+          actorType: 'human',
+          actorId: req.user?.userId ?? req.user?.id ?? null,
+        });
+        return res.json({ success: true, data });
+      }
+      const data = await AutonomyRolloutService.evaluateAllProjects({
+        limit: req.body?.limit,
+        recordPause: req.body?.recordPause !== false,
+        actorType: 'human',
+        actorId: req.user?.userId ?? req.user?.id ?? null,
+      });
+      return res.json({ success: true, data });
     } catch (error) {
       return next(error);
     }

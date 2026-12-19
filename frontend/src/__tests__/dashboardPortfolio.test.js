@@ -29,12 +29,27 @@ const usageApi = vi.hoisted(() => ({
   getProjectUsage: vi.fn(),
 }))
 
+const autonomyApi = vi.hoisted(() => ({
+  respondAutonomySample: vi.fn(),
+  fetchProjectAutonomyMetrics: vi.fn(),
+  fetchProjectAutonomyTemplate: vi.fn(),
+  fetchProjectAutonomyPolicy: vi.fn(),
+  updateProjectAutonomyPolicy: vi.fn(),
+  fetchProjectCanaryState: vi.fn(),
+  fetchGlobalAutonomyControl: vi.fn(),
+  updateGlobalAutonomyControl: vi.fn(),
+  updateGlobalRolloutStage: vi.fn(),
+  fetchPlatformCanaryEvidence: vi.fn(),
+  updateCanaryProject: vi.fn(),
+}))
+
 vi.mock('@/api/portfolio', () => portfolioApi)
 vi.mock('@/api/approvals', () => approvalsApi)
 vi.mock('@/api/questions', () => questionsApi)
 vi.mock('@/api/projects', () => projectsApi)
 vi.mock('@/api/agentNodes', () => agentNodesApi)
 vi.mock('@/api/usage', () => usageApi)
+vi.mock('@/api/autonomy', () => autonomyApi)
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
