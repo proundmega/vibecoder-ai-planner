@@ -302,6 +302,36 @@ describe('fg-156 AutonomySamplingService selection and packet', () => {
     expect(JSON.stringify(normalized)).not.toContain(sentinel);
   });
 
+  test('FR3 evidence packet falls back to risk explanation reasons when decision reasons are empty', () => {
+    const packet = buildEvidencePacket({
+      projectId: PROJECT_ID,
+      ticketId: TICKET_ID,
+      decisionId: DECISION_ID,
+      decision: { mode: 'auto_merge_low_risk', decision: 'merged', reasons: [] },
+      risk: {
+        tier: 'low',
+        template: 'standard',
+        allowedAction: 'auto_merge_low_risk',
+        reasons: [
+          { code: 'risk_low', detail: 'Assessment risk 10 maps to low' },
+          { code: 'diff_medium', detail: 'Diff 2 files/20 lines is medium-sized' },
+        ],
+      },
+      diff: {
+        changedFiles: 2, changedLines: 20, testsChanged: true,
+        paths: ['backend/src/services/Foo.js'],
+      },
+    });
+    expect(packet.reasons).toEqual([
+      { code: 'risk_low', message: 'Assessment risk 10 maps to low' },
+      { code: 'diff_medium', message: 'Diff 2 files/20 lines is medium-sized' },
+    ]);
+    expect(packet.diff).toMatchObject({
+      changedFiles: 2, changedLines: 20, testsChanged: true,
+      paths: ['backend/src/services/Foo.js'],
+    });
+  });
+
 });
 
 describe('fg-156 AutonomySamplingService confirm/veto workflow', () => {

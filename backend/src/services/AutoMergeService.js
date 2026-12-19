@@ -152,10 +152,10 @@ async function recordMergedDecision({
     `INSERT INTO autonomy_decisions
        (ticket_id, assessment_id, mode, decision, reasons, actor_type,
         actor_id, reviewed_sha, merge_queue_id, merge_commit_sha,
-        policy_template, risk_tier)
+        policy_template, risk_tier, evidence_snapshot)
      SELECT ticket_id, assessment_id, 'auto_merge_low_risk', 'merged',
             '[]'::jsonb, 'agent', $2, $3, $4, $5,
-            policy_template, risk_tier
+            policy_template, risk_tier, evidence_snapshot
        FROM autonomy_decisions
       WHERE id = $1
         AND NOT EXISTS (

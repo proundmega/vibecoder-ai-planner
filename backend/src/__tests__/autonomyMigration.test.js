@@ -35,6 +35,8 @@ describe('fg-156 migration 093_autonomy_samples_cohorts', () => {
     expect(sql).toContain('ADD COLUMN IF NOT EXISTS template_enabled BOOLEAN');
     expect(sql).toContain('ADD COLUMN IF NOT EXISTS sample_rate NUMERIC(5,2)');
     expect(sql).toContain('ADD COLUMN IF NOT EXISTS risk_tier VARCHAR(16)');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS evidence_snapshot JSONB');
+    expect(sql).toContain('autonomy_decisions_evidence_snapshot_check');
     expect(sql).toContain('autonomy_rollout_cohorts');
     expect(sql).toContain('percentage >= 0 AND percentage <= 100');
     expect(sql).toContain('uq_autonomy_pause_active_project');
@@ -73,6 +75,8 @@ describe('fg-156 migration 093_autonomy_samples_cohorts', () => {
     expect(rollback).toContain('DROP FUNCTION IF EXISTS autonomy_audit_events_append_only()');
     expect(rollback).toContain('DROP COLUMN IF EXISTS policy_template');
     expect(rollback).toContain('DROP COLUMN IF EXISTS risk_tier');
+    expect(rollback).toContain('DROP COLUMN IF EXISTS evidence_snapshot');
+    expect(rollback).toContain('DROP CONSTRAINT IF EXISTS autonomy_decisions_evidence_snapshot_check');
     for (const forbidden of [
       'DROP TABLE IF EXISTS project_autonomy_policies',
       'DROP TABLE IF EXISTS autonomy_decisions',

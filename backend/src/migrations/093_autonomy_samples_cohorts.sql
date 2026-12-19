@@ -32,7 +32,8 @@ END $$;
 
 ALTER TABLE autonomy_decisions
   ADD COLUMN IF NOT EXISTS policy_template VARCHAR(32),
-  ADD COLUMN IF NOT EXISTS risk_tier VARCHAR(16);
+  ADD COLUMN IF NOT EXISTS risk_tier VARCHAR(16),
+  ADD COLUMN IF NOT EXISTS evidence_snapshot JSONB;
 
 DO $$
 BEGIN
@@ -44,6 +45,15 @@ BEGIN
     ALTER TABLE autonomy_decisions
       ADD CONSTRAINT autonomy_decisions_risk_tier_check
       CHECK (risk_tier IS NULL OR risk_tier IN ('low', 'medium', 'high', 'critical'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conname = 'autonomy_decisions_evidence_snapshot_check'
+       AND conrelid = 'autonomy_decisions'::regclass
+  ) THEN
+    ALTER TABLE autonomy_decisions
+      ADD CONSTRAINT autonomy_decisions_evidence_snapshot_check
+      CHECK (evidence_snapshot IS NULL OR jsonb_typeof(evidence_snapshot) = 'object');
   END IF;
 END $$;
 

@@ -1351,7 +1351,7 @@ class MergeQueueService {
     if (!entry || !entry.id) return null;
     const { rows } = await this.db.pool.query(
       `SELECT id, merge_queue_id, ticket_id, assessment_id, mode, decision,
-              reasons, reviewed_sha, policy_template, risk_tier
+              reasons, reviewed_sha, policy_template, risk_tier, evidence_snapshot
          FROM autonomy_decisions
         WHERE mode = 'auto_merge_low_risk'
           AND decision = 'allow'
@@ -1390,14 +1390,26 @@ class MergeQueueService {
         ? allow
         : (await this.db.pool.query(
           `SELECT id, ticket_id, assessment_id, mode, decision, reasons,
-                  reviewed_sha, merge_queue_id, policy_template, risk_tier
+                  reviewed_sha, merge_queue_id, policy_template, risk_tier,
+                  evidence_snapshot
              FROM autonomy_decisions
             WHERE id = $1`,
           [allow.id]
         )).rows?.[0];
       if (!decisionRow) return null;
-      let assessment = null;
-      if (decisionRow.assessment_id) {
+      let snapshot = decisionRow.evidence_snapshot ?? null;
+      if (typeof snapshot === 'string') {
+        try {
+          snapshot = JSON.parse(snapshot);
+        } catch {
+          snapshot = null;
+        }
+      }
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+        snapshot = {};
+      }
+      let assessment = snapshot.assessment || null;
+      if (!assessment && decisionRow.assessment_id) {
         try {
           assessment = (await this.db.pool.query(
             `SELECT effort, risk, confidence, band, estimator_model
@@ -1409,8 +1421,8 @@ class MergeQueueService {
         }
       }
       const reviewedSha = decisionRow.reviewed_sha || entry.headSha || null;
-      let attestation = null;
-      if (reviewedSha) {
+      let attestation = snapshot.attestation || null;
+      if (!attestation && reviewedSha) {
         try {
           const ReviewGateService = require('./ReviewGateService');
           attestation = await ReviewGateService.evaluate(
@@ -1420,20 +1432,24 @@ class MergeQueueService {
           attestation = null;
         }
       }
-      let checksSummary = null;
-      if (checks && typeof checks === 'object') {
+      let checksSummary = snapshot.checks || null;
+      if (!checksSummary && checks && typeof checks === 'object') {
         const rawState = String(checks.state || '').toLowerCase();
-        const state = rawState || 'success';
+        const state = rawState || 'missing';
         checksSummary = {
           state,
           headSha: entry.headSha || reviewedSha,
           requiredChecksOk: state === 'success' || state === 'skipped',
         };
       }
-      const risk = decisionRow.risk_tier
+      const riskTier = decisionRow.risk_tier || snapshot.riskTier || null;
+      const templateName = decisionRow.policy_template
+        || snapshot.template || policy.policyTemplate || null;
+      const risk = riskTier || templateName
         ? {
-          tier: decisionRow.risk_tier,
-          template: decisionRow.policy_template || policy.policyTemplate || null,
+          tier: riskTier,
+          template: templateName,
+          reasons: Array.isArray(snapshot.reasons) ? snapshot.reasons : [],
         }
         : null;
       return await AutonomySamplingService.maybeCreateSampleForDecision({
@@ -1456,7 +1472,7 @@ class MergeQueueService {
           assessment,
           attestation,
           checks: checksSummary,
-          diff: null,
+          diff: snapshot.diff || null,
           merge: {
             queueId: entry.id,
             mergeCommitSha,
@@ -1487,10 +1503,10 @@ class MergeQueueService {
         `INSERT INTO autonomy_decisions
            (ticket_id, assessment_id, mode, decision, reasons, actor_type,
             actor_id, reviewed_sha, merge_queue_id, merge_commit_sha,
-            policy_template, risk_tier)
+            policy_template, risk_tier, evidence_snapshot)
          SELECT ad.ticket_id, ad.assessment_id, 'auto_merge_low_risk', 'merged',
                 '[]'::jsonb, 'agent', ad.actor_id, ad.reviewed_sha, $1, $4,
-                ad.policy_template, ad.risk_tier
+                ad.policy_template, ad.risk_tier, ad.evidence_snapshot
            FROM autonomy_decisions ad
           WHERE ad.mode = 'auto_merge_low_risk'
             AND ad.decision = 'allow'

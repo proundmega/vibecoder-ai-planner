@@ -121,12 +121,23 @@ function buildEvidencePacket({
   merge = null,
   verification = null,
 } = {}) {
-  const reasons = (Array.isArray(decision.reasons) ? decision.reasons : [])
-    .slice(0, 30)
-    .map((reason) => ({
+  const rawReasons = [
+    ...(Array.isArray(decision.reasons) ? decision.reasons : []),
+    ...(risk && Array.isArray(risk.reasons) ? risk.reasons : []),
+  ];
+  const seenReasons = new Set();
+  const reasons = [];
+  for (const reason of rawReasons) {
+    const entry = {
       code: redactString(reason?.code || 'reason', 80),
       message: redactString(reason?.message || reason?.detail || '', 300),
-    }));
+    };
+    const key = `${entry.code}|${entry.message}`;
+    if (seenReasons.has(key)) continue;
+    seenReasons.add(key);
+    reasons.push(entry);
+    if (reasons.length >= 30) break;
+  }
   const files = Array.isArray(diff?.files) ? diff.files : [];
   const paths = curatedPaths(
     diff?.paths || files.map((file) => file?.filename || file?.path)
@@ -197,6 +208,34 @@ function buildEvidencePacket({
   // it into a redaction marker.
   if (decisionId != null) safe.decisionId = String(decisionId);
   return safe;
+}
+
+function buildEvidenceSnapshot(input = {}) {
+  const packet = buildEvidencePacket({
+    projectId: input.projectId ?? null,
+    ticketId: input.ticketId ?? null,
+    decisionId: input.decisionId ?? null,
+    decision: input.decision || {},
+    risk: input.risk || null,
+    assessment: input.assessment || null,
+    attestation: input.attestation || null,
+    checks: input.checks || null,
+    diff: input.diff || null,
+    merge: input.merge || null,
+    verification: input.verification || null,
+  });
+  return {
+    riskTier: packet.riskTier,
+    template: packet.template,
+    reviewedSha: packet.reviewedSha,
+    reasons: packet.reasons,
+    assessment: packet.assessment,
+    attestation: packet.attestation,
+    checks: packet.checks,
+    diff: packet.diff,
+    merge: packet.merge,
+    verification: packet.verification,
+  };
 }
 
 function normalizeSample(row) {
@@ -607,6 +646,7 @@ module.exports.MAX_RATIONALE_CHARS = MAX_RATIONALE_CHARS;
 module.exports.selectionHashFor = selectionHashFor;
 module.exports.selectSample = selectSample;
 module.exports.buildEvidencePacket = buildEvidencePacket;
+module.exports.buildEvidenceSnapshot = buildEvidenceSnapshot;
 module.exports.normalizeSample = normalizeSample;
 module.exports.sampleSalt = sampleSalt;
 module.exports.sampleTtlDays = sampleTtlDays;

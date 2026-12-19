@@ -374,30 +374,10 @@ class AutonomyRolloutService {
     actorId = null,
     reason = null,
   } = {}) {
-    const input = validateCohortPayload(payload);
     const id = cohortId == null ? null : uuidValue(cohortId, 'cohortId');
-    return transaction(async (client) => {
-      let row;
-      if (id) {
-        const updated = await client.query(
-          `UPDATE autonomy_rollout_cohorts
-              SET name = $2, stage = $3, percentage = $4, rollout_epoch = $5,
-                  position = $6, active = $7, updated_at = NOW()
-            WHERE id = $1
-          RETURNING *`,
-          [
-            id,
-            input.name,
-            input.stage,
-            input.percentage,
-            input.rolloutEpoch,
-            input.position,
-            input.active,
-          ]
-        );
-        row = updated.rows?.[0];
-        if (!row) throw new NotFoundError('Rollout cohort not found');
-      } else {
+    if (!id) {
+      const input = validateCohortPayload(payload);
+      return transaction(async (client) => {
         const inserted = await client.query(
           `INSERT INTO autonomy_rollout_cohorts
              (name, stage, percentage, rollout_epoch, position, active, created_by)
@@ -413,42 +393,122 @@ class AutonomyRolloutService {
             actorId,
           ]
         );
-        row = inserted.rows?.[0];
-      }
-      await client.query(
-        'DELETE FROM autonomy_rollout_cohort_projects WHERE cohort_id = $1',
-        [row.id]
+        const row = inserted.rows?.[0];
+        return this.persistCohortMembership({
+          client,
+          row,
+          projectIds: input.projectIds,
+          actorType,
+          actorId,
+          reason,
+          eventType: 'cohort.created',
+        });
+      });
+    }
+    return transaction(async (client) => {
+      const existingResult = await client.query(
+        `SELECT * FROM autonomy_rollout_cohorts WHERE id = $1 FOR UPDATE`,
+        [id]
       );
-      for (const projectId of input.projectIds) {
-        await client.query(
-          `INSERT INTO autonomy_rollout_cohort_projects
-             (cohort_id, project_id, added_by)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (cohort_id, project_id) DO NOTHING`,
-          [row.id, projectId, actorId]
-        );
-      }
-      const cohort = normalizeCohort(row, input.projectIds);
-      await this.recordAudit({
-        projectId: null,
-        eventType: id ? 'cohort.updated' : 'cohort.created',
+      const existing = existingResult.rows?.[0];
+      if (!existing) throw new NotFoundError('Rollout cohort not found');
+      const memberships = await client.query(
+        `SELECT project_id FROM autonomy_rollout_cohort_projects
+          WHERE cohort_id = $1 ORDER BY project_id`,
+        [id]
+      );
+      const existingProjectIds = (memberships.rows || []).map((row) => Number(row.project_id));
+      // Partial PUTs preserve omitted fields; an update that omits projectIds
+      // keeps existing memberships and cannot silently reset percentage to 100.
+      const input = validateCohortPayload({
+        name: payload.name,
+        stage: payload.stage,
+        percentage: payload.percentage !== undefined
+          ? payload.percentage
+          : Number(existing.percentage),
+        rolloutEpoch: payload.rolloutEpoch !== undefined
+          ? payload.rolloutEpoch
+          : Number(existing.rollout_epoch ?? 1),
+        position: payload.position !== undefined
+          ? payload.position
+          : Number(existing.position ?? 0),
+        active: payload.active !== undefined ? payload.active : existing.active === true,
+        projectIds: payload.projectIds !== undefined
+          ? payload.projectIds
+          : existingProjectIds,
+      });
+      const updated = await client.query(
+        `UPDATE autonomy_rollout_cohorts
+            SET name = $2, stage = $3, percentage = $4, rollout_epoch = $5,
+                position = $6, active = $7, updated_at = NOW()
+          WHERE id = $1
+        RETURNING *`,
+        [
+          id,
+          input.name,
+          input.stage,
+          input.percentage,
+          input.rolloutEpoch,
+          input.position,
+          input.active,
+        ]
+      );
+      const row = updated.rows?.[0];
+      if (!row) throw new NotFoundError('Rollout cohort not found');
+      return this.persistCohortMembership({
+        client,
+        row,
+        projectIds: input.projectIds,
         actorType,
         actorId,
-        targetType: 'cohort',
-        targetId: cohort.id,
         reason,
-        metadata: {
-          name: cohort.name,
-          stage: cohort.stage,
-          percentage: cohort.percentage,
-          rolloutEpoch: cohort.rolloutEpoch,
-          position: cohort.position,
-          active: cohort.active,
-          projectCount: cohort.projectIds.length,
-        },
-      }, client);
-      return cohort;
+        eventType: 'cohort.updated',
+      });
     });
+  }
+
+  async persistCohortMembership({
+    client,
+    row,
+    projectIds,
+    actorType,
+    actorId,
+    reason,
+    eventType,
+  }) {
+    await client.query(
+      'DELETE FROM autonomy_rollout_cohort_projects WHERE cohort_id = $1',
+      [row.id]
+    );
+    for (const projectId of projectIds) {
+      await client.query(
+        `INSERT INTO autonomy_rollout_cohort_projects
+           (cohort_id, project_id, added_by)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (cohort_id, project_id) DO NOTHING`,
+        [row.id, projectId, actorId]
+      );
+    }
+    const cohort = normalizeCohort(row, projectIds);
+    await this.recordAudit({
+      projectId: null,
+      eventType,
+      actorType,
+      actorId,
+      targetType: 'cohort',
+      targetId: cohort.id,
+      reason,
+      metadata: {
+        name: cohort.name,
+        stage: cohort.stage,
+        percentage: cohort.percentage,
+        rolloutEpoch: cohort.rolloutEpoch,
+        position: cohort.position,
+        active: cohort.active,
+        projectCount: cohort.projectIds.length,
+      },
+    }, client);
+    return cohort;
   }
 
   async removeCohort(cohortId, {

@@ -623,4 +623,41 @@ describe('fg-156 AutonomyRolloutService DB behavior', () => {
       cohort: expect.objectContaining({ id: '33333333-3333-4333-8333-333333333333' }),
     });
   });
+
+  test('FR2 cohort update without projectIds preserves memberships and percentage', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const updateDb = client([
+      ['SELECT * FROM autonomy_rollout_cohorts', { rows: [{
+        id, name: 'pilot', stage: 'low_risk', percentage: '0.00',
+        rollout_epoch: 2, position: 3, active: true,
+      }] }],
+      ['SELECT project_id FROM autonomy_rollout_cohort_projects', {
+        rows: [{ project_id: 5 }],
+      }],
+      ['UPDATE autonomy_rollout_cohorts', { rows: [{
+        id, name: 'pilot', stage: 'auto_approve', percentage: '0.00',
+        rollout_epoch: 2, position: 3, active: true,
+      }] }],
+      ['DELETE FROM autonomy_rollout_cohort_projects', { rows: [] }],
+      ['INSERT INTO autonomy_rollout_cohort_projects', { rows: [] }],
+      ['INSERT INTO autonomy_audit_events', { rows: [{ id: 1 }] }],
+    ]);
+    transaction.mockImplementation(async (fn) => fn(updateDb));
+    const updated = await AutonomyRolloutService.upsertCohort(
+      { name: 'pilot', stage: 'auto_approve' },
+      { cohortId: id, actorId: 1, reason: 'promote pilot' }
+    );
+    expect(updated).toMatchObject({
+      id, name: 'pilot', stage: 'auto_approve', percentage: 0,
+      rolloutEpoch: 2, position: 3, projectIds: [5],
+    });
+    const updateCall = updateDb.query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE autonomy_rollout_cohorts'));
+    expect(updateCall[1]).toEqual([id, 'pilot', 'auto_approve', 0, 2, 3, true]);
+    expect(updateDb.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO autonomy_rollout_cohort_projects'),
+      [id, 5, 1]
+    );
+    expect(isProjectInCohort(updated, 99, [])).toBe(false);
+  });
 });

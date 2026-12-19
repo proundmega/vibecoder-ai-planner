@@ -30,7 +30,9 @@ DROP INDEX IF EXISTS idx_autonomy_rollout_cohorts_active;
 DROP TABLE IF EXISTS autonomy_rollout_cohorts;
 
 ALTER TABLE autonomy_decisions
+  DROP CONSTRAINT IF EXISTS autonomy_decisions_evidence_snapshot_check,
   DROP CONSTRAINT IF EXISTS autonomy_decisions_risk_tier_check,
+  DROP COLUMN IF EXISTS evidence_snapshot,
   DROP COLUMN IF EXISTS risk_tier,
   DROP COLUMN IF EXISTS policy_template;
 

@@ -670,6 +670,20 @@ describe('AutonomyGateService', () => {
 
     const result = await Gate.decide(TICKET_ID, {});
     expect(result.decision).toBe('auto_approve');
+    const insertCall = pool.query.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO autonomy_decisions'));
+    expect(insertCall[0]).toContain('evidence_snapshot');
+    const snapshot = JSON.parse(insertCall[1][10]);
+    expect(snapshot).toMatchObject({
+      riskTier: 'low',
+      template: 'standard',
+      reasons: expect.arrayContaining([
+        expect.objectContaining({ code: 'risk_low' }),
+      ]),
+      attestation: expect.objectContaining({ approved: true }),
+      checks: expect.objectContaining({ state: 'success' }),
+      diff: expect.objectContaining({ changedFiles: 2, testsChanged: true }),
+    });
     expect(sampleSpy).toHaveBeenCalledWith(expect.objectContaining({
       decisionId: 'decision-1',
       projectId: 5,

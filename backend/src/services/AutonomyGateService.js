@@ -553,11 +553,41 @@ async function decide(ticketId, input = {}, {
     decision = 'human';
   }
 
+  const evidenceSnapshot = templateEnabled && risk
+    ? AutonomySamplingService.buildEvidenceSnapshot({
+      projectId: ticket.project_id,
+      ticketId: ticket.id,
+      decision: {
+        mode: policy.mode,
+        decision,
+        reasons,
+        reviewed_sha: resolvedReviewedSha,
+        reviewedSha: resolvedReviewedSha,
+      },
+      risk,
+      assessment,
+      attestation,
+      checks: evidence && !evidence.unavailable ? {
+        state: evidence.ciState,
+        headSha: evidence.headSha,
+        requiredChecksOk: evidence.ciState === 'success',
+      } : null,
+      diff: evidence && !evidence.unavailable ? {
+        files: (evidence.paths || []).map((filename) => ({ filename })),
+        paths: evidence.paths || [],
+        changedFiles: evidence.changedFiles,
+        changedLines: evidence.changedLines,
+        testsChanged: evidence.testsChanged,
+        testsDeleted: evidence.testsDeleted,
+      } : null,
+    })
+    : null;
   const { rows } = await pool.query(
     `INSERT INTO autonomy_decisions
        (ticket_id, assessment_id, mode, decision, reasons,
-        actor_type, actor_id, reviewed_sha, policy_template, risk_tier)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
+        actor_type, actor_id, reviewed_sha, policy_template, risk_tier,
+        evidence_snapshot)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11::jsonb)
      RETURNING *`,
     [
       ticket.id,
@@ -570,6 +600,7 @@ async function decide(ticketId, input = {}, {
       resolvedReviewedSha,
       risk ? risk.template : (policy.policyTemplate || policy.policy_template || null),
       risk ? risk.tier : null,
+      evidenceSnapshot ? JSON.stringify(evidenceSnapshot) : null,
     ]
   );
   if (templateEnabled && decision === 'auto_approve') {

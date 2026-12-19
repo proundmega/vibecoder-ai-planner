@@ -162,7 +162,7 @@ describe('PortfolioAttentionInbox autonomy sampling (fg-156 FR3/NFR2)', () => {
     expect(wrapper.html()).not.toContain('SENTINELTOKEN')
     expect(api.respondAutonomySample).not.toHaveBeenCalled()
   })
-})
+
   it('renders the curated token-free evidence packet on sample cards', () => {
     const sentinel = 'ghp_SENTINELTOKEN1234567890SENTINEL'
     const wrapper = mountInbox([sampleItem({
@@ -207,3 +207,4 @@ describe('PortfolioAttentionInbox autonomy sampling (fg-156 FR3/NFR2)', () => {
     expect(text).not.toContain(sentinel)
     expect(wrapper.html()).not.toContain('SENTINELTOKEN')
   });
+})
