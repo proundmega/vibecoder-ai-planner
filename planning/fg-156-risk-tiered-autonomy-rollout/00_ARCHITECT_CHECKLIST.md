@@ -1,7 +1,7 @@
 ---
 id: "fg-156"
 title: "Risk-Tiered Auto-Approval Rollout and Audit Sampling"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 606
+branch: "feat/fg-156-risk-tiered-autonomy-rollout"
 depends_on: ["fg-139", "fg-52", "fg-37", "fg-151", "fg-153"]
 ---
 
@@ -36,23 +36,23 @@ audit sampling and outcome reporting, and depends on `fg-139` readiness; no
 non-shadow tier is enabled until current `fg-139` evidence and D14 are in place.
 
 ## Readiness gate (before implementation)
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
 ## Status evidence
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #602 merged as `359ed90d` | ☑ |
+| Implementation completed | PR #606 (`a3f1c36d`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed: backend 261 suites / 3576 tests with coverage; frontend 89 files / 840 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction (objects/columns absent after rollback; fg-52/fg-139 tables preserved) | ☑ |
 
 ## Deferred register (canonical)
 | ID | Item | Source | Category | Follow-up | State |

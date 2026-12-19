@@ -50,4 +50,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planned; not run |
+| 2026-12-18 | `a3f1c36d` | `bash scripts/verify-local.sh` passed: backend 261 suites / 3576 tests with coverage, frontend 89 files / 840 tests with coverage, lint/typecheck/build, API contract, generated artifacts, planning checks, agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-156 --timeout 900` 7/7 passed; migration 093 forward/rollback verified in a rolled-back pilot PostgreSQL transaction | Implementation PR #606 in review; full local verification, matrix and migration forward/rollback check passed |
