@@ -17,7 +17,17 @@ const NUMERIC_ID = /^\d+$/;
 const UUIDISH = /^[0-9a-fA-F-]{1,64}$/;
 
 function isNodeRequest(req) {
-  return Boolean(req.agent && req.agent._node);
+  return Boolean(req.agent && (req.agent._node || req.agent._poolLease));
+}
+
+function leaseOf(req) {
+  return req.agent && req.agent._poolLease ? req.agent._poolLease : null;
+}
+
+function leaseTicketAllowed(req, ticketId) {
+  const lease = leaseOf(req);
+  if (!lease) return true;
+  return ticketId != null && String(ticketId) === String(lease.ticketId);
 }
 
 /**
@@ -165,6 +175,12 @@ function requireTicketGrant(...roles) {
     if (!validId(res, req.params.ticketId, 'ticketId', NUMERIC_ID)) return;
 
     try {
+      if (!leaseTicketAllowed(req, req.params.ticketId)) {
+        await auditDenial(req, 'auth.lease_ticket_denied', {
+          metadata: { resource: 'ticket', ticketId: req.params.ticketId },
+        });
+        return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
+      }
       const ticket = await pool.query(
         'SELECT project_id FROM tickets WHERE id = $1',
         [req.params.ticketId]
@@ -227,6 +243,12 @@ function requireBodyGrant(...roles) {
       if (projectId != null && !validId(res, projectId, 'projectId', NUMERIC_ID)) return;
       if (projectId == null && body.ticketId != null) {
         if (!validId(res, body.ticketId, 'ticketId', NUMERIC_ID)) return;
+        if (!leaseTicketAllowed(req, body.ticketId)) {
+          await auditDenial(req, 'auth.lease_ticket_denied', {
+            metadata: { resource: 'body-ticket', ticketId: body.ticketId },
+          });
+          return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
+        }
         const ticket = await pool.query(
           'SELECT project_id FROM tickets WHERE id = $1',
           [body.ticketId]
@@ -239,11 +261,17 @@ function requireBodyGrant(...roles) {
       if (projectId == null && body.runId != null) {
         if (!validId(res, body.runId, 'runId', UUIDISH)) return;
         const run = await pool.query(
-          'SELECT project_id FROM harness_runs WHERE id = $1',
+          'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
           [body.runId]
         );
         if (run.rows.length === 0) {
           return deny(res, 404, 'NOT_FOUND', 'Harness run not found');
+        }
+        if (!leaseTicketAllowed(req, run.rows[0].ticket_id)) {
+          await auditDenial(req, 'auth.lease_ticket_denied', {
+            metadata: { resource: 'body-run', runId: body.runId },
+          });
+          return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
         }
         projectId = run.rows[0].project_id;
       }
@@ -280,11 +308,17 @@ function requireRunGrant(...roles) {
 
     try {
       const run = await pool.query(
-        'SELECT project_id FROM harness_runs WHERE id = $1',
+        'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
         [req.params.runId]
       );
       if (run.rows.length === 0) {
         return deny(res, 404, 'NOT_FOUND', 'Harness run not found');
+      }
+      if (!leaseTicketAllowed(req, run.rows[0].ticket_id)) {
+        await auditDenial(req, 'auth.lease_ticket_denied', {
+          metadata: { resource: 'run', runId: req.params.runId },
+        });
+        return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
       }
       const projectId = run.rows[0].project_id;
       if (projectId == null) {

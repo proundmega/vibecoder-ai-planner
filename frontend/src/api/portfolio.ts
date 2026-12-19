@@ -41,6 +41,12 @@ export interface PortfolioOverviewProject {
     provider: string | null
     ciConfigured: boolean
   }
+  pool: {
+    active: number
+    queued: number
+    cleanup: number
+    recentFailed: number
+  }
 }
 
 export interface PortfolioOverviewResponse {

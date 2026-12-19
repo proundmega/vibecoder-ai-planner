@@ -484,6 +484,22 @@ class TicketService {
         throw new ValidationError('Ticket already assigned to another agent');
       }
 
+      // fg-155: an active ephemeral pool lease reserves the ticket atomically
+      // before its worker container exists. A fixed runtime must not steal it;
+      // only the lease's own ephemeral runtime may pick it up.
+      const poolReservation = await client.query(
+        `SELECT runtime_id
+           FROM pool_leases
+          WHERE ticket_id = $1
+            AND state IN ('queued', 'spawning', 'running')
+          LIMIT 1`,
+        [ticketId]
+      );
+      if (poolReservation.rows.length > 0
+          && String(poolReservation.rows[0].runtime_id) !== String(runtimeId)) {
+        throw new ConflictError('Ticket is reserved by an active pool lease');
+      }
+
       await DependencyService.assertReady(ticketId, {
         client,
         lock: true,

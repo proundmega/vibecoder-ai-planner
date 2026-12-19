@@ -78,14 +78,14 @@ public class ApiService implements QuestionBridge.Transport {
     private final class AgentAuthInterceptor implements Interceptor {
         @Override
         public Response intercept(Chain chain) throws IOException {
-            String token = authManager != null ? authManager.ensureValidAccessToken() : null;
+            String token = currentAccessToken();
             if (token == null || token.isBlank()) {
-                throw new IOException("Node credential is not initialized");
+                throw new IOException("Agent credential is not initialized");
             }
             Request request = withRuntime(chain.request().newBuilder()
                 .header("X-API-Key", token));
             Response response = chain.proceed(request);
-            if (response.code() == 401 && authManager != null) {
+            if (response.code() == 401 && authManager != null && !config.isPoolLeaseMode()) {
                 response.close();
                 authManager.refreshAfterUnauthorized(token);
                 String refreshed = authManager.ensureValidAccessToken();
@@ -105,8 +105,11 @@ public class ApiService implements QuestionBridge.Transport {
         }
     }
 
-    /** Current node access token, for callers that build their own requests. */
+    /** Current node or pool-lease access token. Pool lease tokens are never refreshed. */
     public String currentAccessToken() throws IOException {
+        if (config.isPoolLeaseMode()) {
+            return config.getPoolLeaseToken();
+        }
         return authManager != null ? authManager.ensureValidAccessToken() : null;
     }
 
@@ -114,6 +117,9 @@ public class ApiService implements QuestionBridge.Transport {
      * List available backlog tickets for the project.
      */
     public List<Ticket> listBacklogTickets() throws IOException {
+        if (config.isPoolLeaseMode()) {
+            throw new IOException("Pool lease workers must not poll the backlog");
+        }
         String url = baseUrl + "/tickets/project/" + config.getProjectId() + "/backlog";
         ApiResponse<List<Ticket>> response = executeGet(url, new TypeReference<ApiResponse<List<Ticket>>>() {});
         
@@ -1190,11 +1196,59 @@ public class ApiService implements QuestionBridge.Transport {
         }
     }
 
+    /** Read the single lease-scoped bootstrap context for pool lease mode. */
+    public Map<String, Object> getPoolLeaseContext() throws IOException {
+        if (!config.isPoolLeaseMode()) {
+            throw new IOException("Agent is not in pool lease mode");
+        }
+        String url = baseUrl + "/pool/leases/current";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to read pool lease context: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** Fetch the one assigned ticket; lease mode never lists backlog. */
+    public Ticket getTicket(Long ticketId) throws IOException {
+        if (ticketId == null) throw new IOException("ticketId is required");
+        String url = baseUrl + "/tickets/" + ticketId;
+        ApiResponse<Ticket> response = executeGet(url, new TypeReference<ApiResponse<Ticket>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to get assigned ticket " + ticketId + ": " + response.getError());
+        }
+        return response.getData();
+    }
+
+    /** Report the single-ticket terminal state; backend revokes the token. */
+    public void reportPoolLeaseResult(String state, String errorCode) throws IOException {
+        if (!config.isPoolLeaseMode()) {
+            throw new IOException("Agent is not in pool lease mode");
+        }
+        String url = baseUrl + "/pool/leases/current/result";
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("state", state == null ? "failed" : state);
+        if (errorCode != null && !errorCode.isBlank()) {
+            body.put("errorCode", errorCode);
+        }
+        ApiResponse<Object> response = executePost(
+            url, body, new TypeReference<ApiResponse<Object>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to report pool lease result: " + response.getError());
+        }
+    }
+
     /**
      * Send a runtime heartbeat. The backend binds the runtime header to a
-     * runtime owned by the presented node credential.
+     * runtime owned by the presented node credential. In pool lease mode the
+     * worker heartbeats its lease-scoped endpoint instead.
      */
     public void sendHeartbeat(String runtimeId, String status, Object currentProjectId) throws IOException {
+        if (config.isPoolLeaseMode()) {
+            sendPoolLeaseHeartbeat();
+            return;
+        }
         String url = baseUrl + "/agent-runtimes/" + runtimeId + "/heartbeat";
         Map<String, Object> body = new java.util.HashMap<>();
         if (status != null) body.put("status", status);
@@ -1222,6 +1276,32 @@ public class ApiService implements QuestionBridge.Transport {
         }
     }
 
+    private void sendPoolLeaseHeartbeat() throws IOException {
+        String url = baseUrl + "/pool/leases/current/heartbeat";
+        Map<String, Object> body = new java.util.HashMap<>();
+        String json = objectMapper.writeValueAsString(body);
+        Request request = new Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(RequestBody.create(json, MediaType.get("application/json")))
+            .build();
+        try (Response response = httpClient.newCall(request).execute()) {
+            if (response.code() == 401 || response.code() == 403 || response.code() == 404) {
+                throw new RuntimeRevokedException(
+                    "Pool lease is no longer active (HTTP " + response.code() + ")");
+            }
+            if (!response.isSuccessful()) {
+                throw new IOException("Pool lease heartbeat failed with HTTP " + response.code());
+            }
+            String responseBody = response.body() != null ? response.body().string() : "";
+            ApiResponse<Object> parsed = objectMapper.readValue(
+                responseBody, new TypeReference<ApiResponse<Object>>() {});
+            if (parsed.hasError()) {
+                throw new IOException("Pool lease heartbeat failed: " + parsed.getError());
+            }
+        }
+    }
+
     /** The node/runtime credential was revoked, drained or removed. */
     public static class RuntimeRevokedException extends IOException {
         public RuntimeRevokedException(String message) {
@@ -1234,11 +1314,19 @@ public class ApiService implements QuestionBridge.Transport {
      * and runtime header bind the request; the response is no-store.
      */
     public Map<String, Object> getProviderConfig() throws IOException {
-        if (authManager == null || authManager.getNodeId() == null || config.getRuntimeId() == null) {
-            throw new IOException("Node/runtime credential is not initialized");
+        String url;
+        if (config.isPoolLeaseMode()) {
+            if (config.getPoolLeaseToken() == null || config.getPoolLeaseToken().isBlank()) {
+                throw new IOException("Pool lease token is not initialized");
+            }
+            url = baseUrl + "/pool/leases/current/provider-config";
+        } else {
+            if (authManager == null || authManager.getNodeId() == null || config.getRuntimeId() == null) {
+                throw new IOException("Node/runtime credential is not initialized");
+            }
+            url = baseUrl + "/agent-nodes/" + authManager.getNodeId()
+                + "/runtimes/" + config.getRuntimeId() + "/provider-config";
         }
-        String url = baseUrl + "/agent-nodes/" + authManager.getNodeId()
-            + "/runtimes/" + config.getRuntimeId() + "/provider-config";
         ApiResponse<Map<String, Object>> response = executeGet(url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
         
         if (response.hasError()) {

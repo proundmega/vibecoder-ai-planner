@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
-const { forProjectParam } = require('../middleware/agentProjectScope');
+const { forProjectParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const { requireRuntime, requireProjectGrant } = require('../middleware/agentRole');
 const RepoProfileService = require('../services/RepoProfileService');
 const RepoProfileValidationService = require('../services/RepoProfileValidationService');
@@ -504,7 +504,7 @@ router.get('/:projectId/repo-profile/agent/mtls', verifyTokenOrAgent, requireRun
  *       200:
  *         description: Claimed validation or null
  */
-router.post('/:projectId/repo-profile/validations/claim', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), async (req, res, next) => {
+router.post('/:projectId/repo-profile/validations/claim', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), async (req, res, next) => {
   try {
     const agent = requireAgent(req);
     const data = await RepoProfileValidationService.claimNext(
@@ -539,7 +539,7 @@ router.post('/:projectId/repo-profile/validations/claim', verifyTokenOrAgent, re
  *       200:
  *         description: Finished validation
  */
-router.post('/:projectId/repo-profile/validations/:validationId/finish', verifyTokenOrAgent, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), async (req, res, next) => {
+router.post('/:projectId/repo-profile/validations/:validationId/finish', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), forProjectParam(), requireProjectGrant('worker'), async (req, res, next) => {
   try {
     const agent = requireAgent(req);
     const data = await RepoProfileValidationService.finish(

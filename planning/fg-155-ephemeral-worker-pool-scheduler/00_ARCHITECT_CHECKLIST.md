@@ -1,7 +1,7 @@
 ---
 id: "fg-155"
 title: "Ephemeral Multi-Project Worker Pool and Scheduler"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-18"
 updated: "2026-12-18"
-pr: null
-branch: null
+pr: 605
+branch: "feat/fg-155-ephemeral-worker-pool-scheduler"
 depends_on: ["fg-30", "fg-33", "fg-38", "fg-42", "fg-54", "fg-59", "fg-153"]
 ---
 
@@ -33,14 +33,14 @@ graphs/worktree handoffs.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -48,9 +48,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #602 merged as `359ed90d` | ☑ |
+| Implementation completed | PR #605 (`81c182b9`, `abe6c592`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed: backend 256 suites / 3520 tests with coverage; frontend 87 files / 828 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1629 tests (10 skipped); `node planning/verify-matrix.js --suite fg-155 --timeout 900` 7/7 passed; migration 092 apply/rollback verified in a rolled-back pilot PostgreSQL transaction; live disposable two-project Docker isolation smoke passed (distinct containers/volumes, no bind/Docker socket, readonly rootfs, non-root 100:101, CapDrop ALL, no-new-privileges, own token only, no host sentinel, labels token-free, containers/volumes removed after cleanup) | ☑ |
 
 ## Deferred register (canonical)
 

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { verifyTokenOrAgent } = require('../middleware/auth');
-const { forTicketParam, forQueryProject } = require('../middleware/agentProjectScope');
+const { forTicketParam, forQueryProject, forbidPoolLease } = require('../middleware/agentProjectScope');
 const {
   requireRuntime,
   requireTicketGrant,
@@ -27,6 +27,7 @@ function requireRuntimeIdentity(req, res, next) {
 router.get(
   '/agents/fix-queue',
   verifyTokenOrAgent,
+  forbidPoolLease,
   requireRuntime('running'),
   forQueryProject(),
   requireQueryProjectGrant('worker'),

@@ -89,6 +89,7 @@ public class AgentApp {
     private volatile boolean startupRecoveryComplete = false;
     private final java.util.concurrent.atomic.AtomicBoolean runtimeStatusReported =
         new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile String lastPoolLeaseErrorCode;
 
     public AgentApp(AgentConfig config) {
         this(config, null);
@@ -163,8 +164,8 @@ public class AgentApp {
         // The constructor already read the provider config; do not read it
         // again on the first poll (each read is an audited event).
         this.lastProviderRefreshAt = System.currentTimeMillis();
-        RedactionRegistry.register(config.getEnrollmentToken(), config.getAiApiKey(),
-            providerSettings.apiKey(), System.getenv("GITHUB_TOKEN"));
+        RedactionRegistry.register(config.getEnrollmentToken(), config.getPoolLeaseToken(),
+            config.getAiApiKey(), providerSettings.apiKey(), System.getenv("GITHUB_TOKEN"));
         AiProvider aiProvider = createAiProvider(providerSettings);
         this.githubTokenProvider = createGitHubTokenProvider();
         // Local/SSH repositories have no bearer credential; do not call the
@@ -300,8 +301,8 @@ public class AgentApp {
         String githubToken,
         HarnessConfig harnessConfig
     ) {
-        RedactionRegistry.register(config.getEnrollmentToken(), config.getAiApiKey(),
-            System.getenv("GITHUB_TOKEN"), githubToken);
+        RedactionRegistry.register(config.getEnrollmentToken(), config.getPoolLeaseToken(),
+            config.getAiApiKey(), System.getenv("GITHUB_TOKEN"), githubToken);
         GitHubService gitHubService = null;
         GitService gitService = null;
         if (providerSettings != null) {
@@ -735,6 +736,13 @@ public class AgentApp {
             log.warn("Could not register SIGINT handler: {}", e.getMessage());
         }
 
+        // fg-155: ephemeral pool workers process exactly one assigned ticket
+        // and exit. They never poll backlog/review/fix queues.
+        if (config.isPoolLeaseMode()) {
+            runPoolLeaseOnce();
+            return;
+        }
+
         // Reconcile runs left active by a previous process before polling. A
         // published run keeps its reviewed ticket; anything else is failed and
         // returned only through the backend's guarded release path.
@@ -781,6 +789,17 @@ public class AgentApp {
      * failed first send is retried on the next tick.
      */
     void heartbeatTick() {
+        if (config.isPoolLeaseMode()) {
+            try {
+                apiService.sendHeartbeat(config.getRuntimeId(), null, config.getProjectId());
+            } catch (com.vibecode.agent.service.ApiService.RuntimeRevokedException e) {
+                log.error("Pool lease is no longer authorized: {}", e.getMessage());
+                shuttingDown = true;
+            } catch (Exception e) {
+                log.warn("Pool lease heartbeat failed", e);
+            }
+            return;
+        }
         try {
             Map<String, Object> mem = new HashMap<>();
             mem.put("free", Runtime.getRuntime().freeMemory());
@@ -832,6 +851,9 @@ public class AgentApp {
      * creates the row as {@code pending}.
      */
     private void reportRuntimeRunningBeforeStartup() {
+        if (config.isPoolLeaseMode()) {
+            return;
+        }
         if (config.getRuntimeId() == null || config.getRuntimeId().isBlank()) {
             return;
         }
@@ -885,6 +907,190 @@ public class AgentApp {
         } catch (RuntimeException e) {
             log.warn("Harness startup recovery failed; will retry: {}", e.getMessage());
         }
+    }
+
+    private static Long asLongValue(Object value) {
+        if (value == null) return null;
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.valueOf(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Validate the backend lease bootstrap against the driver-injected scope
+     * and adopt its authoritative project/runtime identity. Any mismatch is
+     * refused before any ticket read or API call.
+     */
+    boolean applyPoolLeaseContext(Map<String, Object> context) {
+        if (context == null) {
+            log.warn("Pool lease bootstrap context is missing");
+            return false;
+        }
+        Long projectId = asLongValue(context.get("projectId"));
+        Long ticketId = asLongValue(context.get("ticketId"));
+        Object leaseIdValue = context.get("leaseId");
+        String leaseId = leaseIdValue == null ? null : String.valueOf(leaseIdValue).trim();
+        if (leaseId == null || leaseId.isBlank() || projectId == null || ticketId == null) {
+            log.warn("Pool lease bootstrap context is incomplete");
+            return false;
+        }
+        String expectedTicket = config.getPoolLeaseTicketId();
+        if (expectedTicket != null && !expectedTicket.isBlank()
+                && !expectedTicket.trim().equals(String.valueOf(ticketId))) {
+            log.warn("Pool lease ticket mismatch: expected {}, context {}",
+                expectedTicket.trim(), ticketId);
+            return false;
+        }
+        String expectedProject = config.getProjectId();
+        if (expectedProject != null && !expectedProject.isBlank()
+                && !expectedProject.trim().equals(String.valueOf(projectId))) {
+            log.warn("Pool lease project mismatch: expected {}, context {}",
+                expectedProject.trim(), projectId);
+            return false;
+        }
+        String expectedLease = config.getPoolLeaseId();
+        if (expectedLease != null && !expectedLease.isBlank()
+                && !expectedLease.trim().equals(leaseId)) {
+            log.warn("Pool lease id mismatch: expected {}", expectedLease.trim());
+            return false;
+        }
+        Object roleValue = context.get("role");
+        String contextRole = roleValue == null ? null : String.valueOf(roleValue).trim().toLowerCase();
+        if (contextRole != null && !contextRole.isBlank()
+                && !contextRole.equals(config.getRole())) {
+            log.warn("Pool lease role mismatch: expected {}, context {}",
+                config.getRole(), contextRole);
+            return false;
+        }
+        config.setProjectId(String.valueOf(projectId));
+        Object runtimeValue = context.get("runtimeId");
+        if (runtimeValue != null && !String.valueOf(runtimeValue).isBlank()) {
+            config.setRuntimeIdentity(
+                String.valueOf(runtimeValue),
+                contextRole,
+                null,
+                null);
+        }
+        log.info("Pool lease {} scoped to project {} ticket {} role {}",
+            leaseId, projectId, ticketId, config.getRole());
+        return true;
+    }
+
+    /**
+     * Fetch and process the single assigned ticket. No backlog listing,
+     * review/fix loop or polling occurs in lease mode.
+     */
+    static String poolLeaseErrorCodeForOutcome(String outcome) {
+        if (outcome == null) return "WORKER_FAILED";
+        return switch (outcome.trim().toLowerCase()) {
+            case "readiness_blocked" -> "READINESS_BLOCKED";
+            case "pickup_failed" -> "PICKUP_FAILED";
+            case "backoff_skipped" -> "FAILURE_BACKOFF";
+            case "invalid_ticket" -> "INVALID_TICKET";
+            case "budget_exceeded" -> "BUDGET_EXCEEDED";
+            case "dead_letter" -> "DEAD_LETTER";
+            default -> "WORKER_FAILED";
+        };
+    }
+
+    boolean processPoolLeaseTicket(Map<String, Object> context) throws IOException {
+        lastPoolLeaseErrorCode = "LEASE_SCOPE_DENIED";
+        if (!applyPoolLeaseContext(context)) return false;
+        long projectId = asLongValue(context.get("projectId"));
+        long ticketId = asLongValue(context.get("ticketId"));
+        Ticket ticket;
+        try {
+            ticket = apiService.getTicket(ticketId);
+        } catch (IOException error) {
+            lastPoolLeaseErrorCode = "TICKET_FETCH_FAILED";
+            log.warn("Could not fetch assigned ticket {}: {}", ticketId,
+                RedactionRegistry.redact(String.valueOf(error.getMessage())));
+            return false;
+        }
+        if (ticket == null || ticket.getId() == null
+                || ticket.getId().longValue() != ticketId) {
+            lastPoolLeaseErrorCode = "TICKET_SCOPE_DENIED";
+            log.warn("Pool lease worker refused ticket {}: bootstrap returned {}",
+                ticketId, ticket == null ? null : ticket.getId());
+            return false;
+        }
+        if (ticket.getProjectId() != null
+                && ticket.getProjectId().longValue() != projectId) {
+            lastPoolLeaseErrorCode = "TICKET_PROJECT_MISMATCH";
+            log.warn("Pool lease worker refused ticket {} from another project",
+                ticketId);
+            return false;
+        }
+        if (ticketWorker == null) {
+            lastPoolLeaseErrorCode = "WORKER_UNAVAILABLE";
+            log.warn("Pool lease worker has no ticket worker wired");
+            return false;
+        }
+        ticketWorker.processTicket(ticket);
+        String outcome = ticketWorker.getLastOutcome();
+        if (outcome == null || "succeeded".equalsIgnoreCase(outcome.trim())) {
+            lastPoolLeaseErrorCode = null;
+            return true;
+        }
+        lastPoolLeaseErrorCode = poolLeaseErrorCodeForOutcome(outcome);
+        log.warn("Pool lease worker did not succeed for ticket {}: outcome={}",
+            ticketId, outcome);
+        return false;
+    }
+
+    /**
+     * One-shot lease-mode execution: bootstrap, heartbeat, process exactly the
+     * assigned ticket, report the terminal result and exit. The backend/reaper
+     * owns container/volume cleanup after the result is reported.
+     */
+    boolean runPoolLeaseOnce() {
+        boolean success = false;
+        String resultState = "failed";
+        String resultCode = "LEASE_EXECUTION_FAILED";
+        try {
+            Map<String, Object> context = apiService.getPoolLeaseContext();
+            if (!applyPoolLeaseContext(context)) {
+                lastPoolLeaseErrorCode = "LEASE_SCOPE_DENIED";
+                resultCode = "LEASE_SCOPE_DENIED";
+                return false;
+            }
+            heartbeatScheduler = Executors.newScheduledThreadPool(1, runnable -> {
+                Thread thread = new Thread(runnable, "agent-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+            heartbeatScheduler.scheduleAtFixedRate(this::heartbeatTick, 15, 15, TimeUnit.SECONDS);
+            heartbeatTick();
+            if (shuttingDown) {
+                resultCode = "LEASE_REVOKED";
+                return false;
+            }
+            success = processPoolLeaseTicket(context);
+            if (success) {
+                resultState = "succeeded";
+                resultCode = null;
+            } else {
+                resultCode = lastPoolLeaseErrorCode != null
+                    ? lastPoolLeaseErrorCode : "LEASE_EXECUTION_FAILED";
+            }
+        } catch (Exception error) {
+            log.error("Pool lease worker failed: {}",
+                RedactionRegistry.redact(String.valueOf(error.getMessage())));
+        } finally {
+            try {
+                apiService.reportPoolLeaseResult(resultState, resultCode);
+            } catch (Exception reportError) {
+                log.warn("Could not report pool lease result: {}",
+                    RedactionRegistry.redact(String.valueOf(reportError.getMessage())));
+            }
+            shutdown();
+        }
+        return success;
     }
 
     private void processCycle() throws IOException {
@@ -1228,6 +1434,12 @@ public class AgentApp {
         try {
             AgentConfig config = new AgentConfig();
             AgentAuthManager authManager = null;
+            if (config.isPoolLeaseMode()) {
+                log.info("Starting ephemeral pool lease worker");
+                AgentApp app = new AgentApp(config, null);
+                app.start();
+                return;
+            }
             String supervisorConfig = System.getenv("SUPERVISOR_CONFIG");
             if (supervisorConfig != null && !supervisorConfig.isBlank()) {
                 com.vibecode.agent.supervisor.SupervisorMain.run(supervisorConfig);

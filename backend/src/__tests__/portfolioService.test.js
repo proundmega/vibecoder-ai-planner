@@ -81,6 +81,14 @@ function overviewRows() {
       evidence_kinds: 3,
     }],
     repo: [{ project_id: 1, connected: true, provider: 'github', ci_configured: true }],
+    pool: [{
+      project_id: 1,
+      active: 1,
+      queued: 1,
+      cleanup: 0,
+      recent_failed: 2,
+      last_activity_at: '2026-12-09T00:00:00.000Z',
+    }],
   };
 }
 
@@ -117,6 +125,9 @@ function mockOverviewDb(rows) {
     }
     if (sql.includes('AS ci_configured')) {
       return Promise.resolve({ rows: rows.repo });
+    }
+    if (sql.includes('FROM pool_leases')) {
+      return Promise.resolve({ rows: rows.pool || [] });
     }
     return Promise.resolve({ rows: [] });
   });
@@ -367,7 +378,7 @@ describe('PortfolioService fg-153', () => {
       id: 1,
       name: 'Alpha',
       description: 'Alpha project',
-      lastActivityAt: '2026-12-08T00:00:00.000Z',
+      lastActivityAt: '2026-12-09T00:00:00.000Z',
       ticketCounts: {
         total: 5,
         backlog: 1,
@@ -390,6 +401,7 @@ describe('PortfolioService fg-153', () => {
         killSwitchSources: [],
       },
       repo: { connected: true, provider: 'github', ciConfigured: true },
+      pool: { active: 1, queued: 1, cleanup: 0, recentFailed: 2 },
     });
     expect(JSON.stringify(result)).not.toContain('SENTINELTOKEN');
     expect(JSON.stringify(result)).not.toContain('raw_prompt');
@@ -410,7 +422,7 @@ describe('PortfolioService fg-153', () => {
     mockOverviewDb({
       ...rows,
       tickets: [], runs: [], approvals: [], questions: [], merge: [], ci: [],
-      budget: [], autonomy: [], repo: [],
+      budget: [], autonomy: [], repo: [], pool: [],
     });
 
     const first = await PortfolioService.getOverview(OWNER, { limit: 1 });
@@ -436,7 +448,7 @@ describe('PortfolioService fg-153', () => {
     mockOverviewDb(rows);
 
     await PortfolioService.getOverview(OWNER);
-    expect(pool.query).toHaveBeenCalledTimes(10);
+    expect(pool.query).toHaveBeenCalledTimes(11);
     for (const [, params] of pool.query.mock.calls.slice(1)) {
       expect(params.length).toBeGreaterThanOrEqual(1);
       expect(Array.isArray(params[0])).toBe(true);

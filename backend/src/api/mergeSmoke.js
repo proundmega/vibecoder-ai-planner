@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { verifyTokenOrAgent } = require('../middleware/auth');
-const { forProjectParam } = require('../middleware/agentProjectScope');
+const { forProjectParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const { requireRuntime, requireProjectGrant } = require('../middleware/agentRole');
 const MergeSmokeService = require('../services/MergeSmokeService');
 const { ForbiddenError, ValidationError } = require('../errors/HttpError');
@@ -24,6 +24,7 @@ function requireAgentRuntime(req) {
 router.post(
   '/projects/:projectId/merge-smoke/claim',
   verifyTokenOrAgent,
+  forbidPoolLease,
   requireRuntime('running'),
   forProjectParam(),
   requireProjectGrant('worker'),
@@ -46,6 +47,7 @@ router.post(
 router.post(
   '/projects/:projectId/merge-smoke/:jobId/finish',
   verifyTokenOrAgent,
+  forbidPoolLease,
   requireRuntime('running'),
   forProjectParam(),
   requireProjectGrant('worker'),
