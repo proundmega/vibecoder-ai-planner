@@ -160,6 +160,11 @@ describe('fg-156 AutonomyMetricsService', () => {
       avgTimeToApprovalSeconds: null,
     });
     expect(metrics.rates.sampleVetoRate).toBe(0);
+    const noApprovals = computeMetrics({
+      projectId: 5, from: FROM, to: TO,
+      costRow: { usage_cost_usd: 0, avg_time_to_approval_seconds: null },
+    });
+    expect(noApprovals.merge.avgTimeToApprovalSeconds).toBeNull();
   });
 
   test('NFR2 date range/filter validation is bounded', () => {

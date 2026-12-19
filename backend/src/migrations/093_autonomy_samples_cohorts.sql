@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS autonomy_rollout_cohorts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(100) NOT NULL UNIQUE,
   stage VARCHAR(24) NOT NULL CHECK (stage IN ('off', 'auto_approve', 'low_risk')),
-  percentage NUMERIC(5,2) NOT NULL DEFAULT 100
+  percentage NUMERIC(5,2) NOT NULL DEFAULT 0
     CHECK (percentage >= 0 AND percentage <= 100),
   rollout_epoch INTEGER NOT NULL DEFAULT 1 CHECK (rollout_epoch >= 1),
   position INTEGER NOT NULL DEFAULT 0,

@@ -5,6 +5,8 @@ jest.mock('../db', () => ({
 
 const { pool, transaction } = require('../db');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
+const ReviewGateService = require('../services/ReviewGateService');
+const AutonomySamplingService = require('../services/AutonomySamplingService');
 const MergeQueueModule = require('../services/MergeQueueService');
 const { MergeQueueService } = MergeQueueModule;
 const {
@@ -1381,6 +1383,97 @@ describe('MergeQueueService (fg-36c)', () => {
       });
       expect(result.verification).toMatchObject({ id: 'v1', status: 'pending' });
       expect(result.entry.status).toBe('merged');
+    });
+
+    it('fg-156 samples a completed queued autonomy merge with merge SHA and verification', async () => {
+      const verification = { start: jest.fn().mockResolvedValue({ id: 'v1', status: 'pending' }) };
+      const allow = {
+        id: 'decision-allow',
+        merge_queue_id: entryRow().id,
+        ticket_id: 42,
+        assessment_id: null,
+        mode: 'auto_merge_low_risk',
+        decision: 'allow',
+        reasons: [{ code: 'risk_low', detail: 'safe' }],
+        reviewed_sha: HEAD,
+        policy_template: 'standard',
+        risk_tier: 'low',
+      };
+      const service = fakeService({ verification });
+      mockClaim({ next: entryRow(), claimed: entryRow({ status: 'merging' }) });
+      mockPool({
+        projectSettings: settings(),
+        autonomyDecision: allow,
+        updated: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+      });
+      service.mergeability.check.mockResolvedValue(review());
+      service.merge.merge.mockResolvedValue({
+        merged: true,
+        mergeCommitSha: OTHER,
+        checks: { required: true, state: 'success', names: [] },
+      });
+      const killSpy = jest.spyOn(AutonomyPolicyService, 'killSwitchState')
+        .mockResolvedValue({ active: false });
+      const policySpy = jest.spyOn(AutonomyPolicyService, 'getProjectPolicy').mockResolvedValue({
+        mode: 'auto_merge_low_risk',
+        policyTemplate: 'standard',
+        templateEnabled: true,
+        sampleRate: 25,
+      });
+      const gateSpy = jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+        state: 'approved', approved: true, reviewedSha: HEAD, attemptId: 'attempt-1',
+      });
+      const sampleSpy = jest.spyOn(AutonomySamplingService, 'maybeCreateSampleForDecision')
+        .mockResolvedValue({ sampled: true });
+      try {
+        const result = await service.processNext(1);
+
+        expect(result.merged).toBe(true);
+        expect(sampleSpy).toHaveBeenCalledWith(expect.objectContaining({
+          decisionId: 'decision-allow',
+          projectId: 1,
+          ticketId: 42,
+          decision: 'merged',
+          risk: { tier: 'low', template: 'standard' },
+          evidenceInputs: expect.objectContaining({
+            merge: expect.objectContaining({
+              queueId: entryRow().id,
+              mergeCommitSha: OTHER,
+              reviewedSha: HEAD,
+            }),
+            verification: expect.objectContaining({ id: 'v1', status: 'pending' }),
+            checks: expect.objectContaining({ state: 'success', requiredChecksOk: true }),
+            attestation: expect.objectContaining({ approved: true, reviewedSha: HEAD }),
+          }),
+        }));
+      } finally {
+        killSpy.mockRestore();
+        policySpy.mockRestore();
+        gateSpy.mockRestore();
+        sampleSpy.mockRestore();
+      }
+    });
+
+    it('fg-156 request path skips the queue sample hook so AutoMergeService samples once', async () => {
+      const service = fakeService();
+      service.enqueue = jest.fn().mockResolvedValue({
+        created: true,
+        entry: entryRow(),
+      });
+      service.processNext = jest.fn().mockResolvedValue({
+        processed: true,
+        merged: true,
+        entry: entryRow({ status: 'merged', merge_commit_sha: OTHER }),
+        merge: { merged: true, mergeCommitSha: OTHER },
+      });
+      service.reconcileStale = jest.fn().mockResolvedValue({});
+      service.linkAutonomyDecision = jest.fn().mockResolvedValue();
+
+      await service.request(1, 42, { autonomyDecisionId: 'decision-1' });
+
+      expect(service.processNext).toHaveBeenCalledWith(1, expect.objectContaining({
+        skipAutonomySample: true,
+      }));
     });
 
     it('does not fail a confirmed merge when verification throws', async () => {

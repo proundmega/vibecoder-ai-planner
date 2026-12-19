@@ -184,7 +184,11 @@ function computeMetrics({
   const queueFailed = Number(mergeRow.queue_failed) || 0;
   const postMergeCiFailures = Number(mergeRow.post_merge_ci_failures) || 0;
   const usageCost = Number(costRow.usage_cost_usd) || 0;
-  const avgApproval = Number(costRow.avg_time_to_approval_seconds);
+  const rawAvgApproval = costRow.avg_time_to_approval_seconds;
+  const avgApproval = rawAvgApproval === null || rawAvgApproval === undefined
+    || rawAvgApproval === ''
+    ? null
+    : Number(rawAvgApproval);
 
   const autoExecuted = decisions.autoApproved + decisions.allowed + decisions.autoMerged;
   const rates = {
@@ -233,7 +237,8 @@ function computeMetrics({
       costPerMergedTicketUsd: merged > 0
         ? Math.round((usageCost / merged) * 1e6) / 1e6
         : null,
-      avgTimeToApprovalSeconds: Number.isFinite(avgApproval) && avgApproval >= 0
+      avgTimeToApprovalSeconds: avgApproval !== null
+        && Number.isFinite(avgApproval) && avgApproval >= 0
         ? Math.round(avgApproval * 1000) / 1000
         : null,
     },
@@ -348,12 +353,12 @@ class AutonomyMetricsService {
            COALESCE((SELECT SUM(hu.cost_usd) FROM harness_usage hu
               WHERE hu.project_id = $1
                 AND hu.created_at >= $2 AND hu.created_at <= $3), 0) AS usage_cost_usd,
-           COALESCE((SELECT AVG(EXTRACT(EPOCH FROM (a.created_at - t.created_at)))
+           (SELECT AVG(EXTRACT(EPOCH FROM (a.created_at - t.created_at)))
               FROM approval_requests a
               JOIN tickets t ON t.id = a.ticket_id
              WHERE t.project_id = $1
                AND a.status = 'approved'
-               AND a.created_at >= $2 AND a.created_at <= $3), 0) AS avg_time_to_approval_seconds`,
+               AND a.created_at >= $2 AND a.created_at <= $3) AS avg_time_to_approval_seconds`,
         [id, range.from.toISOString(), range.to.toISOString()]
       ),
     ]);

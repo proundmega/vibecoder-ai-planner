@@ -219,7 +219,7 @@ function resolveTemplate(name = DEFAULT_TEMPLATE, overrides = {}) {
       if (!Number.isFinite(bound) || bound < 0) {
         throw new ValidationError(`pauseThresholds.${key} must be non-negative`);
       }
-      if (bound > base.pauseThresholds[key] && base.pauseThresholds[key] > 0) {
+      if (bound > base.pauseThresholds[key]) {
         throw new ValidationError(`pauseThresholds.${key} cannot relax the template threshold`);
       }
       resolved.pauseThresholds[key] = bound;
@@ -366,6 +366,10 @@ function classify(context = {}) {
       );
       if (effort > template.maxEffort) {
         deny('effort_exceeded', `Effort ${effort} exceeds template cap ${template.maxEffort}`);
+        escalate('high');
+      }
+      if (risk > template.maxRisk) {
+        deny('risk_exceeded', `Assessment risk ${risk} exceeds template maxRisk ${template.maxRisk}`);
         escalate('high');
       }
       if (confidence < template.minConfidence) {

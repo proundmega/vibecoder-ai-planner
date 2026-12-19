@@ -260,7 +260,16 @@ function validateCohortPayload(payload = {}) {
     throw new ValidationError('name is required and must be at most 100 characters');
   }
   const stage = validateStage(payload.stage ?? 'off');
-  const percentage = payload.percentage === undefined ? 100 : Number(payload.percentage);
+  const projectIdsProvided = payload.projectIds !== undefined;
+  if (projectIdsProvided && !Array.isArray(payload.projectIds)) {
+    throw new ValidationError('projectIds must be an array');
+  }
+  // Explicit project lists are membership-only unless a percentage is
+  // explicitly supplied. Defaulting an omitted percentage to 100 here would
+  // silently allowlist every non-member project in the cohort.
+  const percentage = payload.percentage === undefined
+    ? (projectIdsProvided ? 0 : 100)
+    : Number(payload.percentage);
   if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
     throw new ValidationError('percentage must be between 0 and 100');
   }
@@ -583,9 +592,15 @@ class AutonomyRolloutService {
     if (!normalized.active) return normalized;
     // Resuming requires fresh fg-139/D14 evidence; a global/cohort pause uses
     // platform-wide evidence, a project pause uses that project's evidence.
-    await CanaryEvidenceService.requireComplete(
+    const evidence = await CanaryEvidenceService.requireComplete(
       normalized.scope === 'project' ? normalized.projectId : null
     );
+    if (!d14Current(evidence)) {
+      const error = new ConflictError('Required D14 shadow-smoke evidence is missing or disabled');
+      error.code = 'CANARY_EVIDENCE_MISSING';
+      error.details = { missing: ['shadow_smoke'] };
+      throw error;
+    }
     const updated = await pool.query(
       `UPDATE autonomy_rollout_pauses
           SET active = FALSE, cleared_by = $2, cleared_at = NOW()
@@ -593,7 +608,14 @@ class AutonomyRolloutService {
       RETURNING *`,
       [pauseId, actorId]
     );
-    const pause = normalizePause(updated.rows?.[0] || row);
+    if (!updated.rows?.[0]) {
+      const latest = await pool.query(
+        'SELECT * FROM autonomy_rollout_pauses WHERE id = $1',
+        [pauseId]
+      );
+      return normalizePause(latest.rows?.[0] || row);
+    }
+    const pause = normalizePause(updated.rows[0]);
     await this.recordAudit({
       projectId: pause.projectId,
       eventType: 'rollout.resumed',

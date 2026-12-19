@@ -740,7 +740,34 @@ describe('PortfolioService fg-153', () => {
       expires_at: '2026-12-24T16:00:00.000Z',
       ticket_title: 'Add filtering',
       project_name: 'Alpha',
-      evidence: { prompt: 'ghp_SENTINELTOKEN1234567890SENTINEL' },
+      project_owner_id: 7,
+      evidence: {
+        riskTier: 'low',
+        template: 'standard',
+        mode: 'auto_merge_low_risk',
+        decision: 'merged',
+        reviewedSha: 'a'.repeat(40),
+        reasons: [{ code: 'risk_low', message: 'safe' }],
+        assessment: {
+          effort: 8, risk: 10, confidence: 0.95, band: 'low',
+          estimatorModel: 'model-ghp_SENTINELTOKEN1234567890SENTINEL',
+        },
+        attestation: {
+          state: 'approved', approved: true, reason: 'ok', reviewedSha: 'a'.repeat(40),
+          attemptId: 'attempt-1',
+        },
+        checks: { state: 'success', headSha: 'a'.repeat(40), requiredChecksOk: true },
+        diff: {
+          changedFiles: 2, changedLines: 20, testsChanged: true,
+          paths: ['backend/src/services/Foo.js', 'ghp_SENTINELTOKEN1234567890SENTINEL'],
+        },
+        merge: {
+          queueId: 'q1', mergeCommitSha: 'c'.repeat(40), provider: 'github',
+          reviewedSha: 'a'.repeat(40),
+        },
+        verification: { status: 'passed', errorCode: null },
+        prompt: 'ghp_SENTINELTOKEN1234567890SENTINEL',
+      },
     }];
     mockAttentionDb(rows);
     const result = await PortfolioService.getAttention(OWNER, { type: 'autonomy_sample_pending' });
@@ -756,7 +783,49 @@ describe('PortfolioService fg-153', () => {
         sampleId: '77777777-7777-4777-8777-777777777777',
         actions: ['confirm', 'veto'],
       },
+      evidence: {
+        riskTier: 'low',
+        template: 'standard',
+        reasons: [{ code: 'risk_low', message: 'safe' }],
+        assessment: expect.objectContaining({ effort: 8, risk: 10, confidence: 0.95 }),
+        attestation: expect.objectContaining({ approved: true, state: 'approved' }),
+        checks: expect.objectContaining({ state: 'success', requiredChecksOk: true }),
+        diff: expect.objectContaining({
+          changedFiles: 2, changedLines: 20, testsChanged: true,
+        }),
+        merge: expect.objectContaining({ mergeCommitSha: 'c'.repeat(40), provider: 'github' }),
+        verification: expect.objectContaining({ status: 'passed' }),
+      },
     });
     expect(JSON.stringify(result)).not.toContain('SENTINELTOKEN');
+    expect(result.items[0].evidence.assessment.estimatorModel).toContain('[REDACTED]');
+    expect(result.items[0]).not.toHaveProperty('prompt');
+  });
+
+  test('fg-156 FR3 sample review actions are owner or super_admin scoped', async () => {
+    const makeRows = (owner) => {
+      const rows = emptyAttentionRows();
+      rows.samples = [{
+        sample_id: '77777777-7777-4777-8777-777777777777',
+        project_id: 1,
+        ticket_id: 42,
+        risk_tier: 'low',
+        policy_template: 'standard',
+        selected_at: '2026-12-10T16:00:00.000Z',
+        expires_at: '2026-12-24T16:00:00.000Z',
+        ticket_title: 'Add filtering',
+        project_name: 'Alpha',
+        project_owner_id: owner,
+        evidence: {},
+      }];
+      return rows;
+    };
+    mockAttentionDb(makeRows(99));
+    const member = await PortfolioService.getAttention(OWNER, { type: 'autonomy_sample_pending' });
+    expect(member.items[0].action.actions).toEqual([]);
+
+    mockAttentionDb(makeRows(1));
+    const admin = await PortfolioService.getAttention(SUPER_ADMIN, { type: 'autonomy_sample_pending' });
+    expect(admin.items[0].action.actions).toEqual(['confirm', 'veto']);
   });
 });

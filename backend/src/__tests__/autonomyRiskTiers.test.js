@@ -266,4 +266,29 @@ describe('fg-156 AutonomyRiskService', () => {
       policyTemplate: 'standard', templateEnabled: true, sampleRate: 50,
     });
   });
+
+  test('FR1/NFR1 template maxRisk is enforced even when policy maxRisk is higher', () => {
+    const result = AutonomyRiskService.classify(lowRiskContext({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        additionalDenyPaths: [],
+        policyTemplate: 'high_throughput',
+        templateEnabled: true,
+        maxRisk: 100,
+      },
+      assessment: {
+        effort: 10, risk: 58, confidence: 0.95, band: 'medium', missingInfo: [],
+      },
+    }));
+    expect(result).toMatchObject({ tier: 'high', eligible: false, allowedAction: 'off' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'risk_exceeded' }),
+    ]));
+  });
+
+  test('FR1 template pause thresholds cannot be relaxed, including from zero', () => {
+    expect(() => AutonomyRiskService.resolveTemplate('conservative', {
+      pauseThresholds: { sampleVetoRate: 100 },
+    })).toThrow(/cannot relax/);
+  });
 });

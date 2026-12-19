@@ -81,17 +81,16 @@ describe('PortfolioAttentionInbox autonomy sampling (fg-156 FR3/NFR2)', () => {
     expect(veto.attributes('disabled')).toBeUndefined()
   })
 
-  it('requires PROJECT_UPDATE or super_admin and hides sample actions otherwise', async () => {
-    authState.permissions = []
-    authState.superAdmin = false
-    const denied = mountInbox([sampleItem()])
+  it('only shows sample actions when the backend marks the reviewer allowed', async () => {
+    const denied = mountInbox([sampleItem({
+      action: { type: 'autonomy_sample', sampleId: SAMPLE_ID, actions: [] },
+    })])
     expect(denied.find('[data-testid^="sample-confirm-"]').exists()).toBe(false)
     expect(denied.find('[data-testid^="sample-rationale-"]').exists()).toBe(false)
 
-    authState.superAdmin = true
     const allowed = mountInbox([sampleItem()])
     await allowed.find(`[data-testid="sample-rationale-autonomy_sample:${SAMPLE_ID}"]`)
-      .setValue('super admin rationale')
+      .setValue('owner rationale')
     expect(allowed.find(`[data-testid="sample-confirm-autonomy_sample:${SAMPLE_ID}"]`)
       .attributes('disabled')).toBeUndefined()
   })
@@ -164,3 +163,47 @@ describe('PortfolioAttentionInbox autonomy sampling (fg-156 FR3/NFR2)', () => {
     expect(api.respondAutonomySample).not.toHaveBeenCalled()
   })
 })
+  it('renders the curated token-free evidence packet on sample cards', () => {
+    const sentinel = 'ghp_SENTINELTOKEN1234567890SENTINEL'
+    const wrapper = mountInbox([sampleItem({
+      evidence: {
+        riskTier: 'low',
+        template: 'standard',
+        mode: 'auto_merge_low_risk',
+        decision: 'merged',
+        reviewedSha: 'a'.repeat(40),
+        reasons: [{ code: 'risk_low', message: 'safe' }],
+        assessment: {
+          effort: 8, risk: 10, confidence: 0.95, band: 'low', estimatorModel: 'claude',
+        },
+        attestation: {
+          state: 'approved', approved: true, reason: 'ok', reviewedSha: 'a'.repeat(40),
+          attemptId: 'attempt-1',
+        },
+        checks: { state: 'success', headSha: 'a'.repeat(40), requiredChecksOk: true },
+        diff: {
+          changedFiles: 2, changedLines: 20, testsChanged: true,
+          paths: ['backend/src/services/Foo.js', 'backend/src/__tests__/foo.test.js'],
+        },
+        merge: {
+          queueId: 'queue-1', mergeCommitSha: 'c'.repeat(40), provider: 'github',
+          reviewedSha: 'a'.repeat(40),
+        },
+        verification: { status: 'passed', errorCode: null },
+      },
+    })])
+    const evidence = wrapper.find(`[data-testid="sample-evidence-autonomy_sample:${SAMPLE_ID}"]`)
+    expect(evidence.exists()).toBe(true)
+    const text = evidence.text()
+    expect(text).toContain('Review evidence packet')
+    expect(text).toContain('low')
+    expect(text).toContain('standard')
+    expect(text).toContain('risk_low')
+    expect(text).toContain('approved')
+    expect(text).toContain('success')
+    expect(text).toContain('2 files / 20 lines')
+    expect(text).toContain('c'.repeat(40))
+    expect(text).toContain('passed')
+    expect(text).not.toContain(sentinel)
+    expect(wrapper.html()).not.toContain('SENTINELTOKEN')
+  });

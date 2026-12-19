@@ -248,6 +248,98 @@ function indexByProject(rows) {
   return map;
 }
 
+function finiteNumberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function curateSampleEvidence(raw) {
+  let value = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const objectValue = (item) => (
+    item && typeof item === 'object' && !Array.isArray(item) ? item : null
+  );
+  const textOrNull = (item, max) => {
+    const text = cleanText(item, max);
+    return text || null;
+  };
+  const reasons = (Array.isArray(value.reasons) ? value.reasons : [])
+    .slice(0, 10)
+    .map((reason) => ({
+      code: textOrNull(reason && reason.code, 80),
+      message: textOrNull(reason && (reason.message || reason.detail), 300),
+    }))
+    .filter((reason) => reason.code || reason.message);
+  const assessmentRaw = objectValue(value.assessment);
+  const attestationRaw = objectValue(value.attestation);
+  const checksRaw = objectValue(value.checks);
+  const diffRaw = objectValue(value.diff);
+  const mergeRaw = objectValue(value.merge);
+  const verificationRaw = objectValue(value.verification);
+  const paths = diffRaw && Array.isArray(diffRaw.paths)
+    ? diffRaw.paths.slice(0, 20)
+      .map((path) => textOrNull(path, 300))
+      .filter(Boolean)
+    : [];
+  return {
+    riskTier: textOrNull(value.riskTier || value.risk_tier, 20),
+    template: textOrNull(value.template, 40),
+    mode: textOrNull(value.mode, 40),
+    decision: textOrNull(value.decision, 40),
+    reviewedSha: textOrNull(value.reviewedSha || value.reviewed_sha, 128),
+    reasons,
+    assessment: assessmentRaw ? {
+      effort: finiteNumberOrNull(assessmentRaw.effort),
+      risk: finiteNumberOrNull(assessmentRaw.risk),
+      confidence: finiteNumberOrNull(assessmentRaw.confidence),
+      band: textOrNull(assessmentRaw.band, 20),
+      estimatorModel: textOrNull(
+        assessmentRaw.estimatorModel || assessmentRaw.estimator_model, 120
+      ),
+    } : null,
+    attestation: attestationRaw ? {
+      state: textOrNull(attestationRaw.state, 40),
+      approved: attestationRaw.approved === true,
+      reason: textOrNull(attestationRaw.reason, 160),
+      reviewedSha: textOrNull(attestationRaw.reviewedSha, 128),
+      attemptId: textOrNull(attestationRaw.attemptId, 64),
+    } : null,
+    checks: checksRaw ? {
+      state: textOrNull(checksRaw.state || checksRaw.ciState, 40),
+      headSha: textOrNull(checksRaw.headSha, 128),
+      requiredChecksOk: checksRaw.requiredChecksOk !== false,
+    } : null,
+    diff: diffRaw ? {
+      changedFiles: finiteNumberOrNull(diffRaw.changedFiles),
+      changedLines: finiteNumberOrNull(diffRaw.changedLines),
+      testsChanged: diffRaw.testsChanged === true,
+      paths,
+    } : null,
+    merge: mergeRaw ? {
+      queueId: textOrNull(mergeRaw.queueId || mergeRaw.queue_id, 64),
+      mergeCommitSha: textOrNull(
+        mergeRaw.mergeCommitSha || mergeRaw.merge_commit_sha, 128
+      ),
+      provider: textOrNull(mergeRaw.provider, 40),
+      reviewedSha: textOrNull(mergeRaw.reviewedSha, 128),
+    } : null,
+    verification: verificationRaw ? {
+      status: textOrNull(verificationRaw.status, 40),
+      errorCode: textOrNull(
+        verificationRaw.errorCode || verificationRaw.error_code, 80
+      ),
+    } : null,
+  };
+}
+
 function buildAttentionItem({
   id,
   type,
@@ -258,6 +350,7 @@ function buildAttentionItem({
   questionId = null,
   approvalId = null,
   sampleId = null,
+  evidence = null,
   severity,
   title,
   summary,
@@ -275,6 +368,7 @@ function buildAttentionItem({
     questionId: questionId === null || questionId === undefined ? null : Number(questionId),
     approvalId: approvalId === null || approvalId === undefined ? null : Number(approvalId),
     sampleId: sampleId === null || sampleId === undefined ? null : String(sampleId),
+    evidence: evidence || null,
     severity,
     title: cleanText(title, MAX_TITLE_CHARS),
     summary: cleanText(summary, MAX_SUMMARY_CHARS),
@@ -869,7 +963,8 @@ class PortfolioService {
       ),
       pool.query(
         `SELECT s.id AS sample_id, s.project_id, s.ticket_id, s.risk_tier,
-                s.policy_template, s.selected_at, s.expires_at,
+                s.policy_template, s.selected_at, s.expires_at, s.evidence,
+                p.owner_id AS project_owner_id,
                 t.title AS ticket_title, p.name AS project_name
          FROM autonomy_sample_reviews s
          JOIN tickets t ON t.id = s.ticket_id AND t.deleted_at IS NULL
@@ -1149,6 +1244,8 @@ class PortfolioService {
       const projectName = row.project_name || `Project ${projectIdValue}`;
       const riskTier = cleanText(row.risk_tier || 'unknown', 20);
       const template = cleanText(row.policy_template || 'template', 40);
+      const canReview = actor.superAdmin
+        || String(row.project_owner_id) === String(actor.userId);
       items.push(buildAttentionItem({
         id: `autonomy_sample:${row.sample_id}`,
         type: 'autonomy_sample_pending',
@@ -1156,6 +1253,7 @@ class PortfolioService {
         projectName: row.project_name,
         ticketId,
         sampleId: row.sample_id,
+        evidence: curateSampleEvidence(row.evidence),
         severity: 'high',
         title: 'Autonomy sample review',
         summary: `${projectName} · Ticket #${ticketId}: ${riskTier} risk sample (${template}) requires human confirmation or veto`,
@@ -1164,7 +1262,7 @@ class PortfolioService {
         action: {
           type: 'autonomy_sample',
           sampleId: row.sample_id,
-          actions: ['confirm', 'veto'],
+          actions: canReview ? ['confirm', 'veto'] : [],
         },
       }));
     }

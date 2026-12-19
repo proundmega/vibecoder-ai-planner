@@ -61,6 +61,50 @@ export interface PortfolioAttentionAction {
   sampleId?: string | null
 }
 
+export interface PortfolioSampleEvidence {
+  riskTier?: string | null
+  template?: string | null
+  mode?: string | null
+  decision?: string | null
+  reviewedSha?: string | null
+  reasons?: Array<{ code?: string | null; message?: string | null }>
+  assessment?: {
+    effort?: number | null
+    risk?: number | null
+    confidence?: number | null
+    band?: string | null
+    estimatorModel?: string | null
+  } | null
+  attestation?: {
+    state?: string | null
+    approved?: boolean
+    reason?: string | null
+    reviewedSha?: string | null
+    attemptId?: string | null
+  } | null
+  checks?: {
+    state?: string | null
+    headSha?: string | null
+    requiredChecksOk?: boolean
+  } | null
+  diff?: {
+    changedFiles?: number | null
+    changedLines?: number | null
+    testsChanged?: boolean
+    paths?: string[]
+  } | null
+  merge?: {
+    queueId?: string | null
+    mergeCommitSha?: string | null
+    provider?: string | null
+    reviewedSha?: string | null
+  } | null
+  verification?: {
+    status?: string | null
+    errorCode?: string | null
+  } | null
+}
+
 export interface PortfolioAttentionItem {
   id: string
   type: string
@@ -71,6 +115,7 @@ export interface PortfolioAttentionItem {
   questionId?: number | null
   approvalId?: number | null
   sampleId?: string | null
+  evidence?: PortfolioSampleEvidence | null
   severity: PortfolioSeverity
   title: string
   summary: string

@@ -159,6 +159,41 @@ describe('fg-156 AutonomyRolloutService pure logic', () => {
       position: 1, active: true, projectIds: [1, 2],
     });
   });
+  test('FR2 explicit project cohort omits percentage without allowlisting non-members', () => {
+    const cohort = validateCohortPayload({
+      name: 'pilot', stage: 'low_risk', projectIds: [5],
+    });
+    expect(cohort).toMatchObject({ name: 'pilot', stage: 'low_risk', percentage: 0 });
+    expect(isProjectInCohort(cohort, 5, [5])).toBe(true);
+    expect(isProjectInCohort(cohort, 99, [])).toBe(false);
+    expect(selectCohortForProject([{
+      ...cohort, id: 'pilot', rollout_epoch: 1, position: 0, active: true,
+    }], new Map([['pilot', [5]]]), 99)).toBeNull();
+  });
+
+  test('FR3 resumePause rejects D14-disabled shadow evidence', async () => {
+    pool.query.mockImplementation(async (sql) => {
+      if (String(sql).includes('FROM autonomy_rollout_pauses WHERE id')) {
+        return {
+          rows: [{
+            id: '22222222-2222-4222-8222-222222222222', scope: 'project',
+            project_id: 5, trigger_code: 'manual', reason: 'operator pause',
+            active: true, created_by: 1,
+          }],
+        };
+      }
+      return { rows: [] };
+    });
+    CanaryEvidenceService.requireComplete = jest.fn().mockResolvedValue({
+      ok: true,
+      missing: [],
+      evidence: { shadow_smoke: { evidence: { d14: false } } },
+    });
+    await expect(AutonomyRolloutService.resumePause(
+      '22222222-2222-4222-8222-222222222222', { actorId: 1 }
+    )).rejects.toMatchObject({ code: 'CANARY_EVIDENCE_MISSING' });
+  });
+
 });
 
 describe('fg-156 AutonomyRolloutService DB behavior', () => {

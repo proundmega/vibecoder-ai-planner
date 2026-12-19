@@ -289,20 +289,20 @@ async function requestMerge({
       logger.warn(`Auto-merge merged audit failed: ${error.message}`);
     }
   }
-  if (policy.templateEnabled === true && gate.decisionId) {
+  if (policy.templateEnabled === true && gate.decisionId && mergedNow) {
     try {
       await AutonomySamplingService.maybeCreateSampleForDecision({
         decisionId: gate.decisionId,
         projectId: ticket.project_id,
         ticketId: ticket.id,
         policy,
-        decision: mergedNow ? 'merged' : 'allow',
+        decision: 'merged',
         risk: gate.risk || null,
         evidenceInputs: {
           decision: {
             id: gate.decisionId,
             mode: policy.mode,
-            decision: mergedNow ? 'merged' : 'allow',
+            decision: 'merged',
             reasons: gateReasons,
             reviewed_sha: ticket.reviewed_sha,
             reviewedSha: ticket.reviewed_sha,
@@ -318,6 +318,7 @@ async function requestMerge({
             reviewedSha: ticket.reviewed_sha,
             provider: entry?.provider || provider || null,
           },
+          verification: result.verification || null,
         },
         actorType: 'agent',
         actorId: runtime?.id ?? agentId ?? null,

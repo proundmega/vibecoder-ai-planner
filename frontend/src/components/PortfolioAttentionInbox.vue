@@ -29,10 +29,11 @@ const sampleDrafts = reactive<Record<string, string>>({})
 const canApprove = computed(() => authStore.hasPermission('APPROVAL_APPROVE'))
 const canReject = computed(() => authStore.hasPermission('APPROVAL_REJECT'))
 const canAnswerQuestions = computed(() => authStore.hasPermission('AGENT_READ'))
-const canReviewSamples = computed(() => (
-  Boolean(authStore.hasPermission?.('PROJECT_UPDATE'))
-  || (typeof authStore.isSuperAdmin === 'function' && authStore.isSuperAdmin())
-))
+
+function canReviewSample(item: PortfolioAttentionItem): boolean {
+  const actions = item.action?.actions || []
+  return actions.includes('confirm') && actions.includes('veto')
+}
 
 const projectOptions = computed(() => {
   const seen = new Map<number, string>()
@@ -193,6 +194,105 @@ async function runQuestion(
         </div>
         <h3>{{ item.title }}</h3>
         <p class="item-summary">{{ item.summary }}</p>
+        <details
+          v-if="item.action?.type === 'autonomy_sample' && item.evidence"
+          class="sample-evidence"
+          :data-testid="`sample-evidence-${item.id}`"
+        >
+          <summary>Review evidence packet</summary>
+          <dl class="evidence-grid">
+            <div>
+              <dt>Risk tier</dt>
+              <dd>{{ item.evidence.riskTier || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Template</dt>
+              <dd>{{ item.evidence.template || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Decision</dt>
+              <dd>{{ item.evidence.mode || '—' }} / {{ item.evidence.decision || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Reviewed SHA</dt>
+              <dd class="mono">{{ item.evidence.reviewedSha || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Assessment</dt>
+              <dd>
+                <template v-if="item.evidence.assessment">
+                  effort {{ item.evidence.assessment.effort ?? '—' }} ·
+                  risk {{ item.evidence.assessment.risk ?? '—' }} ·
+                  confidence {{ item.evidence.assessment.confidence ?? '—' }} ·
+                  {{ item.evidence.assessment.band || '—' }}
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Review attestation</dt>
+              <dd>
+                <template v-if="item.evidence.attestation">
+                  {{ item.evidence.attestation.approved ? 'approved' : 'not approved' }} ·
+                  {{ item.evidence.attestation.state || '—' }}
+                  <span v-if="item.evidence.attestation.reason">
+                    · {{ item.evidence.attestation.reason }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Checks</dt>
+              <dd>
+                <template v-if="item.evidence.checks">
+                  {{ item.evidence.checks.state || '—' }} ·
+                  {{ item.evidence.checks.requiredChecksOk ? 'required checks ok' : 'required checks blocked' }}
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Diff</dt>
+              <dd>
+                <template v-if="item.evidence.diff">
+                  {{ item.evidence.diff.changedFiles ?? '—' }} files /
+                  {{ item.evidence.diff.changedLines ?? '—' }} lines ·
+                  tests {{ item.evidence.diff.testsChanged ? 'changed' : 'unchanged' }}
+                  <span v-if="item.evidence.diff.paths?.length">
+                    · {{ item.evidence.diff.paths.join(', ') }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>Merge commit</dt>
+              <dd class="mono">
+                {{ item.evidence.merge?.mergeCommitSha || '—' }}
+                <span v-if="item.evidence.merge?.provider"> · {{ item.evidence.merge.provider }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Post-merge verification</dt>
+              <dd>
+                <template v-if="item.evidence.verification">
+                  {{ item.evidence.verification.status || '—' }}
+                  <span v-if="item.evidence.verification.errorCode">
+                    · {{ item.evidence.verification.errorCode }}
+                  </span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+            </div>
+          </dl>
+          <ul v-if="item.evidence.reasons?.length" class="evidence-reasons">
+            <li v-for="(reason, index) in item.evidence.reasons" :key="index">
+              <strong>{{ reason.code || 'reason' }}</strong>
+              <span v-if="reason.message"> · {{ reason.message }}</span>
+            </li>
+          </ul>
+        </details>
         <div class="item-actions">
           <router-link
             :to="item.link"
@@ -225,7 +325,7 @@ async function runQuestion(
             </template>
           </template>
 
-          <template v-else-if="item.action?.type === 'autonomy_sample' && canReviewSamples">
+          <template v-else-if="item.action?.type === 'autonomy_sample' && canReviewSample(item)">
             <form class="sample-review-form" @submit.prevent>
               <textarea
                 v-model="sampleDrafts[item.id]"
@@ -510,6 +610,48 @@ async function runQuestion(
   padding: 6px 8px;
   border: 1px solid var(--color-border, #cbd5e1);
   border-radius: 6px;
+}
+
+.sample-evidence {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 8px;
+  background: var(--color-bg-subtle, #f8fafc);
+  font-size: 13px;
+}
+
+.sample-evidence summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.evidence-grid dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--color-text-secondary, #64748b);
+}
+
+.evidence-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.evidence-grid .mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.evidence-reasons {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 
 .sample-review-form {

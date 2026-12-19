@@ -314,7 +314,8 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
     expect(MergeQueueService.request).not.toHaveBeenCalled();
   });
 
-  test('fg-156 template-enabled auto-merge records an audit sample decision', async () => {
+  test('fg-156 template-enabled auto-merge records an audit sample decision with verification', async () => {
+    const verification = { status: 'pending', reason: 'check_pending' };
     setup({
       policy: {
         mode: 'auto_merge_low_risk',
@@ -329,6 +330,12 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
         decisionId: 'decision-1',
         risk: { tier: 'low', template: 'standard' },
       },
+      queueResult: {
+        queued: false,
+        entry: { id: 'queue-1', status: 'merged', mergeCommitSha: MERGE_SHA },
+        merge: { merged: true, mergeCommitSha: MERGE_SHA },
+        verification,
+      },
     });
     await AutoMergeService.requestMerge({
       ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
@@ -341,8 +348,32 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
         decision: 'merged',
         risk: { tier: 'low', template: 'standard' },
         policy: expect.objectContaining({ templateEnabled: true, policyTemplate: 'standard' }),
+        evidenceInputs: expect.objectContaining({
+          merge: expect.objectContaining({ mergeCommitSha: MERGE_SHA }),
+          verification,
+        }),
       })
     );
+  });
+
+  test('fg-156 defers sampling of a queued auto-merge until queue completion', async () => {
+    setup({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        maxAutoMergesPerDay: 5,
+        templateEnabled: true,
+        policyTemplate: 'standard',
+      },
+      queueResult: {
+        queued: true,
+        entry: { id: 'queue-1', status: 'queued' },
+      },
+    });
+    const result = await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(result.queued).toBe(true);
+    expect(AutonomySamplingService.maybeCreateSampleForDecision).not.toHaveBeenCalled();
   });
 
   test('fg-156 does not invoke sampling when the template is not enabled', async () => {
