@@ -58,6 +58,33 @@ jest.mock('../services/AutonomyGateService', () => ({
   veto: jest.fn(),
 }));
 
+jest.mock('../services/AutonomyRiskService', () => ({
+  TIERS: ['low', 'medium', 'high', 'critical'],
+  ACTIONS: ['off', 'shadow', 'auto_approve', 'auto_merge_low_risk'],
+  effectiveTemplateFromPolicy: jest.fn(),
+}));
+
+jest.mock('../services/AutonomyRolloutService', () => ({
+  listCohorts: jest.fn(),
+  upsertCohort: jest.fn(),
+  removeCohort: jest.fn(),
+  listPauses: jest.fn(),
+  createManualPause: jest.fn(),
+  resumePause: jest.fn(),
+  evaluateProject: jest.fn(),
+  evaluateAllProjects: jest.fn(),
+}));
+
+jest.mock('../services/AutonomySamplingService', () => ({
+  listSamples: jest.fn(),
+  getSample: jest.fn(),
+  respond: jest.fn(),
+}));
+
+jest.mock('../services/AutonomyMetricsService', () => ({
+  getProjectMetrics: jest.fn(),
+}));
+
 const app = require('../index');
 const jsonwebtoken = require('jsonwebtoken');
 const { pool } = require('../db');
@@ -67,10 +94,17 @@ const SpecReviewService = require('../services/SpecReviewService');
 const AssessmentService = require('../services/AssessmentService');
 const AutonomyGateService = require('../services/AutonomyGateService');
 const CanaryEvidenceService = require('../services/CanaryEvidenceService');
+const AutonomyRiskService = require('../services/AutonomyRiskService');
+const AutonomyRolloutService = require('../services/AutonomyRolloutService');
+const AutonomySamplingService = require('../services/AutonomySamplingService');
+const AutonomyMetricsService = require('../services/AutonomyMetricsService');
 
 const TICKET_ID = '42';
 const PROJECT_ID = '5';
 const SHA = 'a'.repeat(64);
+const SAMPLE_ID = '11111111-1111-4111-8111-111111111111';
+const COHORT_ID = '22222222-2222-4222-8222-222222222222';
+const PAUSE_ID = '33333333-3333-4333-8333-333333333333';
 
 function jwt() {
   return { Authorization: 'Bearer mock-token' };
@@ -141,6 +175,40 @@ describe('fg-52 autonomy routes', () => {
     CanaryEvidenceService.record.mockResolvedValue({ id: 'evidence-1', kind: 'shadow_smoke' });
     CanaryEvidenceService.list.mockResolvedValue([]);
     CanaryEvidenceService.gate.mockResolvedValue({ ok: false, missing: ['security_review'], evidence: {} });
+    AutonomyRiskService.effectiveTemplateFromPolicy.mockImplementation((policy = {}) => ({
+      templateEnabled: policy.templateEnabled === true,
+      template: {
+        name: policy.policyTemplate || 'conservative',
+        maxTier: 'low',
+        allowedAction: 'shadow',
+        dailyCap: 2,
+        sampleRate: 100,
+      },
+    }));
+    AutonomyRolloutService.listCohorts.mockResolvedValue([]);
+    AutonomyRolloutService.upsertCohort.mockResolvedValue({ id: COHORT_ID, name: 'wave-1' });
+    AutonomyRolloutService.removeCohort.mockResolvedValue({ id: COHORT_ID, removed: true });
+    AutonomyRolloutService.listPauses.mockResolvedValue([]);
+    AutonomyRolloutService.createManualPause.mockResolvedValue({
+      created: true, pause: { id: PAUSE_ID, active: true },
+    });
+    AutonomyRolloutService.resumePause.mockResolvedValue({ id: PAUSE_ID, active: false });
+    AutonomyRolloutService.evaluateProject.mockResolvedValue({
+      projectId: 5, rolloutStage: 'off', allowed: {}, paused: false, triggers: [],
+    });
+    AutonomyRolloutService.evaluateAllProjects.mockResolvedValue({
+      evaluated: 1, paused: 0, errors: 0, projects: [],
+    });
+    AutonomySamplingService.listSamples.mockResolvedValue([]);
+    AutonomySamplingService.getSample.mockResolvedValue({ id: SAMPLE_ID, status: 'pending' });
+    AutonomySamplingService.respond.mockResolvedValue({
+      sample: { id: SAMPLE_ID, status: 'confirmed' },
+      idempotent: false,
+      action: 'confirm',
+    });
+    AutonomyMetricsService.getProjectMetrics.mockResolvedValue({
+      projectId: 5, decisions: { total: 0 }, samples: {}, merge: {}, rates: {},
+    });
   });
 
   test('reads and updates the project policy', async () => {
@@ -457,5 +525,337 @@ describe('fg-52 autonomy routes', () => {
       expect.objectContaining({ reason: 'review it myself' }),
       expect.objectContaining({ actorType: 'human' })
     );
+  });
+
+  test('fg-156 reads effective risk template with bounded limits', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValueOnce({
+      policyTemplate: 'standard', templateEnabled: true, sampleRate: 25,
+    });
+    const response = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/template`)
+      .set(jwt());
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data).toMatchObject({
+      projectId: 5,
+      policyTemplate: 'standard',
+      templateEnabled: true,
+      sampleRate: 100,
+      template: expect.objectContaining({
+        name: 'standard', maxTier: 'low', allowedAction: 'shadow',
+        dailyCap: 2, sampleRate: 100,
+      }),
+      tiers: ['low', 'medium', 'high', 'critical'],
+      actions: ['off', 'shadow', 'auto_approve', 'auto_merge_low_risk'],
+    });
+    expect(AutonomyRiskService.effectiveTemplateFromPolicy).toHaveBeenCalledWith({
+      policyTemplate: 'standard', templateEnabled: true, sampleRate: 25,
+    });
+  });
+
+  test('fg-156 reads scoped outcome metrics with validated filters', async () => {
+    const response = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/metrics`)
+      .query({ from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z', tier: 'low', template: 'standard', model: 'claude' })
+      .set(jwt());
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyMetricsService.getProjectMetrics).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({ tier: 'low', template: 'standard', model: 'claude' })
+    );
+
+    const invalid = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/metrics`)
+      .query({ tier: 'legendary' })
+      .set(jwt());
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  test('fg-156 reads effective rollout state without persisting a pause', async () => {
+    const response = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/rollout`)
+      .set(jwt());
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyRolloutService.evaluateProject).toHaveBeenCalledWith(
+      PROJECT_ID, { recordPause: false }
+    );
+  });
+
+  test('fg-156 lists/fetches samples and records rationale-gated confirm or veto', async () => {
+    const list = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/samples`)
+      .query({ status: 'pending', limit: 10 })
+      .set(jwt());
+    expect(list.statusCode).toBe(200);
+    expect(AutonomySamplingService.listSamples).toHaveBeenCalledWith(
+      PROJECT_ID, expect.objectContaining({ status: 'pending', limit: 10 })
+    );
+
+    const detail = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/${SAMPLE_ID}`)
+      .set(jwt());
+    expect(detail.statusCode).toBe(200);
+    expect(AutonomySamplingService.getSample).toHaveBeenCalledWith(PROJECT_ID, SAMPLE_ID);
+
+    const missingRationale = await request(app)
+      .post(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/${SAMPLE_ID}/respond`)
+      .set(jwt())
+      .send({ action: 'confirm', rationale: '   ' });
+    expect(missingRationale.statusCode).toBe(400);
+    expect(AutonomySamplingService.respond).not.toHaveBeenCalled();
+
+    const invalidAction = await request(app)
+      .post(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/${SAMPLE_ID}/respond`)
+      .set(jwt())
+      .send({ action: 'approve', rationale: 'looks good' });
+    expect(invalidAction.statusCode).toBe(400);
+
+    const confirm = await request(app)
+      .post(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/${SAMPLE_ID}/respond`)
+      .set(jwt())
+      .send({ action: 'confirm', rationale: 'looks good' });
+    expect(confirm.statusCode).toBe(200);
+    expect(AutonomySamplingService.respond).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      sampleId: SAMPLE_ID,
+      action: 'confirm',
+      rationale: 'looks good',
+    }, { userId: 1, role: 'super_admin' });
+
+    const vetoAlias = await request(app)
+      .post(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/${SAMPLE_ID}/veto`)
+      .set(jwt())
+      .send({ rationale: 'regression found' });
+    expect(vetoAlias.statusCode).toBe(200);
+    expect(AutonomySamplingService.respond).toHaveBeenLastCalledWith({
+      projectId: PROJECT_ID,
+      sampleId: SAMPLE_ID,
+      action: 'veto',
+      rationale: 'regression found',
+    }, { userId: 1, role: 'super_admin' });
+
+    const badPath = await request(app)
+      .get(`/api/v1/projects/${PROJECT_ID}/autonomy/samples/not-a-uuid`)
+      .set(jwt());
+    expect(badPath.statusCode).toBe(400);
+  });
+
+  test('fg-156 rejects non-super_admin cohort/pause/evaluate tooling', async () => {
+    jsonwebtoken.verify.mockReturnValue({
+      userId: 2, id: 2, role: 'project_admin', email: 'admin@test.com',
+    });
+    try {
+      for (const [method, url] of [
+        ['get', '/api/v1/autonomy/rollout/cohorts'],
+        ['post', '/api/v1/autonomy/rollout/cohorts'],
+        ['put', `/api/v1/autonomy/rollout/cohorts/${COHORT_ID}`],
+        ['delete', `/api/v1/autonomy/rollout/cohorts/${COHORT_ID}`],
+        ['get', '/api/v1/autonomy/rollout/pauses'],
+        ['post', '/api/v1/autonomy/rollout/pauses'],
+        ['post', `/api/v1/autonomy/rollout/pauses/${PAUSE_ID}/resume`],
+        ['post', '/api/v1/autonomy/rollout/evaluate'],
+      ]) {
+        const response = await request(app)[method](url).set(jwt()).send({});
+        expect(response.statusCode).toBe(403);
+      }
+    } finally {
+      jsonwebtoken.verify.mockReturnValue({
+        userId: 1, id: 1, role: 'super_admin', email: 'admin@test.com',
+      });
+    }
+  });
+
+  test('fg-156 super_admin manages cohorts, pauses and bounded evaluation', async () => {
+    const list = await request(app)
+      .get('/api/v1/autonomy/rollout/cohorts')
+      .set(jwt());
+    expect(list.statusCode).toBe(200);
+    expect(AutonomyRolloutService.listCohorts).toHaveBeenCalled();
+
+    const invalidCohort = await request(app)
+      .post('/api/v1/autonomy/rollout/cohorts')
+      .set(jwt())
+      .send({ name: 'bad', stage: 'yolo' });
+    expect(invalidCohort.statusCode).toBe(400);
+
+    const create = await request(app)
+      .post('/api/v1/autonomy/rollout/cohorts')
+      .set(jwt())
+      .send({ name: 'wave-1', stage: 'low_risk', percentage: 50, projectIds: [5], reason: 'pilot' });
+    expect(create.statusCode).toBe(201);
+    expect(AutonomyRolloutService.upsertCohort).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'wave-1', stage: 'low_risk', percentage: 50 }),
+      expect.objectContaining({ actorType: 'human', actorId: 1, reason: 'pilot' })
+    );
+
+    const update = await request(app)
+      .put(`/api/v1/autonomy/rollout/cohorts/${COHORT_ID}`)
+      .set(jwt())
+      .send({ name: 'wave-1', stage: 'auto_approve' });
+    expect(update.statusCode).toBe(200);
+    expect(AutonomyRolloutService.upsertCohort).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'wave-1', stage: 'auto_approve' }),
+      expect.objectContaining({ cohortId: COHORT_ID, actorId: 1 })
+    );
+
+    const remove = await request(app)
+      .delete(`/api/v1/autonomy/rollout/cohorts/${COHORT_ID}`)
+      .set(jwt());
+    expect(remove.statusCode).toBe(200);
+    expect(AutonomyRolloutService.removeCohort).toHaveBeenCalledWith(
+      COHORT_ID, expect.objectContaining({ actorId: 1 })
+    );
+
+    const pauses = await request(app)
+      .get('/api/v1/autonomy/rollout/pauses')
+      .query({ activeOnly: 'false', projectId: '5' })
+      .set(jwt());
+    expect(pauses.statusCode).toBe(200);
+    expect(AutonomyRolloutService.listPauses).toHaveBeenCalledWith({
+      activeOnly: false, projectId: 5,
+    });
+
+    const invalidPause = await request(app)
+      .post('/api/v1/autonomy/rollout/pauses')
+      .set(jwt())
+      .send({ scope: 'project', projectId: 5, reason: '' });
+    expect(invalidPause.statusCode).toBe(400);
+
+    const pause = await request(app)
+      .post('/api/v1/autonomy/rollout/pauses')
+      .set(jwt())
+      .send({ scope: 'project', projectId: 5, triggerCode: 'manual', reason: 'investigate' });
+    expect(pause.statusCode).toBe(201);
+    expect(AutonomyRolloutService.createManualPause).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'project', projectId: 5, triggerCode: 'manual', reason: 'investigate',
+        actorType: 'human', actorId: 1,
+      })
+    );
+
+    const resume = await request(app)
+      .post(`/api/v1/autonomy/rollout/pauses/${PAUSE_ID}/resume`)
+      .set(jwt())
+      .send({ reason: 'fixed' });
+    expect(resume.statusCode).toBe(200);
+    expect(AutonomyRolloutService.resumePause).toHaveBeenCalledWith(
+      PAUSE_ID, expect.objectContaining({ actorId: 1, reason: 'fixed' })
+    );
+
+    const evaluateOne = await request(app)
+      .post('/api/v1/autonomy/rollout/evaluate')
+      .set(jwt())
+      .send({ projectId: 5, recordPause: false });
+    expect(evaluateOne.statusCode).toBe(200);
+    expect(AutonomyRolloutService.evaluateProject).toHaveBeenCalledWith(
+      5, expect.objectContaining({ recordPause: false, actorId: 1 })
+    );
+
+    const evaluateAll = await request(app)
+      .post('/api/v1/autonomy/rollout/evaluate')
+      .set(jwt())
+      .send({ limit: 10 });
+    expect(evaluateAll.statusCode).toBe(200);
+    expect(AutonomyRolloutService.evaluateAllProjects).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 10, recordPause: true, actorId: 1 })
+    );
+    expect(AutonomyRolloutService.evaluateAllProjects.mock.calls[0][0].limit)
+      .toBeLessThanOrEqual(500);
+  });
+
+  test('fg-156 policy update accepts template opt-in and sample rate', async () => {
+    const response = await request(app)
+      .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
+      .set(jwt())
+      .send({ policyTemplate: 'standard', templateEnabled: true, sampleRate: 25 });
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyPolicyService.updateProjectPolicy).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({
+        policyTemplate: 'standard', templateEnabled: true, sampleRate: 25,
+      }),
+      expect.objectContaining({ actorType: 'human' })
+    );
+  });
+
+  test('fg-156 documents template/metrics/rollout/sample/cohort/pause routes', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const spec = require('../api/openapi-generated.json');
+    const hasParam = (pathName, method, name) => {
+      expect(spec.paths[pathName][method].parameters).toEqual(expect.arrayContaining([
+        expect.objectContaining({ in: 'path', name, required: true }),
+      ]));
+    };
+    for (const pathName of [
+      '/projects/{projectId}/autonomy/template',
+      '/projects/{projectId}/autonomy/metrics',
+      '/projects/{projectId}/autonomy/rollout',
+      '/projects/{projectId}/autonomy/samples',
+    ]) {
+      hasParam(pathName, 'get', 'projectId');
+    }
+    expect(spec.paths['/projects/{projectId}/autonomy/samples'].get.parameters)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ in: 'query', name: 'status' }),
+        expect.objectContaining({ in: 'query', name: 'limit' }),
+      ]));
+    expect(spec.paths['/projects/{projectId}/autonomy/metrics'].get.parameters)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ in: 'query', name: 'from' }),
+        expect.objectContaining({ in: 'query', name: 'to' }),
+        expect.objectContaining({ in: 'query', name: 'tier' }),
+        expect.objectContaining({ in: 'query', name: 'template' }),
+        expect.objectContaining({ in: 'query', name: 'model' }),
+      ]));
+
+    const sampleBase = '/projects/{projectId}/autonomy/samples/{sampleId}';
+    for (const [pathName, method] of [
+      [sampleBase, 'get'],
+      [`${sampleBase}/respond`, 'post'],
+      [`${sampleBase}/confirm`, 'post'],
+      [`${sampleBase}/veto`, 'post'],
+    ]) {
+      hasParam(pathName, method, 'projectId');
+      hasParam(pathName, method, 'sampleId');
+    }
+    for (const pathName of [
+      `${sampleBase}/respond`,
+      `${sampleBase}/confirm`,
+      `${sampleBase}/veto`,
+    ]) {
+      expect(spec.paths[pathName].post.requestBody).toBeDefined();
+    }
+
+    expect(spec.paths['/autonomy/rollout/cohorts'].get).toBeDefined();
+    expect(spec.paths['/autonomy/rollout/cohorts'].post.requestBody).toBeDefined();
+    for (const method of ['put', 'delete']) {
+      hasParam('/autonomy/rollout/cohorts/{cohortId}', method, 'cohortId');
+    }
+    expect(spec.paths['/autonomy/rollout/cohorts/{cohortId}'].put.requestBody).toBeDefined();
+    expect(spec.paths['/autonomy/rollout/pauses'].get.parameters)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ in: 'query', name: 'activeOnly' }),
+      ]));
+    expect(spec.paths['/autonomy/rollout/pauses'].post.requestBody).toBeDefined();
+    hasParam('/autonomy/rollout/pauses/{pauseId}/resume', 'post', 'pauseId');
+    expect(spec.paths['/autonomy/rollout/pauses/{pauseId}/resume'].post.requestBody)
+      .toBeDefined();
+    expect(spec.paths['/autonomy/rollout/evaluate'].post.requestBody).toBeDefined();
+
+    const generated = fs.readFileSync(
+      path.join(__dirname, '../../../frontend/src/api/generated/services/AutonomyService.ts'),
+      'utf8'
+    );
+    expect(generated).toMatch(/getProjectsAutonomyTemplate\(\s*projectId: NumericId,/);
+    expect(generated).toMatch(/getProjectsAutonomyMetrics\(\s*projectId: NumericId,/);
+    expect(generated).toMatch(/getProjectsAutonomyRollout\(\s*projectId: NumericId,/);
+    expect(generated).toMatch(/getProjectsAutonomySamples\(\s*projectId: NumericId,/);
+    expect(generated).toMatch(/getProjectsAutonomySamples1\(\s*projectId: NumericId,\s*sampleId: string,/);
+    expect(generated).toMatch(/postProjectsAutonomySamplesConfirm\(\s*projectId: NumericId,\s*sampleId: string,\s*requestBody:/);
+    expect(generated).toMatch(/postProjectsAutonomySamplesVeto\(\s*projectId: NumericId,\s*sampleId: string,\s*requestBody:/);
+    expect(generated).toMatch(/putAutonomyRolloutCohorts\(\s*cohortId: string,\s*requestBody:/);
+    expect(generated).toMatch(/deleteAutonomyRolloutCohorts\(\s*cohortId: string,/);
+    expect(generated).toMatch(/postAutonomyRolloutPausesResume\(\s*pauseId: string,/);
+    expect(generated).toMatch(/postAutonomyRolloutEvaluate\(\s*requestBody\?:/);
   });
 });

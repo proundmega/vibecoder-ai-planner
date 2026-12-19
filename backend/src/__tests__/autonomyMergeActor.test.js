@@ -15,10 +15,15 @@ jest.mock('../services/MergeQueueService', () => ({
   request: jest.fn(),
 }));
 
+jest.mock('../services/AutonomySamplingService', () => ({
+  maybeCreateSampleForDecision: jest.fn(),
+}));
+
 const { pool } = require('../db');
 const AutonomyPolicyService = require('../services/AutonomyPolicyService');
 const AutonomyGateService = require('../services/AutonomyGateService');
 const MergeQueueService = require('../services/MergeQueueService');
+const AutonomySamplingService = require('../services/AutonomySamplingService');
 const AutoMergeService = require('../services/AutoMergeService');
 
 const SHA = 'a'.repeat(40);
@@ -71,6 +76,7 @@ function setup({
   AutonomyPolicyService.canaryState.mockResolvedValue(canary);
   AutonomyGateService.decide.mockResolvedValue(gate);
   MergeQueueService.request.mockResolvedValue(queueResult);
+  AutonomySamplingService.maybeCreateSampleForDecision.mockResolvedValue({ sampled: false });
   pool.query.mockImplementation((sql) => {
     if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticketRow] });
     if (sql.includes('merged_today')) {
@@ -284,5 +290,133 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
       ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
     });
     expect(result.autonomy.merged).toBe(true);
+  });
+
+  test('fg-156 rejects with ROLLOUT_PAUSED when the rollout is paused', async () => {
+    setup({
+      canary: {
+        rolloutStage: 'low_risk',
+        allowlisted: true,
+        killSwitch: false,
+        paused: true,
+        pauseReasons: [{ source: 'pause', id: 'p1', reason: 'incident' }],
+        missingEvidence: [],
+        keysAllowed: { auto_approve: true, auto_merge_low_risk: true },
+        allowed: { auto_approve: true, auto_merge_low_risk: true },
+      },
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({
+      code: 'ROLLOUT_PAUSED',
+      details: expect.objectContaining({ pauseReasons: expect.any(Array) }),
+    });
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+  });
+
+  test('fg-156 template-enabled auto-merge records an audit sample decision', async () => {
+    setup({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        maxAutoMergesPerDay: 5,
+        templateEnabled: true,
+        policyTemplate: 'standard',
+      },
+      gate: {
+        decision: 'allow',
+        reasons: [],
+        reviewedSha: SHA,
+        decisionId: 'decision-1',
+        risk: { tier: 'low', template: 'standard' },
+      },
+    });
+    await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(AutonomySamplingService.maybeCreateSampleForDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decisionId: 'decision-1',
+        projectId: 5,
+        ticketId: 42,
+        decision: 'merged',
+        risk: { tier: 'low', template: 'standard' },
+        policy: expect.objectContaining({ templateEnabled: true, policyTemplate: 'standard' }),
+      })
+    );
+  });
+
+  test('fg-156 does not invoke sampling when the template is not enabled', async () => {
+    await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(AutonomySamplingService.maybeCreateSampleForDecision).not.toHaveBeenCalled();
+  });
+
+  test('fg-156 sampling failures do not fail an already merged ticket', async () => {
+    setup({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        maxAutoMergesPerDay: 5,
+        templateEnabled: true,
+      },
+    });
+    AutonomySamplingService.maybeCreateSampleForDecision.mockRejectedValueOnce(
+      new Error('sample store down')
+    );
+    const result = await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    expect(result.autonomy.merged).toBe(true);
+  });
+
+  test('fg-156 template-enabled daily cap can only tighten the project cap', async () => {
+    setup({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        maxAutoMergesPerDay: 5,
+        templateEnabled: true,
+        policyTemplate: 'conservative',
+      },
+      mergedToday: 2,
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({
+      code: 'AUTO_MERGE_QUOTA',
+      details: { cap: 2, mergedToday: 2 },
+    });
+    expect(MergeQueueService.request).not.toHaveBeenCalled();
+
+    setup({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        maxAutoMergesPerDay: 5,
+        templateEnabled: true,
+        policyTemplate: 'not_a_template',
+      },
+      mergedToday: 0,
+    });
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toMatchObject({
+      code: 'AUTO_MERGE_QUOTA',
+      details: { cap: 0 },
+    });
+  });
+
+  test('fg-156 merged decision copies template/risk metadata for outcome metrics', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 5 },
+    });
+    await AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    });
+    const mergedInsert = pool.query.mock.calls.find(([sql]) => (
+      sql.includes("'auto_merge_low_risk'")
+      && sql.includes("'merged'")
+      && sql.includes('INSERT INTO autonomy_decisions')
+    ));
+    expect(mergedInsert).toBeTruthy();
+    expect(mergedInsert[0]).toContain('policy_template, risk_tier');
   });
 });

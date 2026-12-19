@@ -3,7 +3,9 @@ const { ConflictError, NotFoundError, ValidationError } = require('../errors/Htt
 const logger = require('../utils/logger');
 const AutonomyPolicyService = require('./AutonomyPolicyService');
 const AutonomyGateService = require('./AutonomyGateService');
+const AutonomyRiskService = require('./AutonomyRiskService');
 const MergeQueueService = require('./MergeQueueService');
+const AutonomySamplingService = require('./AutonomySamplingService');
 
 /**
  * fg-139 backend merge path (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4).
@@ -99,7 +101,20 @@ function assertActorSeparation(ticket, runtime, agentId) {
 async function assertDailyCap(policy, projectId) {
   const parsed = Number(policy.maxAutoMergesPerDay);
   // Fail closed on a missing/invalid policy value; 0 blocks all merges.
-  const cap = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  let cap = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  if (policy && policy.templateEnabled === true) {
+    // An opted-in template can only tighten the project daily cap, never
+    // relax it; an unresolvable template fails closed to zero merges.
+    try {
+      const template = AutonomyRiskService.effectiveTemplateFromPolicy(policy).template;
+      const templateCap = Number(template.dailyCap);
+      cap = Number.isInteger(templateCap) && templateCap >= 0
+        ? Math.min(cap, templateCap)
+        : 0;
+    } catch {
+      cap = 0;
+    }
+  }
   const { rows } = await pool.query(
     `SELECT count(*)::int AS merged_today
        FROM autonomy_decisions ad
@@ -136,9 +151,11 @@ async function recordMergedDecision({
   await pool.query(
     `INSERT INTO autonomy_decisions
        (ticket_id, assessment_id, mode, decision, reasons, actor_type,
-        actor_id, reviewed_sha, merge_queue_id, merge_commit_sha)
+        actor_id, reviewed_sha, merge_queue_id, merge_commit_sha,
+        policy_template, risk_tier)
      SELECT ticket_id, assessment_id, 'auto_merge_low_risk', 'merged',
-            '[]'::jsonb, 'agent', $2, $3, $4, $5
+            '[]'::jsonb, 'agent', $2, $3, $4, $5,
+            policy_template, risk_tier
        FROM autonomy_decisions
       WHERE id = $1
         AND NOT EXISTS (
@@ -197,6 +214,11 @@ async function requestMerge({
         allowlisted: canary.allowlisted,
         missingEvidence: canary.missingEvidence || [],
       });
+  }
+  if (canary.paused) {
+    throw conflict('ROLLOUT_PAUSED', 'Autonomy rollout is paused for this project', {
+      pauseReasons: canary.pauseReasons || [],
+    });
   }
   if (!canary.allowed?.auto_merge_low_risk) {
     throw conflict('KILL_SWITCH', 'Auto-merge is disabled by the effective kill switch');
@@ -265,6 +287,43 @@ async function requestMerge({
       });
     } catch (error) {
       logger.warn(`Auto-merge merged audit failed: ${error.message}`);
+    }
+  }
+  if (policy.templateEnabled === true && gate.decisionId) {
+    try {
+      await AutonomySamplingService.maybeCreateSampleForDecision({
+        decisionId: gate.decisionId,
+        projectId: ticket.project_id,
+        ticketId: ticket.id,
+        policy,
+        decision: mergedNow ? 'merged' : 'allow',
+        risk: gate.risk || null,
+        evidenceInputs: {
+          decision: {
+            id: gate.decisionId,
+            mode: policy.mode,
+            decision: mergedNow ? 'merged' : 'allow',
+            reasons: gateReasons,
+            reviewed_sha: ticket.reviewed_sha,
+            reviewedSha: ticket.reviewed_sha,
+          },
+          risk: gate.risk || null,
+          assessment: gate.assessment || null,
+          attestation: gate.attestation || null,
+          checks: gate.evidenceSummary?.checks || null,
+          diff: gate.evidenceSummary?.diff || null,
+          merge: {
+            queueId,
+            mergeCommitSha,
+            reviewedSha: ticket.reviewed_sha,
+            provider: entry?.provider || provider || null,
+          },
+        },
+        actorType: 'agent',
+        actorId: runtime?.id ?? agentId ?? null,
+      });
+    } catch (error) {
+      logger.warn(`Auto-merge sample selection failed for decision ${gate.decisionId}: ${error.message}`);
     }
   }
   return {

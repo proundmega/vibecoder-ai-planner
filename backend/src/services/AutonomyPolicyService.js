@@ -1,6 +1,8 @@
 const { pool, transaction } = require('../db');
 const { ConflictError, NotFoundError, ValidationError } = require('../errors/HttpError');
 const CanaryEvidenceService = require('./CanaryEvidenceService');
+const AutonomyRiskService = require('./AutonomyRiskService');
+const AutonomyRolloutService = require('./AutonomyRolloutService');
 
 /**
  * fg-52 core: per-project autonomy policy, fixed security baseline and the
@@ -35,6 +37,9 @@ const DEFAULT_POLICY = Object.freeze({
   maxFiles: 10,
   maxChangedLines: 400,
   killSwitch: false,
+  policyTemplate: AutonomyRiskService.DEFAULT_TEMPLATE,
+  templateEnabled: false,
+  sampleRate: null,
 });
 
 const BASELINE = Object.freeze([
@@ -185,25 +190,43 @@ async function isCanaryProject(projectId) {
 }
 
 async function assertCanaryMode(projectId, mode) {
+  const id = positiveId(projectId, 'projectId');
   const control = await getGlobalControl();
   const required = mode === 'auto_merge_low_risk'
     ? STAGE_RANK.low_risk
     : STAGE_RANK.auto_approve;
-  if (STAGE_RANK[normalizeStage(control.rolloutStage)] < required) {
+  const globalStage = normalizeStage(control.rolloutStage);
+  if (STAGE_RANK[globalStage] < required) {
     throw canaryNotEnabled(
       mode,
-      `rollout stage '${control.rolloutStage}' does not permit '${mode}'`,
-      { rolloutStage: control.rolloutStage }
+      `rollout stage '${globalStage}' does not permit '${mode}'`,
+      { rolloutStage: globalStage }
     );
   }
-  if (!(await isCanaryProject(projectId))) {
+  const explicitCanary = await isCanaryProject(id);
+  const cohortState = await AutonomyRolloutService.isProjectCohortAllowlisted(id, globalStage);
+  if (!explicitCanary && !cohortState.allowlisted) {
     throw canaryNotEnabled(
       mode,
-      'the project is not on the canary allowlist',
-      { projectId: Number(projectId) }
+      'the project is not on the canary allowlist or an active rollout cohort',
+      { projectId: Number(id) }
     );
   }
-  await CanaryEvidenceService.requireComplete(projectId);
+  if (STAGE_RANK[normalizeStage(cohortState.stage || globalStage)] < required) {
+    throw canaryNotEnabled(
+      mode,
+      `cohort stage '${cohortState.stage}' does not permit '${mode}'`,
+      { rolloutStage: cohortState.stage }
+    );
+  }
+  const cohortIds = cohortState.cohort ? [cohortState.cohort.id] : [];
+  if (await AutonomyRolloutService.projectIsPaused(id, cohortIds)) {
+    const error = new ConflictError('Autonomy rollout is paused');
+    error.code = 'ROLLOUT_PAUSED';
+    error.details = { projectId: Number(id), mode };
+    throw error;
+  }
+  await CanaryEvidenceService.requireComplete(id);
 }
 
 function normalizePath(value) {
@@ -219,6 +242,19 @@ function normalizePolicy(row) {
       additionalRequiredGates: [],
     };
   }
+  let policyTemplate = DEFAULT_POLICY.policyTemplate;
+  try {
+    policyTemplate = AutonomyRiskService.templateName(
+      row.policy_template ?? row.policyTemplate ?? DEFAULT_POLICY.policyTemplate
+    );
+  } catch {
+    policyTemplate = DEFAULT_POLICY.policyTemplate;
+  }
+  const rawSampleRate = row.sample_rate ?? row.sampleRate;
+  const sampleRate = rawSampleRate === null || rawSampleRate === undefined
+    || rawSampleRate === ''
+    ? null
+    : Number(rawSampleRate);
   return {
     projectId: Number(row.project_id),
     mode: row.mode,
@@ -233,6 +269,9 @@ function normalizePolicy(row) {
     maxFiles: Number(row.max_files),
     maxChangedLines: Number(row.max_changed_lines),
     killSwitch: row.kill_switch,
+    policyTemplate,
+    templateEnabled: row.template_enabled === true || row.templateEnabled === true,
+    sampleRate: Number.isFinite(sampleRate) ? sampleRate : null,
     updatedBy: row.updated_by == null ? null : Number(row.updated_by),
     updatedAt: row.updated_at,
   };
@@ -247,7 +286,7 @@ function mergePolicy(current, patch = {}) {
       throw new ValidationError(`${field} is deferred to D10`);
     }
   }
-  return {
+  const next = {
     mode: modeValue(patch.mode, current.mode),
     maxEffort: intInRange(patch.maxEffort, 'maxEffort', 0, 100, current.maxEffort),
     maxRisk: intInRange(patch.maxRisk, 'maxRisk', 0, 100, current.maxRisk),
@@ -267,7 +306,22 @@ function mergePolicy(current, patch = {}) {
     maxChangedLines: intInRange(
       patch.maxChangedLines, 'maxChangedLines', 1, 100000, current.maxChangedLines),
     killSwitch: boolValue(patch.killSwitch, current.killSwitch, 'killSwitch'),
+    policyTemplate: patch.policyTemplate === undefined
+      ? (current.policyTemplate || AutonomyRiskService.DEFAULT_TEMPLATE)
+      : AutonomyRiskService.templateName(patch.policyTemplate),
+    templateEnabled: boolValue(
+      patch.templateEnabled, Boolean(current.templateEnabled), 'templateEnabled'),
+    sampleRate: patch.sampleRate === undefined
+      ? (current.sampleRate == null ? null : current.sampleRate)
+      : (patch.sampleRate === null || patch.sampleRate === ''
+        ? null
+        : Number(patch.sampleRate)),
   };
+  if (next.sampleRate !== null
+      && (!Number.isFinite(next.sampleRate) || next.sampleRate < 0 || next.sampleRate > 100)) {
+    throw new ValidationError('sampleRate must be between 0 and 100 or null');
+  }
+  return next;
 }
 
 function envKillSwitch() {
@@ -399,8 +453,9 @@ async function updateProjectPolicy(projectId, patch = {}, {
          (project_id, mode, max_effort, max_risk, min_confidence,
           additional_deny_paths, additional_required_gates, max_review_rounds,
           max_auto_merges_per_day, require_tests, max_files, max_changed_lines,
-          kill_switch, updated_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+          kill_switch, updated_by, updated_at, policy_template, template_enabled, sample_rate)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(),
+               $15, $16, $17)
        ON CONFLICT (project_id) DO UPDATE SET
          mode = EXCLUDED.mode,
          max_effort = EXCLUDED.max_effort,
@@ -415,7 +470,10 @@ async function updateProjectPolicy(projectId, patch = {}, {
          max_changed_lines = EXCLUDED.max_changed_lines,
          kill_switch = EXCLUDED.kill_switch,
          updated_by = EXCLUDED.updated_by,
-         updated_at = NOW()
+         updated_at = NOW(),
+         policy_template = EXCLUDED.policy_template,
+         template_enabled = EXCLUDED.template_enabled,
+         sample_rate = EXCLUDED.sample_rate
        RETURNING *`,
       [
         id,
@@ -432,6 +490,9 @@ async function updateProjectPolicy(projectId, patch = {}, {
         next.maxChangedLines,
         next.killSwitch,
         actorId,
+        next.policyTemplate,
+        next.templateEnabled,
+        next.sampleRate,
       ]
     );
     await recordPolicyChange(client, {
@@ -572,27 +633,31 @@ async function canaryState(projectId) {
       [id]
     ),
   ]);
-  const stageRank = STAGE_RANK[normalizeStage(control.rolloutStage)];
-  const evidenceOk = evidence.ok;
-  const keysAllowed = {
-    auto_approve: allowlisted && stageRank >= STAGE_RANK.auto_approve && evidenceOk,
-    auto_merge_low_risk: allowlisted && stageRank >= STAGE_RANK.low_risk && evidenceOk,
-  };
-  const killSwitch = Boolean(
-    control.envKillSwitch || control.killSwitch || projectKill.rows[0]?.kill_switch
-  );
+  const rollout = await AutonomyRolloutService.evaluateProject(id, {
+    globalControl: control,
+    explicitAllowlisted: allowlisted,
+    evidenceGate: evidence,
+    projectKillSwitch: Boolean(projectKill.rows[0]?.kill_switch),
+  });
   return {
     projectId: id,
-    rolloutStage: control.rolloutStage,
-    allowlisted,
-    killSwitch,
+    rolloutStage: rollout.rolloutStage,
+    globalStage: rollout.globalStage,
+    allowlisted: rollout.allowlisted,
+    explicitAllowlisted: rollout.explicitAllowlisted,
+    cohort: rollout.cohort,
+    killSwitch: rollout.killSwitch,
     evidence: evidence.evidence,
     missingEvidence: evidence.missing,
-    keysAllowed,
-    allowed: {
-      auto_approve: keysAllowed.auto_approve && !killSwitch,
-      auto_merge_low_risk: keysAllowed.auto_merge_low_risk && !killSwitch,
-    },
+    evidenceOk: rollout.evidenceOk,
+    d14Ready: rollout.d14Ready,
+    paused: rollout.paused,
+    pauseReasons: rollout.pauseReasons,
+    triggers: rollout.triggers,
+    thresholds: rollout.thresholds,
+    template: rollout.template,
+    keysAllowed: rollout.keysAllowed,
+    allowed: rollout.allowed,
   };
 }
 

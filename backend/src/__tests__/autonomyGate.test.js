@@ -40,6 +40,8 @@ const RequirementTraceService = require('../services/RequirementTraceService');
 const GitProjectService = require('../services/GitProjectService');
 const Gate = require('../services/AutonomyGateService');
 const CiIntegrationService = require('../services/CiIntegrationService');
+const ReviewGateService = require('../services/ReviewGateService');
+const AutonomySamplingService = require('../services/AutonomySamplingService');
 
 const TICKET_ID = 42;
 const REVIEWED_SHA = 'a'.repeat(40);
@@ -594,5 +596,114 @@ describe('AutonomyGateService', () => {
     expect(result.reasons).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'diff_empty' }),
     ]));
+  });
+
+  test('fg-156 permissive risk template still denies baseline paths', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_merge_low_risk',
+      policyTemplate: 'high_throughput',
+      templateEnabled: true,
+      maxRisk: 100,
+      maxEffort: 100,
+      minConfidence: 0.5,
+    }));
+    AutonomyPolicyService.classifyPaths.mockReturnValue([
+      { path: 'backend/src/auth.js', category: 'auth', source: 'baseline' },
+    ]);
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [
+        { filename: 'backend/src/auth.js', status: 'modified', changes: 3 },
+        { filename: 'backend/src/__tests__/auth.test.js', status: 'modified', changes: 2 },
+      ],
+    });
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.risk).toMatchObject({ tier: 'critical', eligible: false, allowedAction: 'off' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'baseline_path' }),
+      expect.objectContaining({ code: 'risk_tier_blocked' }),
+    ]));
+  });
+
+  test('fg-156 high-risk assessment is never auto-approved by a permissive template', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_approve',
+      policyTemplate: 'high_throughput',
+      templateEnabled: true,
+      maxRisk: 100,
+      maxEffort: 100,
+      minConfidence: 0.5,
+    }));
+    AssessmentService.latestAssessment.mockResolvedValue(assessment({
+      effort: 15, risk: 70, confidence: 0.95, band: 'high',
+    }));
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.risk).toMatchObject({ tier: 'high', eligible: false, allowedAction: 'off' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'risk_tier_blocked' }),
+    ]));
+  });
+
+  test('fg-156 template auto_approve decision invokes deterministic sample selection', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_approve',
+      policyTemplate: 'standard',
+      templateEnabled: true,
+      maxRisk: 100,
+      maxEffort: 100,
+      minConfidence: 0.5,
+    }));
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+    const sampleSpy = jest.spyOn(AutonomySamplingService, 'maybeCreateSampleForDecision')
+      .mockResolvedValue({ sampled: true });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('auto_approve');
+    expect(sampleSpy).toHaveBeenCalledWith(expect.objectContaining({
+      decisionId: 'decision-1',
+      projectId: 5,
+      ticketId: TICKET_ID,
+      decision: 'auto_approve',
+      policy: expect.objectContaining({ templateEnabled: true, policyTemplate: 'standard' }),
+      risk: expect.objectContaining({ tier: 'low' }),
+    }));
+  });
+
+  test('fg-156 template action cap blocks auto-merge beyond the template action', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_merge_low_risk',
+      policyTemplate: 'standard',
+      templateEnabled: true,
+      maxRisk: 100,
+      maxEffort: 100,
+      minConfidence: 0.5,
+    }));
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.risk).toMatchObject({
+      tier: 'low', eligible: true, allowedAction: 'auto_approve', template: 'standard',
+    });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'template_action_capped' }),
+    ]));
+    expect(result.evidenceSummary).toMatchObject({
+      checks: { state: 'success', requiredChecksOk: true },
+      diff: { changedFiles: 2, testsChanged: true },
+    });
   });
 });

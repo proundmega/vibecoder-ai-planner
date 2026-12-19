@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { approveRequest, rejectRequest } from '@/api/approvals'
 import { answerQuestion } from '@/api/questions'
+import { respondAutonomySample } from '@/api/autonomy'
 import type { PortfolioAttentionItem } from '@/api/portfolio'
 import { useAuthStore } from '@/stores/auth'
 
@@ -23,10 +24,15 @@ const resolvedIds = ref<Set<string>>(new Set())
 const actionError = ref('')
 const submittingId = ref<string | null>(null)
 const drafts = reactive<Record<string, string>>({})
+const sampleDrafts = reactive<Record<string, string>>({})
 
 const canApprove = computed(() => authStore.hasPermission('APPROVAL_APPROVE'))
 const canReject = computed(() => authStore.hasPermission('APPROVAL_REJECT'))
 const canAnswerQuestions = computed(() => authStore.hasPermission('AGENT_READ'))
+const canReviewSamples = computed(() => (
+  Boolean(authStore.hasPermission?.('PROJECT_UPDATE'))
+  || (typeof authStore.isSuperAdmin === 'function' && authStore.isSuperAdmin())
+))
 
 const projectOptions = computed(() => {
   const seen = new Map<number, string>()
@@ -75,6 +81,26 @@ async function runApproval(
     resolveItem(item, action)
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : `Could not ${action} request`
+  } finally {
+    submittingId.value = null
+  }
+}
+
+async function runSample(
+  item: PortfolioAttentionItem,
+  action: 'confirm' | 'veto',
+): Promise<void> {
+  const sampleId = item.action?.sampleId || item.sampleId
+  const rationale = (sampleDrafts[item.id] || '').trim()
+  if (submittingId.value || !rationale || !sampleId) return
+  submittingId.value = item.id
+  actionError.value = ''
+  try {
+    await respondAutonomySample(item.projectId, sampleId, action, rationale)
+    sampleDrafts[item.id] = ''
+    resolveItem(item, action)
+  } catch (err) {
+    actionError.value = err instanceof Error ? err.message : 'Could not record sample review'
   } finally {
     submittingId.value = null
   }
@@ -197,6 +223,35 @@ async function runQuestion(
                 {{ submittingId === item.id ? 'Rejecting…' : 'Reject' }}
               </button>
             </template>
+          </template>
+
+          <template v-else-if="item.action?.type === 'autonomy_sample' && canReviewSamples">
+            <form class="sample-review-form" @submit.prevent>
+              <textarea
+                v-model="sampleDrafts[item.id]"
+                rows="2"
+                placeholder="Audit rationale (required)…"
+                :disabled="submittingId === item.id"
+                :data-testid="`sample-rationale-${item.id}`"
+              />
+              <button
+                type="button"
+                :disabled="submittingId === item.id || !(sampleDrafts[item.id] || '').trim()"
+                :data-testid="`sample-confirm-${item.id}`"
+                @click="runSample(item, 'confirm')"
+              >
+                {{ submittingId === item.id ? 'Saving…' : 'Confirm sample' }}
+              </button>
+              <button
+                type="button"
+                class="reject"
+                :disabled="submittingId === item.id || !(sampleDrafts[item.id] || '').trim()"
+                :data-testid="`sample-veto-${item.id}`"
+                @click="runSample(item, 'veto')"
+              >
+                Veto sample
+              </button>
+            </form>
           </template>
 
           <template v-else-if="item.action?.type === 'question' && canAnswerQuestions">
@@ -455,6 +510,23 @@ async function runQuestion(
   padding: 6px 8px;
   border: 1px solid var(--color-border, #cbd5e1);
   border-radius: 6px;
+}
+
+.sample-review-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.sample-review-form textarea {
+  min-width: 220px;
+  flex: 1;
+  padding: 6px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 6px;
+  font: inherit;
 }
 
 .action-error {

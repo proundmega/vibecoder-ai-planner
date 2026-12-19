@@ -304,6 +304,9 @@ function mockAttentionDb(rows, { projectVisible = true } = {}) {
     if (sql.includes('SELECT 1 FROM projects p')) {
       return Promise.resolve({ rows: projectVisible ? [{ '?column?': 1 }] : [] });
     }
+    if (sql.includes('FROM autonomy_sample_reviews s')) {
+      return Promise.resolve({ rows: rows.samples || [] });
+    }
     if (sql.includes('FROM approval_requests a')) {
       return Promise.resolve({ rows: rows.approvals });
     }
@@ -718,10 +721,42 @@ describe('PortfolioService fg-153', () => {
   test('NFR2 bounds attention scans and query count for one project', async () => {
     mockAttentionDb(attentionRows());
     await PortfolioService.getAttention(OWNER, { limit: 1 });
-    expect(pool.query).toHaveBeenCalledTimes(11);
+    expect(pool.query).toHaveBeenCalledTimes(12);
     for (const [sql, params] of pool.query.mock.calls) {
       expect(sql.trim().startsWith('SELECT')).toBe(true);
       expect(params[3]).toBeLessThanOrEqual(500);
     }
+  });
+
+  test('fg-156 FR3 attention includes pending autonomy samples with confirm/veto action', async () => {
+    const rows = emptyAttentionRows();
+    rows.samples = [{
+      sample_id: '77777777-7777-4777-8777-777777777777',
+      project_id: 1,
+      ticket_id: 42,
+      risk_tier: 'low',
+      policy_template: 'standard',
+      selected_at: '2026-12-10T16:00:00.000Z',
+      expires_at: '2026-12-24T16:00:00.000Z',
+      ticket_title: 'Add filtering',
+      project_name: 'Alpha',
+      evidence: { prompt: 'ghp_SENTINELTOKEN1234567890SENTINEL' },
+    }];
+    mockAttentionDb(rows);
+    const result = await PortfolioService.getAttention(OWNER, { type: 'autonomy_sample_pending' });
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      id: 'autonomy_sample:77777777-7777-4777-8777-777777777777',
+      type: 'autonomy_sample_pending',
+      projectId: 1,
+      ticketId: 42,
+      sampleId: '77777777-7777-4777-8777-777777777777',
+      action: {
+        type: 'autonomy_sample',
+        sampleId: '77777777-7777-4777-8777-777777777777',
+        actions: ['confirm', 'veto'],
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('SENTINELTOKEN');
   });
 });

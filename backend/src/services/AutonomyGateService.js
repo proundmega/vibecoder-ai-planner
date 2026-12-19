@@ -1,12 +1,16 @@
 const { pool } = require('../db');
 const { NotFoundError, ValidationError } = require('../errors/HttpError');
+const logger = require('../utils/logger');
 const AutonomyPolicyService = require('./AutonomyPolicyService');
+const AutonomyRiskService = require('./AutonomyRiskService');
+const AutonomySamplingService = require('./AutonomySamplingService');
 const SpecReviewService = require('./SpecReviewService');
 const AssessmentService = require('./AssessmentService');
 const TicketReadinessService = require('./TicketReadinessService');
 const RequirementTraceService = require('./RequirementTraceService');
 const GitProjectService = require('./GitProjectService');
 const CiIntegrationService = require('./CiIntegrationService');
+const ReviewGateService = require('./ReviewGateService');
 
 /**
  * fg-52 core: deterministic autonomy gates and the shadow decision.
@@ -255,6 +259,7 @@ async function decide(ticketId, input = {}, {
   let assessment = null;
   let readiness = null;
   let traceability = null;
+  let traceResult = null;
 
   if (policy.mode === 'off') {
     reasons.push({ code: 'mode_off', message: 'The project autonomy tier is off' });
@@ -414,7 +419,7 @@ async function decide(ticketId, input = {}, {
 
   try {
     traceability = await RequirementTraceService.getLatest(ticket.id);
-    const traceResult = evaluateTraceability(traceability, resolvedReviewedSha);
+    traceResult = evaluateTraceability(traceability, resolvedReviewedSha);
     if (!traceResult.ok) {
       reasons.push({
         code: traceResult.reason,
@@ -432,11 +437,97 @@ async function decide(ticketId, input = {}, {
   if (canaryMode) {
     const state = await AutonomyPolicyService.canaryState(ticket.project_id);
     const key = policy.mode === 'auto_approve' ? 'auto_approve' : 'auto_merge_low_risk';
-    canaryKeysOk = Boolean(state.keysAllowed && state.keysAllowed[key]);
+    const rolloutPaused = Boolean(state.paused)
+      || Boolean(state.keysAllowed?.[key] && state.allowed?.[key] === false && !state.killSwitch);
+    canaryKeysOk = Boolean(state.keysAllowed && state.keysAllowed[key] && !rolloutPaused);
     if (!canaryKeysOk) {
       reasons.push({
-        code: 'canary_not_enabled',
-        message: `mode '${policy.mode}' is disabled by the rollout stage, allowlist or evidence gate`,
+        code: rolloutPaused ? 'rollout_paused' : 'canary_not_enabled',
+        message: rolloutPaused
+          ? 'Autonomy rollout is paused by a pause marker or deterministic trigger'
+          : `mode '${policy.mode}' is disabled by the rollout stage, allowlist or evidence gate`,
+      });
+    }
+  }
+
+  const templateEnabled = Boolean(policy.templateEnabled ?? policy.template_enabled);
+  let risk = null;
+  let attestation = null;
+  if (templateEnabled) {
+    try {
+      attestation = await ReviewGateService.evaluate(
+        ticket.project_id, ticket.id, resolvedReviewedSha
+      );
+    } catch (error) {
+      attestation = {
+        state: 'blocked',
+        approved: false,
+        reason: 'attestation_unavailable',
+        detail: error.message,
+      };
+    }
+    risk = AutonomyRiskService.classify({
+      policy,
+      mode: policy.mode,
+      templateEnabled: true,
+      template: policy.policyTemplate || policy.policy_template,
+      sampleRate: policy.sampleRate ?? policy.sample_rate ?? undefined,
+      assessment: assessment ? {
+        ...assessment,
+        effort: Number(assessment.effort),
+        risk: Number(assessment.risk),
+        confidence: Number(assessment.confidence),
+        band: assessment.band,
+        missingInfo: assessment.missing_info || [],
+      } : null,
+      diff: evidence && !evidence.unavailable ? {
+        files: (evidence.paths || []).map((filename) => ({ filename })),
+        paths: evidence.paths || [],
+        changedFiles: evidence.changedFiles,
+        changedLines: evidence.changedLines,
+        testsChanged: evidence.testsChanged,
+        testsDeleted: evidence.testsDeleted,
+        newDependencies: 0,
+      } : null,
+      checks: evidence && !evidence.unavailable ? {
+        state: evidence.ciState,
+        headSha: evidence.headSha,
+        requiredChecksOk: evidence.ciState === 'success',
+      } : null,
+      attestation,
+      traceability: traceResult,
+      reviewedSha: resolvedReviewedSha,
+    });
+    const explanations = new Set([
+      'risk_low', 'risk_medium', 'risk_high', 'risk_critical', 'diff_medium',
+    ]);
+    const existingCodes = new Set(reasons.map((reason) => reason.code));
+    for (const reason of risk.reasons) {
+      if (explanations.has(reason.code)) continue;
+      if (existingCodes.has(reason.code)) continue;
+      reasons.push({
+        code: reason.code,
+        message: reason.detail,
+        riskTier: risk.tier,
+      });
+      existingCodes.add(reason.code);
+    }
+    if (!risk.eligible && !existingCodes.has('risk_tier_blocked')) {
+      reasons.push({
+        code: 'risk_tier_blocked',
+        message: `Risk tier ${risk.tier} is not eligible for template ${risk.template} `
+          + `(effective action ${risk.allowedAction})`,
+        riskTier: risk.tier,
+      });
+    }
+    if (risk.eligible
+        && ['auto_approve', 'auto_merge_low_risk'].includes(policy.mode)
+        && (AutonomyRiskService.ACTION_RANK[risk.allowedAction] || 0)
+          < (AutonomyRiskService.ACTION_RANK[policy.mode] || 0)) {
+      reasons.push({
+        code: 'template_action_capped',
+        message: `Template ${risk.template} allows ${risk.allowedAction}, not ${policy.mode}`,
+        riskTier: risk.tier,
       });
     }
   }
@@ -465,8 +556,8 @@ async function decide(ticketId, input = {}, {
   const { rows } = await pool.query(
     `INSERT INTO autonomy_decisions
        (ticket_id, assessment_id, mode, decision, reasons,
-        actor_type, actor_id, reviewed_sha)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+        actor_type, actor_id, reviewed_sha, policy_template, risk_tier)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
      RETURNING *`,
     [
       ticket.id,
@@ -477,8 +568,44 @@ async function decide(ticketId, input = {}, {
       actorType,
       actorId == null ? null : String(actorId),
       resolvedReviewedSha,
+      risk ? risk.template : (policy.policyTemplate || policy.policy_template || null),
+      risk ? risk.tier : null,
     ]
   );
+  if (templateEnabled && decision === 'auto_approve') {
+    try {
+      await AutonomySamplingService.maybeCreateSampleForDecision({
+        decisionId: rows[0].id,
+        projectId: ticket.project_id,
+        ticketId: ticket.id,
+        policy,
+        decision,
+        risk,
+        evidenceInputs: {
+          decision: {
+            id: rows[0].id,
+            mode: policy.mode,
+            decision,
+            reasons,
+            reviewed_sha: resolvedReviewedSha,
+            reviewedSha: resolvedReviewedSha,
+          },
+          risk,
+          assessment,
+          attestation,
+          checks: evidence && !evidence.unavailable ? {
+            state: evidence.ciState,
+            headSha: evidence.headSha,
+          } : null,
+          diff: evidence && !evidence.unavailable ? evidence : null,
+        },
+        actorType,
+        actorId,
+      });
+    } catch (error) {
+      logger.warn(`Autonomy sample selection failed for decision ${rows[0].id}: ${error.message}`);
+    }
+  }
 
   return {
     ticketId: ticket.id,
@@ -498,6 +625,22 @@ async function decide(ticketId, input = {}, {
     baselineHits: pathHits.filter((hit) => hit.source === 'baseline'),
     projectHits: pathHits.filter((hit) => hit.source === 'project'),
     policy,
+    risk,
+    attestation,
+    evidenceSummary: evidence && !evidence.unavailable ? {
+      checks: {
+        state: evidence.ciState,
+        headSha: evidence.headSha,
+        requiredChecksOk: evidence.ciState === 'success',
+      },
+      diff: {
+        changedFiles: evidence.changedFiles,
+        changedLines: evidence.changedLines,
+        testsChanged: evidence.testsChanged,
+        testsDeleted: evidence.testsDeleted,
+        paths: evidence.paths,
+      },
+    } : null,
     reviewedSha: resolvedReviewedSha,
     decisionId: rows[0].id,
   };

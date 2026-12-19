@@ -261,4 +261,442 @@ export class AutonomyService {
             url: '/tickets/{ticketId}/autonomy/veto',
         });
     }
+    /**
+     * Read the effective risk template and bounded limits
+     * Returns the effective policy template (conservative/standard/high_throughput), the project opt-in state, explainable limits and the sample rate. Templates never relax the fixed security baseline or fg-139 canary keys.
+     *
+     * @param projectId
+     * @returns any Effective template and explanation defaults
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyTemplate(
+        projectId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            projectId?: number;
+            policyTemplate?: 'conservative' | 'standard' | 'high_throughput';
+            templateEnabled?: boolean;
+            sampleRate?: number;
+            template?: Record<string, any>;
+            tiers?: Array<string>;
+            actions?: Array<string>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/template',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * Bounded outcome, sampling and escaped-defect metrics
+     * @param projectId
+     * @param from
+     * @param to
+     * @param tier
+     * @param template
+     * @param model
+     * @returns any Project autonomy metrics
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyMetrics(
+        projectId: NumericId,
+        from?: string,
+        to?: string,
+        tier?: 'low' | 'medium' | 'high' | 'critical',
+        template?: 'conservative' | 'standard' | 'high_throughput',
+        model?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/metrics',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'from': from,
+                'to': to,
+                'tier': tier,
+                'template': template,
+                'model': model,
+            },
+            errors: {
+                400: `Invalid date range or metric filter`,
+            },
+        });
+    }
+    /**
+     * Read effective cohort stage, pause markers and triggers for a project
+     * @param projectId
+     * @returns any Effective rollout state
+     * @throws ApiError
+     */
+    public static getProjectsAutonomyRollout(
+        projectId: NumericId,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: {
+            projectId?: number;
+            rolloutStage?: 'off' | 'auto_approve' | 'low_risk';
+            allowlisted?: boolean;
+            paused?: boolean;
+            cohort?: Record<string, any> | null;
+            pauseReasons?: Array<Record<string, any>>;
+            triggers?: Array<Record<string, any>>;
+            keysAllowed?: Record<string, any>;
+            allowed?: Record<string, any>;
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/rollout',
+            path: {
+                'projectId': projectId,
+            },
+        });
+    }
+    /**
+     * List deterministic human audit samples for a project
+     * @param projectId
+     * @param status
+     * @param limit
+     * @returns any Sample review rows (token-free evidence packets)
+     * @throws ApiError
+     */
+    public static getProjectsAutonomySamples(
+        projectId: NumericId,
+        status?: 'pending' | 'confirmed' | 'vetoed' | 'expired',
+        limit?: number,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: Array<Record<string, any>>;
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/samples',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'status': status,
+                'limit': limit,
+            },
+        });
+    }
+    /**
+     * Read one audit sample with its curated evidence packet
+     * @param projectId
+     * @param sampleId
+     * @returns any Sample review row
+     * @throws ApiError
+     */
+    public static getProjectsAutonomySamples1(
+        projectId: NumericId,
+        sampleId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/autonomy/samples/{sampleId}',
+            path: {
+                'projectId': projectId,
+                'sampleId': sampleId,
+            },
+            errors: {
+                404: `Sample not found in the project`,
+            },
+        });
+    }
+    /**
+     * Confirm or veto a pending audit sample with a required rationale
+     * @param projectId
+     * @param sampleId
+     * @param requestBody
+     * @returns any Sample transitioned (or idempotent replay)
+     * @throws ApiError
+     */
+    public static postProjectsAutonomySamplesRespond(
+        projectId: NumericId,
+        sampleId: string,
+        requestBody: {
+            action: 'confirm' | 'veto';
+            rationale: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/autonomy/samples/{sampleId}/respond',
+            path: {
+                'projectId': projectId,
+                'sampleId': sampleId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Missing/oversized rationale or invalid action`,
+                403: `Project owner or super_admin required`,
+                409: `Sample already resolved, expired or conflicted`,
+            },
+        });
+    }
+    /**
+     * Confirm a pending audit sample (owner or super_admin)
+     * @param projectId
+     * @param sampleId
+     * @param requestBody
+     * @returns any Sample confirmed (or idempotent replay)
+     * @throws ApiError
+     */
+    public static postProjectsAutonomySamplesConfirm(
+        projectId: NumericId,
+        sampleId: string,
+        requestBody: {
+            rationale: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/autonomy/samples/{sampleId}/confirm',
+            path: {
+                'projectId': projectId,
+                'sampleId': sampleId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Missing or oversized rationale`,
+                403: `Project owner or super_admin required`,
+                409: `Sample already resolved`,
+            },
+        });
+    }
+    /**
+     * Veto a pending audit sample and open an incident/rollback handoff
+     * @param projectId
+     * @param sampleId
+     * @param requestBody
+     * @returns any Sample vetoed with incident handoff (or idempotent replay)
+     * @throws ApiError
+     */
+    public static postProjectsAutonomySamplesVeto(
+        projectId: NumericId,
+        sampleId: string,
+        requestBody: {
+            rationale: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/autonomy/samples/{sampleId}/veto',
+            path: {
+                'projectId': projectId,
+                'sampleId': sampleId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Missing or oversized rationale`,
+                403: `Project owner or super_admin required`,
+                409: `Sample already resolved`,
+            },
+        });
+    }
+    /**
+     * List rollout cohorts (super_admin only)
+     * @returns any Ordered cohorts with explicit project membership
+     * @throws ApiError
+     */
+    public static getAutonomyRolloutCohorts(): CancelablePromise<{
+        success?: boolean;
+        data?: Array<Record<string, any>>;
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/autonomy/rollout/cohorts',
+        });
+    }
+    /**
+     * Create a rollout cohort (super_admin only, audited)
+     * @param requestBody
+     * @returns any Cohort created
+     * @throws ApiError
+     */
+    public static postAutonomyRolloutCohorts(
+        requestBody: {
+            name: string;
+            stage: 'off' | 'auto_approve' | 'low_risk';
+            percentage?: number;
+            rolloutEpoch?: number;
+            position?: number;
+            active?: boolean;
+            projectIds?: Array<number>;
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/autonomy/rollout/cohorts',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid cohort payload`,
+                403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * Update a rollout cohort (super_admin only, audited)
+     * @param cohortId
+     * @param requestBody
+     * @returns any Cohort updated
+     * @throws ApiError
+     */
+    public static putAutonomyRolloutCohorts(
+        cohortId: string,
+        requestBody: {
+            name: string;
+            stage: 'off' | 'auto_approve' | 'low_risk';
+            percentage?: number;
+            rolloutEpoch?: number;
+            position?: number;
+            active?: boolean;
+            projectIds?: Array<number>;
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/autonomy/rollout/cohorts/{cohortId}',
+            path: {
+                'cohortId': cohortId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid cohort payload`,
+                403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * Remove a rollout cohort immediately (super_admin only, audited)
+     * @param cohortId
+     * @returns any Cohort removed
+     * @throws ApiError
+     */
+    public static deleteAutonomyRolloutCohorts(
+        cohortId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'DELETE',
+            url: '/autonomy/rollout/cohorts/{cohortId}',
+            path: {
+                'cohortId': cohortId,
+            },
+            errors: {
+                403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * List active rollout pause markers (super_admin only)
+     * @param activeOnly
+     * @param projectId
+     * @returns any Pause markers
+     * @throws ApiError
+     */
+    public static getAutonomyRolloutPauses(
+        activeOnly: boolean = true,
+        projectId?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/autonomy/rollout/pauses',
+            query: {
+                'activeOnly': activeOnly,
+                'projectId': projectId,
+            },
+            errors: {
+                403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * Create a manual rollout pause marker (super_admin only, audited)
+     * @param requestBody
+     * @returns any Pause marker created
+     * @throws ApiError
+     */
+    public static postAutonomyRolloutPauses(
+        requestBody: {
+            scope: 'global' | 'cohort' | 'project';
+            projectId?: number | null;
+            cohortId?: string | null;
+            triggerCode?: string | null;
+            reason: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/autonomy/rollout/pauses',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid pause payload`,
+                403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * Resume a rollout pause after fresh evidence is verified (super_admin only)
+     * @param pauseId
+     * @param requestBody
+     * @returns any Pause resumed
+     * @throws ApiError
+     */
+    public static postAutonomyRolloutPausesResume(
+        pauseId: string,
+        requestBody?: {
+            reason?: string | null;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/autonomy/rollout/pauses/{pauseId}/resume',
+            path: {
+                'pauseId': pauseId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `super_admin required`,
+                409: `Canary evidence is missing or expired`,
+            },
+        });
+    }
+    /**
+     * Evaluate rollout triggers for one project or a bounded batch (super_admin only)
+     * @param requestBody
+     * @returns any Effective rollout state or bounded evaluation summary
+     * @throws ApiError
+     */
+    public static postAutonomyRolloutEvaluate(
+        requestBody?: {
+            projectId?: number;
+            limit?: number;
+            recordPause?: boolean;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/autonomy/rollout/evaluate',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `super_admin required`,
+            },
+        });
+    }
 }

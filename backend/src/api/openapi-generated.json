@@ -10967,6 +10967,930 @@
         }
       }
     },
+    "/projects/{projectId}/autonomy/template": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Read the effective risk template and bounded limits",
+        "description": "Returns the effective policy template (conservative/standard/high_throughput), the project opt-in state, explainable limits and the sample rate. Templates never relax the fixed security baseline or fg-139 canary keys.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective template and explanation defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "projectId": {
+                          "type": "integer"
+                        },
+                        "policyTemplate": {
+                          "type": "string",
+                          "enum": [
+                            "conservative",
+                            "standard",
+                            "high_throughput"
+                          ]
+                        },
+                        "templateEnabled": {
+                          "type": "boolean"
+                        },
+                        "sampleRate": {
+                          "type": "number"
+                        },
+                        "template": {
+                          "type": "object"
+                        },
+                        "tiers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/metrics": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Bounded outcome, sampling and escaped-defect metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tier",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "template",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "conservative",
+                "standard",
+                "high_throughput"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project autonomy metrics"
+          },
+          "400": {
+            "description": "Invalid date range or metric filter"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/rollout": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Read effective cohort stage, pause markers and triggers for a project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective rollout state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "projectId": {
+                          "type": "integer"
+                        },
+                        "rolloutStage": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "auto_approve",
+                            "low_risk"
+                          ]
+                        },
+                        "allowlisted": {
+                          "type": "boolean"
+                        },
+                        "paused": {
+                          "type": "boolean"
+                        },
+                        "cohort": {
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "pauseReasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "triggers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "keysAllowed": {
+                          "type": "object"
+                        },
+                        "allowed": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/samples": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "List deterministic human audit samples for a project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "confirmed",
+                "vetoed",
+                "expired"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sample review rows (token-free evidence packets)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/samples/{sampleId}": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Read one audit sample with its curated evidence packet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sampleId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sample review row"
+          },
+          "404": {
+            "description": "Sample not found in the project"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/samples/{sampleId}/respond": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Confirm or veto a pending audit sample with a required rationale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sampleId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "rationale"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "confirm",
+                      "veto"
+                    ]
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sample transitioned (or idempotent replay)"
+          },
+          "400": {
+            "description": "Missing/oversized rationale or invalid action"
+          },
+          "403": {
+            "description": "Project owner or super_admin required"
+          },
+          "409": {
+            "description": "Sample already resolved, expired or conflicted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/samples/{sampleId}/confirm": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Confirm a pending audit sample (owner or super_admin)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sampleId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rationale"
+                ],
+                "properties": {
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sample confirmed (or idempotent replay)"
+          },
+          "400": {
+            "description": "Missing or oversized rationale"
+          },
+          "403": {
+            "description": "Project owner or super_admin required"
+          },
+          "409": {
+            "description": "Sample already resolved",
+            "expired or conflicted": null
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/autonomy/samples/{sampleId}/veto": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Veto a pending audit sample and open an incident/rollback handoff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sampleId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rationale"
+                ],
+                "properties": {
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sample vetoed with incident handoff (or idempotent replay)"
+          },
+          "400": {
+            "description": "Missing or oversized rationale"
+          },
+          "403": {
+            "description": "Project owner or super_admin required"
+          },
+          "409": {
+            "description": "Sample already resolved",
+            "expired or conflicted": null
+          }
+        }
+      }
+    },
+    "/autonomy/rollout/cohorts": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "List rollout cohorts (super_admin only)",
+        "responses": {
+          "200": {
+            "description": "Ordered cohorts with explicit project membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Create a rollout cohort (super_admin only, audited)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "stage"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "auto_approve",
+                      "low_risk"
+                    ]
+                  },
+                  "percentage": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "rolloutEpoch": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "projectIds": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cohort created"
+          },
+          "400": {
+            "description": "Invalid cohort payload"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      }
+    },
+    "/autonomy/rollout/cohorts/{cohortId}": {
+      "put": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Update a rollout cohort (super_admin only, audited)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cohortId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "stage"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "auto_approve",
+                      "low_risk"
+                    ]
+                  },
+                  "percentage": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "rolloutEpoch": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "projectIds": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cohort updated"
+          },
+          "400": {
+            "description": "Invalid cohort payload"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Remove a rollout cohort immediately (super_admin only, audited)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cohortId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cohort removed"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      }
+    },
+    "/autonomy/rollout/pauses": {
+      "get": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "List active rollout pause markers (super_admin only)",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "activeOnly",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pause markers"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Create a manual rollout pause marker (super_admin only, audited)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "reason"
+                ],
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "cohort",
+                      "project"
+                    ]
+                  },
+                  "projectId": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "cohortId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "triggerCode": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "nullable": true
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pause marker created"
+          },
+          "400": {
+            "description": "Invalid pause payload"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      }
+    },
+    "/autonomy/rollout/pauses/{pauseId}/resume": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Resume a rollout pause after fresh evidence is verified (super_admin only)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pauseId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pause resumed"
+          },
+          "403": {
+            "description": "super_admin required"
+          },
+          "409": {
+            "description": "Canary evidence is missing or expired"
+          }
+        }
+      }
+    },
+    "/autonomy/rollout/evaluate": {
+      "post": {
+        "tags": [
+          "Autonomy"
+        ],
+        "summary": "Evaluate rollout triggers for one project or a bounded batch (super_admin only)",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "recordPause": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Effective rollout state or bounded evaluation summary"
+          },
+          "403": {
+            "description": "super_admin required"
+          }
+        }
+      }
+    },
     "/approvals": {
       "post": {
         "tags": [

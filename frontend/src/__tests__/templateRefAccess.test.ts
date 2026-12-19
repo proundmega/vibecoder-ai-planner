@@ -44,6 +44,9 @@ vi.mock('@/api/approvals', () => ({
 vi.mock('@/api/questions', () => ({
   answerQuestion: vi.fn(),
 }))
+vi.mock('@/api/autonomy', () => ({
+  respondAutonomySample: vi.fn(),
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), currentRoute: { value: { path: '/' } } }),

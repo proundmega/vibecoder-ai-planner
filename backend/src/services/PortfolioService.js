@@ -48,6 +48,7 @@ const ATTENTION_TYPES = Object.freeze([
   'budget_alert',
   'kill_switch',
   'canary_not_ready',
+  'autonomy_sample_pending',
 ]);
 const VALID_ATTENTION_TYPES = new Set(ATTENTION_TYPES);
 
@@ -256,6 +257,7 @@ function buildAttentionItem({
   runId = null,
   questionId = null,
   approvalId = null,
+  sampleId = null,
   severity,
   title,
   summary,
@@ -272,6 +274,7 @@ function buildAttentionItem({
     runId: runId ?? null,
     questionId: questionId === null || questionId === undefined ? null : Number(questionId),
     approvalId: approvalId === null || approvalId === undefined ? null : Number(approvalId),
+    sampleId: sampleId === null || sampleId === undefined ? null : String(sampleId),
     severity,
     title: cleanText(title, MAX_TITLE_CHARS),
     summary: cleanText(summary, MAX_SUMMARY_CHARS),
@@ -670,6 +673,7 @@ class PortfolioService {
       errorRunResult,
       budgetResult,
       autonomyResult,
+      sampleResult,
     ] = await Promise.all([
       pool.query(
         `SELECT a.id AS approval_id, a.created_at, a.ticket_id,
@@ -860,6 +864,20 @@ class PortfolioService {
          LEFT JOIN autonomy_global_control ctrl ON ctrl.id = TRUE
          WHERE p.deleted_at IS NULL AND ${scopedWhere}
          ORDER BY p.id DESC
+         LIMIT $4`,
+        params
+      ),
+      pool.query(
+        `SELECT s.id AS sample_id, s.project_id, s.ticket_id, s.risk_tier,
+                s.policy_template, s.selected_at, s.expires_at,
+                t.title AS ticket_title, p.name AS project_name
+         FROM autonomy_sample_reviews s
+         JOIN tickets t ON t.id = s.ticket_id AND t.deleted_at IS NULL
+         JOIN projects p ON p.id = s.project_id AND p.deleted_at IS NULL
+         WHERE s.status = 'pending'
+           AND s.expires_at > NOW()
+           AND ${scopedWhere}
+         ORDER BY s.selected_at DESC, s.id DESC
          LIMIT $4`,
         params
       ),
@@ -1123,6 +1141,32 @@ class PortfolioService {
           link: `/projects/${projectIdValue}/tickets`,
         }));
       }
+    }
+
+    for (const row of sampleResult.rows || []) {
+      const projectIdValue = Number(row.project_id);
+      const ticketId = Number(row.ticket_id);
+      const projectName = row.project_name || `Project ${projectIdValue}`;
+      const riskTier = cleanText(row.risk_tier || 'unknown', 20);
+      const template = cleanText(row.policy_template || 'template', 40);
+      items.push(buildAttentionItem({
+        id: `autonomy_sample:${row.sample_id}`,
+        type: 'autonomy_sample_pending',
+        projectId: projectIdValue,
+        projectName: row.project_name,
+        ticketId,
+        sampleId: row.sample_id,
+        severity: 'high',
+        title: 'Autonomy sample review',
+        summary: `${projectName} · Ticket #${ticketId}: ${riskTier} risk sample (${template}) requires human confirmation or veto`,
+        createdAt: row.selected_at,
+        link: linkForTicket(projectIdValue, ticketId),
+        action: {
+          type: 'autonomy_sample',
+          sampleId: row.sample_id,
+          actions: ['confirm', 'veto'],
+        },
+      }));
     }
 
     const seen = new Map();

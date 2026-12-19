@@ -58,6 +58,7 @@ export interface PortfolioAttentionAction {
   type: string
   actions?: string[]
   questionKind?: string
+  sampleId?: string | null
 }
 
 export interface PortfolioAttentionItem {
@@ -69,6 +70,7 @@ export interface PortfolioAttentionItem {
   runId?: string | null
   questionId?: number | null
   approvalId?: number | null
+  sampleId?: string | null
   severity: PortfolioSeverity
   title: string
   summary: string
