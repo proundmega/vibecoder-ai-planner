@@ -425,4 +425,69 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
     });
     expect(next.reservation.id).toBeTruthy();
   });
+
+  test('D3 counts a linked reservation while the queue is merged but its decision is missing', async () => {
+    const policy = { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 };
+    const reservation = await AutoMergeService.reserveDailyCap(
+      policy, fixture.projectId, {
+        ticketId: fixture.ticketId,
+        decisionId: crypto.randomUUID(),
+      }
+    );
+    const queueEntry = await pool.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, base_branch,
+          base_sha, merge_method, status, merge_commit_sha)
+       VALUES ($1, $2, 7, 'github', $3, 'main', $4, 'squash', 'merged', $5)
+       RETURNING id`,
+      [fixture.projectId, fixture.ticketId, HEAD, BASE_SHA, MERGE_SHA]
+    );
+    await AutoMergeService.linkDailyCapReservation(
+      reservation.reservation.id, queueEntry.rows[0].id
+    );
+    await expect(AutoMergeService.reserveDailyCap(policy, fixture.projectId, {
+      ticketId: fixture.ticketId,
+      decisionId: crypto.randomUUID(),
+    })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
+  });
+
+  test('D3 retryable queue failure keeps the slot counted for the next request', async () => {
+    await pool.query(
+      `UPDATE project_autonomy_policies
+          SET max_auto_merges_per_day = 1
+        WHERE project_id = $1`,
+      [fixture.projectId]
+    );
+    const queueEntry = await pool.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, base_branch,
+          base_sha, merge_method, status)
+       VALUES ($1, $2, 7, 'github', $3, 'main', $4, 'squash', 'queued')
+       RETURNING id`,
+      [fixture.projectId, fixture.ticketId, HEAD, BASE_SHA]
+    );
+    const requestSpy = jest.spyOn(MergeQueueService, 'request')
+      .mockRejectedValue(new Error('provider state unknown'));
+    try {
+      await expect(AutoMergeService.requestMerge({
+        ticketId: fixture.ticketId,
+        expectedHeadSha: HEAD,
+        runtime: { id: 9, role: 'merger', status: 'running' },
+      })).rejects.toThrow('provider state unknown');
+      await expect(AutoMergeService.requestMerge({
+        ticketId: fixture.ticketId,
+        expectedHeadSha: HEAD,
+        runtime: { id: 9, role: 'merger', status: 'running' },
+      })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
+    } finally {
+      requestSpy.mockRestore();
+    }
+    const reservations = await pool.query(
+      `SELECT queue_id FROM autonomy_merge_quota_reservations
+        WHERE project_id = $1`,
+      [fixture.projectId]
+    );
+    expect(reservations.rows).toHaveLength(1);
+    expect(reservations.rows[0].queue_id).toBe(queueEntry.rows[0].id);
+  });
 });

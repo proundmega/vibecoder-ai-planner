@@ -148,13 +148,6 @@ async function reserveDailyCap(policy, projectId, { ticketId, decisionId } = {})
       'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
       [`autonomy-daily-cap:${project}`]
     );
-    await client.query(
-      `DELETE FROM autonomy_merge_quota_reservations
-        WHERE project_id = $1
-          AND queue_id IS NULL
-          AND reserved_at < NOW() - INTERVAL '1 hour'`,
-      [project]
-    );
     const countResult = await client.query(
       `SELECT
          (SELECT count(*)::int
@@ -172,11 +165,23 @@ async function reserveDailyCap(policy, projectId, { ticketId, decisionId } = {})
                WHERE r.project_id = $1
                  AND m.status IN ('queued', 'merging')
               UNION
+              SELECT 'q:' || r.queue_id::text AS reservation_key
+                FROM autonomy_merge_quota_reservations r
+                JOIN merge_queue m ON m.id = r.queue_id
+               WHERE r.project_id = $1
+                 AND m.status = 'merged'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM autonomy_decisions merged_ad
+                    WHERE merged_ad.merge_queue_id = m.id
+                      AND merged_ad.mode = 'auto_merge_low_risk'
+                      AND merged_ad.decision = 'merged'
+                 )
+              UNION
               SELECT 'r:' || r.id::text AS reservation_key
                 FROM autonomy_merge_quota_reservations r
                WHERE r.project_id = $1
                  AND r.queue_id IS NULL
-                 AND r.reserved_at >= NOW() - INTERVAL '1 hour'
+                 AND r.reserved_at >= date_trunc('day', NOW())
             ) active) AS active_reservations`,
       [project]
     );
@@ -222,24 +227,15 @@ async function reserveDailyCap(policy, projectId, { ticketId, decisionId } = {})
 
 async function linkDailyCapReservation(reservationId, queueId) {
   if (!reservationId || !queueId) return;
+  // Idempotent retries may link two reservations to the same queue entry;
+  // the active count is keyed by DISTINCT queue_id, so duplicates count once.
   await pool.query(
-    `UPDATE autonomy_merge_quota_reservations r
+    `UPDATE autonomy_merge_quota_reservations
         SET queue_id = $2,
             linked_at = NOW()
-      WHERE r.id = $1
-        AND r.queue_id IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM autonomy_merge_quota_reservations other
-           WHERE other.queue_id = $2 AND other.id <> $1
-        )`,
+      WHERE id = $1
+        AND queue_id IS NULL`,
     [reservationId, queueId]
-  );
-  // An idempotent retry can create a second reservation for the same queue
-  // entry; only one queue-linked reservation may count toward the cap.
-  await pool.query(
-    `DELETE FROM autonomy_merge_quota_reservations
-      WHERE id = $1 AND queue_id IS NULL`,
-    [reservationId]
   );
 }
 
@@ -250,6 +246,46 @@ async function releaseDailyCapReservation(reservationId) {
       WHERE id = $1 AND queue_id IS NULL`,
     [reservationId]
   );
+}
+
+/**
+ * A thrown MergeQueueService.request may happen before enqueue or after an
+ * active/merged queue row was created (for example a retryable processNext
+ * failure). Never blindly release the slot: link it when a non-terminal or
+ * merged row exists for this ticket/head, and only release when the lookup
+ * proves no such still-counted row exists. If the lookup itself fails, leave
+ * the unlinked reservation counted for the day (fail closed).
+ */
+async function reconcileFailedQueueRequestReservation({
+  reservationId,
+  projectId,
+  ticketId,
+  headSha,
+}) {
+  if (!reservationId) return;
+  let queueEntry = null;
+  let lookupFailed = false;
+  try {
+    const lookup = await pool.query(
+      `SELECT id, status FROM merge_queue
+        WHERE project_id = $1 AND ticket_id = $2
+          AND ($3::text IS NULL OR head_sha = $3)
+          AND status IN ('queued', 'merging', 'merged')
+        ORDER BY enqueued_at DESC, id DESC
+        LIMIT 1`,
+      [Number(projectId), Number(ticketId), headSha || null]
+    );
+    queueEntry = lookup.rows?.[0] || null;
+  } catch (error) {
+    lookupFailed = true;
+    logger.warn(`Auto-merge quota reservation reconciliation lookup failed: ${error.message}`);
+  }
+  if (lookupFailed) return;
+  if (queueEntry?.id) {
+    await linkDailyCapReservation(reservationId, queueEntry.id);
+  } else {
+    await releaseDailyCapReservation(reservationId);
+  }
 }
 
 async function linkDecision(decisionId, queueId, mergeCommitSha) {
@@ -389,9 +425,14 @@ async function requestMerge({
     });
   } catch (error) {
     try {
-      await releaseDailyCapReservation(reservationId);
-    } catch (releaseError) {
-      logger.warn(`Auto-merge quota reservation release failed: ${releaseError.message}`);
+      await reconcileFailedQueueRequestReservation({
+        reservationId,
+        projectId: ticket.project_id,
+        ticketId: ticket.id,
+        headSha: ticket.reviewed_sha,
+      });
+    } catch (reconcileError) {
+      logger.warn(`Auto-merge quota reservation reconciliation failed: ${reconcileError.message}`);
     }
     throw error;
   }
@@ -491,6 +532,7 @@ module.exports = {
   reserveDailyCap,
   linkDailyCapReservation,
   releaseDailyCapReservation,
+  reconcileFailedQueueRequestReservation,
   conflict,
   sameSha,
 };

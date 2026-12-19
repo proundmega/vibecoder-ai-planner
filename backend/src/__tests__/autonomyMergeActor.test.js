@@ -492,7 +492,7 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
       ['autonomy-daily-cap:5']
     );
     expect(reserveClient.query).toHaveBeenCalledWith(
-      expect.stringContaining("INTERVAL '1 hour'"),
+      expect.stringContaining('r.queue_id IS NULL'),
       [5]
     );
     const insertCall = reserveClient.query.mock.calls.find(([sql]) =>
@@ -540,6 +540,52 @@ describe('AutoMergeService (FR1, FR2, FR3, FR4, NFR1, NFR2, NFR4)', () => {
     );
     expect(pool.query).not.toHaveBeenCalledWith(
       expect.stringContaining('UPDATE autonomy_merge_quota_reservations'),
+      expect.anything()
+    );
+  });
+
+  test('fg-139 D3 links the reservation when a retryable queue failure leaves the entry queued', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+    });
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticket()] });
+      if (sql.includes('FROM merge_queue')) {
+        return Promise.resolve({ rows: [{ id: 'queue-retry', status: 'queued' }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    MergeQueueService.request.mockRejectedValueOnce(new Error('provider state unknown'));
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toThrow('provider state unknown');
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE autonomy_merge_quota_reservations'),
+      ['reservation-1', 'queue-retry']
+    );
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM autonomy_merge_quota_reservations'),
+      expect.anything()
+    );
+  });
+
+  test('fg-139 D3 leaves the reservation counted when queue reconciliation lookup fails', async () => {
+    setup({
+      policy: { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 },
+    });
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('FROM tickets t')) return Promise.resolve({ rows: [ticket()] });
+      if (sql.includes('FROM merge_queue')) {
+        return Promise.reject(new Error('database unavailable'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    MergeQueueService.request.mockRejectedValueOnce(new Error('ambiguous queue error'));
+    await expect(AutoMergeService.requestMerge({
+      ticketId: '42', expectedHeadSha: SHA, runtime: RUNTIME,
+    })).rejects.toThrow('ambiguous queue error');
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM autonomy_merge_quota_reservations'),
       expect.anything()
     );
   });
