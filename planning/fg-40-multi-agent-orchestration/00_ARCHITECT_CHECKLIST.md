@@ -5,53 +5,81 @@ status: planned
 priority: "P2"
 effort: "Large"
 scope: "Backend"
+template: full
+risk: "high"
 created: "2026-10-31"
-updated: "2026-11-03"
+updated: "2026-12-18"
 pr: null
 branch: null
-depends_on: ["fg-30", "fg-31", "fg-32", "fg-33", "fg-36", "fg-54"]
+depends_on: ["fg-30", "fg-32", "fg-33", "fg-34", "fg-36", "fg-38", "fg-45", "fg-51", "fg-54", "fg-155"]
 ---
 
 # 00 — Multi-Agent Orchestration (fg-40)
 
-> **Owns:** status, ticket map, deferred scope, user decisions.
-> **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
-
-**Related code:** `AgentApp`, `TicketWorker`, `HarnessTicketProcessor`, `PhaseService`
-
-## Relationship to fg-155 (planned)
-
-`fg-155` owns project-level ephemeral worker pool scheduling and per-lease isolation across projects. `fg-40` remains the owner of intra-ticket task graphs, worktrees, role handoffs and conflict avoidance; a pool lease can later host an `fg-40` task graph without changing this suite's semantics.
-
-## Relationship to fg-54 (planned)
-
-`fg-54` owns node/runtime identity and the closed runtime role enum
-(`worker`, `reviewer`, `planner`); this ticket owns the task graph, handoffs and
-integrator semantics. Task-level roles map onto the canonical runtime roles:
-
-| fg-40 task role | Runtime role / tier |
-|---|---|
-| architect | `planner` |
-| builder, fixer | `worker` |
-| reviewer | `reviewer` |
-| integrator | `manager` service tier (not a runtime) |
-
-Task graphs may still name finer task types, but a runtime identity is always
-one of the three enum values, and grants/leases come from fg-54. `FR1` and the
-safety list in `01` are read with this mapping.
+> **Full suite.** Owns status, readiness, deferred scope and user decisions.
+> Requirements live in `01`, design in `02`, verification/results in `03`.
 
 ## Why this ticket exists
 
-Today one process is a builder or a reviewer; there is no fixer yet (fg-32 plans it). There is no task decomposition, parallel work ownership, worktree isolation or handoff contract. fg-30 sketches a reviewer/fixer chain, but multi-agent coordination is undefined.
+A ticket still runs one builder/reviewer/fixer chain on one branch. Large
+tickets cannot be decomposed into dependency-aware tasks or run independent
+build/verification work in parallel, and there is no validated handoff artifact,
+task-level isolation or conflict policy. `fg-155` schedules one ephemeral lease
+per ticket; `fg-40` adds the intra-ticket layer driving one or more isolated
+task leases and integrating their results.
+
+## Relationships
+
+- **`fg-155`:** owns project-level ephemeral pool leases, workspace/token isolation and reaping. `fg-40` adds an optional `work_task_id`, keeps one fresh workspace per task lease and uses distinct leases for parallel tasks; taskless leases keep their current semantics.
+- **`fg-54`/`fg-139`:** closed runtime roles stay `planner`, `worker`, `reviewer`, `merger`. Task roles map `architect -> planner`, `builder/fixer -> worker`, `reviewer -> reviewer`; `merger` stays fg-139-only and the integrator is a backend service actor, not a runtime role.
+- **`fg-32`/`fg-36`/`fg-45`/`fg-51`/`fg-52`/`fg-156`:** review/fix loop, merge queue, readiness, traceability, autonomy/canary gates and audit sampling stay authoritative; `fg-40` never bypasses review, merge-queue, actor-separation or policy checks.
+- **`fg-154`:** decomposes an idea into roadmap tickets; `fg-40` decomposes one approved ticket into executable tasks (different levels).
+
+## Readiness gate (before implementation)
+
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit and design, plus failure modes and security for high risk.
+- [x] `03` has a verification-matrix row for every requirement; tests carry the requirement ID.
+- [x] Deferred register and decisions are complete; dependent suites are reconciled.
+- [ ] Review policy is applied and status evidence matches the current status.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | pending | ☐ |
+| Implementation completed | pending | ☐ |
+| Verification results | pending | ☐ |
 
 ## Deferred register (canonical)
 
-Every deliberate omission and follow-up lives here exactly once. Status and
-deferred scope are owned by this document; `01`–`04` link here.
-
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Durable task/run state | fg-33 | Reliability | DONE/fg-33-durable-harness-execution | open |
-| D2 | Merge queue for integrator | fg-36 | Delivery | fg-36-merge-lifecycle | open |
-| D3 | Per-agent budgets | fg-38 | Billing | DONE/fg-38-harness-budgets-routing | open |
-| D4 | Task-graph observability | fg-41 | Observability | DONE/fg-41-harness-observability | open |
+| D1 | Cross-repository or multi-project atomic task graphs/integration | self | Scope | follow-up suite | open |
+| D2 | Peer-to-peer agent chat/negotiation; orchestration remains a deterministic backend scheduler | self | Autonomy | deliberately excluded | open |
+| D3 | Task-graph visualization and interactive plan editor UI beyond bounded API/status reads | self | UX | follow-up suite | open |
+| D4 | Learned/adaptive re-planning or automatic scope expansion on failure/budget breach | self | Policy | follow-up suite | open |
+| D5 | Multiple nested task workers inside one sandbox/lease; one task per fresh lease is the boundary | self | Isolation | deliberately excluded | open |
+| D6 | Per-task repo-profile/image overrides beyond the ticket/project profile | self | Sandbox | follow-up suite | open |
+
+## Decisions needed from the user
+
+*No blocking decisions: orchestration is off by default (`WORK_ORCHESTRATION_ENABLED=false`),
+one task runs per fresh lease, a human project member approves plans and risky
+or baseline-path changes, and the integrator is a deterministic backend service
+that only prepares the ticket integration branch; existing review, merge-queue
+and autonomy gates remain unchanged.*
+
+## Completion gate
+
+- [ ] Every requirement is met and traced in `03` at the reviewed SHA.
+- [ ] `03` matrix is green and has a dated Results row.
+- [ ] Additive migration has rollback and taskless single-agent flow is unchanged.
+- [ ] No non-waived `missing`/`partial` requirement remains.
+- [ ] `status: done` only after the implementation PR merges and is moved to `DONE/`.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [ ] Review record shows all blocking findings resolved and deferred register is current.
+
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
