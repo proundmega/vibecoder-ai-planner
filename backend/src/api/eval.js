@@ -4,7 +4,7 @@ const EvalService = require('../services/EvalService');
 const PermissionService = require('../services/PermissionService');
 const { pool } = require('../db');
 const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
-const { forProjectParam } = require('../middleware/agentProjectScope');
+const { forProjectParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const { requireRuntime, requireProjectGrant } = require('../middleware/agentRole');
 const { validate, validatePathParams } = require('../middleware/validate');
 const { pathParams } = require('../validators/pathParams');
@@ -151,6 +151,7 @@ function requireAgentActor(req) {
 router.post(
   '/:projectId/eval/runs',
   verifyTokenOrAgent,
+  forbidPoolLease,
   validatePathParams({ projectId: pathParams.projectId }),
   requireRuntime('running'),
   forProjectParam(),

@@ -19,13 +19,15 @@ describe('fg-155 pool deployment/security configuration', () => {
     expect(defaults.maxWorkers).toBe(2);
     expect(defaults.maxQueued).toBe(4);
     expect(defaults.tokenTtlSeconds).toBe(3600);
+    expect(defaults.maxLeaseLifetimeSeconds).toBe(21600);
+    expect(defaults.containerImage).toBe('');
     expect(defaults.containerUser).not.toBe('root');
     expect(defaults.containerUser).not.toBe('0');
 
     const compose = read('docker-compose.yml');
     expect(compose).toContain('POOL_SCHEDULER_ENABLED=${POOL_SCHEDULER_ENABLED:-false}');
     expect(compose).toContain('POOL_AGENT_IMAGE=${POOL_AGENT_IMAGE:-}');
-    expect(compose).toContain('POOL_CONTAINER_NETWORK=${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_default}');
+    expect(compose).toContain('POOL_CONTAINER_NETWORK=${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_pool-workers}');
     expect(compose).toContain('POOL_MAX_WORKERS=${POOL_MAX_WORKERS:-2}');
     expect(compose).toContain('POOL_PROJECT_MAX_WORKERS=${POOL_PROJECT_MAX_WORKERS:-0}');
     expect(compose).toContain('DOCKER_API_URL=http://docker-proxy:2375');
@@ -34,6 +36,7 @@ describe('fg-155 pool deployment/security configuration', () => {
     expect(envExample).toContain('POOL_SCHEDULER_ENABLED=false');
     expect(envExample).toContain('POOL_AGENT_IMAGE');
     expect(envExample).toContain('sha256:');
+    expect(envExample).not.toContain('POOL_CLEANUP_RETRY_SECONDS');
   });
 
   test('NFR1 agent images are digest-pinned and pool driver rejects mutable tags', () => {
@@ -46,6 +49,8 @@ describe('fg-155 pool deployment/security configuration', () => {
 
     expect(() => assertDigestPinnedImage('vibecode-agent:latest')).toThrow(/digest-pinned/);
     expect(() => assertDigestPinnedImage('vibecode-agent@sha256:abc')).toThrow(/digest-pinned/);
+    expect(() => loadPoolConfig({ POOL_CONTAINER_USER: 'root' })).toThrow(/non-root/);
+    expect(() => loadPoolConfig({ POOL_CONTAINER_USER: '0:0' })).toThrow(/non-root/);
 
     const config = loadPoolConfig({
       POOL_SCHEDULER_ENABLED: 'true',
@@ -87,6 +92,10 @@ describe('fg-155 pool deployment/security configuration', () => {
     expect(compose).toContain('docker-proxy');
     expect(compose).toContain('sandbox-control');
     expect(compose).not.toContain('network_mode: host');
+    // Pool workers join a dedicated network shared only with the API, so
+    // they cannot reach Postgres/Redis on the default compose network.
+    expect(compose).toContain('pool-workers:');
+    expect(compose).toContain('name: ${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_pool-workers}');
     // Pool workers are spawned by the driver; no static pool container is
     // defined with a raw socket or host bind.
     expect(compose).not.toMatch(/POOL_AGENT_IMAGE[\s\S]{0,200}\/var\/run\/docker\.sock/);

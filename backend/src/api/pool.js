@@ -102,6 +102,7 @@ router.post('/leases/current/heartbeat', leaseAuth, async (req, res, next) => {
     const updated = await PoolLeaseService.heartbeat({
       leaseId: req.poolLease.id,
       ttlSeconds: config.leaseTtlSeconds,
+      maxLifetimeSeconds: config.maxLeaseLifetimeSeconds,
     });
     if (!updated) {
       return res.status(401).json(errorBody(

@@ -183,9 +183,10 @@ services:
       - POOL_LEASE_TOKEN_TTL_SECONDS=${POOL_LEASE_TOKEN_TTL_SECONDS:-3600}
       - POOL_MAX_REAP_PER_TICK=${POOL_MAX_REAP_PER_TICK:-20}
       - POOL_MAX_CLEANUP_ATTEMPTS=${POOL_MAX_CLEANUP_ATTEMPTS:-5}
-      - POOL_CLEANUP_RETRY_SECONDS=${POOL_CLEANUP_RETRY_SECONDS:-30}
+      - POOL_MAX_LEASE_LIFETIME_SECONDS=${POOL_MAX_LEASE_LIFETIME_SECONDS:-21600}
+      - POOL_EVENT_RETENTION_DAYS=${POOL_EVENT_RETENTION_DAYS:-30}
       - POOL_AGENT_IMAGE=${POOL_AGENT_IMAGE:-}
-      - POOL_CONTAINER_NETWORK=${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_default}
+      - POOL_CONTAINER_NETWORK=${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_pool-workers}
       - POOL_BACKEND_URL=${POOL_BACKEND_URL:-http://api:3001}
       - POOL_CONTAINER_WORKSPACE_ROOT=${POOL_CONTAINER_WORKSPACE_ROOT:-/repos}
       - POOL_CONTAINER_USER=${POOL_CONTAINER_USER:-100:101}
@@ -211,6 +212,7 @@ services:
     networks:
       - default
       - sandbox-control
+      - pool-workers
     depends_on:
       docker-proxy:
         condition: service_healthy
@@ -385,6 +387,13 @@ networks:
     name: ${SANDBOX_CONTROL_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}-sandbox-control}
     driver: bridge
     internal: true
+    labels: *ci-labels
+  # fg-155: dedicated worker network shared only with the API. Ephemeral pool
+  # workers reach the API/config broker here and cannot reach Postgres/Redis
+  # on the default Compose network.
+  pool-workers:
+    name: ${POOL_CONTAINER_NETWORK:-${COMPOSE_PROJECT_NAME:-vibecode}_pool-workers}
+    driver: bridge
     labels: *ci-labels
 
 volumes:

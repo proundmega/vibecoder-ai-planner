@@ -18,6 +18,18 @@ function intEnv(raw, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) 
   return parsed;
 }
 
+function validContainerUser(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '100:101';
+  if (/^root(:|$)/i.test(value) || /^0(:|$)/.test(value)) {
+    throw new Error('POOL_CONTAINER_USER must be a non-root user identity');
+  }
+  if (!/^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$/.test(value)) {
+    throw new Error('POOL_CONTAINER_USER must be user or user:group');
+  }
+  return value;
+}
+
 function loadPoolConfig(env = process.env) {
   const maxWorkers = intEnv(env.POOL_MAX_WORKERS, 2, { min: 1, max: 500 });
   const maxQueued = intEnv(
@@ -40,11 +52,12 @@ function loadPoolConfig(env = process.env) {
     3600,
     { min: 60, max: 86_400 }
   );
-  const cleanupRetrySeconds = intEnv(
-    env.POOL_CLEANUP_RETRY_SECONDS,
-    30,
-    { min: 1, max: 3600 }
+  const maxLeaseLifetimeSeconds = intEnv(
+    env.POOL_MAX_LEASE_LIFETIME_SECONDS,
+    6 * 60 * 60,
+    { min: 60, max: 7 * 24 * 60 * 60 }
   );
+  const containerUser = validContainerUser(env.POOL_CONTAINER_USER);
 
   return {
     enabled: boolEnv(env.POOL_SCHEDULER_ENABLED, false),
@@ -56,13 +69,14 @@ function loadPoolConfig(env = process.env) {
     tickIntervalMs: tickIntervalSeconds * 1000,
     leaseTtlSeconds,
     tokenTtlSeconds,
-    cleanupRetrySeconds,
-    containerImage: env.POOL_AGENT_IMAGE || env.AGENT_IMAGE || 'vibecode-agent:latest',
+    maxLeaseLifetimeSeconds,
+    eventRetentionDays: intEnv(env.POOL_EVENT_RETENTION_DAYS, 30, { min: 1, max: 3650 }),
+    containerImage: env.POOL_AGENT_IMAGE || '',
     containerNetwork: env.POOL_CONTAINER_NETWORK || env.CONTAINER_NETWORK || 'bridge',
     dockerUrl: env.DOCKER_API_URL || env.AGENT_DOCKER_HOST || 'http://docker-proxy:2375',
     backendUrl: env.POOL_BACKEND_URL || env.BACKEND_URL || 'http://api:3001',
     workspaceRoot: env.POOL_CONTAINER_WORKSPACE_ROOT || '/repos',
-    containerUser: env.POOL_CONTAINER_USER || '100:101',
+    containerUser,
     cpus: Number(env.POOL_CONTAINER_CPUS || 2),
     memoryMb: intEnv(env.POOL_CONTAINER_MEMORY_MB, 2048, { min: 128, max: 65_536 }),
     pidsLimit: intEnv(env.POOL_CONTAINER_PIDS, 512, { min: 16, max: 65_536 }),

@@ -253,5 +253,7 @@ describe('fg-155 pool reaper lifecycle', () => {
     expect(sqls[4]).toContain('UPDATE agent_runtimes');
     expect(sqls[4]).toContain("SET status = 'stopped'");
     expect(sqls[4]).toContain('current_project_id = NULL');
+    expect(sqls[5]).toContain('UPDATE agent_nodes');
+    expect(sqls[5]).toContain("SET status = 'revoked'");
   });
 });

@@ -53,11 +53,14 @@ CREATE INDEX IF NOT EXISTS idx_pool_leases_cleanup_attempts
   ON pool_leases(cleanup_attempts, state)
   WHERE state = 'cleanup';
 
+-- Like harness_events, the append-only audit table intentionally has no FKs:
+-- deleting a project/ticket/lease must not cascade into an immutable event row
+-- or fail because a SET NULL/CASCADE update hits the append-only trigger.
 CREATE TABLE IF NOT EXISTS pool_lease_events (
   id BIGSERIAL PRIMARY KEY,
-  lease_id UUID REFERENCES pool_leases(id) ON DELETE CASCADE,
-  project_id BIGINT REFERENCES projects(id) ON DELETE SET NULL,
-  ticket_id BIGINT REFERENCES tickets(id) ON DELETE SET NULL,
+  lease_id UUID,
+  project_id BIGINT,
+  ticket_id BIGINT,
   event_type VARCHAR(50) NOT NULL,
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb
     CHECK (jsonb_typeof(metadata) = 'object'),
@@ -71,7 +74,14 @@ CREATE INDEX IF NOT EXISTS idx_pool_lease_events_project_created
 
 CREATE OR REPLACE FUNCTION pool_lease_events_append_only() RETURNS trigger AS $$
 BEGIN
-  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+  IF TG_OP = 'UPDATE' THEN
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+  END IF;
+  IF TG_OP = 'DELETE'
+     AND current_setting('pool.allow_event_purge', true) IS DISTINCT FROM 'on' THEN
+    RAISE EXCEPTION '% rows may only be removed by retention', TG_TABLE_NAME;
+  END IF;
+  RETURN OLD;
 END;
 $$ LANGUAGE plpgsql;
 

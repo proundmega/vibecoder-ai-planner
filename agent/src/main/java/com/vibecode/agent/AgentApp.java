@@ -89,6 +89,7 @@ public class AgentApp {
     private volatile boolean startupRecoveryComplete = false;
     private final java.util.concurrent.atomic.AtomicBoolean runtimeStatusReported =
         new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile String lastPoolLeaseErrorCode;
 
     public AgentApp(AgentConfig config) {
         this(config, null);
@@ -984,7 +985,21 @@ public class AgentApp {
      * Fetch and process the single assigned ticket. No backlog listing,
      * review/fix loop or polling occurs in lease mode.
      */
+    static String poolLeaseErrorCodeForOutcome(String outcome) {
+        if (outcome == null) return "WORKER_FAILED";
+        return switch (outcome.trim().toLowerCase()) {
+            case "readiness_blocked" -> "READINESS_BLOCKED";
+            case "pickup_failed" -> "PICKUP_FAILED";
+            case "backoff_skipped" -> "FAILURE_BACKOFF";
+            case "invalid_ticket" -> "INVALID_TICKET";
+            case "budget_exceeded" -> "BUDGET_EXCEEDED";
+            case "dead_letter" -> "DEAD_LETTER";
+            default -> "WORKER_FAILED";
+        };
+    }
+
     boolean processPoolLeaseTicket(Map<String, Object> context) throws IOException {
+        lastPoolLeaseErrorCode = "LEASE_SCOPE_DENIED";
         if (!applyPoolLeaseContext(context)) return false;
         long projectId = asLongValue(context.get("projectId"));
         long ticketId = asLongValue(context.get("ticketId"));
@@ -992,28 +1007,40 @@ public class AgentApp {
         try {
             ticket = apiService.getTicket(ticketId);
         } catch (IOException error) {
+            lastPoolLeaseErrorCode = "TICKET_FETCH_FAILED";
             log.warn("Could not fetch assigned ticket {}: {}", ticketId,
                 RedactionRegistry.redact(String.valueOf(error.getMessage())));
             return false;
         }
         if (ticket == null || ticket.getId() == null
                 || ticket.getId().longValue() != ticketId) {
+            lastPoolLeaseErrorCode = "TICKET_SCOPE_DENIED";
             log.warn("Pool lease worker refused ticket {}: bootstrap returned {}",
                 ticketId, ticket == null ? null : ticket.getId());
             return false;
         }
         if (ticket.getProjectId() != null
                 && ticket.getProjectId().longValue() != projectId) {
+            lastPoolLeaseErrorCode = "TICKET_PROJECT_MISMATCH";
             log.warn("Pool lease worker refused ticket {} from another project",
                 ticketId);
             return false;
         }
         if (ticketWorker == null) {
+            lastPoolLeaseErrorCode = "WORKER_UNAVAILABLE";
             log.warn("Pool lease worker has no ticket worker wired");
             return false;
         }
         ticketWorker.processTicket(ticket);
-        return true;
+        String outcome = ticketWorker.getLastOutcome();
+        if (outcome == null || "succeeded".equalsIgnoreCase(outcome.trim())) {
+            lastPoolLeaseErrorCode = null;
+            return true;
+        }
+        lastPoolLeaseErrorCode = poolLeaseErrorCodeForOutcome(outcome);
+        log.warn("Pool lease worker did not succeed for ticket {}: outcome={}",
+            ticketId, outcome);
+        return false;
     }
 
     /**
@@ -1028,6 +1055,7 @@ public class AgentApp {
         try {
             Map<String, Object> context = apiService.getPoolLeaseContext();
             if (!applyPoolLeaseContext(context)) {
+                lastPoolLeaseErrorCode = "LEASE_SCOPE_DENIED";
                 resultCode = "LEASE_SCOPE_DENIED";
                 return false;
             }
@@ -1046,6 +1074,9 @@ public class AgentApp {
             if (success) {
                 resultState = "succeeded";
                 resultCode = null;
+            } else {
+                resultCode = lastPoolLeaseErrorCode != null
+                    ? lastPoolLeaseErrorCode : "LEASE_EXECUTION_FAILED";
             }
         } catch (Exception error) {
             log.error("Pool lease worker failed: {}",

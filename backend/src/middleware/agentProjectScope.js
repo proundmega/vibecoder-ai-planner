@@ -49,6 +49,21 @@ function poolLeaseOf(req) {
   return req.poolLease || null;
 }
 
+/**
+ * Project-wide work distribution/listing endpoints are forbidden to ephemeral
+ * pool leases: a lease may only act on its single assigned ticket.
+ */
+function forbidPoolLease(req, res, next) {
+  if (!poolLeaseOf(req)) return next();
+  return res.status(403).json({
+    success: false,
+    error: {
+      code: 'FORBIDDEN',
+      message: 'Pool lease is restricted to its assigned ticket',
+    },
+  });
+}
+
 /** An ephemeral pool lease may only touch its single assigned ticket. */
 function assertLeaseTicket(req, ticketId, res) {
   const lease = poolLeaseOf(req);
@@ -210,6 +225,7 @@ module.exports = {
   assertAgentProject,
   assertLeaseTicket,
   poolLeaseOf,
+  forbidPoolLease,
   isNodeToken,
   forProjectParam,
   forQueryProject,

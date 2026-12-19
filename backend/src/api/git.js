@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { verifyToken, verifyTokenOrAgent, rateLimiter } = require('../middleware/auth');
-const { forProjectParam, forTicketParam } = require('../middleware/agentProjectScope');
+const { forProjectParam, forTicketParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const {
   requireRuntime, requireProjectGrant, requireTicketGrant,
 } = require('../middleware/agentRole');
@@ -504,6 +504,7 @@ router.get('/:projectId/reviews', verifyToken, validatePathParams({ projectId: i
 router.get(
   '/:projectId/merge-queue',
   verifyTokenOrAgent,
+  forbidPoolLease,
   validatePathParams({ projectId: idPathParam }),
   requireRuntime('running'),
   forProjectParam(),
@@ -539,6 +540,7 @@ router.get(
 router.get(
   '/:projectId/merge-queue-policy',
   verifyTokenOrAgent,
+  forbidPoolLease,
   validatePathParams({ projectId: idPathParam }),
   requireRuntime('running'),
   forProjectParam(),
@@ -573,6 +575,7 @@ router.get(
 router.get(
   '/:projectId/merge-queue/:queueId',
   verifyTokenOrAgent,
+  forbidPoolLease,
   validatePathParams({ projectId: idPathParam, queueId: queueIdPathParam }),
   requireRuntime('running'),
   forProjectParam(),

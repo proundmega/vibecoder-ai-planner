@@ -105,6 +105,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
 
     private volatile String currentTicketId;
     private volatile String currentStep;
+    private volatile String lastOutcome;
     private volatile String startFailureReason;
     private volatile boolean recoveryDeferred;
     private volatile String currentRunId;
@@ -435,6 +436,11 @@ public final class HarnessTicketProcessor implements TicketWorker {
     @Override
     public String getCurrentStep() {
         return currentStep;
+    }
+
+    @Override
+    public String getLastOutcome() {
+        return lastOutcome;
     }
 
     /**
@@ -851,9 +857,12 @@ public final class HarnessTicketProcessor implements TicketWorker {
     @Override
     public void processTicket(Ticket ticket) {
         if (ticket == null || ticket.getId() == null) {
+            lastOutcome = "invalid_ticket";
             return;
         }
+        lastOutcome = null;
         if (isBackingOff(ticket.getId())) {
+            lastOutcome = "backoff_skipped";
             log.info("Ticket {} is in failure backoff or terminal failure state; skipping this poll",
                 ticket.getId());
             return;
@@ -873,14 +882,19 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 "Readiness gate blocked this ticket: " + readiness.summary());
             currentTicketId = null;
             currentStep = null;
+            lastOutcome = "readiness_blocked";
             return;
         }
         if (pickedUp == null) {
             log.warn("Could not pick up ticket {}, skipping", ticket.getId());
+            lastOutcome = "pickup_failed";
             return;
         }
         pickedUp.fillMissingFrom(ticket);
 
+        // Fail closed: a picked-up ticket that returns before recording a
+        // terminal success is a failure unless the explicit success path wins.
+        lastOutcome = "failed";
         writeRuntimeActiveMarker(pickedUp.getId());
         try {
             processPickedUp(pickedUp);
@@ -1401,6 +1415,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
                     "headSha", commitSha,
                     "prUrl", prUrl == null ? "" : prUrl));
                 pendingTerminalStatus = "succeeded";
+                lastOutcome = "succeeded";
                 pendingTerminalMessage = null;
                 pendingHeadSha = commitSha;
                 pendingPrUrl = prUrl;
@@ -1424,6 +1439,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
             stopHeartbeat();
             stopBudgetWatchdog();
             String terminalStatus = pendingTerminalStatus == null ? "failed" : pendingTerminalStatus;
+            lastOutcome = "succeeded".equals(terminalStatus) ? "succeeded" : terminalStatus;
             if (!terminalEventEmitted) {
                 emitTerminalEvent(terminalStatus, pendingTerminalMessage,
                     pendingHeadSha, pendingPrUrl);

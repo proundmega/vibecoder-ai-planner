@@ -58,7 +58,18 @@ function ticketSortKey(ticket) {
   return Number.isFinite(time) ? time : 0;
 }
 
+const PRIORITY_RANK = Object.freeze({
+  urgent: 0,
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+});
+
 function compareTickets(a, b) {
+  const priorityA = PRIORITY_RANK[String(a.priority || '').toLowerCase()] ?? 2;
+  const priorityB = PRIORITY_RANK[String(b.priority || '').toLowerCase()] ?? 2;
+  if (priorityA !== priorityB) return priorityA - priorityB;
   const diff = ticketSortKey(a) - ticketSortKey(b);
   if (diff !== 0) return diff;
   return Number(a.id) - Number(b.id);
@@ -193,9 +204,12 @@ class PoolSchedulerService {
     this.ticketService = ticketService;
     this.driver = null;
     this.lastServedAt = new Map();
+    this.lastDeniedAt = new Map();
     this.interval = null;
+    this.disabledCleanupTimer = null;
     this.stopped = false;
     this.runningTick = false;
+    this.lastEventPurgeAt = 0;
   }
 
   getConfig() {
@@ -228,6 +242,12 @@ class PoolSchedulerService {
   }
 
   async recordDenied(projectId, reason, metadata = {}) {
+    const key = `${projectId}:${reason}`;
+    const now = Date.now();
+    const previous = Number(this.lastDeniedAt.get(key) || 0);
+    // Bound repeated admission-denial audit rows during sustained backpressure.
+    if (now - previous < 5 * 60 * 1000) return;
+    this.lastDeniedAt.set(key, now);
     await this.leaseService.recordEvent(pool, {
       leaseId: null,
       projectId,
@@ -588,7 +608,10 @@ class PoolSchedulerService {
         spawnResult.volumeName || null,
       ]
     );
-    return result.rows?.[0] ? PoolLeaseService.normalizeLease(result.rows[0]) : lease;
+    if (!result.rows?.[0]) {
+      throw new Error('Pool lease state changed before spawn completion');
+    }
+    return PoolLeaseService.normalizeLease(result.rows[0]);
   }
 
   async transitionToCleanup(rawLease, terminalState, errorCode, drive, config, {
@@ -608,18 +631,13 @@ class PoolSchedulerService {
       RETURNING *`,
       [rawLease.id, errorCode || null, terminalState]
     );
-    const lease = result.rows?.[0]
-      ? PoolLeaseService.normalizeLease(result.rows[0])
-      : {
-        ...rawLease,
-        state: 'cleanup',
-        error_code: errorCode || rawLease.error_code || null,
-        cleanup_attempts: Number(rawLease.cleanup_attempts || 0) + 1,
-        metadata: {
-          ...parseMetadata(rawLease.metadata),
-          terminal_state: terminalState,
-        },
-      };
+    if (!result.rows?.[0]) {
+      // Another scheduler instance already moved/cancelled this lease; never
+      // overwrite its state or clean resources it owns.
+      logger.warn(`Pool lease ${rawLease.id} changed state before ${eventType}`);
+      return null;
+    }
+    const lease = PoolLeaseService.normalizeLease(result.rows[0]);
     await this.leaseService.releaseRuntimeResources(
       pool,
       lease,
@@ -650,6 +668,10 @@ class PoolSchedulerService {
     try {
       provisioned = await this.provisionLeaseRuntime(rawLease, config);
     } catch (error) {
+      if (error instanceof ConflictError) {
+        logger.warn(`Pool lease ${rawLease.id} is no longer queued; skipping spawn`);
+        return { spawned: false, reason: 'LEASE_STATE_CHANGED' };
+      }
       logger.warn(`Pool lease provisioning failed for ${rawLease.id}: ${error.message}`);
       await this.transitionToCleanup(rawLease, 'failed', 'PROVISION_FAILED', null, config, {
         eventType: 'lease.spawn_failed',
@@ -787,10 +809,88 @@ class PoolSchedulerService {
     };
   }
 
+  async hasPendingPoolRows(client = pool, maxCleanupAttempts = 5) {
+    const active = await client.query(
+      `SELECT 1 FROM pool_leases
+        WHERE state IN ('queued', 'spawning', 'running')
+        LIMIT 1`
+    );
+    if (active.rows?.length) return true;
+    const cleanup = await client.query(
+      `SELECT 1 FROM pool_leases
+        WHERE state = 'cleanup'
+          AND cleanup_attempts < $1
+          AND COALESCE((metadata->>'cleanup_alert')::boolean, FALSE) = FALSE
+        LIMIT 1`,
+      [maxCleanupAttempts]
+    );
+    return Boolean(cleanup.rows?.length);
+  }
+
+  /**
+   * Cleanup-only path used when the scheduler is disabled on startup: no new
+   * work is claimed, but any pre-existing active/cleanup leases (e.g. from a
+   * crash or rollback with the flag turned off) are cancelled and destroyed.
+   */
+  async cleanupDisabledPool({ driver = null, config = this.getConfig() } = {}) {
+    const pending = await this.hasPendingPoolRows(pool, config.maxCleanupAttempts);
+    if (!pending) {
+      if (this.disabledCleanupTimer) {
+        clearInterval(this.disabledCleanupTimer);
+        this.disabledCleanupTimer = null;
+      }
+      return { cancelled: 0, cleaned: 0, cleanupFailed: 0, done: true };
+    }
+    const drive = driver || this.getDriver();
+    const result = await this.reaper.shutdownActive({
+      driver: drive,
+      config,
+      limit: 1000,
+    });
+    if (!this.stopped) {
+      const remaining = await this.hasPendingPoolRows(pool, config.maxCleanupAttempts);
+      if (remaining && !this.disabledCleanupTimer) {
+        this.disabledCleanupTimer = setInterval(() => {
+          this.cleanupDisabledPool({ driver: drive, config }).catch((error) => {
+            logger.error(`Pool disabled cleanup sweep failed: ${error.message}`);
+          });
+        }, config.tickIntervalMs);
+        if (typeof this.disabledCleanupTimer.unref === 'function') {
+          this.disabledCleanupTimer.unref();
+        }
+      } else if (!remaining && this.disabledCleanupTimer) {
+        clearInterval(this.disabledCleanupTimer);
+        this.disabledCleanupTimer = null;
+      }
+    }
+    return { ...result, done: !pending };
+  }
+
+  async purgeExpiredEventsIfDue({ config = this.getConfig() } = {}) {
+    const now = Date.now();
+    if (now - this.lastEventPurgeAt < 6 * 60 * 60 * 1000) return null;
+    this.lastEventPurgeAt = now;
+    try {
+      return await this.leaseService.purgeExpiredEvents({
+        retentionDays: config.eventRetentionDays,
+      });
+    } catch (error) {
+      logger.warn(`Pool lease event retention failed: ${error.message}`);
+      return null;
+    }
+  }
+
   start({ driver = null } = {}) {
     const config = this.getConfig();
     if (!config.enabled) {
       logger.info('Pool scheduler disabled (POOL_SCHEDULER_ENABLED=false)');
+      this.stopped = false;
+      setImmediate(() => {
+        if (this.stopped) return;
+        this.cleanupDisabledPool({ driver }).catch((error) => {
+          logger.error(`Pool disabled cleanup startup failed: ${error.message}`);
+        });
+      });
       return null;
     }
     if (this.interval) return this.interval;
@@ -799,6 +899,7 @@ class PoolSchedulerService {
     const tick = () => {
       if (this.stopped || this.runningTick) return;
       this.runningTick = true;
+      this.purgeExpiredEventsIfDue({ config });
       this.runTick({ driver: drive })
         .catch((error) => {
           logger.error(`Pool scheduler tick failed: ${error.message}`);
@@ -820,8 +921,12 @@ class PoolSchedulerService {
       clearInterval(this.interval);
       this.interval = null;
     }
+    if (this.disabledCleanupTimer) {
+      clearInterval(this.disabledCleanupTimer);
+      this.disabledCleanupTimer = null;
+    }
     const config = this.getConfig();
-    if (!cleanup || !config.enabled) {
+    if (!cleanup) {
       return { cancelled: 0, cleaned: 0, cleanupFailed: 0 };
     }
     const drive = driver || this.getDriver();

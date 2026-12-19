@@ -144,6 +144,21 @@ describe('fg-155 pool scheduler', () => {
       expect(capped.map((item) => item.projectId)).toEqual([2]);
     });
 
+    test('orders higher-priority tickets ahead of older low-priority ones', () => {
+      const selected = chooseFairCandidates([
+        {
+          projectId: 1,
+          active: 0,
+          cap: 2,
+          tickets: [
+            { id: 1, priority: 'low', createdAt: '2026-01-01' },
+            { id: 2, priority: 'high', createdAt: '2026-01-05' },
+          ],
+        },
+      ], { slots: 2 });
+      expect(selected.map((item) => item.ticket.id)).toEqual([2, 1]);
+    });
+
     test('returns nothing for disabled/zero slots', () => {
       expect(chooseFairCandidates([{ projectId: 1, tickets: [{ id: 1 }] }], { slots: 0 }))
         .toEqual([]);
@@ -597,6 +612,60 @@ describe('fg-155 pool scheduler', () => {
       expect(result).toEqual({ cancelled: 0, cleaned: 0 });
       expect(reaper.shutdownActive).toHaveBeenCalled();
       expect(await service.runTick()).toMatchObject({ skipped: 'stopped' });
+    });
+
+    test('NFR2 disabling the scheduler startup cleans pre-existing active/cleanup leases', async () => {
+      const { service, reaper } = makeService({ config: { enabled: false } });
+      pool.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] });
+      expect(await service.cleanupDisabledPool({ driver: { spawn: jest.fn() } }))
+        .toMatchObject({ done: true });
+      expect(reaper.shutdownActive).not.toHaveBeenCalled();
+
+      pool.query
+        .mockResolvedValueOnce({ rows: [{ '?column?': 1 }] })
+        .mockResolvedValueOnce({ rows: [{ '?column?': 1 }] });
+      reaper.shutdownActive.mockResolvedValueOnce({ cancelled: 1, cleaned: 1, cleanupFailed: 0 });
+      const cleaned = await service.cleanupDisabledPool({ driver: { spawn: jest.fn() } });
+      expect(cleaned).toMatchObject({ cancelled: 1, cleaned: 1 });
+      expect(reaper.shutdownActive).toHaveBeenCalled();
+
+      // stop() must also clean up when disabled (rollback / restart path).
+      await service.stop({ cleanup: true, driver: { spawn: jest.fn() } });
+      expect(reaper.shutdownActive).toHaveBeenCalledTimes(2);
+    });
+
+    test('FR1/FR2 spawn conflict from another scheduler instance does not cancel its lease', async () => {
+      const { service, reaper } = makeService();
+      const rawLease = {
+        id: '44444444-4444-4444-8444-444444444444',
+        project_id: 5,
+        ticket_id: 42,
+        role: 'worker',
+        state: 'queued',
+        model_id: 9,
+        provider: 'claude',
+        model: 'sonnet',
+        metadata: JSON.stringify({ model_ref: 'acme/sonnet', project_owner_id: 7 }),
+      };
+      jest.spyOn(service, 'provisionLeaseRuntime').mockRejectedValueOnce(
+        new (require('../errors/HttpError').ConflictError)('Pool lease is no longer queued')
+      );
+      const result = await service.spawnLease(rawLease, { spawn: jest.fn() }, config());
+      expect(result).toMatchObject({ spawned: false, reason: 'LEASE_STATE_CHANGED' });
+      expect(reaper.cleanupLease).not.toHaveBeenCalled();
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    test('FR2 markLeaseRunning refuses a state change before spawn completion', async () => {
+      const { service } = makeService();
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await expect(service.markLeaseRunning(
+        { id: 'lease-1' },
+        { containerId: 'c1', containerName: 'n1', volumeName: 'v1' },
+        config()
+      )).rejects.toThrow(/state changed/);
     });
   });
 });

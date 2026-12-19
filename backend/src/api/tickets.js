@@ -10,7 +10,7 @@ const { validate, validatePathParams } = require('../middleware/validate');
 const { requireRuntime, requireTicketGrant, requireBodyGrant } = require('../middleware/agentRole');
 const LIVE_RUNTIME = 'running';
 const RELEASABLE_RUNTIME = ['running', 'draining'];
-const { forBodyProject, forProjectParam, forTicketParam } = require('../middleware/agentProjectScope');
+const { forBodyProject, forProjectParam, forTicketParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const {
   createTicketSchema,
   updateTicketSchema,
@@ -64,7 +64,7 @@ const traceabilityController = require('../controllers/traceabilityController');
  *       201:
  *         description: Ticket created as a draft (readiness is enforced at execution, not creation)
  */
-router.post('/', verifyTokenOrAgent, requireRuntime('running'), requireAnyPermission('TICKET_CREATE'), validate({ body: createTicketSchema }), forBodyProject('projectId'), requireBodyGrant('worker'), ticketController.createTicket);
+router.post('/', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), requireAnyPermission('TICKET_CREATE'), validate({ body: createTicketSchema }), forBodyProject('projectId'), requireBodyGrant('worker'), ticketController.createTicket);
 
 /**
  * @openapi
@@ -91,7 +91,7 @@ router.post('/', verifyTokenOrAgent, requireRuntime('running'), requireAnyPermis
  *       200:
  *         description: List of tickets
  */
-router.get('/project/:projectId', verifyTokenOrAgent, forProjectParam(), validatePathParams({ projectId: pathParams.projectId }), validate({ query: statusFilterSchema }), ticketController.getProjectTickets);
+router.get('/project/:projectId', verifyTokenOrAgent, forbidPoolLease, forProjectParam(), validatePathParams({ projectId: pathParams.projectId }), validate({ query: statusFilterSchema }), ticketController.getProjectTickets);
 
 /**
  * @openapi
@@ -108,7 +108,7 @@ router.get('/project/:projectId', verifyTokenOrAgent, forProjectParam(), validat
  *       200:
  *         description: Backlog tickets whose dependencies are complete
  */
-router.get('/project/:projectId/backlog', verifyTokenOrAgent, forProjectParam(), validatePathParams({ projectId: pathParams.projectId }), ticketController.getBacklogTickets);
+router.get('/project/:projectId/backlog', verifyTokenOrAgent, forbidPoolLease, forProjectParam(), validatePathParams({ projectId: pathParams.projectId }), ticketController.getBacklogTickets);
 
 /**
  * @openapi

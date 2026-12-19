@@ -149,6 +149,7 @@ class AgentAppPoolLeaseTest {
             @Override public void processTicket(Ticket ticket) { processed.set(ticket.getId()); }
             @Override public String getCurrentTicketId() { return "42"; }
             @Override public String getCurrentStep() { return "processing"; }
+            @Override public String getLastOutcome() { return "succeeded"; }
         };
 
         AgentApp app = app(config, api, worker);
@@ -168,6 +169,7 @@ class AgentAppPoolLeaseTest {
             @Override public void processTicket(Ticket ticket) { processed.set(ticket.getId()); }
             @Override public String getCurrentTicketId() { return null; }
             @Override public String getCurrentStep() { return null; }
+            @Override public String getLastOutcome() { return null; }
         };
         AgentApp app = app(config, api, worker);
 
@@ -203,6 +205,7 @@ class AgentAppPoolLeaseTest {
             @Override public void processTicket(Ticket ticket) { processed.set(ticket.getId()); }
             @Override public String getCurrentTicketId() { return "42"; }
             @Override public String getCurrentStep() { return "processing"; }
+            @Override public String getLastOutcome() { return "succeeded"; }
         };
         AgentApp app = app(config, api, worker);
 
@@ -228,6 +231,7 @@ class AgentAppPoolLeaseTest {
             @Override public void processTicket(Ticket ticket) { processed.set(ticket.getId()); }
             @Override public String getCurrentTicketId() { return null; }
             @Override public String getCurrentStep() { return null; }
+            @Override public String getLastOutcome() { return null; }
         };
         AgentApp app = app(config, api, worker);
 
@@ -235,5 +239,35 @@ class AgentAppPoolLeaseTest {
         assertNull(processed.get());
         assertEquals(List.of("failed:LEASE_SCOPE_DENIED"), api.results);
         assertEquals(0, api.backlogCalls);
+    }
+    @Test
+    void FR2_workerFailureOutcomeIsReportedAsFailedWithSpecificCode() throws Exception {
+        LeaseConfig config = new LeaseConfig();
+        LeaseApi api = new LeaseApi(config);
+        api.context = context(10, 42);
+        api.ticket = ticket(42, 10L);
+        for (String outcome : List.of(
+                "readiness_blocked", "pickup_failed", "backoff_skipped", "budget_exceeded")) {
+            api.results.clear();
+            LeaseApi outcomeApi = new LeaseApi(config);
+            outcomeApi.context = context(10, 42);
+            outcomeApi.ticket = ticket(42, 10L);
+            TicketWorker worker = new TicketWorker() {
+                @Override public void processTicket(Ticket ticket) { }
+                @Override public String getCurrentTicketId() { return null; }
+                @Override public String getCurrentStep() { return null; }
+                @Override public String getLastOutcome() { return outcome; }
+            };
+            AgentApp outcomeApp = app(config, outcomeApi, worker);
+            assertFalse(outcomeApp.runPoolLeaseOnce());
+            String expectedCode = switch (outcome) {
+                case "readiness_blocked" -> "READINESS_BLOCKED";
+                case "pickup_failed" -> "PICKUP_FAILED";
+                case "backoff_skipped" -> "FAILURE_BACKOFF";
+                case "budget_exceeded" -> "BUDGET_EXCEEDED";
+                default -> "WORKER_FAILED";
+            };
+            assertEquals(List.of("failed:" + expectedCode), outcomeApi.results);
+        }
     }
 }

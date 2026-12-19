@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAnyPermission } = require('../middleware/permissions');
 const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
-const { forProjectParam } = require('../middleware/agentProjectScope');
+const { forProjectParam, forbidPoolLease } = require('../middleware/agentProjectScope');
 const { requireRuntime, requireProjectGrant } = require('../middleware/agentRole');
 const { validate } = require('../middleware/validate');
 const { createProjectSchema, updateProjectSchema } = require('../validators/projects');
@@ -229,7 +229,7 @@ router.get('/:id/users', verifyToken, projectController.getProjectUsers);
  *       201:
  *         description: Ticket created
  */
-router.post('/:id/tickets', verifyTokenOrAgent, requireRuntime('running'), forProjectParam('id'), requireProjectGrant('worker'), requireAnyPermission('TICKET_CREATE'), projectController.createProjectTicket);
+router.post('/:id/tickets', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), forProjectParam('id'), requireProjectGrant('worker'), requireAnyPermission('TICKET_CREATE'), projectController.createProjectTicket);
 
 /**
  * @openapi

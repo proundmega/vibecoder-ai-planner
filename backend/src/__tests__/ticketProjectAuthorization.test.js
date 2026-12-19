@@ -118,6 +118,7 @@ describe('TicketService project-membership authorization (bp-133 FR4)', () => {
       client.query
         .mockResolvedValueOnce({}) // BEGIN
         .mockResolvedValueOnce({ rows: [backlogTicket] }) // SELECT ... FOR UPDATE
+        .mockResolvedValueOnce({ rows: [] }) // active pool_lease reservation check
         .mockResolvedValueOnce({ rows }) // UPDATE
         .mockResolvedValueOnce({}); // COMMIT
       pool.connect.mockResolvedValueOnce(client);

@@ -156,6 +156,38 @@ class PoolLeaseService {
     };
   }
 
+  async quarantineDeniedLease(client, lease, code, reason) {
+    try {
+      await client.query(
+        `UPDATE pool_leases
+            SET state = 'cleanup',
+                token_hash = NULL,
+                token_expires_at = NULL,
+                error_code = COALESCE(error_code, $2),
+                metadata = metadata || jsonb_build_object('terminal_state', 'cancelled')
+          WHERE id = $1
+            AND state IN ('queued', 'spawning', 'running')`,
+        [lease.id, code]
+      );
+      await this.recordEvent(client, {
+        leaseId: lease.id,
+        projectId: lease.project_id,
+        ticketId: lease.ticket_id,
+        eventType: 'lease.auth_denied',
+        metadata: { reason },
+      });
+      await this.recordEvent(client, {
+        leaseId: lease.id,
+        projectId: lease.project_id,
+        ticketId: lease.ticket_id,
+        eventType: 'lease.cancelled',
+        metadata: { reason, error_code: code },
+      });
+    } catch (error) {
+      logger.warn(`Pool lease quarantine failed: ${error.message}`);
+    }
+  }
+
   /**
    * Authenticate a lease token for the worker API and lease endpoints.
    * Returns a discriminated result; callers fail closed on any error.
@@ -241,33 +273,23 @@ class PoolLeaseService {
       logger.warn(`Pool lease budget check failed: ${error.message}`);
       return { status: 'revoked', code: 'LEASE_POLICY_UNAVAILABLE' };
     }
+    const normalizedLease = normalizeLease(row);
     if (policy && policy.killSwitch) {
-      await this.recordEvent(client, {
-        leaseId: row.id,
-        projectId: row.project_id,
-        ticketId: row.ticket_id,
-        eventType: 'lease.auth_denied',
-        metadata: { reason: 'kill_switch' },
-      });
+      await this.quarantineDeniedLease(client, normalizedLease, 'KILL_SWITCH', 'kill_switch');
       return {
         status: 'killed',
         code: 'KILL_SWITCH_ACTIVE',
-        lease: normalizeLease(row),
+        lease: normalizedLease,
       };
     }
     const dailyLimit = Number(policy?.quotas?.dailyCostUsd || 0);
     if (dailyLimit > 0 && Number(policy?.dailySpendUsd || 0) >= dailyLimit) {
-      await this.recordEvent(client, {
-        leaseId: row.id,
-        projectId: row.project_id,
-        ticketId: row.ticket_id,
-        eventType: 'lease.auth_denied',
-        metadata: { reason: 'budget_exhausted' },
-      });
+      await this.quarantineDeniedLease(
+        client, normalizedLease, 'BUDGET_EXHAUSTED', 'budget_exhausted');
       return {
         status: 'killed',
         code: 'BUDGET_EXHAUSTED',
-        lease: normalizeLease(row),
+        lease: normalizedLease,
       };
     }
     const leaseMetadata = row.metadata && typeof row.metadata === 'object'
@@ -284,21 +306,16 @@ class PoolLeaseService {
         client,
       });
     } catch {
-      await this.recordEvent(client, {
-        leaseId: row.id,
-        projectId: row.project_id,
-        ticketId: row.ticket_id,
-        eventType: 'lease.auth_denied',
-        metadata: { reason: 'privacy_denied' },
-      });
+      await this.quarantineDeniedLease(
+        client, normalizedLease, 'PRIVACY_DENIED', 'privacy_denied');
       return {
         status: 'killed',
         code: 'PRIVACY_DENIED',
-        lease: normalizeLease(row),
+        lease: normalizedLease,
       };
     }
 
-    const lease = normalizeLease(row);
+    const lease = normalizedLease;
     lease.projectId = lease.project_id;
     lease.ticketId = lease.ticket_id;
     const runtime = {
@@ -328,30 +345,66 @@ class PoolLeaseService {
     };
   }
 
-  async heartbeat({ leaseId, ttlSeconds = 1800, client = pool } = {}) {
+  async heartbeat({
+    leaseId,
+    ttlSeconds = 1800,
+    maxLifetimeSeconds = 6 * 60 * 60,
+    client = pool,
+  } = {}) {
     if (!leaseId) throw new ValidationError('leaseId is required');
     const ttl = Number(ttlSeconds);
     if (!Number.isInteger(ttl) || ttl < 1 || ttl > 86_400) {
       throw new ValidationError('ttlSeconds must be an integer between 1 and 86400');
     }
+    const maxLifetime = Number(maxLifetimeSeconds);
+    if (!Number.isInteger(maxLifetime) || maxLifetime < 1 || maxLifetime > 7 * 24 * 60 * 60) {
+      throw new ValidationError('maxLifetimeSeconds must be an integer between 1 and 604800');
+    }
     const result = await client.query(
       `UPDATE pool_leases
           SET heartbeat_at = NOW(),
-              lease_expires_at = GREATEST(
-                COALESCE(lease_expires_at, NOW()),
-                NOW() + ($2::int * INTERVAL '1 second')
-              ),
-              token_expires_at = GREATEST(
-                COALESCE(token_expires_at, NOW()),
-                NOW() + ($2::int * INTERVAL '1 second')
+              lease_expires_at = LEAST(
+                GREATEST(
+                  COALESCE(lease_expires_at, NOW()),
+                  NOW() + ($2::int * INTERVAL '1 second')
+                ),
+                created_at + ($3::int * INTERVAL '1 second')
               )
         WHERE id = $1
           AND state IN ('spawning', 'running')
           AND token_hash IS NOT NULL
       RETURNING id, state, lease_expires_at, token_expires_at, heartbeat_at`,
-      [leaseId, ttl]
+      [leaseId, ttl, maxLifetime]
     );
     return result.rows?.[0] || null;
+  }
+
+  /**
+   * Retention purge for the append-only pool event stream. The transaction
+   * opts in to the delete guard; updates are never allowed.
+   */
+  async purgeExpiredEvents({ retentionDays = 30 } = {}) {
+    const days = Number(retentionDays);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      throw new ValidationError('retentionDays must be an integer between 1 and 3650');
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL pool.allow_event_purge = 'on'");
+      const result = await client.query(
+        `DELETE FROM pool_lease_events
+          WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')`,
+        [days]
+      );
+      await client.query('COMMIT');
+      return { purged: result.rowCount || 0 };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**
@@ -469,6 +522,13 @@ class PoolLeaseService {
               current_project_id = NULL,
               updated_at = NOW()
         WHERE id = $1`,
+      [lease.runtime_id]
+    );
+    await client.query(
+      `UPDATE agent_nodes
+          SET status = 'revoked'
+        WHERE id = (SELECT node_id FROM agent_runtimes WHERE id = $1)
+          AND status <> 'revoked'`,
       [lease.runtime_id]
     );
   }

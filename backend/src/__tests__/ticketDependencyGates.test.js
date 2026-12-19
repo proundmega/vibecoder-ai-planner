@@ -60,7 +60,15 @@ describe('bp-134 dependency gates', () => {
     pool.query
       .mockResolvedValueOnce({ rows: [{ owner_id: '100', role: 'member' }] })
       .mockResolvedValueOnce({ rows: [backlogTicket] });
-    const client = clientFor([backlogTicket]);
+    const client = {
+      query: jest.fn(async (sql) => {
+        if (String(sql).includes('FROM tickets')) return { rows: [backlogTicket] };
+        if (String(sql).includes('FROM pool_leases')) return { rows: [] };
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValueOnce(client);
     DependencyService.assertReady.mockRejectedValueOnce(
       new DependencyConflictError('blocked', { blockedBy: [] })
     );

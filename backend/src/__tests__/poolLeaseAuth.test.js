@@ -306,9 +306,13 @@ describe('fg-155 pool lease token authentication', () => {
     const updated = await PoolLeaseService.heartbeat({
       leaseId: LEASE_ID,
       ttlSeconds: 600,
+      maxLifetimeSeconds: 21600,
     });
     expect(updated.id).toBe(LEASE_ID);
     expect(pool.query.mock.calls[0][0]).toContain('token_hash IS NOT NULL');
+    expect(pool.query.mock.calls[0][0]).toContain('lease_expires_at = LEAST');
+    expect(pool.query.mock.calls[0][0]).not.toContain('token_expires_at = GREATEST');
+    expect(pool.query.mock.calls[0][1]).toEqual([LEASE_ID, 600, 21600]);
 
     mockQuery([]);
     expect(await PoolLeaseService.heartbeat({ leaseId: LEASE_ID, ttlSeconds: 600 })).toBeNull();
@@ -486,5 +490,35 @@ describe('fg-155 pool lease token authentication', () => {
     );
     expect(audit).toBeDefined();
     expect(JSON.stringify(audit[1])).not.toContain(RAW_TOKEN);
+  });
+
+  test('FR3 lease token is denied on project-wide ticket/fix/eval work queues', async () => {
+    const lease = PoolLeaseService.normalizeLease(leaseRow());
+    jest.spyOn(PoolLeaseService, 'authenticateToken').mockResolvedValue({
+      status: 'ok',
+      lease,
+      runtime: {
+        id: RUNTIME_ID,
+        node_id: NODE_ID,
+        role: 'worker',
+        status: 'running',
+        current_project_id: PROJECT_ID,
+        model_id: 9,
+      },
+      node: { id: NODE_ID, owner_id: 7, name: `pool-lease-${LEASE_ID}`, status: 'active' },
+      projectOwnerId: 7,
+    });
+    for (const path of [
+      `/api/v1/tickets/project/${PROJECT_ID}`,
+      `/api/v1/tickets/project/${PROJECT_ID}/backlog`,
+      `/api/v1/agents/fix-queue?projectId=${PROJECT_ID}`,
+    ]) {
+      const response = await request(app)
+        .get(path)
+        .set('X-API-Key', RAW_TOKEN)
+        .set('X-Agent-Runtime', String(RUNTIME_ID));
+      expect(response.statusCode).toBe(403);
+      expect(response.body.error.message).toMatch(/restricted to its assigned ticket/);
+    }
   });
 });

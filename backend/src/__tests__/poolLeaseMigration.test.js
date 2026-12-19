@@ -30,6 +30,13 @@ describe('fg-155 migration 092_pool_leases', () => {
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS uq_pool_leases_token_hash');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS pool_lease_events');
     expect(sql).toContain('pool_lease_events_append_only');
+    expect(sql).toContain("pool.allow_event_purge");
+    const eventsTable = sql.slice(
+      sql.indexOf('CREATE TABLE IF NOT EXISTS pool_lease_events'),
+      sql.indexOf('CREATE INDEX IF NOT EXISTS idx_pool_lease_events_lease_created')
+    );
+    expect(eventsTable).not.toContain('REFERENCES');
+    expect(eventsTable).not.toContain('ON DELETE');
     expect(sql).not.toContain('DROP TABLE');
     expect(sql).not.toContain('DROP COLUMN');
   });

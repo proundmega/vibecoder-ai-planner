@@ -1149,10 +1149,22 @@ class HarnessTicketProcessorTest {
 
         processor.processTicket(ticket());
 
+        assertEquals("readiness_blocked", processor.getLastOutcome());
         verify(apiService).postMessage(eq(1L), eq("status"),
             contains("MISSING_TEMPLATE"));
         verify(apiService).postMessage(eq(1L), eq("status"),
             contains("PLAN_NOT_APPROVED"));
+        verify(apiService, never()).startHarnessRun(
+            any(), anyString(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void failedPickupReportsPickupFailedOutcome() throws Exception {
+        when(apiService.pickUpTicket(1L)).thenReturn(null);
+
+        processor.processTicket(ticket());
+
+        assertEquals("pickup_failed", processor.getLastOutcome());
         verify(apiService, never()).startHarnessRun(
             any(), anyString(), any(), any(), any(), anyInt());
     }
@@ -1230,6 +1242,7 @@ class HarnessTicketProcessorTest {
         when(config.getRuntimeId()).thenReturn("7");
         processor.processTicket(ticket());
 
+        assertEquals("succeeded", processor.getLastOutcome());
         verify(harness).start(tempDir);
         verify(harness).sendPrompt(eq("ses_test"), contains("Add filtering"));
         verify(verificationRunner).run(eq(tempDir), eq(List.of("npm test")), any());

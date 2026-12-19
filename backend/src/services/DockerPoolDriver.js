@@ -46,6 +46,17 @@ function assertSafeNetwork(network) {
   return value;
 }
 
+function assertSafeContainerUser(value) {
+  const user = String(value || '').trim() || '100:101';
+  if (/^root(:|$)/i.test(user) || /^0(:|$)/.test(user)) {
+    throw new Error('Pool container user must not be root');
+  }
+  if (!/^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$/.test(user)) {
+    throw new Error('Pool container user must be user or user:group');
+  }
+  return user;
+}
+
 function assertWorkspaceRoot(root) {
   const value = String(root || '').trim();
   if (!value.startsWith('/') || value === '/' || value.includes('..')) {
@@ -194,7 +205,7 @@ class DockerPoolDriver {
     return {
       name: containerName,
       Image: image,
-      User: config.containerUser || '100:101',
+      User: assertSafeContainerUser(config.containerUser),
       Labels: labels,
       Env: buildWorkerEnv(lease, spec, config),
       HostConfig: hostConfig,
@@ -385,6 +396,7 @@ module.exports = {
   LABEL_PREFIX,
   RESOURCE_PREFIX,
   assertDigestPinnedImage,
+  assertSafeContainerUser,
   assertSafeNetwork,
   assertWorkspaceRoot,
   buildWorkerEnv,
