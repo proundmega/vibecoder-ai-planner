@@ -42,7 +42,7 @@ task leases and integrating their results.
 - [x] `01` has assumptions and change impact; `02` has the current-state audit and design, plus failure modes and security for high risk.
 - [x] `03` has a verification-matrix row for every requirement; tests carry the requirement ID.
 - [x] Deferred register and decisions are complete; dependent suites are reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
