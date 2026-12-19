@@ -72,7 +72,7 @@ Phases 3–4 and deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-152 | `fg-152-planning-matrix-verification` | In review (#600) | Deterministic allowlisted suite verification-matrix runner and static evidence preflight | fg-48, fg-49, fg-50, fg-51 |
 | fg-153 | `fg-153-portfolio-mission-control` | In review (#603) | Portfolio Mission Control overview, ranked attention feed and unified per-item action surface | fg-45, fg-51, fg-139, fg-140, fg-151, fg-152 |
 | fg-154 | `fg-154-project-intake-roadmap-decomposition` | In review (#604) | Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 |
-| fg-155 | `fg-155-ephemeral-worker-pool-scheduler` | Planned | Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 |
+| fg-155 | `fg-155-ephemeral-worker-pool-scheduler` | In review (#605) | Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 |
 | fg-156 | `fg-156-risk-tiered-autonomy-rollout` | Planned | Deterministic risk tiers/templates, cohort rollout pause triggers, human audit sampling queue and escaped-defect metrics | fg-139, fg-52, fg-37, fg-151, fg-153 |
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
