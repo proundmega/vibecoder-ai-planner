@@ -91,7 +91,7 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 |---|---|---|---|---|---|
 | D1 | Multi-tenant scheduling beyond single-tenant project cohorts (percentage/cohort rollout is owned by fg-156) | self | Rollout | fg-139 follow-up | open — only multi-tenant scheduling remains here; the cohort rollout slice is fulfilled by fg-156 after the first canary passes its exit criteria |
 | D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — canary starts with providers whose merge API is already wired; local/SSH stays branch-only |
-| D3 | Atomic reservation for the per-project daily auto-merge cap (`assertDailyCap` is check-then-enqueue; concurrent requests for one project can briefly overshoot the cap) | self | Backend / Concurrency | fg-139 follow-up | open — the per-project fail-closed cap is enforced before enqueue; make the count and reservation atomic under concurrent requests |
+| D3 | Atomic reservation for the per-project daily auto-merge cap (`assertDailyCap` is check-then-enqueue; concurrent requests for one project can briefly overshoot the cap) | self | Backend / Concurrency | fg-139 follow-up | closed — PR #607 adds migration 094 and a per-project advisory-locked quota reservation counted alongside merged decisions until the queue entry is terminal; concurrent cap overshoot and release semantics covered by unit + real-PG tests |
 
 ## Decisions needed from the user
 
