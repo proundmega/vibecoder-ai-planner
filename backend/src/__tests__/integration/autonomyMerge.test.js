@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { pool } = require('../../db');
 const AutoMergeService = require('../../services/AutoMergeService');
 const MergeQueueService = require('../../services/MergeQueueService');
@@ -359,5 +360,69 @@ describe('AutoMergeService integration (fg-139 FR1-FR4, NFR2, NFR6)', () => {
       expect.objectContaining({ id: incident.rows[0].id }),
       expect.anything()
     );
+  });
+
+  test('D3 concurrent daily-cap reservations cannot overshoot the project cap', async () => {
+    const policy = { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 };
+    const calls = [
+      AutoMergeService.reserveDailyCap(policy, fixture.projectId, {
+        ticketId: fixture.ticketId,
+        decisionId: crypto.randomUUID(),
+      }),
+      AutoMergeService.reserveDailyCap(policy, fixture.projectId, {
+        ticketId: fixture.ticketId,
+        decisionId: crypto.randomUUID(),
+      }),
+    ];
+    const settled = await Promise.allSettled(calls);
+    const fulfilled = settled.filter((item) => item.status === 'fulfilled');
+    const rejected = settled.filter((item) => item.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
+
+    const rows = await pool.query(
+      `SELECT id, decision_id, queue_id
+         FROM autonomy_merge_quota_reservations
+        WHERE project_id = $1`,
+      [fixture.projectId]
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0].queue_id).toBeNull();
+  });
+
+  test('D3 active queue reservations count toward the cap until terminal', async () => {
+    const policy = { mode: 'auto_merge_low_risk', maxAutoMergesPerDay: 1 };
+    const reservation = await AutoMergeService.reserveDailyCap(
+      policy, fixture.projectId, {
+        ticketId: fixture.ticketId,
+        decisionId: crypto.randomUUID(),
+      }
+    );
+    const queueEntry = await pool.query(
+      `INSERT INTO merge_queue
+         (project_id, ticket_id, pr_number, provider, head_sha, base_branch,
+          base_sha, merge_method, status)
+       VALUES ($1, $2, 7, 'github', $3, 'main', $4, 'squash', 'queued')
+       RETURNING id`,
+      [fixture.projectId, fixture.ticketId, HEAD, BASE_SHA]
+    );
+    await AutoMergeService.linkDailyCapReservation(
+      reservation.reservation.id, queueEntry.rows[0].id
+    );
+    await expect(AutoMergeService.reserveDailyCap(policy, fixture.projectId, {
+      ticketId: fixture.ticketId,
+      decisionId: crypto.randomUUID(),
+    })).rejects.toMatchObject({ code: 'AUTO_MERGE_QUOTA' });
+
+    await pool.query(
+      `UPDATE merge_queue SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+      [queueEntry.rows[0].id]
+    );
+    const next = await AutoMergeService.reserveDailyCap(policy, fixture.projectId, {
+      ticketId: fixture.ticketId,
+      decisionId: crypto.randomUUID(),
+    });
+    expect(next.reservation.id).toBeTruthy();
   });
 });

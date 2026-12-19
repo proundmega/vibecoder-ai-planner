@@ -1,4 +1,4 @@
-const { pool } = require('../db');
+const { pool, transaction } = require('../db');
 const { ConflictError, NotFoundError, ValidationError } = require('../errors/HttpError');
 const logger = require('../utils/logger');
 const AutonomyPolicyService = require('./AutonomyPolicyService');
@@ -98,7 +98,7 @@ function assertActorSeparation(ticket, runtime, agentId) {
   }
 }
 
-async function assertDailyCap(policy, projectId) {
+function resolveDailyCap(policy) {
   const parsed = Number(policy.maxAutoMergesPerDay);
   // Fail closed on a missing/invalid policy value; 0 blocks all merges.
   let cap = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
@@ -115,22 +115,141 @@ async function assertDailyCap(policy, projectId) {
       cap = 0;
     }
   }
-  const { rows } = await pool.query(
-    `SELECT count(*)::int AS merged_today
-       FROM autonomy_decisions ad
-       JOIN tickets t ON t.id = ad.ticket_id
-      WHERE t.project_id = $1
-        AND ad.mode = 'auto_merge_low_risk'
-        AND ad.decision = 'merged'
-        AND ad.created_at >= date_trunc('day', NOW())`,
-    [Number(projectId)]
-  );
-  const mergedToday = Number(rows[0]?.merged_today ?? 0);
-  if (mergedToday >= cap) {
+  return cap;
+}
+
+/**
+ * fg-139 D3: atomically count today's auto-merges plus active reservations
+ * and reserve one slot under a per-project advisory lock. The reservation is
+ * linked to the eventual merge_queue row and stops counting once that entry is
+ * terminal; if the queue request fails, releaseDailyCapReservation removes the
+ * unlinked slot immediately.
+ */
+async function reserveDailyCap(policy, projectId, { ticketId, decisionId } = {}) {
+  const project = Number(projectId);
+  const ticket = Number(ticketId);
+  if (!Number.isInteger(project) || project <= 0) {
+    throw new ValidationError('projectId must be a positive integer');
+  }
+  if (!Number.isInteger(ticket) || ticket <= 0) {
+    throw new ValidationError('ticketId must be a positive integer');
+  }
+  if (!decisionId) {
+    throw new ValidationError('decisionId is required for the daily merge cap reservation');
+  }
+  const cap = resolveDailyCap(policy);
+  if (cap <= 0) {
     throw conflict('AUTO_MERGE_QUOTA',
       `The daily auto-merge cap of ${cap} has been reached`,
-      { cap, mergedToday });
+      { cap, mergedToday: 0, merged: 0, activeReservations: 0 });
   }
+  return transaction(async (client) => {
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtext($1)::bigint)',
+      [`autonomy-daily-cap:${project}`]
+    );
+    await client.query(
+      `DELETE FROM autonomy_merge_quota_reservations
+        WHERE project_id = $1
+          AND queue_id IS NULL
+          AND reserved_at < NOW() - INTERVAL '1 hour'`,
+      [project]
+    );
+    const countResult = await client.query(
+      `SELECT
+         (SELECT count(*)::int
+            FROM autonomy_decisions ad
+            JOIN tickets t ON t.id = ad.ticket_id
+           WHERE t.project_id = $1
+             AND ad.mode = 'auto_merge_low_risk'
+             AND ad.decision = 'merged'
+             AND ad.created_at >= date_trunc('day', NOW())) AS merged_today,
+         (SELECT count(*)::int
+            FROM (
+              SELECT DISTINCT 'q:' || r.queue_id::text AS reservation_key
+                FROM autonomy_merge_quota_reservations r
+                JOIN merge_queue m ON m.id = r.queue_id
+               WHERE r.project_id = $1
+                 AND m.status IN ('queued', 'merging')
+              UNION
+              SELECT 'r:' || r.id::text AS reservation_key
+                FROM autonomy_merge_quota_reservations r
+               WHERE r.project_id = $1
+                 AND r.queue_id IS NULL
+                 AND r.reserved_at >= NOW() - INTERVAL '1 hour'
+            ) active) AS active_reservations`,
+      [project]
+    );
+    const mergedToday = Number(countResult.rows?.[0]?.merged_today ?? 0);
+    const activeReservations = Number(countResult.rows?.[0]?.active_reservations ?? 0);
+    const used = mergedToday + activeReservations;
+    if (used >= cap) {
+      throw conflict('AUTO_MERGE_QUOTA',
+        `The daily auto-merge cap of ${cap} has been reached`,
+        { cap, mergedToday: used, merged: mergedToday, activeReservations });
+    }
+    const inserted = await client.query(
+      `INSERT INTO autonomy_merge_quota_reservations
+         (project_id, ticket_id, decision_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (decision_id) DO NOTHING
+       RETURNING *`,
+      [project, ticket, decisionId]
+    );
+    let row = inserted.rows?.[0] || null;
+    if (!row) {
+      const existing = await client.query(
+        `SELECT * FROM autonomy_merge_quota_reservations
+          WHERE decision_id = $1 LIMIT 1`,
+        [decisionId]
+      );
+      row = existing.rows?.[0] || null;
+    }
+    if (!row) {
+      throw conflict('AUTO_MERGE_QUOTA',
+        'The daily auto-merge reservation could not be recorded',
+        { cap, mergedToday: used, merged: mergedToday, activeReservations });
+    }
+    return {
+      reservation: row,
+      cap,
+      mergedToday: used,
+      merged: mergedToday,
+      activeReservations,
+    };
+  });
+}
+
+async function linkDailyCapReservation(reservationId, queueId) {
+  if (!reservationId || !queueId) return;
+  await pool.query(
+    `UPDATE autonomy_merge_quota_reservations r
+        SET queue_id = $2,
+            linked_at = NOW()
+      WHERE r.id = $1
+        AND r.queue_id IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM autonomy_merge_quota_reservations other
+           WHERE other.queue_id = $2 AND other.id <> $1
+        )`,
+    [reservationId, queueId]
+  );
+  // An idempotent retry can create a second reservation for the same queue
+  // entry; only one queue-linked reservation may count toward the cap.
+  await pool.query(
+    `DELETE FROM autonomy_merge_quota_reservations
+      WHERE id = $1 AND queue_id IS NULL`,
+    [reservationId]
+  );
+}
+
+async function releaseDailyCapReservation(reservationId) {
+  if (!reservationId) return;
+  await pool.query(
+    `DELETE FROM autonomy_merge_quota_reservations
+      WHERE id = $1 AND queue_id IS NULL`,
+    [reservationId]
+  );
 }
 
 async function linkDecision(decisionId, queueId, mergeCommitSha) {
@@ -253,17 +372,43 @@ async function requestMerge({
       { reviewedSha: gate.reviewedSha || null });
   }
 
-  await assertDailyCap(policy, ticket.project_id);
-
-  const result = await MergeQueueService.request(ticket.project_id, ticket.id, {
-    method,
-    expectedHeadSha: ticket.reviewed_sha,
-    priority,
-    provider,
-    actorId: null,
-    autonomyDecisionId: gate.decisionId || null,
+  const reservation = await reserveDailyCap(policy, ticket.project_id, {
+    ticketId: ticket.id,
+    decisionId: gate.decisionId,
   });
+  const reservationId = reservation.reservation?.id || null;
+  let result;
+  try {
+    result = await MergeQueueService.request(ticket.project_id, ticket.id, {
+      method,
+      expectedHeadSha: ticket.reviewed_sha,
+      priority,
+      provider,
+      actorId: null,
+      autonomyDecisionId: gate.decisionId || null,
+    });
+  } catch (error) {
+    try {
+      await releaseDailyCapReservation(reservationId);
+    } catch (releaseError) {
+      logger.warn(`Auto-merge quota reservation release failed: ${releaseError.message}`);
+    }
+    throw error;
+  }
   const entry = result.entry || null;
+  if (entry?.id) {
+    try {
+      await linkDailyCapReservation(reservationId, entry.id);
+    } catch (error) {
+      logger.warn(`Auto-merge quota reservation link failed: ${error.message}`);
+    }
+  } else {
+    try {
+      await releaseDailyCapReservation(reservationId);
+    } catch (error) {
+      logger.warn(`Auto-merge quota reservation release failed: ${error.message}`);
+    }
+  }
   const queueId = entry?.id || null;
   const merge = result.merge || {};
   const mergeCommitSha = merge.mergeCommitSha || entry?.mergeCommitSha || null;
@@ -342,7 +487,10 @@ module.exports = {
   requestMerge,
   loadTicket,
   assertActorSeparation,
-  assertDailyCap,
+  resolveDailyCap,
+  reserveDailyCap,
+  linkDailyCapReservation,
+  releaseDailyCapReservation,
   conflict,
   sameSha,
 };
