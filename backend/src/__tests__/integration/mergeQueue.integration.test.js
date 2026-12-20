@@ -175,7 +175,9 @@ describe('MergeQueueService integration (fg-36c)', () => {
   it('FR1 records the merge-queue id on the merge audit event', async () => {
     const prUrl = 'https://github.com/acme/merge-queue/pull/7';
     await global.db.query(
-      'UPDATE projects SET merge_require_checks = FALSE WHERE id = $1',
+      `UPDATE projects
+          SET merge_require_checks = FALSE, review_gate_mode = 'off'
+        WHERE id = $1`,
       [fixture.projectId]
     );
     await approve(fixture.ticketId, HEAD, fixture.userId);
@@ -582,8 +584,16 @@ describe('MergeQueueService integration (fg-36c)', () => {
     const result = await service.reconcileStale({ projectId: fixture.projectId });
 
     expect(result).toMatchObject({ processed: 1, merged: 1, errors: 0 });
-    expect(result.entries[0].warning).toContain('not finalized');
-    expect(merge.merge).not.toHaveBeenCalled();
+    expect(result.entries[0].warning).toBeNull();
+    expect(merge.merge).toHaveBeenCalledWith(
+      Number(fixture.projectId),
+      Number(fixture.ticketId),
+      expect.objectContaining({
+        expectedHeadSha: HEAD,
+        mergeQueueId: result.entries[0].entry.id,
+        internalReconcile: true,
+      })
+    );
     expect(verification.start).toHaveBeenCalledWith(
       expect.objectContaining({
         mergeQueueId: result.entries[0].entry.id,
