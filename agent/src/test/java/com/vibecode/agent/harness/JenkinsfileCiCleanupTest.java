@@ -207,6 +207,42 @@ class JenkinsfileCiCleanupTest {
     }
 
     @Test
+    void registrySmokePushIsOptInAndUsesBoundCredential() throws IOException {
+        String text = Files.readString(JENKINSFILE, StandardCharsets.UTF_8);
+        assertTrue(text.contains("booleanParam(name: 'REGISTRY_SMOKE_PUSH', defaultValue: false"),
+            "registry smoke push must be opt-in");
+        assertTrue(text.contains("string(name: 'REGISTRY_CREDENTIALS_ID', defaultValue: 'gitea-registry'"),
+            "registry credential ID parameter or its default is missing");
+        assertTrue(text.contains("stage('Registry Smoke Push')"),
+            "registry smoke push stage is missing");
+        int stage = text.indexOf("stage('Registry Smoke Push')");
+        int nextStage = text.indexOf("stage('Cypress')", stage);
+        assertTrue(stage > 0 && nextStage > stage,
+            "registry smoke push must run after Checks and before Cypress");
+        String block = text.substring(stage, nextStage);
+        assertTrue(block.contains("env.DOCS_ONLY != 'true' && params.REGISTRY_SMOKE_PUSH"),
+            "registry smoke push must stay opt-in and skip docs-only builds");
+        assertTrue(block.contains("withCredentials([usernamePassword("),
+            "registry push must bind a Jenkins username/password credential");
+        assertTrue(block.contains("credentialsId: credsId"),
+            "registry push must use the configured credential ID");
+        assertTrue(block.contains("usernameVariable: 'REGISTRY_USER'"),
+            "registry push must bind the username variable");
+        assertTrue(block.contains("passwordVariable: 'REGISTRY_PASSWORD'"),
+            "registry push must bind the password variable");
+        assertTrue(block.contains("--password-stdin"),
+            "registry login must pass the token via stdin");
+        assertTrue(block.contains("export DOCKER_CONFIG=\"$cfg\""),
+            "registry credentials must use a temporary Docker config");
+        assertTrue(block.contains("smoke-${BUILD_NUMBER}"),
+            "smoke image must use a build-unique tag");
+        assertTrue(block.contains("docker push \"$image\""),
+            "registry smoke push command is missing");
+        assertFalse(block.contains("REGISTRY_PASSWORD="),
+            "registry password must not be embedded in the Jenkinsfile");
+    }
+
+    @Test
     void nfr1ScheduledCleanupDefaultsToDryRun() throws IOException {
         String text = Files.readString(CLEANUP_PIPELINE, StandardCharsets.UTF_8);
         assertTrue(text.contains("booleanParam(name: 'DRY_RUN', defaultValue: true"));
