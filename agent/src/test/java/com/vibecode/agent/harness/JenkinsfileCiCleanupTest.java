@@ -207,12 +207,22 @@ class JenkinsfileCiCleanupTest {
     }
 
     @Test
-    void registrySmokePushIsOptInAndUsesBoundCredential() throws IOException {
+    void registrySmokePushIsOptInAndUsesFixedTrustedRegistry() throws IOException {
         String text = Files.readString(JENKINSFILE, StandardCharsets.UTF_8);
         assertTrue(text.contains("booleanParam(name: 'REGISTRY_SMOKE_PUSH', defaultValue: false"),
             "registry smoke push must be opt-in");
-        assertTrue(text.contains("string(name: 'REGISTRY_CREDENTIALS_ID', defaultValue: 'gitea-registry'"),
-            "registry credential ID parameter or its default is missing");
+        assertFalse(text.contains("string(name: 'REGISTRY_CREDENTIALS_ID'"),
+            "registry credential ID must not be a build parameter");
+        assertFalse(text.contains("string(name: 'REGISTRY_URL'"),
+            "registry URL must not be a build parameter");
+        assertFalse(text.contains("string(name: 'REGISTRY_REPOSITORY'"),
+            "registry repository must not be a build parameter");
+        assertFalse(text.contains("params.REGISTRY_CREDENTIALS_ID"),
+            "registry credential ID must not be read from build parameters");
+        assertFalse(text.contains("params.REGISTRY_URL"),
+            "registry URL must not be read from build parameters");
+        assertFalse(text.contains("params.REGISTRY_REPOSITORY"),
+            "registry repository must not be read from build parameters");
         assertTrue(text.contains("stage('Registry Smoke Push')"),
             "registry smoke push stage is missing");
         int stage = text.indexOf("stage('Registry Smoke Push')");
@@ -222,10 +232,16 @@ class JenkinsfileCiCleanupTest {
         String block = text.substring(stage, nextStage);
         assertTrue(block.contains("env.DOCS_ONLY != 'true' && params.REGISTRY_SMOKE_PUSH"),
             "registry smoke push must stay opt-in and skip docs-only builds");
+        assertTrue(block.contains("def registryUrl = '192.168.3.51:3300'"),
+            "registry host must be the fixed trusted Gitea registry");
+        assertTrue(block.contains("def registryRepository = 'gitadmin/vibecode-agent'"),
+            "registry repository must be fixed instead of user-controlled");
         assertTrue(block.contains("withCredentials([usernamePassword("),
             "registry push must bind a Jenkins username/password credential");
-        assertTrue(block.contains("credentialsId: credsId"),
-            "registry push must use the configured credential ID");
+        assertTrue(block.contains("credentialsId: 'gitea-registry'"),
+            "registry push must bind the fixed gitea-registry credential ID");
+        assertFalse(block.contains("credentialsId: credsId"),
+            "registry push must not bind a caller-selected credential ID");
         assertTrue(block.contains("usernameVariable: 'REGISTRY_USER'"),
             "registry push must bind the username variable");
         assertTrue(block.contains("passwordVariable: 'REGISTRY_PASSWORD'"),

@@ -19,12 +19,6 @@ pipeline {
             description: 'Integration test shards (empty/4 default, 1, 2 or 4); 2 for the 10-way fallback')
         booleanParam(name: 'REGISTRY_SMOKE_PUSH', defaultValue: false,
             description: 'Push the built agent image to the Gitea container registry as a smoke test')
-        string(name: 'REGISTRY_CREDENTIALS_ID', defaultValue: 'gitea-registry',
-            description: 'Jenkins username/password credential ID for the Gitea container registry')
-        string(name: 'REGISTRY_URL', defaultValue: '192.168.3.51:3300',
-            description: 'Gitea container registry host:port')
-        string(name: 'REGISTRY_REPOSITORY', defaultValue: 'gitadmin/vibecode-agent',
-            description: 'Repository path under the registry for the smoke image')
     }
 
     environment {
@@ -216,11 +210,14 @@ pipeline {
             when { expression { env.DOCS_ONLY != 'true' && params.REGISTRY_SMOKE_PUSH } }
             steps {
                 script {
-                    def credsId = params.REGISTRY_CREDENTIALS_ID?.trim() ?: 'gitea-registry'
-                    def registryUrl = (params.REGISTRY_URL?.trim() ?: '192.168.3.51:3300').replaceAll('/+$', '')
-                    def registryRepository = params.REGISTRY_REPOSITORY?.trim() ?: 'gitadmin/vibecode-agent'
+                    // Registry host, repository and credential ID are fixed,
+                    // trusted values. Never source them from build parameters:
+                    // an arbitrary credential ID or login host would expose
+                    // Jenkins secrets or send the bound token to an attacker.
+                    def registryUrl = '192.168.3.51:3300'
+                    def registryRepository = 'gitadmin/vibecode-agent'
                     withCredentials([usernamePassword(
-                        credentialsId: credsId,
+                        credentialsId: 'gitea-registry',
                         usernameVariable: 'REGISTRY_USER',
                         passwordVariable: 'REGISTRY_PASSWORD'
                     )]) {
