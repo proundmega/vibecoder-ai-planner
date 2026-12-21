@@ -17,6 +17,8 @@ pipeline {
             description: 'Maximum Vitest workers for the frontend suite; default 4 favors throughput over single-build latency; empty uses the runner default')
         string(name: 'INTEGRATION_SHARDS', defaultValue: '4',
             description: 'Integration test shards (empty/4 default, 1, 2 or 4); 2 for the 10-way fallback')
+        booleanParam(name: 'REGISTRY_SMOKE_PUSH', defaultValue: false,
+            description: 'Push the built agent image to the Gitea container registry as a smoke test')
     }
 
     environment {
@@ -197,6 +199,43 @@ pipeline {
                                     -t vibecode-agent:ci \
                                     -t "vibecode-agent:${BUILD_NUMBER}" \
                                     .
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Registry Smoke Push') {
+            when { expression { env.DOCS_ONLY != 'true' && params.REGISTRY_SMOKE_PUSH } }
+            steps {
+                script {
+                    // Registry host, repository and credential ID are fixed,
+                    // trusted values. Never source them from build parameters:
+                    // an arbitrary credential ID or login host would expose
+                    // Jenkins secrets or send the bound token to an attacker.
+                    def registryUrl = '192.168.3.51:3300'
+                    def registryRepository = 'gitadmin/vibecode-agent'
+                    withCredentials([usernamePassword(
+                        credentialsId: 'gitea-registry',
+                        usernameVariable: 'REGISTRY_USER',
+                        passwordVariable: 'REGISTRY_PASSWORD'
+                    )]) {
+                        withEnv([
+                            "REGISTRY_URL=${registryUrl}",
+                            "REGISTRY_REPOSITORY=${registryRepository}"
+                        ]) {
+                            sh '''#!/bin/sh
+                                set -eu
+                                . agent/scripts/sandbox-ci-env.sh
+                                cfg="$(mktemp -d)"
+                                trap 'rm -rf "$cfg"' EXIT
+                                export DOCKER_CONFIG="$cfg"
+                                printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_URL" -u "$REGISTRY_USER" --password-stdin
+                                image="$REGISTRY_URL/$REGISTRY_REPOSITORY:smoke-${BUILD_NUMBER}"
+                                docker tag vibecode-agent:ci "$image"
+                                docker push "$image"
+                                echo "Pushed $image"
                             '''
                         }
                     }
