@@ -295,6 +295,28 @@ docker compose --env-file .env.local --profile dev up                  # Include
 docker compose --env-file .env.local down -v                           # Stop and remove volumes
 ```
 
+### Registry release and deployment package
+
+`scripts/publish-release.sh` builds the backend, frontend, agent, sandbox and
+proxy images, pushes them to the Gitea container registry, resolves their
+`@sha256` digests and writes a small deployment ZIP (`dist/release/`). The ZIP
+contains `server/` and `agent/` folders with digest-pinned Compose files and
+`deploy.sh` scripts so a server or remote agent host does not need a source
+checkout to deploy:
+
+```bash
+docker login 192.168.3.51:3300 -u gitadmin
+scripts/publish-release.sh --registry 192.168.3.51:3300 --namespace gitadmin
+```
+
+In Jenkins, run the PR/branch build with `REGISTRY_RELEASE=true` to build, push
+and archive the `vibecode-deploy-<tag>.zip` artifact. The registry host,
+namespace and credential ID are fixed in the Jenkinsfile; only the release tag
+is a validated build parameter. The package README covers `.env` setup,
+registry trust and first-boot agent enrollment. The remote agent package is
+host-mode-only (trusted repositories only); Docker-mode sandboxing is not
+packaged for remote agents.
+
 ## API
 
 All responses: `{ success: boolean, data: ..., requestId?: string }` or `{ success: false, error: { code, message } }`
