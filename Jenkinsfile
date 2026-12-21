@@ -19,6 +19,10 @@ pipeline {
             description: 'Integration test shards (empty/4 default, 1, 2 or 4); 2 for the 10-way fallback')
         booleanParam(name: 'REGISTRY_SMOKE_PUSH', defaultValue: false,
             description: 'Push the built agent image to the Gitea container registry as a smoke test')
+        booleanParam(name: 'REGISTRY_RELEASE', defaultValue: false,
+            description: 'Build and push all release images and archive the deployment package ZIP')
+        string(name: 'RELEASE_TAG', defaultValue: '',
+            description: 'Release tag for Registry Release Package (empty = 12-char git SHA; allowed [A-Za-z0-9._-])')
     }
 
     environment {
@@ -688,6 +692,51 @@ EOF
             }
             steps {
                 error('CI_SMOKE_FAIL requested; exercising the failure cleanup path.')
+            }
+        }
+
+        stage('Registry Release Package') {
+            when { expression { env.DOCS_ONLY != 'true' && params.REGISTRY_RELEASE } }
+            steps {
+                nodejs('Node') {
+                    script {
+                        // Registry host, namespace and credential ID are fixed,
+                        // trusted values. Only the release tag may be chosen by
+                        // the build caller, with a strict allowlist pattern.
+                        def registryUrl = '192.168.3.51:3300'
+                        def namespace = 'gitadmin'
+                        def releaseTag = params.RELEASE_TAG?.trim() ?: ''
+                        if (releaseTag && !(releaseTag ==~ /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)) {
+                            error("Invalid RELEASE_TAG '${releaseTag}': use 1-64 characters from [A-Za-z0-9._-], starting with alphanumeric")
+                        }
+                        withCredentials([usernamePassword(
+                            credentialsId: 'gitea-registry',
+                            usernameVariable: 'REGISTRY_USER',
+                            passwordVariable: 'REGISTRY_PASSWORD'
+                        )]) {
+                            withEnv([
+                                "REGISTRY_URL=${registryUrl}",
+                                "REGISTRY_NAMESPACE=${namespace}",
+                                "RELEASE_TAG=${releaseTag}"
+                            ]) {
+                                sh '''#!/bin/sh
+                                    set -eu
+                                    cfg="$(mktemp -d)"
+                                    trap 'rm -rf "$cfg"' EXIT
+                                    export DOCKER_CONFIG="$cfg"
+                                    printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_URL" -u "$REGISTRY_USER" --password-stdin
+                                    . agent/scripts/sandbox-ci-env.sh
+                                    set -- --registry "$REGISTRY_URL" --namespace "$REGISTRY_NAMESPACE"
+                                    if [ -n "${RELEASE_TAG:-}" ]; then
+                                      set -- "$@" --tag "$RELEASE_TAG"
+                                    fi
+                                    bash scripts/publish-release.sh "$@"
+                                '''
+                            }
+                        }
+                        archiveArtifacts artifacts: 'dist/release/*.zip', fingerprint: true, allowEmptyArchive: false
+                    }
+                }
             }
         }
     }

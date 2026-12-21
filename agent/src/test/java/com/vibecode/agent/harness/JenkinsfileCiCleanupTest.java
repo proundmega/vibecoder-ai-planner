@@ -259,6 +259,54 @@ class JenkinsfileCiCleanupTest {
     }
 
     @Test
+    void registryReleasePackageIsOptInAndArchivesDeployZip() throws IOException {
+        String text = Files.readString(JENKINSFILE, StandardCharsets.UTF_8);
+        assertTrue(text.contains("booleanParam(name: 'REGISTRY_RELEASE', defaultValue: false"),
+            "registry release must be opt-in");
+        assertTrue(text.contains("string(name: 'RELEASE_TAG', defaultValue: ''"),
+            "release tag parameter is missing");
+        assertFalse(text.contains("string(name: 'REGISTRY_CREDENTIALS_ID'"),
+            "release credential ID must not be a build parameter");
+        assertFalse(text.contains("string(name: 'REGISTRY_URL'"),
+            "release registry URL must not be a build parameter");
+        assertFalse(text.contains("string(name: 'REGISTRY_NAMESPACE'"),
+            "release registry namespace must not be a build parameter");
+        assertFalse(text.contains("params.REGISTRY_CREDENTIALS_ID"),
+            "release credential ID must not be read from build parameters");
+        assertFalse(text.contains("params.REGISTRY_URL"),
+            "release registry URL must not be read from build parameters");
+        assertFalse(text.contains("params.REGISTRY_NAMESPACE"),
+            "release registry namespace must not be read from build parameters");
+        int stage = text.indexOf("stage('Registry Release Package')");
+        assertTrue(stage > 0, "registry release stage is missing");
+        String block = text.substring(stage);
+        assertTrue(block.contains("nodejs('Node')"),
+            "registry release must run with the Node tool on PATH");
+        assertTrue(block.contains("env.DOCS_ONLY != 'true' && params.REGISTRY_RELEASE"),
+            "registry release must stay opt-in and skip docs-only builds");
+        assertTrue(block.contains("def registryUrl = '192.168.3.51:3300'"),
+            "release registry host must be the fixed trusted Gitea registry");
+        assertTrue(block.contains("def namespace = 'gitadmin'"),
+            "release registry namespace must be fixed instead of user-controlled");
+        assertTrue(block.contains("releaseTag ==~ /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/"),
+            "release tag must be validated against the safe tag allowlist");
+        assertTrue(block.contains("withCredentials([usernamePassword("),
+            "registry release must bind a Jenkins username/password credential");
+        assertTrue(block.contains("credentialsId: 'gitea-registry'"),
+            "registry release must bind the fixed gitea-registry credential ID");
+        assertFalse(block.contains("credentialsId: credsId"),
+            "registry release must not bind a caller-selected credential ID");
+        assertTrue(block.contains("--password-stdin"),
+            "registry login must pass the token via stdin");
+        assertTrue(block.contains("bash scripts/publish-release.sh \"$@\""),
+            "registry release must invoke the release packaging script");
+        assertTrue(block.contains("archiveArtifacts artifacts: 'dist/release/*.zip'"),
+            "deployment package ZIP must be archived as a build artifact");
+        assertFalse(block.contains("REGISTRY_PASSWORD="),
+            "registry password must not be embedded in the Jenkinsfile");
+    }
+
+    @Test
     void nfr1ScheduledCleanupDefaultsToDryRun() throws IOException {
         String text = Files.readString(CLEANUP_PIPELINE, StandardCharsets.UTF_8);
         assertTrue(text.contains("booleanParam(name: 'DRY_RUN', defaultValue: true"));
