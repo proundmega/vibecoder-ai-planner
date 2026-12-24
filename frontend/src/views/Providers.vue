@@ -22,6 +22,21 @@
       <div v-if="error" class="error-message">{{ error }}</div>
       <div v-if="notice" class="notice">{{ notice }}</div>
 
+      <div v-if="credentials.length > 0" class="registry-toolbar">
+        <label class="filter-toggle">
+          <input
+            v-model="hideUnusedModels"
+            type="checkbox"
+            data-testid="hide-unused-models"
+            @change="handleHideUnusedChange"
+          />
+          <span>Hide untested or unassigned models</span>
+        </label>
+        <span class="filter-hint">
+          Shows only verified models with at least one role assigned.
+        </span>
+      </div>
+
       <div v-if="showAddForm && canManage" class="add-form">
         <h3>Add provider credential</h3>
         <div class="form-row">
@@ -247,12 +262,33 @@
           <div class="models-section">
             <div class="section-header">
               <h3>Models</h3>
-              <span class="count">{{ modelsFor(credential).length }}</span>
+              <span class="count">{{ modelCountLabel(credential) }}</span>
+              <div v-if="canManage" class="section-actions">
+                <VButton
+                  variant="danger"
+                  size="small"
+                  :loading="isBulkDeleting(credential)"
+                  :disabled="selectedVisibleModelsFor(credential).length === 0 || bulkDeletingCredentialId !== ''"
+                  @click="handleDeleteSelectedModels(credential)"
+                >
+                  {{ bulkDeleteLabel(credential) }}
+                </VButton>
+              </div>
             </div>
 
-            <table v-if="modelsFor(credential).length > 0" class="model-table">
+            <table v-if="visibleModelsFor(credential).length > 0" class="model-table">
               <thead>
                 <tr>
+                  <th v-if="canManage" class="select-cell">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible models"
+                      :checked="allVisibleSelected(credential)"
+                      :indeterminate.prop="someVisibleSelected(credential)"
+                      :disabled="bulkDeletingCredentialId !== ''"
+                      @change="toggleSelectAllVisible(credential, $event)"
+                    />
+                  </th>
                   <th>Status</th>
                   <th>Model</th>
                   <th>Source</th>
@@ -263,7 +299,16 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="model in modelsFor(credential)" :key="model.id">
+                <tr v-for="model in visibleModelsFor(credential)" :key="model.id">
+                  <td v-if="canManage" class="select-cell">
+                    <input
+                      type="checkbox"
+                      :aria-label="`Select model ${model.model}`"
+                      :checked="isModelSelected(model)"
+                      :disabled="bulkDeletingCredentialId !== ''"
+                      @change="toggleModelSelection(model, $event)"
+                    />
+                  </td>
                   <td>
                     <span :class="['model-status', `model-status-${model.status}`]">
                       {{ model.status }}
@@ -315,6 +360,7 @@
                       variant="danger"
                       size="small"
                       :loading="deletingModelId === String(model.id)"
+                      :disabled="bulkDeletingCredentialId !== ''"
                       @click="handleDeleteModel(model)"
                     >
                       Delete
@@ -337,19 +383,23 @@
                       </template>
                     </div>
                     <div
-                      v-if="modelDeleteConflict && modelDeleteConflict.modelId === String(model.id)"
+                      v-if="modelDeleteConflicts[String(model.id)]"
                       class="verify-error"
                       role="alert"
                     >
-                      {{ modelDeleteConflict.message }}
-                      <span v-if="modelDeleteConflict.runtimes.length">
-                        (used by {{ modelDeleteConflict.runtimes.join(', ') }})
+                      {{ modelDeleteConflicts[String(model.id)].message }}
+                      <span v-if="modelDeleteConflicts[String(model.id)].runtimes.length">
+                        (used by {{ modelDeleteConflicts[String(model.id)].runtimes.join(', ') }})
                       </span>
                     </div>
                   </td>
                 </tr>
               </tbody>
             </table>
+            <p v-else-if="modelsFor(credential).length > 0" class="empty-inline">
+              No models match the current filter. Turn off “Hide untested or unassigned models”
+              to see all {{ modelsFor(credential).length }} model{{ modelsFor(credential).length === 1 ? '' : 's' }}.
+            </p>
             <p v-else class="empty-inline">
               No models yet. Discover the provider or add a model manually.
             </p>
@@ -524,6 +574,11 @@ interface EditableCredential {
   status: ProviderCredentialStatus
 }
 
+interface ModelDeleteConflict {
+  message: string
+  runtimes: string[]
+}
+
 interface EditableModel {
   roles: AgentRuntimeRole[]
   effort: ReasoningEffort
@@ -567,7 +622,11 @@ const showAddForm = ref(false)
 const savingCredential = ref(false)
 const deletingId = ref('')
 const deletingModelId = ref('')
-const modelDeleteConflict = ref<{ modelId: string; message: string; runtimes: string[] } | null>(null)
+const modelDeleteConflicts = ref<Record<string, ModelDeleteConflict>>({})
+const hideUnusedModels = ref(false)
+const selectedModelIds = ref<string[]>([])
+const bulkDeletingCredentialId = ref('')
+const bulkDeleteProgress = ref({ done: 0, total: 0 })
 const discoveringId = ref('')
 const testingId = ref('')
 const savingModel = ref(false)
@@ -613,6 +672,78 @@ function maskedCredential(credential: ProviderCredential): string {
 
 function modelsFor(credential: ProviderCredential): ProviderModel[] {
   return credential.models ?? []
+}
+
+function isModelUseful(model: ProviderModel): boolean {
+  return model.status === 'verified' && Array.isArray(model.roles) && model.roles.length > 0
+}
+
+function visibleModelsFor(credential: ProviderCredential): ProviderModel[] {
+  const models = modelsFor(credential)
+  if (!hideUnusedModels.value) return models
+  return models.filter(isModelUseful)
+}
+
+function modelCountLabel(credential: ProviderCredential): string {
+  const total = modelsFor(credential).length
+  if (!hideUnusedModels.value || total === 0) return String(total)
+  return `${visibleModelsFor(credential).length} / ${total}`
+}
+
+function isModelSelected(model: ProviderModel): boolean {
+  return selectedModelIds.value.includes(String(model.id))
+}
+
+function selectedVisibleModelsFor(credential: ProviderCredential): ProviderModel[] {
+  return visibleModelsFor(credential).filter(isModelSelected)
+}
+
+function allVisibleSelected(credential: ProviderCredential): boolean {
+  const visible = visibleModelsFor(credential)
+  return visible.length > 0 && visible.every(isModelSelected)
+}
+
+function someVisibleSelected(credential: ProviderCredential): boolean {
+  const visible = visibleModelsFor(credential)
+  return !allVisibleSelected(credential) && visible.some(isModelSelected)
+}
+
+function isBulkDeleting(credential: ProviderCredential): boolean {
+  return bulkDeletingCredentialId.value === String(credential.id)
+}
+
+function bulkDeleteLabel(credential: ProviderCredential): string {
+  if (isBulkDeleting(credential)) {
+    const total = bulkDeleteProgress.value.total
+    const current = Math.min(bulkDeleteProgress.value.done + 1, total)
+    return `Deleting ${current}/${total}...`
+  }
+  const count = selectedVisibleModelsFor(credential).length
+  return count > 0 ? `Delete selected (${count})` : 'Delete selected'
+}
+
+function handleHideUnusedChange(): void {
+  selectedModelIds.value = []
+}
+
+function toggleModelSelection(model: ProviderModel, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  const id = String(model.id)
+  const next = new Set(selectedModelIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  selectedModelIds.value = [...next]
+}
+
+function toggleSelectAllVisible(credential: ProviderCredential, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  const next = new Set(selectedModelIds.value)
+  for (const model of visibleModelsFor(credential)) {
+    const id = String(model.id)
+    if (checked) next.add(id)
+    else next.delete(id)
+  }
+  selectedModelIds.value = [...next]
 }
 
 function formatDate(value: string | null): string {
@@ -677,6 +808,10 @@ async function loadCredentials(): Promise<void> {
       ...credential,
       models: await listCredentialModels(credential.id).catch(() => credential.models ?? []),
     })))
+    const loadedIds = new Set(
+      credentials.value.flatMap((credential) => modelsFor(credential).map((model) => String(model.id)))
+    )
+    selectedModelIds.value = selectedModelIds.value.filter((id) => loadedIds.has(id))
   } catch (err) {
     error.value = (err as Error).message || 'Failed to load credentials'
   } finally {
@@ -864,23 +999,80 @@ async function handleSaveModel(): Promise<void> {
 
 async function handleDeleteModel(model: ProviderModel): Promise<void> {
   if (!window.confirm(`Delete model ${model.model}?`)) return
-  deletingModelId.value = String(model.id)
+  const id = String(model.id)
+  deletingModelId.value = id
   error.value = ''
   notice.value = ''
-  modelDeleteConflict.value = null
+  const nextConflicts = { ...modelDeleteConflicts.value }
+  delete nextConflicts[id]
+  modelDeleteConflicts.value = nextConflicts
   try {
     await deleteModel(model.id)
+    selectedModelIds.value = selectedModelIds.value.filter((selectedId) => selectedId !== id)
     notice.value = `Model ${model.model} deleted.`
     await loadCredentials()
   } catch (err) {
     const refs = conflictReferences(err)
-    modelDeleteConflict.value = {
-      modelId: String(model.id),
-      message: (err as Error).message || 'Failed to delete the model',
-      runtimes: refs.runtimes,
+    modelDeleteConflicts.value = {
+      ...modelDeleteConflicts.value,
+      [id]: {
+        message: (err as Error).message || 'Failed to delete the model',
+        runtimes: refs.runtimes,
+      },
     }
   } finally {
     deletingModelId.value = ''
+  }
+}
+
+async function handleDeleteSelectedModels(credential: ProviderCredential): Promise<void> {
+  if (bulkDeletingCredentialId.value) return
+  const targets = selectedVisibleModelsFor(credential)
+  if (targets.length === 0) return
+  const noun = targets.length === 1 ? 'model' : 'models'
+  if (!window.confirm(`Delete ${targets.length} selected ${noun}? This cannot be undone.`)) return
+  bulkDeletingCredentialId.value = String(credential.id)
+  bulkDeleteProgress.value = { done: 0, total: targets.length }
+  error.value = ''
+  notice.value = ''
+  modelDeleteConflicts.value = {}
+  let deleted = 0
+  let failed = 0
+  try {
+    for (const model of targets) {
+      const id = String(model.id)
+      try {
+        await deleteModel(model.id)
+        deleted += 1
+        selectedModelIds.value = selectedModelIds.value.filter((selectedId) => selectedId !== id)
+      } catch (err) {
+        failed += 1
+        const refs = conflictReferences(err)
+        modelDeleteConflicts.value = {
+          ...modelDeleteConflicts.value,
+          [id]: {
+            message: (err as Error).message || 'Failed to delete the model',
+            runtimes: refs.runtimes,
+          },
+        }
+      } finally {
+        bulkDeleteProgress.value = {
+          done: bulkDeleteProgress.value.done + 1,
+          total: targets.length,
+        }
+      }
+    }
+    if (deleted > 0) await loadCredentials()
+    if (failed === 0) {
+      notice.value = `Deleted ${deleted} ${deleted === 1 ? 'model' : 'models'}.`
+    } else if (deleted > 0) {
+      error.value = `Deleted ${deleted} ${deleted === 1 ? 'model' : 'models'}; ${failed} could not be deleted.`
+    } else {
+      error.value = `Could not delete ${failed} selected ${failed === 1 ? 'model' : 'models'}.`
+    }
+  } finally {
+    bulkDeletingCredentialId.value = ''
+    bulkDeleteProgress.value = { done: 0, total: 0 }
   }
 }
 
@@ -984,6 +1176,38 @@ onMounted(() => {
   padding: 12px 16px;
   border-radius: var(--radius-md);
   margin-bottom: 16px;
+}
+
+.registry-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin-bottom: 16px;
+}
+
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.filter-toggle input,
+.select-cell input {
+  width: auto;
+  cursor: pointer;
+}
+
+.filter-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .credential-list {
@@ -1211,11 +1435,23 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .section-header h3 {
   margin: 0;
   font-size: var(--font-size-base);
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.select-cell {
+  width: 28px;
 }
 
 .count {
