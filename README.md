@@ -113,7 +113,7 @@ Required for `docker compose --env-file .env.local up`:
 | `PORT` | API port (1–65535) | `3001` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:changeme@localhost:5432/vibecode` |
 | `JWT_SECRET` | JWT signing secret | _(required)_ |
-| `TOKEN_EXPIRY_HOURS` | JWT token expiry | `24` |
+| `TOKEN_EXPIRY_MINUTES` | JWT token expiry (minutes) | `30` |
 | `DATABASE_POOL_MAX` | Max DB pool connections (1–1000) | `20` |
 | `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout (1–3600000) | `30000` |
 | `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout (1–600000) | `5000` |
@@ -146,14 +146,12 @@ Required for `docker compose --env-file .env.local up`:
 | `REDIS_PREFIX` | Redis key prefix | `vibecode:` |
 | `METRICS_TOKEN` | Auth token for `/metrics` endpoint | _(none = no auth)_ |
 | `LOG_LEVEL` | Winston log level | `info` |
-| `AGENT_ENROLLMENT_ENABLED` | Enable join-token mint/enroll/refresh (`1`/`true`) | `false` (dev Compose: `true`) |
 | `AGENT_ENROLLMENT_TOKEN_TTL_SECONDS` | Join-token lifetime | `900` |
 | `AGENT_ACCESS_TOKEN_TTL_SECONDS` | Node access-token lifetime | `3600` |
 | `AGENT_REFRESH_TOKEN_TTL_DAYS` | Refresh-token lifetime | `30` |
 | `AGENT_REFRESH_REPLAY_CACHE_SECONDS` | Idempotent refresh replay window | `60` |
 | `ALLOW_INSECURE_AGENT_ENROLLMENT` | Allow non-TLS enrollment for local testing | `0` |
 | `TRUST_PROXY` | Express trust proxy: `1` (one hop), `true`, or IP/CIDR list | _(unset)_ |
-| `POOL_AGENT_KEY_EXPIRY_DAYS` | Pool-agent static key lifetime | `30` |
 
 Validated integer settings reject non-numeric, negative or out-of-range values at startup; each key has an explicit range. Agent-side `FIX_*` settings are validated by the agent.
 

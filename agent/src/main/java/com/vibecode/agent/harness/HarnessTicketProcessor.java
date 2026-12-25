@@ -87,9 +87,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private final HarnessEventSink eventSink;
     private final ProviderHealth providerHealth = new ProviderHealth();
     private final ModelRouter modelRouter = new ModelRouter(providerHealth);
-    private final int maxAttempts = intEnv(
-        "HARNESS_RETRY_PIN_ATTEMPTS",
-        intEnv("HARNESS_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS));
+    private final int maxAttempts = intEnv("HARNESS_RETRY_PIN_ATTEMPTS", DEFAULT_MAX_ATTEMPTS);
     private final long retryBaseDelayMs = longEnv("HARNESS_RETRY_BASE_DELAY_MS", DEFAULT_RETRY_BASE_DELAY_MS);
     private final long retryMaxDelayMs = longEnv("HARNESS_RETRY_MAX_DELAY_MS", DEFAULT_RETRY_MAX_DELAY_MS);
     private final int leaseTtlSeconds = Math.min(

@@ -79,7 +79,7 @@ describe('fg-155 pool deployment/security configuration', () => {
 
   test('NFR3 fixed-runtime supervisor config/compose remains enabled and independent of pool mode', () => {
     const compose = read('docker-compose.yml');
-    expect(compose).toContain('AGENT_ENROLLMENT_ENABLED=${AGENT_ENROLLMENT_ENABLED:-false}');
+    expect(compose).not.toContain('AGENT_ENROLLMENT_ENABLED');
     const agentCompose = read('agent/docker-compose.yml');
     expect(agentCompose).toContain('SUPERVISOR_CONFIG=/config/agent.ini');
     expect(agentCompose).toContain('SANDBOX_MODE=${SANDBOX_MODE:-host}');

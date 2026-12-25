@@ -12,7 +12,7 @@ provider — those are server-side concepts.
 
 ## 1. Prerequisites
 
-- Backend `AGENT_ENROLLMENT_ENABLED=1` (or the fleet routes mounted).
+- Backend with the agent fleet routes mounted (enrollment is always available).
 - A HTTPS `BACKEND_URL` (plain HTTP is allowed only for loopback or with
   `ALLOW_INSECURE_AGENT_ENROLLMENT=1` for local/LAN testing).
 - A host with Docker and a writable `repos` directory (`chown 100:101`).

@@ -12,7 +12,6 @@ services:
       - AGENT_DOCKER_HOST=${AGENT_DOCKER_HOST:-tcp://docker-proxy:2375}
       - ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       - INTEGRATION_TESTS=1
-      - AGENT_ENROLLMENT_ENABLED=${AGENT_ENROLLMENT_ENABLED:-true}
       - ALLOW_INSECURE_AGENT_ENROLLMENT=${ALLOW_INSECURE_AGENT_ENROLLMENT:-1}
       # fg-148: local development defaults to safe App mode + ALLOW_PAT=false.
       # Explicit PAT fallback is local-only opt-in: set GITHUB_AUTH_MODE=pat and
