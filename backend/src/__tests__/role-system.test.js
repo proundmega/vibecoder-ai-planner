@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 jest.mock('../db', () => {
   const mockPool = {
     query: jest.fn().mockResolvedValue({ rows: [] }),
+    connect: jest.fn(),
     on: jest.fn(),
     end: jest.fn(),
   };
@@ -694,6 +695,39 @@ describe('ApprovalService', () => {
   });
 
   describe('approve()', () => {
+    function mockApprovalClient({ ticketStatus = 'review', approvalStatus = 'approved' } = {}) {
+      const client = {
+        query: jest.fn((sql, params) => {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+            return Promise.resolve({ rows: [] });
+          }
+          if (sql.includes('SELECT id, status FROM tickets')) {
+            return Promise.resolve({ rows: [{ id: 1, status: ticketStatus }] });
+          }
+          if (sql.includes('SELECT t.plan_approved_at')) {
+            return Promise.resolve({
+              rows: [{
+                plan_approved_at: null,
+                readiness_grandfathered_at: null,
+                readiness_override_at: null,
+                readiness_override_expires_at: null,
+                has_approved_approval: true,
+              }],
+            });
+          }
+          if (sql.includes('UPDATE approval_requests')) {
+            return pool.query(sql, params).then((result) => ({
+              rows: [{ ...(result.rows[0] || { id: 1 }), status: approvalStatus }],
+            }));
+          }
+          return pool.query(sql, params);
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      return client;
+    }
+
     it('should approve request and update ticket status', async () => {
       mockPermissionHasPermission.mockResolvedValue(true);
       pool.query.mockImplementation((query) => {
@@ -712,10 +746,34 @@ describe('ApprovalService', () => {
         return Promise.resolve({ rows: [] });
       });
 
+      const client = mockApprovalClient();
       const result = await ApprovalService.approve(1, 1);
 
       expect(result.status).toBe('approved');
-      expect(mockTicketUpdateStatus).toHaveBeenCalledWith(1, 'done', 1);
+      expect(mockTicketUpdateStatus).toHaveBeenCalledWith(1, 'done', 1, client);
+      expect(client.query).toHaveBeenCalledWith('COMMIT');
+    });
+
+    it('rolls back the approval when the ticket is no longer in review', async () => {
+      mockPermissionHasPermission.mockResolvedValue(true);
+      pool.query.mockImplementation((query) => {
+        if (query.includes('SELECT * FROM approval_requests WHERE id')) {
+          return Promise.resolve({ rows: [{ id: 1, status: 'pending', ticket_id: 1 }] });
+        }
+        if (query.includes('SELECT * FROM users WHERE id')) {
+          return Promise.resolve({ rows: [{ id: 1, role: 'project_admin' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+      const client = mockApprovalClient({ ticketStatus: 'backlog' });
+
+      await expect(ApprovalService.approve(1, 1)).rejects.toThrow(
+        'Can only approve tickets in review status'
+      );
+
+      expect(mockTicketUpdateStatus).not.toHaveBeenCalled();
+      expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+      expect(client.query).not.toHaveBeenCalledWith('COMMIT');
     });
 
     it('should throw if approval not found', async () => {
@@ -768,6 +826,7 @@ describe('ApprovalService', () => {
         return Promise.resolve({ rows: [] });
       });
 
+      mockApprovalClient();
       const result = await ApprovalService.approve(1, 1);
 
       expect(result.status).toBe('approved');
@@ -791,6 +850,7 @@ describe('ApprovalService', () => {
         return Promise.resolve({ rows: [] });
       });
 
+      mockApprovalClient();
       const result = await ApprovalService.approve(1, 1);
 
       expect(result.status).toBe('approved');

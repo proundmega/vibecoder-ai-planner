@@ -1,4 +1,5 @@
 const TicketService = require('../../services/TicketService');
+const ApprovalService = require('../../services/ApprovalService');
 const { pool: storePool } = require('../../db');
 const { CompletionApprovalRequiredError } = require('../../errors/HttpError');
 
@@ -52,6 +53,82 @@ describe('FLOW-2 completion approval gate (real PostgreSQL)', () => {
 
   test('rejects review -> done without plan, approval or override and leaves the row unchanged', async () => {
     const id = await insertReviewTicket();
+
+    await expect(
+      TicketService.updateStatus(String(id), 'done', String(ownerId), 'project_admin')
+    ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+
+    expect(await state(id)).toMatchObject({ status: 'review', phase: 'human_approval' });
+  });
+
+  test('failing content edit plus completion rolls back instead of bypassing the gate', async () => {
+    const id = await insertReviewTicket();
+    await global.db.query(
+      `UPDATE tickets
+          SET title = 'Completion gate ticket',
+              description = 'Review before done',
+              plan_approved_at = NOW(),
+              planning_status = 'completed'
+        WHERE id = $1`,
+      [id]
+    );
+
+    await expect(
+      TicketService.update(String(id), { title: 'x', status: 'done' }, String(ownerId), 'project_admin')
+    ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+
+    const row = (await global.db.query(
+      `SELECT title, status, phase, plan_approved_at, planning_status
+         FROM tickets WHERE id = $1`,
+      [id]
+    )).rows[0];
+    expect(row).toMatchObject({
+      title: 'Completion gate ticket',
+      status: 'review',
+      phase: 'human_approval',
+      planning_status: 'completed',
+    });
+    expect(row.plan_approved_at).toBeTruthy();
+  });
+
+  test('approving a stale request on a non-review ticket rolls back and cannot authorize done', async () => {
+    const id = await insertReviewTicket();
+    const approval = await global.db.query(
+      `INSERT INTO approval_requests (ticket_id, requested_by, status)
+       VALUES ($1, $2, 'pending') RETURNING id`,
+      [id, ownerId]
+    );
+    const approvalId = approval.rows[0].id;
+
+    await TicketService.updateStatus(String(id), 'backlog', String(ownerId), 'project_admin');
+    await expect(ApprovalService.approve(String(approvalId), String(ownerId)))
+      .rejects.toThrow('Can only approve tickets in review status');
+
+    const pending = await global.db.query(
+      'SELECT status FROM approval_requests WHERE id = $1', [approvalId]
+    );
+    expect(pending.rows[0].status).toBe('pending');
+
+    await TicketService.updateStatus(String(id), 'in_progress', String(ownerId), 'project_admin');
+    await TicketService.updateStatus(String(id), 'review', String(ownerId), 'project_admin');
+    await expect(
+      TicketService.updateStatus(String(id), 'done', String(ownerId), 'project_admin')
+    ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+    expect(await state(id)).toMatchObject({ status: 'review', phase: 'review' });
+  });
+
+  test('rejects an approved request that predates the current review cycle', async () => {
+    const id = await insertReviewTicket();
+    await global.db.query(
+      `INSERT INTO approval_requests
+         (ticket_id, requested_by, approved_by, status, approved_at)
+       VALUES ($1, $2, $2, 'approved', NOW() - INTERVAL '1 hour')`,
+      [id, ownerId]
+    );
+    await global.db.query(
+      'UPDATE tickets SET updated_at = NOW() WHERE id = $1',
+      [id]
+    );
 
     await expect(
       TicketService.updateStatus(String(id), 'done', String(ownerId), 'project_admin')

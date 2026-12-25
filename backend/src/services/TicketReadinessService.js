@@ -281,10 +281,10 @@ class TicketReadinessService {
     }
   }
 
-  async recordEvent(ticketId, action, actorInput, { reason, waivedCodes, expiresAt, before, after } = {}) {
+  async recordEvent(ticketId, action, actorInput, { reason, waivedCodes, expiresAt, before, after, db = pool } = {}) {
     const actor = actorShape(actorInput || {});
     try {
-      await pool.query(
+      await db.query(
         `INSERT INTO ticket_readiness_events
            (ticket_id, action, actor_type, actor_user_id, actor_agent_id, actor_role,
             reason, waived_codes, expires_at, before_state, after_state)
@@ -547,20 +547,20 @@ class TicketReadinessService {
    * Failing content invalidates an existing approval; it never becomes ready
    * again without a human calling approve-plan.
    */
-  async refreshReadyState(ticketId, actor = {}) {
-    const context = await this.loadContext(ticketId);
+  async refreshReadyState(ticketId, actor = {}, { db = pool } = {}) {
+    const context = await this.loadContext(ticketId, db);
     if (context.ticket.readinessGrandfatheredAt) return this.evaluateContext(context);
 
     const result = this.evaluateContext(context);
     const userId = ProjectAccessService.actorUserId(actor);
     try {
       if (result.ready) {
-        await pool.query(
+        await db.query(
           `UPDATE tickets SET ready_at = NOW(), ready_by = $2, updated_at = NOW() WHERE id = $1`,
           [ticketId, userId]
         );
       } else if (context.ticket.planApprovedAt) {
-        await pool.query(
+        await db.query(
           `UPDATE tickets
               SET plan_approved_at = NULL, plan_approved_by = NULL,
                   ready_at = NULL, ready_by = NULL,
@@ -571,15 +571,17 @@ class TicketReadinessService {
         await this.recordEvent(ticketId, 'approval_invalidated', { type: 'system', role: 'system' }, {
           before: { planApprovedAt: context.ticket.planApprovedAt, readyAt: context.ticket.readyAt },
           after: { planApprovedAt: null, readyAt: null, issues: result.issues.map(issue => issue.code) },
+          db,
         });
       } else {
-        await pool.query(
+        await db.query(
           'UPDATE tickets SET ready_at = NULL, ready_by = NULL, updated_at = NOW() WHERE id = $1',
           [ticketId]
         );
       }
     } catch (error) {
       logger.warn(`[readiness] could not refresh ready state for ticket ${ticketId}: ${error.message}`);
+      if (db !== pool) throw error;
     }
     return result;
   }

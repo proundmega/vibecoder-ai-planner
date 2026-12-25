@@ -1,4 +1,6 @@
 const Approval = require('../models/approval');
+const { pool } = require('../db');
+const TicketCompletionService = require('./TicketCompletionService');
 const Ticket = require('../models/ticket');
 const User = require('../models/user');
 const PermissionService = require('../services/PermissionService');
@@ -47,14 +49,43 @@ class ApprovalService {
     if (!canApprove) {
       throw new ForbiddenError('Only project admins, members, or super admins can approve requests');
     }
-    
-    const updated = await Approval.approve(approvalId, approvedBy);
-    
-    if (updated) {
-      await Ticket.updateStatus(approval.ticket_id, 'done', approvedBy);
+
+    const client = await pool.connect();
+    let committed = false;
+    try {
+      await client.query('BEGIN');
+      const ticketResult = await client.query(
+        'SELECT id, status FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        [approval.ticket_id]
+      );
+      if (ticketResult.rows.length === 0) {
+        throw new NotFoundError('Ticket not found');
+      }
+      if (ticketResult.rows[0].status !== 'review') {
+        throw new ValidationError('Can only approve tickets in review status');
+      }
+      const lockedApproval = await Approval.findById(approvalId, client);
+      if (!lockedApproval) {
+        throw new NotFoundError('Approval request not found');
+      }
+      if (lockedApproval.status !== 'pending') {
+        throw new ValidationError('Approval request is not pending');
+      }
+      const updated = await Approval.approve(approvalId, approvedBy, client);
+      if (!updated) {
+        throw new ValidationError('Approval request is not pending');
+      }
+      await TicketCompletionService.assertCanComplete(approval.ticket_id, { db: client });
+      await Ticket.updateStatus(approval.ticket_id, 'done', approvedBy, client);
+      await client.query('COMMIT');
+      committed = true;
+      return updated;
+    } catch (error) {
+      if (!committed) await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
-    
-    return updated;
   }
   
   static async reject(approvalId, approvedBy) {

@@ -20,8 +20,8 @@ class ApprovalRequest {
     return result.rows[0] || null;
   }
 
-  static async approve(approvalId, approvedBy) {
-    const result = await pool.query(
+  static async approve(approvalId, approvedBy, db = pool) {
+    const result = await db.query(
       `UPDATE approval_requests 
        SET status = 'approved', approved_by = $2, approved_at = NOW() 
        WHERE id = $1 AND status = 'pending' RETURNING *`,
@@ -30,8 +30,8 @@ class ApprovalRequest {
     return result.rows[0] || null;
   }
 
-  static async reject(approvalId, approvedBy) {
-    const result = await pool.query(
+  static async reject(approvalId, approvedBy, db = pool) {
+    const result = await db.query(
       `UPDATE approval_requests 
        SET status = 'rejected', approved_by = $2, approved_at = NOW() 
        WHERE id = $1 AND status = 'pending' RETURNING *`,
@@ -53,8 +53,8 @@ class ApprovalRequest {
     return result.rows;
   }
 
-  static async findById(id) {
-    const result = await pool.query('SELECT * FROM approval_requests WHERE id = $1', [id]);
+  static async findById(id, db = pool) {
+    const result = await db.query('SELECT * FROM approval_requests WHERE id = $1', [id]);
     return result.rows[0] || null;
   }
 

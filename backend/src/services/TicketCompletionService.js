@@ -18,6 +18,8 @@ class TicketCompletionService {
                 SELECT 1 FROM approval_requests ar
                  WHERE ar.ticket_id = t.id
                    AND ar.status = 'approved'
+                   AND ar.approved_at IS NOT NULL
+                   AND ar.approved_at >= t.updated_at
               ) AS has_approved_approval
          FROM tickets t
         WHERE t.id = $1 AND t.deleted_at IS NULL`,
