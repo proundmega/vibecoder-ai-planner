@@ -99,6 +99,46 @@ async function loadPhaseData() {
   }
 }
 
+const HISTORY_DETAIL_KEYS = [
+  'reason', 'feedback', 'action', 'template', 'agentId', 'source', 'summary',
+]
+const HISTORY_DETAIL_VALUE_MAX = 80
+const HISTORY_DETAIL_MAX = 200
+
+function historyDetail(entry) {
+  let metadata = entry?.metadata
+  if (typeof metadata === 'string') {
+    try {
+      metadata = JSON.parse(metadata)
+    } catch {
+      return ''
+    }
+  }
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return ''
+  }
+  const parts = []
+  for (const key of HISTORY_DETAIL_KEYS) {
+    const raw = metadata[key]
+    if (typeof raw !== 'string' && typeof raw !== 'number') continue
+    const value = String(raw).replace(/\s+/g, ' ').trim()
+    if (!value) continue
+    const clipped = value.length > HISTORY_DETAIL_VALUE_MAX
+      ? `${value.slice(0, HISTORY_DETAIL_VALUE_MAX - 3)}...`
+      : value
+    parts.push(`${key}: ${clipped}`)
+  }
+  const detail = parts.join(' \u00b7 ')
+  return detail.length > HISTORY_DETAIL_MAX
+    ? `${detail.slice(0, HISTORY_DETAIL_MAX - 3)}...`
+    : detail
+}
+
+const historyEntries = computed(() => phaseHistory.value.map(entry => ({
+  ...entry,
+  detail: historyDetail(entry),
+})))
+
 async function handleTransition(targetPhase, metadata = {}) {
   if (transitioning.value) return
   transitioning.value = true
@@ -137,20 +177,23 @@ onMounted(loadPhaseData)
     </div>
 
     <!-- Phase history -->
-    <div v-if="phaseHistory.length > 0" class="phase-history">
+    <div v-if="historyEntries.length > 0" class="phase-history">
       <h3>Phase History</h3>
       <div class="history-list">
         <div
-          v-for="(entry, idx) in phaseHistory"
-          :key="idx"
+          v-for="(entry, idx) in historyEntries"
+          :key="entry.id || idx"
           class="history-entry"
-          :class="{ current: idx === phaseHistory.length - 1 }"
+          :class="{ current: idx === historyEntries.length - 1 }"
         >
           <span class="history-arrow" v-if="idx > 0">&#8594;</span>
           <span class="history-phase">{{ entry.to_phase }}</span>
           <span class="history-by">
             by {{ entry.actor_type }}
             <span class="history-time">{{ new Date(entry.created_at).toLocaleString() }}</span>
+          </span>
+          <span v-if="entry.detail" class="history-detail">
+            {{ entry.detail }}
           </span>
         </div>
       </div>
@@ -295,6 +338,18 @@ onMounted(loadPhaseData)
 
 .history-time {
   margin-left: 4px;
+}
+
+.history-detail {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 11px;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .loading-state {
