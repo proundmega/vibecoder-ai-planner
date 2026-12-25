@@ -38,6 +38,10 @@ cd server
 cp .env.example .env
 # Edit .env: set POSTGRES_PASSWORD, JWT_SECRET, ENCRYPTION_KEY, ALLOWED_ORIGINS,
 # API_PORT, FRONTEND_PORT and any other settings you need. Keep NODE_ENV=production.
+# Keep AGENT_ENROLLMENT_ENABLED=true so the Agent Fleet page and /api/v1/agent-nodes
+# routes work; setting it to false makes those routes return 404 by design.
+# For a plain-HTTP trusted LAN, set ALLOW_INSECURE_AGENT_ENROLLMENT=1 here and
+# on the remote agent host.
 ./deploy.sh
 ```
 
@@ -71,7 +75,8 @@ cd agent
 cp .env.example .env
 cp agent.ini.example agent.ini
 # Edit .env: BACKEND_URL, ENROLLMENT_TOKEN (first boot only), and set
-# ALLOW_INSECURE_AGENT_ENROLLMENT=1 when the backend is plain HTTP on the LAN.
+# ALLOW_INSECURE_AGENT_ENROLLMENT=1 on both the server and this agent host when
+# the backend is plain HTTP on the LAN.
 # SANDBOX_MODE is fixed to host by docker-compose.yml; do not enable Docker
 # sandbox or fix-worker settings in this package.
 # Edit agent.ini: declare worker/reviewer/planner roles, model refs and counts.

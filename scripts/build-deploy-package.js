@@ -167,6 +167,11 @@ function serverCompose(values) {
   api.environment = setEnvironmentEntry(api.environment, 'SANDBOX_IMAGE', sandboxImage, 'api');
   api.environment = setEnvironmentEntry(
     api.environment, 'SANDBOX_PROXY_IMAGE', sandboxProxyImage, 'api');
+  // The generated deployment package includes the remote-agent package and
+  // the Agent Fleet UI, so enrollment routes must be enabled by default. An
+  // explicit AGENT_ENROLLMENT_ENABLED=false in server/.env still disables them.
+  api.environment = setEnvironmentEntry(
+    api.environment, 'AGENT_ENROLLMENT_ENABLED', '${AGENT_ENROLLMENT_ENABLED:-true}', 'api');
   delete doc['x-ci-labels'];
   return yaml.dump(doc, {
     noRefs: true,
@@ -237,6 +242,12 @@ function serverEnvExample() {
     'COMPOSE_PROJECT_NAME=vibecode',
     'API_PORT=3001',
     'FRONTEND_PORT=3002',
+    '# Agent Fleet (mint/enroll/refresh and /api/v1/agent-nodes) requires this.',
+    '# Set to false only if you intentionally want those routes to return 404.',
+    'AGENT_ENROLLMENT_ENABLED=true',
+    '# Enrollment requires HTTPS by default. For a plain-HTTP trusted LAN,',
+    '# set this on the server AND on each remote agent host:',
+    '# ALLOW_INSECURE_AGENT_ENROLLMENT=1',
     '# Public frontend origin for CORS/cookies, e.g.:',
     '# ALLOWED_ORIGINS=http://192.168.3.51:3002',
     '',

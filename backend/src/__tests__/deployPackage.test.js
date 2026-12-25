@@ -82,6 +82,8 @@ describe('deployment package release tooling', () => {
     expect(server.services.frontend.ports).toEqual(['${FRONTEND_PORT:-3002}:80']);
     expect(envEntry(server.services.api, 'NODE_ENV')).toBe('${NODE_ENV:-production}');
     expect(envEntry(server.services.manager, 'NODE_ENV')).toBe('${NODE_ENV:-production}');
+    expect(envEntry(server.services.api, 'AGENT_ENROLLMENT_ENABLED'))
+      .toBe('${AGENT_ENROLLMENT_ENABLED:-true}');
     expect(envEntry(server.services.api, 'POOL_AGENT_IMAGE')).toBe(image('vibecode-agent', 'c'));
     expect(envEntry(server.services.manager, 'POOL_AGENT_IMAGE')).toBe(image('vibecode-agent', 'c'));
     expect(envEntry(server.services.api, 'AGENT_IMAGE')).toBe(image('vibecode-agent', 'c'));
@@ -92,7 +94,9 @@ describe('deployment package release tooling', () => {
 
     const serverEnv = fs.readFileSync(path.join(outDir, 'server/.env.example'), 'utf8');
     expect(serverEnv).toMatch(/^NODE_ENV=production$/m);
+    expect(serverEnv).toMatch(/^AGENT_ENROLLMENT_ENABLED=true$/m);
     expect(serverEnv).toContain('COMPOSE_PROJECT_NAME=vibecode');
+    expect(serverEnv).toContain('ALLOW_INSECURE_AGENT_ENROLLMENT=1');
 
     const agent = yaml.load(fs.readFileSync(path.join(outDir, 'agent/docker-compose.yml'), 'utf8'));
     expect(agent.services.supervisor.build).toBeUndefined();
@@ -117,6 +121,8 @@ describe('deployment package release tooling', () => {
     expect(packageReadme).toContain('host-mode-only');
     expect(packageReadme).toContain('not a security boundary');
     expect(packageReadme).toContain('Upstream\nservices');
+    expect(packageReadme).toContain('AGENT_ENROLLMENT_ENABLED=true');
+    expect(packageReadme).toContain('ALLOW_INSECURE_AGENT_ENROLLMENT=1 on both the server');
     expect(fs.readFileSync(path.join(outDir, 'agent/deploy.sh'), 'utf8'))
       .toContain('HOST-MODE-ONLY');
 
