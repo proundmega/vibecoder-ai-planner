@@ -34,21 +34,21 @@ describe('phases API', () => {
   describe('fetchAllowedPhases', () => {
     it('sends GET request to correct URL', async () => {
       const { get } = await import('../api/client')
-      get.mockResolvedValue({ allowed: ['review', 'backlog'] })
+      get.mockResolvedValue({ allowed: ['review', 'blocked'] })
 
       const result = await phases.fetchAllowedPhases('ticket-1')
 
       expect(get).toHaveBeenCalledWith('/api/v1/tickets/ticket-1/phases/allowed')
-      expect(result).toEqual({ allowed: ['review', 'backlog'] })
+      expect(result).toEqual({ allowed: ['review', 'blocked'] })
     })
 
     it('[R4] returns { allowed }', async () => {
       const { get } = await import('../api/client')
-      get.mockResolvedValue({ allowed: ['review', 'backlog'] })
+      get.mockResolvedValue({ allowed: ['review', 'blocked'] })
 
       const result = await phases.fetchAllowedPhases('t1')
 
-      expect(result.allowed).toEqual(['review', 'backlog'])
+      expect(result.allowed).toEqual(['review', 'blocked'])
     })
   })
 

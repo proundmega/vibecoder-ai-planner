@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { TICKET_PHASES } = require('../constants/ticketPhases');
 
 const createTicketSchema = Joi.object({
   projectId: Joi.alternatives().try(
@@ -68,12 +69,8 @@ const commentSchema = Joi.object({
 });
 
 const phaseTransitionSchema = Joi.object({
-  toPhase: Joi.string().valid(
-    'draft', 'planning', 'plan_approved', 'assigned',
-    'in_progress', 'blocked', 'review', 'human_approval',
-    'done', 'deployed'
-  ).required().messages({
-    'any.only': 'toPhase must be one of: draft, planning, plan_approved, assigned, in_progress, blocked, review, human_approval, done, deployed',
+  toPhase: Joi.string().valid(...TICKET_PHASES).required().messages({
+    'any.only': `toPhase must be one of: ${TICKET_PHASES.join(', ')}`,
     'any.required': 'toPhase is required',
   }),
   // Derived from the credential by the route; a body value is only allowed to

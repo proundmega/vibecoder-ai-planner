@@ -1,5 +1,7 @@
 const request = require('supertest');
 const app = require('../index');
+const { phaseTransitionSchema } = require('../validators/tickets');
+const { TICKET_PHASES } = require('../constants/ticketPhases');
 
 jest.mock('../services/PermissionService', () => ({
   hasPermission: jest.fn().mockResolvedValue(true),
@@ -152,5 +154,17 @@ describe('PUT /tickets/:ticketId validation', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
+  });
+});
+
+describe('phaseTransitionSchema', () => {
+  it('accepts every canonical ticket phase', () => {
+    for (const phase of TICKET_PHASES) {
+      expect(phaseTransitionSchema.validate({ toPhase: phase }).error).toBeUndefined();
+    }
+  });
+
+  it('rejects the status-only backlog value as a phase', () => {
+    expect(phaseTransitionSchema.validate({ toPhase: 'backlog' }).error).toBeDefined();
   });
 });
