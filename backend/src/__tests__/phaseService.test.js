@@ -472,11 +472,11 @@ describe('PhaseService', () => {
       );
     });
 
-    test('should handle rollback from deployed to done', async () => {
+    test('should handle legacy deployed -> done without gating because status is already done', async () => {
       const mockClient = {
         query: jest.fn()
           .mockResolvedValueOnce({})  // BEGIN
-          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'deployed' }] })
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'deployed', status: 'done' }] })
           .mockResolvedValueOnce({})  // UPDATE
           .mockResolvedValueOnce({})  // INSERT
           .mockResolvedValueOnce({}), // COMMIT
@@ -486,9 +486,7 @@ describe('PhaseService', () => {
 
       const result = await phaseService.transition('ticket-1', 'done', 'human', 'user-1');
       expect(result.toPhase).toBe('done');
-      expect(TicketCompletionService.assertCanComplete).toHaveBeenCalledWith(
-        'ticket-1', { db: mockClient }
-      );
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
     });
 
     test('gates human_approval -> done on the completion service and rolls back', async () => {
@@ -754,7 +752,7 @@ describe('PhaseService', () => {
       expect(client.query).not.toHaveBeenCalled();
     });
 
-    test('gates direct applyTransition callers entering done', async () => {
+    test('gates direct applyTransition callers entering done after validating the transition', async () => {
       const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
       TicketCompletionService.assertCanComplete.mockRejectedValueOnce(
         new CompletionApprovalRequiredError({})
@@ -769,6 +767,27 @@ describe('PhaseService', () => {
         'ticket-1', { db: client }
       );
       expect(client.query).not.toHaveBeenCalled();
+
+      TicketCompletionService.assertCanComplete.mockClear();
+      await expect(phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'draft', status: 'backlog' },
+        'done'
+      )).rejects.toThrow(ValidationError);
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
+    });
+
+    test('legacy deployed -> done skips the completion gate in applyTransition when status is done', async () => {
+      const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+
+      const result = await phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'deployed', status: 'done' },
+        'done'
+      );
+
+      expect(result).toMatchObject({ fromPhase: 'deployed', toPhase: 'done', status: 'done' });
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
     });
   });
 });

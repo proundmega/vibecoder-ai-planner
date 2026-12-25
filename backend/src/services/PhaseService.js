@@ -130,7 +130,9 @@ class PhaseService {
       // FLOW-7: phase transitions into done use the same completion gate as
       // status updates. Only the merge path may skip it after verifying human
       // approval, checks and the pinned review head.
-      if (toPhase === 'done' && !skipCompletionGate) {
+      // Re-deploying an already-done legacy ticket (phase `deployed`) does not
+      // enter completion again, so its prior completion facts are not required.
+      if (toPhase === 'done' && ticket.status !== 'done' && !skipCompletionGate) {
         await TicketCompletionService.assertCanComplete(ticketId, { db: client });
       }
 
@@ -296,7 +298,9 @@ class PhaseService {
    * Internal provider-merged reconciliation: a review already merged on the
    * provider is accepted as done regardless of the ticket's prior phase. The
    * phase history keeps the prior phase and metadata so external merges are
-   * auditable; direct callers cannot reach this through the generic route.
+   * auditable; direct callers cannot reach this through the generic route and
+   * the provider merge evidence is the completion fact, so this path is
+   * intentionally outside the generic completion gate.
    */
   async reconcileMerged(ticketId, {
     actorType = 'human',
@@ -385,19 +389,19 @@ class PhaseService {
     const ticketId = ticket.id;
     const currentPhase = ticket.phase || 'draft';
     const newStatus = this.PHASE_TO_STATUS[toPhase] || ticket.status;
-    if (newStatus === 'in_progress' && !readinessChecked) {
-      // Entering execution is gated; do not let a caller skip it.
-      throw new ValidationError(
-        `Use transition() to enter '${toPhase}': it runs the readiness gate`);
-    }
-    if (toPhase === 'done' && !completionChecked) {
-      await TicketCompletionService.assertCanComplete(ticketId, { db: client });
-    }
     const allowed = this.ALLOWED_TRANSITIONS[currentPhase] || [];
     if (!allowed.includes(toPhase)) {
       throw new ValidationError(
         `Cannot transition from '${currentPhase}' to '${toPhase}'. Allowed: ${allowed.join(', ')}`
       );
+    }
+    if (newStatus === 'in_progress' && !readinessChecked) {
+      // Entering execution is gated; do not let a caller skip it.
+      throw new ValidationError(
+        `Use transition() to enter '${toPhase}': it runs the readiness gate`);
+    }
+    if (toPhase === 'done' && ticket.status !== 'done' && !completionChecked) {
+      await TicketCompletionService.assertCanComplete(ticketId, { db: client });
     }
 
     // fg-51 FR7: gate every entry to human_approval here so escalations and

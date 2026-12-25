@@ -169,6 +169,26 @@ describe('FLOW-2 completion approval gate (real PostgreSQL)', () => {
     expect(history.rows[0]).toEqual({ from_phase: 'human_approval', to_phase: 'done' });
   });
 
+  test('legacy deployed ticket already in done returns to done phase without completion facts', async () => {
+    const ticket = await global.db.query(
+      `INSERT INTO tickets
+         (project_id, title, description, status, phase, owner_id)
+       VALUES ($1, 'Legacy deployed ticket', 'Already done', 'done', 'deployed', $2)
+       RETURNING id`,
+      [projectId, ownerId]
+    );
+    const id = ticket.rows[0].id;
+
+    const transition = await PhaseService.transition(String(id), 'done', 'human', String(ownerId));
+
+    expect(transition).toMatchObject({
+      fromPhase: 'deployed',
+      toPhase: 'done',
+      status: 'done',
+    });
+    expect(await state(id)).toMatchObject({ status: 'done', phase: 'done' });
+  });
+
   test('allows review -> done with a committed approved plan', async () => {
     const id = await insertReviewTicket();
     await global.db.query(
