@@ -255,6 +255,31 @@
             </div>
             <div class="form-row">
               <div class="form-group">
+                <label :for="`edit-credential-type-${credential.id}`">Provider type</label>
+                <select
+                  :id="`edit-credential-type-${credential.id}`"
+                  v-model="editCredential.providerType"
+                >
+                  <option
+                    v-for="pt in providerTypeOptions(credential.provider_type)"
+                    :key="pt.value"
+                    :value="pt.value"
+                  >
+                    {{ pt.label }}
+                  </option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label :for="`edit-credential-url-${credential.id}`">Base URL</label>
+                <input
+                  :id="`edit-credential-url-${credential.id}`"
+                  v-model="editCredential.baseUrl"
+                  type="text"
+                />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
                 <label :for="`edit-credential-key-${credential.id}`">
                   Rotate API key <span class="optional">(leave blank to keep the current key)</span>
                 </label>
@@ -264,14 +289,6 @@
                   type="password"
                   placeholder="New API key"
                   autocomplete="new-password"
-                />
-              </div>
-              <div class="form-group">
-                <label :for="`edit-credential-url-${credential.id}`">Base URL</label>
-                <input
-                  :id="`edit-credential-url-${credential.id}`"
-                  v-model="editCredential.baseUrl"
-                  type="text"
                 />
               </div>
             </div>
@@ -613,6 +630,7 @@ interface DeleteConflict {
 
 interface EditableCredential {
   name: string
+  providerType: string
   apiKey: string
   baseUrl: string
   status: ProviderCredentialStatus
@@ -654,6 +672,7 @@ const BASE_PROVIDER_TYPES = [
   { value: 'ollama', label: 'Ollama' },
   { value: 'vllm', label: 'vLLM' },
   { value: 'llamacpp', label: 'llama.cpp' },
+  { value: 'generic', label: 'Generic (OpenAI-compatible)' },
   { value: 'custom', label: 'Custom' },
 ]
 
@@ -661,6 +680,13 @@ const ROLE_OPTIONS: AgentRuntimeRole[] = ['worker', 'reviewer', 'planner']
 const EFFORT_OPTIONS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'max']
 
 const providerTypes = computed(() => BASE_PROVIDER_TYPES)
+
+function providerTypeOptions(current: string): Array<{ value: string; label: string }> {
+  if (!current || BASE_PROVIDER_TYPES.some((providerType) => providerType.value === current)) {
+    return BASE_PROVIDER_TYPES
+  }
+  return [...BASE_PROVIDER_TYPES, { value: current, label: current }]
+}
 const canManage = computed(() => authStore.hasAnyPermission(['PROJECT_MANAGE_MEMBERS']))
 
 const credentials = ref<ProviderCredential[]>([])
@@ -694,6 +720,7 @@ const newCredential = ref({
 const editingCredentialId = ref<string | null>(null)
 const editCredential = ref<EditableCredential>({
   name: '',
+  providerType: 'openai',
   apiKey: '',
   baseUrl: '',
   status: 'active',
@@ -939,6 +966,7 @@ function startEditCredential(credential: ProviderCredential): void {
   editingCredentialId.value = String(credential.id)
   editCredential.value = {
     name: credential.name,
+    providerType: credential.provider_type,
     apiKey: '',
     baseUrl: credential.base_url ?? '',
     status: credential.status,
@@ -951,6 +979,7 @@ async function handleUpdateCredential(credential: ProviderCredential): Promise<v
   notice.value = ''
   try {
     const updates: UpdateCredentialInput = {
+      providerType: editCredential.value.providerType,
       baseUrl: editCredential.value.baseUrl.trim(),
       status: editCredential.value.status,
     }

@@ -354,10 +354,56 @@ describe('Provider registry view', () => {
     await flushPromises()
 
     expect(registryApi.updateCredential).toHaveBeenCalledWith(1, {
+      providerType: 'openai',
       baseUrl: 'https://api.example.com/v1',
       status: 'active',
       apiKey: 'sk-rotated',
     })
+  })
+
+  it('edits a credential provider type without deleting its models', async () => {
+    wrapper = await mountView()
+
+    const edit = wrapper.find('.card-actions').findAll('button')
+      .find(button => button.text() === 'Edit')
+    expect(edit).toBeTruthy()
+    await edit!.trigger('click')
+    await flushPromises()
+
+    const select = wrapper.find('#edit-credential-type-1')
+    expect(select.exists()).toBe(true)
+    expect((select.element as HTMLSelectElement).value).toBe('openai')
+    await select.setValue('opencode-go')
+
+    const save = wrapper.find('.edit-form').findAll('button')
+      .find(button => button.text() === 'Save credential')
+    await save!.trigger('click')
+    await flushPromises()
+
+    expect(registryApi.updateCredential).toHaveBeenCalledWith(1, {
+      providerType: 'opencode-go',
+      baseUrl: 'https://api.example.com/v1',
+      status: 'active',
+    })
+    expect(registryApi.deleteCredential).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Credential updated.')
+  })
+
+  it('shows sanitized upstream verification diagnostics with retry hints', async () => {
+    ;(registryApi.testModel as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('Provider returned 429: Rate limit exceeded; retry after 12s')
+    )
+
+    wrapper = await mountView()
+
+    const firstRow = wrapper.findAll('.model-table tbody tr')[0]
+    const test = firstRow.findAll('button').find(button => button.text() === 'Test')
+    await test!.trigger('click')
+    await flushPromises()
+
+    const result = wrapper.find('.model-test-result.error')
+    expect(result.exists()).toBe(true)
+    expect(result.text()).toBe('Provider returned 429: Rate limit exceeded; retry after 12s')
   })
 
   it('hides untested or unassigned models when the filter is enabled', async () => {

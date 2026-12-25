@@ -50,6 +50,7 @@ export interface CreateCredentialInput {
 
 export interface UpdateCredentialInput {
   name?: string
+  providerType?: string
   apiKey?: string
   baseUrl?: string
   status?: ProviderCredentialStatus
