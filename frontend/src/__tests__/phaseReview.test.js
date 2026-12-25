@@ -1,10 +1,10 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import PhaseReview from '@/views/phases/PhaseReview.vue'
-import { getGithubDiff } from '@/api/review'
+import { fetchTicketReviewDiff } from '@/api/git'
 
-vi.mock('@/api/review', () => ({
-  getGithubDiff: vi.fn(),
+vi.mock('@/api/git', () => ({
+  fetchTicketReviewDiff: vi.fn(),
 }))
 
 const DIFF_FILE = {
@@ -27,19 +27,19 @@ describe('PhaseReview diff', () => {
   })
 
   it('renders the fetched pull request diff instead of the placeholder', async () => {
-    getGithubDiff.mockResolvedValue({ files: [DIFF_FILE], prNumber: 7 })
+    fetchTicketReviewDiff.mockResolvedValue([DIFF_FILE])
 
     const wrapper = mountReview()
     await flushPromises()
 
-    expect(getGithubDiff).toHaveBeenCalledWith('t1')
+    expect(fetchTicketReviewDiff).toHaveBeenCalledWith('t1')
     expect(wrapper.find('.diff-placeholder').exists()).toBe(false)
     expect(wrapper.find('.file-name').text()).toBe('src/widget.js')
     expect(wrapper.find('.diff-content .d2h-file-wrapper').exists()).toBe(true)
   })
 
   it('shows an empty state when the diff has no files', async () => {
-    getGithubDiff.mockResolvedValue({ files: [], prNumber: 7 })
+    fetchTicketReviewDiff.mockResolvedValue([])
 
     const wrapper = mountReview()
     await flushPromises()
@@ -49,8 +49,8 @@ describe('PhaseReview diff', () => {
   })
 
   it('shows a retryable error when the diff cannot be loaded', async () => {
-    getGithubDiff.mockRejectedValueOnce(new Error('No PR linked to this ticket'))
-    getGithubDiff.mockResolvedValueOnce({ files: [DIFF_FILE], prNumber: 7 })
+    fetchTicketReviewDiff.mockRejectedValueOnce(new Error('No PR linked to this ticket'))
+    fetchTicketReviewDiff.mockResolvedValueOnce([DIFF_FILE])
 
     const wrapper = mountReview()
     await flushPromises()

@@ -4,6 +4,7 @@
  * OpenAPI spec with `npm run generate:spec` when route JSDoc changes.
  */
 import { get, post, del } from './client'
+import type { DiffEntry } from './review'
 import {
   normalizeRepoStatus,
   ticketIdFromBranch,
@@ -260,6 +261,13 @@ export function fetchReviewMergeability(
   ticketId: string | number,
 ): Promise<MergeReviewability> {
   return get<MergeReviewability>(`/api/v1/git/${ticketId}/review/mergeability`)
+}
+
+export function fetchTicketReviewDiff(
+  ticketId: string | number,
+): Promise<DiffEntry[]> {
+  return get<{ files?: DiffEntry[] }>(`/api/v1/git/${ticketId}/review/diff`)
+    .then((data) => (Array.isArray(data?.files) ? data.files : []))
 }
 
 export function mergeTicketReview(

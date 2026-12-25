@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getGithubDiff } from '@/api/review'
+import { fetchTicketReviewDiff } from '@/api/git'
 import DiffViewer from '@/components/DiffViewer.vue'
 
 const props = defineProps({
@@ -22,8 +22,7 @@ async function loadDiff() {
   diffLoading.value = true
   diffError.value = ''
   try {
-    const data = await getGithubDiff(props.ticketId)
-    diffFiles.value = Array.isArray(data?.files) ? data.files : []
+    diffFiles.value = await fetchTicketReviewDiff(props.ticketId)
   } catch (e) {
     diffFiles.value = []
     diffError.value = e?.message || 'Failed to load diff'

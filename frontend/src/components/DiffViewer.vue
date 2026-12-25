@@ -49,11 +49,19 @@ function expandAll() {
 }
 
 function fileIcon(status) {
-  if (status === 'added') return 'A'
-  if (status === 'deleted') return 'D'
-  if (status === 'modified') return 'M'
-  if (status === 'renamed') return 'R'
+  const normalized = String(status || '').toLowerCase()
+  if (normalized === 'added') return 'A'
+  if (normalized === 'deleted' || normalized === 'removed') return 'D'
+  if (normalized === 'modified' || normalized === 'changed') return 'M'
+  if (normalized === 'renamed') return 'R'
+  if (normalized === 'copied') return 'C'
   return '?'
+}
+
+function diff2htmlOutputFormat(mode) {
+  return mode === 'split' || mode === 'side-by-side'
+    ? 'side-by-side'
+    : 'line-by-line'
 }
 
 function onLineClick(filename, lineNumber) {
@@ -64,8 +72,9 @@ function patchWithHeaders(file) {
   const patch = file.patch || ''
   if (patch.startsWith('diff --git ')) return patch
   const filename = file.filename
-  const oldPath = file.status === 'added' ? '/dev/null' : `a/${filename}`
-  const newPath = file.status === 'deleted' ? '/dev/null' : `b/${filename}`
+  const status = String(file.status || '').toLowerCase()
+  const oldPath = status === 'added' ? '/dev/null' : `a/${filename}`
+  const newPath = status === 'deleted' || status === 'removed' ? '/dev/null' : `b/${filename}`
   return `diff --git a/${filename} b/${filename}\n--- ${oldPath}\n+++ ${newPath}\n${patch}`
 }
 
@@ -76,7 +85,7 @@ function renderDiff(file, el) {
   const output = html(parsedDiff, {
     drawFileList: false,
     matching: 'lines',
-    outputFormat: internalViewMode.value,
+    outputFormat: diff2htmlOutputFormat(internalViewMode.value),
     highlight: true,
   })
   el.innerHTML = output
