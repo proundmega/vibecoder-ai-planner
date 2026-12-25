@@ -110,6 +110,9 @@ public final class PromptBuilder {
         prompt.append("Create a new parent directory first with a shell command (`mkdir -p`); ");
         prompt.append("`sandbox_write` requires the parent to exist.\n");
         prompt.append("- Make the smallest coherent change. No unrelated refactors.\n");
+        prompt.append("- Do not create duplicate or alias files for the same module ");
+        prompt.append("(for example `color-mode.js`/`colormode.js` variants); update imports to one ");
+        prompt.append("canonical file instead.\n");
         prompt.append("- Follow the repository's test-first rules when they exist.\n");
         prompt.append("- Do not read .env files, secrets, or paths outside the workspace.\n");
         prompt.append("- Do NOT run git commit, git push, git merge, or create pull requests.\n");
@@ -214,6 +217,9 @@ public final class PromptBuilder {
             .append("disabled because they can follow workspace symlinks outside the repo.\n");
         prompt.append("- Keep the change scoped to the findings; follow the repository's ")
             .append("test-first rules when they exist.\n");
+        prompt.append("- Do not create duplicate or alias files for the same module ")
+            .append("(for example `color-mode.js`/`colormode.js` variants); update imports to ")
+            .append("one canonical file instead.\n");
         prompt.append("- Do NOT modify `.github/workflows`, `Jenkinsfile` or files under ")
             .append("`secrets/`; the supervisor refuses to publish them.\n");
         prompt.append("- If a finding cannot be fixed safely, leave it and explain why instead ")

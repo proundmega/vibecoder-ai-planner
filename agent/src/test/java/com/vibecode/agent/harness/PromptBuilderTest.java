@@ -189,6 +189,20 @@ class PromptBuilderTest {
     }
 
     @Test
+    void promptsRejectDuplicateAliasModules() {
+        String implementationPrompt = new PromptBuilder().build(ticket(), List.of(), List.of());
+        String fixPrompt = new PromptBuilder().buildFix(new PromptBuilder.FixContext(
+            ticket(), List.of(), List.of(), 1, "a".repeat(40), List.of(), null,
+            List.of(), null, List.of(), List.of()));
+
+        for (String prompt : List.of(implementationPrompt, fixPrompt)) {
+            assertTrue(prompt.contains("Do not create duplicate or alias files"));
+            assertTrue(prompt.contains("`color-mode.js`/`colormode.js`"));
+            assertTrue(prompt.contains("one canonical file instead"));
+        }
+    }
+
+    @Test
     void fixPromptListsMissingAndPartialRequirementIds() {
         String prompt = new PromptBuilder().buildFix(new PromptBuilder.FixContext(
             ticket(),
