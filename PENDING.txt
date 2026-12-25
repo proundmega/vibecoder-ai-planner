@@ -273,6 +273,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-154** | `fg-154-project-intake-roadmap-decomposition` | P1 | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 | **In review (#604)** — Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation. |
 | **fg-155** | `fg-155-ephemeral-worker-pool-scheduler` | P1 | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 | **In review (#605)** — Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup. |
 | **fg-156** | `fg-156-risk-tiered-autonomy-rollout` | P1 | fg-139, fg-52, fg-37, fg-151, fg-153 | **In review (#606)** — Deterministic risk tiers/templates, cohort rollout pause triggers, human audit sampling queue and escaped-defect metrics. |
+| **fg-157** | `fg-157-retire-legacy-reviewer` | P1 | fg-31, fg-112, fg-113, fg-138, fg-142 | **Planned** — Retire `REVIEW_HARNESS_MODE`, `REVIEW_LEGACY_SHADOW`, `ReviewMode`, `ReviewProcessor` and unused direct provider clients; prove harness parity across all supported providers, make `ReviewWorker` the sole reviewer path (comment-only review → `human_approval`, never direct `done`), and remove live config/docs references. |
 
 
 ## Security and Access (fg-53)

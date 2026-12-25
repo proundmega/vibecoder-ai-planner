@@ -53,7 +53,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Remove the legacy direct-API reviewer once all providers have harness parity | fg-31 D4 | Maintenance | fg-142 follow-up | open |
+| D1 | Remove the legacy direct-API reviewer once all providers have harness parity | fg-31 D4 | Maintenance | fg-157 | open |
 
 ## Decisions needed from the user
 
