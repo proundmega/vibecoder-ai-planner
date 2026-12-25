@@ -302,4 +302,156 @@ describe('ProviderRegistryService (FR5-FR9, FR18, FR19)', () => {
     const rows = await ProviderRegistryService.discover(user, 1);
     expect(rows[0].status).toBe('unverified');
   });
+
+  it('updates the credential provider type without touching its models', async () => {
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 1,
+          owner_id: 7,
+          project_id: null,
+          provider_type: 'openai',
+          status: 'active',
+        }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 1,
+          owner_id: 7,
+          project_id: null,
+          provider_type: 'opencode-go',
+          status: 'active',
+          version: 1,
+        }],
+      })
+      .mockResolvedValue({ rows: [] });
+
+    const updated = await ProviderRegistryService.update(user, 1, {
+      providerType: 'opencode-go',
+    });
+
+    expect(updated.provider_type).toBe('opencode-go');
+    const update = pool.query.mock.calls.find(([sql]) => sql.includes('UPDATE provider_credentials'));
+    expect(update[0]).toContain('provider_type = COALESCE($5, provider_type)');
+    expect(update[1][4]).toBe('opencode-go');
+    const deleteOrModel = pool.query.mock.calls.find(([sql]) => /DELETE FROM|provider_models/.test(sql));
+    expect(deleteOrModel).toBeUndefined();
+  });
+
+  it('rejects an unsupported provider type before updating a credential', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{ id: 1, owner_id: 7, project_id: null, provider_type: 'openai', status: 'active' }],
+    });
+
+    await expect(
+      ProviderRegistryService.update(user, 1, { providerType: 'super-agent' })
+    ).rejects.toMatchObject({ code: 'INVALID_PROVIDER_TYPE', status: 400 });
+    expect(pool.query.mock.calls.some(([sql]) => sql.includes('UPDATE provider_credentials')))
+      .toBe(false);
+  });
+
+  it('persists sanitized 402 diagnostics when model verification fails', async () => {
+    const apiKey = 'sk-abcdefghijklmnopqrstuvwxyz';
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{ id: 9, model: 'm', credential_id: 1, owner_id: 7, project_id: null }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 1,
+          owner_id: 7,
+          provider_type: 'openai',
+          api_key_encrypted: `enc:${apiKey}`,
+          base_url: null,
+        }],
+      })
+      .mockResolvedValue({ rows: [] });
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 402,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({
+        error: {
+          message: `Insufficient balance. Request used ${apiKey}.`,
+          code: 'insufficient_quota',
+        },
+      }),
+    });
+
+    await expect(ProviderRegistryService.testModel(user, 9)).rejects.toMatchObject({
+      code: 'MODEL_TEST_FAILED',
+      status: 502,
+      message: 'Provider returned 402: Insufficient balance. Request used [REDACTED].; code=insufficient_quota',
+    });
+
+    const update = pool.query.mock.calls.find(([sql]) => sql.includes('UPDATE provider_models'));
+    expect(update[1][1]).toBe(
+      'Provider returned 402: Insufficient balance. Request used [REDACTED].; code=insufficient_quota'
+    );
+    expect(update[1][1]).not.toContain(apiKey);
+  });
+
+  it('includes retry hints for 429 model verification failures', async () => {
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{ id: 9, model: 'm', credential_id: 1, owner_id: 7, project_id: null }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 1,
+          owner_id: 7,
+          provider_type: 'opencode-go',
+          api_key_encrypted: 'enc:secret-key',
+          base_url: null,
+        }],
+      })
+      .mockResolvedValue({ rows: [] });
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: {
+        get: (name) => (name.toLowerCase() === 'retry-after' ? '12' : null),
+      },
+      text: async () => JSON.stringify({
+        error: { type: 'rate_limit_error', message: 'Rate limit exceeded' },
+      }),
+    });
+
+    await expect(ProviderRegistryService.testModel(user, 9)).rejects.toMatchObject({
+      code: 'MODEL_TEST_FAILED',
+      message: 'Provider returned 429: Rate limit exceeded; code=rate_limit_error; retry after 12s',
+    });
+
+    const update = pool.query.mock.calls.find(([sql]) => sql.includes('UPDATE provider_models'));
+    expect(update[1][1]).toContain('retry after 12s');
+  });
+
+  it('surfaces sanitized 429 diagnostics when discovery fails', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        id: 1,
+        owner_id: 7,
+        provider_type: 'anthropic',
+        api_key_encrypted: 'enc:secret-key',
+        base_url: null,
+      }],
+    });
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: {
+        get: (name) => (name.toLowerCase() === 'retry-after' ? '30' : null),
+      },
+      text: async () => JSON.stringify({
+        type: 'error',
+        error: { type: 'rate_limit_error', message: 'Too many requests' },
+      }),
+    });
+
+    await expect(ProviderRegistryService.discover(user, 1)).rejects.toMatchObject({
+      code: 'DISCOVERY_FAILED',
+      status: 502,
+      message: 'Provider returned 429: Too many requests; code=rate_limit_error; retry after 30s',
+    });
+  });
 });

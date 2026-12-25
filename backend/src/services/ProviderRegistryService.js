@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { encrypt, decrypt } = require('../utils/crypto');
+const { providerFailureMessage } = require('../utils/providerDiagnostics');
 const crypto = require('crypto');
 const dns = require('dns');
 const net = require('net');
@@ -147,7 +148,7 @@ async function fetchJson(url, options = {}, timeoutMs = 10000) {
     } catch {
       body = { raw: text.slice(0, 300) };
     }
-    return { ok: response.ok, status: response.status, body };
+    return { ok: response.ok, status: response.status, body, headers: response.headers };
   } finally {
     clearTimeout(timer);
   }
@@ -261,12 +262,15 @@ class ProviderRegistryService {
     }
   }
 
-  async update(user, id, { apiKey, baseUrl, status }) {
+  async update(user, id, { apiKey, baseUrl, status, providerType }) {
     const credential = await this.loadCredential(id);
     await this.assertScope(user, credential);
     const nextStatus = status || credential.status;
     if (!['active', 'disabled'].includes(nextStatus)) {
       throw fail(400, 'INVALID_STATUS', 'Invalid status');
+    }
+    if (providerType != null && !PROVIDER_TYPES.includes(providerType)) {
+      throw fail(400, 'INVALID_PROVIDER_TYPE', 'Unsupported provider type');
     }
     const rotating = apiKey != null && String(apiKey).length > 0;
     const result = await pool.query(
@@ -274,16 +278,21 @@ class ProviderRegistryService {
        SET api_key_encrypted = COALESCE($2, api_key_encrypted),
            base_url = COALESCE($3, base_url),
            status = $4,
-           version = version + CASE WHEN $5 THEN 1 ELSE 0 END,
+           provider_type = COALESCE($5, provider_type),
+           version = version + CASE WHEN $6 THEN 1 ELSE 0 END,
            updated_at = NOW()
        WHERE id = $1
        RETURNING *`,
-      [id, rotating ? encrypt(apiKey) : null, baseUrl ?? null, nextStatus, rotating]
+      [id, rotating ? encrypt(apiKey) : null, baseUrl ?? null, nextStatus, providerType ?? null, rotating]
     );
     await audit({
       projectId: credential.project_id, credentialId: id, actorId: user.userId,
       eventType: rotating ? 'provider.credential_rotated' : 'provider.credential_updated',
-      metadata: { status: nextStatus, version: result.rows[0].version },
+      metadata: {
+        status: nextStatus,
+        version: result.rows[0].version,
+        providerType: result.rows[0].provider_type,
+      },
     });
     invalidateRoutingCache(credential.project_id);
     return publicCredential(result.rows[0]);
@@ -442,7 +451,12 @@ class ProviderRegistryService {
       throw fail(502, 'DISCOVERY_FAILED', message);
     }
     if (!response.ok) {
-      throw fail(502, 'DISCOVERY_FAILED', `Provider returned ${response.status}`);
+      throw fail(502, 'DISCOVERY_FAILED', providerFailureMessage({
+        status: response.status,
+        body: response.body,
+        headers: response.headers,
+        apiKey: key,
+      }));
     }
     const body = response.body || {};
     const names = Array.isArray(body.data)
@@ -507,7 +521,12 @@ class ProviderRegistryService {
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const message = `Provider returned ${response.status}`;
+        const message = providerFailureMessage({
+          status: response.status,
+          body: response.body,
+          headers: response.headers,
+          apiKey: key,
+        });
         await pool.query(
           `UPDATE provider_models SET status = 'unverified', last_verify_error = $2,
                   last_verified_at = NULL, updated_at = NOW() WHERE id = $1`,

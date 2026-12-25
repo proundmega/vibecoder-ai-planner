@@ -42,11 +42,16 @@ describe('providerRegistry API client', () => {
     ;(client.patch as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 1 })
     ;(client.del as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
 
-    await registryApi.updateCredential(1, { name: 'Acme rotated', apiKey: 'sk-new' })
+    await registryApi.updateCredential(1, {
+      name: 'Acme rotated',
+      providerType: 'opencode-go',
+      apiKey: 'sk-new',
+    })
     await registryApi.deleteCredential(1)
 
     expect(client.patch).toHaveBeenCalledWith('/api/v1/provider-credentials/1', {
       name: 'Acme rotated',
+      providerType: 'opencode-go',
       apiKey: 'sk-new',
     })
     expect(client.del).toHaveBeenCalledWith('/api/v1/provider-credentials/1')
