@@ -167,6 +167,18 @@ class ReadinessError extends AppError {
 }
 
 /**
+ * FLOW-2: review -> done requires an approved plan, an approved approval
+ * request, or an active audited readiness override.
+ */
+class CompletionApprovalRequiredError extends ConflictError {
+  constructor(details = {}, message = 'Ticket completion requires an approved plan, an approved approval request, or an active readiness override') {
+    super(message);
+    this.code = 'COMPLETION_APPROVAL_REQUIRED';
+    this.details = details;
+  }
+}
+
+/**
  * fg-45: `planning_status=completed` is service-owned. The planning status
  * route rejects direct completion and any move out of the completed state.
  */
@@ -223,6 +235,7 @@ module.exports = {
   DependencyConflictError,
   ReadinessError,
   PlanningStatusError,
+  CompletionApprovalRequiredError,
   RateLimitError,
   ServiceUnavailableError,
   UtilityError,

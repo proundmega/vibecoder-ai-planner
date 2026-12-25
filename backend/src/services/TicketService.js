@@ -9,6 +9,7 @@ const TicketAttachmentService = require('../services/TicketAttachmentService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const ProjectAccessService = require('../services/ProjectAccessService');
+const TicketCompletionService = require('./TicketCompletionService');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError, ReadinessError } = require('../errors/HttpError');
 
@@ -279,6 +280,10 @@ class TicketService {
       await this.hasCircularDependency(id, dependsOn, projectTickets);
     }
 
+    if (data.status === 'done' && ticket.status === 'review') {
+      await TicketCompletionService.assertCanComplete(id);
+    }
+
     const updates = {
       title: data.title,
       description: data.description,
@@ -399,6 +404,13 @@ class TicketService {
   }
 
   async updateStatus(ticketId, status, userId, userRole = null, actorMeta = {}) {
+    if (status === 'done') {
+      const current = await Ticket.findById(ticketId);
+      if (!current) throw new NotFoundError('Ticket not found');
+      if (current.status === 'review') {
+        await TicketCompletionService.assertCanComplete(ticketId);
+      }
+    }
     if (status !== 'in_progress') {
       return await Ticket.updateStatus(ticketId, status, userId);
     }
