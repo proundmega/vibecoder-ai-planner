@@ -54,6 +54,7 @@ describe('Generated types import', () => {
     await expect(import('@/api/generated/models/NumericId')).resolves.toBeDefined()
     await expect(import('@/api/generated/models/ApiResponse')).resolves.toBeDefined()
     await expect(import('@/api/generated/models/Error')).resolves.toBeDefined()
+    await expect(import('@/api/generated/models/ResolvedProviderConfig')).resolves.toBeDefined()
   })
 
   it('can import generated services from individual modules', async () => {

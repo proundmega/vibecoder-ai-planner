@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { NumericId } from '../models/NumericId';
+import type { ResolvedProviderConfig } from '../models/ResolvedProviderConfig';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -16,18 +17,30 @@ export class ProvidersService {
      */
     public static postProvidersResolve(
         requestBody?: {
+            /**
+             * Ticket phase used to pick the role when `role` is omitted
+             */
             phase?: string;
             role?: 'worker' | 'reviewer' | 'planner';
-            project_id?: NumericId;
+            /**
+             * Optional project scope; must be owned by or visible to the caller
+             */
+            project_id?: (NumericId | number);
         },
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success: boolean;
+        data: ResolvedProviderConfig;
+    }> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/providers/resolve',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
+                400: `Invalid project id or request`,
+                401: `Authentication required`,
                 403: `Caller cannot access the requested project`,
+                500: `No active verified provider configuration could be resolved`,
             },
         });
     }

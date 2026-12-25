@@ -18,14 +18,49 @@ const { ForbiddenError, ValidationError } = require('../errors/HttpError');
  *           schema:
  *             type: object
  *             properties:
- *               phase: { type: string }
+ *               phase: { type: string, description: Ticket phase used to pick the role when `role` is omitted }
  *               role: { type: string, enum: [worker, reviewer, planner] }
- *               project_id: { $ref: '#/components/schemas/NumericId' }
+ *               project_id:
+ *                 description: Optional project scope; must be owned by or visible to the caller
+ *                 oneOf:
+ *                   - { $ref: '#/components/schemas/NumericId' }
+ *                   - { type: integer, minimum: 1 }
  *     responses:
  *       200:
  *         description: Resolved provider config
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   $ref: '#/components/schemas/ResolvedProviderConfig'
+ *       400:
+ *         description: Invalid project id or request
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       401:
+ *         description: Authentication required
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  *       403:
  *         description: Caller cannot access the requested project
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       500:
+ *         description: No active verified provider configuration could be resolved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  */
 router.post('/resolve', verifyToken, async (req, res, next) => {
   try {
