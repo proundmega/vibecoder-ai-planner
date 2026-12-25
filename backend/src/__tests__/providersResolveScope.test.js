@@ -43,6 +43,10 @@ describe('POST /api/v1/providers/resolve authorization', () => {
       .send({ project_id: 99 });
 
     expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({
+      success: false,
+      error: { code: 'FORBIDDEN', message: 'Not a member of this project' },
+    });
     expect(ProviderService.resolveProvider).not.toHaveBeenCalled();
     expect(pool.query).toHaveBeenCalledWith(
       expect.stringContaining('FROM projects p'),
@@ -115,8 +119,25 @@ describe('POST /api/v1/providers/resolve authorization', () => {
       .send({ project_id: 'not-a-number' });
 
     expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'project_id must be a positive integer',
+        details: [],
+      },
+    });
     expect(pool.query).not.toHaveBeenCalled();
     expect(ProviderService.resolveProvider).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing token with the legacy string error shape', async () => {
+    const res = await request(app)
+      .post('/api/v1/providers/resolve')
+      .send({});
+
+    expect(res.statusCode).toBe(401);
+    expect(res.body).toEqual({ error: 'Missing authentication token' });
   });
 
   it('resolves owner-global credentials without a project', async () => {
