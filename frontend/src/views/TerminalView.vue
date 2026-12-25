@@ -105,6 +105,11 @@ onUnmounted(() => {
   font-size: 0.75rem;
 }
 
+.btn-sm {
+  padding: 2px 8px;
+  font-size: 0.7rem;
+}
+
 .btn-secondary {
   background: #4a5568;
   color: white;

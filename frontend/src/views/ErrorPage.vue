@@ -1,6 +1,7 @@
 <script setup>
 import { useRoute, useRouter } from 'vue-router'
 import { computed } from 'vue'
+import VButton from '@/components/VButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,7 +19,7 @@ const message = computed(() => errorType.value === '500' ? 'Something went wrong
   <div class="error-page">
     <h1>{{ title }}</h1>
     <p>{{ message }}</p>
-    <button @click="router.push('/dashboard')" class="btn-primary">Go to Dashboard</button>
+    <VButton @click="router.push('/dashboard')">Go to Dashboard</VButton>
   </div>
 </template>
 

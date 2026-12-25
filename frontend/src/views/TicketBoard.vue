@@ -412,6 +412,10 @@ async function handleCreateTicket() {
   box-shadow: 0 4px 12px rgba(0,0,0,0.15);
 }
 
+.ticket-content {
+  min-width: 0;
+}
+
 .ticket-title {
   font-weight: 600;
   color: #1f2937;
