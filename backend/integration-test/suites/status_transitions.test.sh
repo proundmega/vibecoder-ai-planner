@@ -64,7 +64,7 @@ test_status_transitions() {
     -H "Authorization: Bearer $token" >/dev/null
   body=$(curl_sf "${BASE}/api/v1/tickets/$ticket_id" \
     -H "Authorization: Bearer $token")
-  assert_field "review → done via approval" "status" "done" "$(echo "$body" | grep -o '"status":"[^"]*"' | cut -d'"' -f4)"
+  assert_field "review → done via approval" "status" "done" "$(echo "$body" | grep -o '"status":"[^"]*"' | head -1 | cut -d'"' -f4)"
 
   # done → backlog (INVALID)
   response=$(curl -s -w "\n%{http_code}" -X POST "${BASE}/api/v1/projects/$proj_id/tickets/$ticket_id/status" \
