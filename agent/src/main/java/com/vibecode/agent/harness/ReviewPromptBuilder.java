@@ -3,6 +3,7 @@ package com.vibecode.agent.harness;
 import com.vibecode.agent.model.Ticket;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -34,6 +35,7 @@ public final class ReviewPromptBuilder {
     static final int MAX_FILE_LIST_CHARS = 10_000;
     static final int MAX_FILE_PATH_CHARS = 500;
     static final int MAX_METADATA_CHARS = 1_000;
+    static final int MAX_TRACEABILITY_CHARS = 10_000;
     static final int MAX_PROMPT_CHARS = 220_000;
 
     private static final Pattern UNTRUSTED_TAG = Pattern.compile(
@@ -142,6 +144,7 @@ public final class ReviewPromptBuilder {
             ))).append('\n');
             prompt.append(closeBlock(nonce)).append("\n\n");
         }
+        appendTraceability(prompt, request.traceability(), nonce);
 
         prompt.append("## Pull request metadata (untrusted data)\n\n");
         prompt.append(openBlock(nonce, "pull-request")).append('\n');
@@ -246,6 +249,68 @@ public final class ReviewPromptBuilder {
             budget -= Math.min(length(criterion), perCriterion);
         }
         prompt.append(closeBlock(nonce)).append("\n\n");
+    }
+
+    /**
+     * fg-51 FR9: include the latest requirement traceability gap report in the
+     * review context. The report is untrusted data and bounded so a large or
+     * hostile snapshot cannot grow the prompt or break the delimiter.
+     */
+    private void appendTraceability(
+        StringBuilder prompt,
+        Map<String, Object> report,
+        String nonce
+    ) {
+        prompt.append("## Requirement traceability (untrusted data)\n\n");
+        prompt.append(openBlock(nonce, "traceability")).append('\n');
+        if (report == null || report.isEmpty()) {
+            prompt.append("No traceability report is available.\n");
+        } else {
+            Object sha = report.get("evidenceSha");
+            if (sha == null || String.valueOf(sha).isBlank()) {
+                prompt.append("No snapshot has been computed for this head; treat requirement ")
+                    .append("coverage as unknown.\n");
+            } else {
+                prompt.append("Evidence SHA: ")
+                    .append(traceValue(sha, MAX_METADATA_CHARS)).append('\n');
+            }
+            Object counts = report.get("counts");
+            if (counts instanceof Map<?, ?> map) {
+                prompt.append("Counts: verified=").append(traceValue(map.get("verified"), 64))
+                    .append(", partial=").append(traceValue(map.get("partial"), 64))
+                    .append(", missing=").append(traceValue(map.get("missing"), 64))
+                    .append(", waived=").append(traceValue(map.get("waived"), 64))
+                    .append('\n');
+            }
+            Object rows = report.get("requirements");
+            if (rows instanceof List<?> list && !list.isEmpty()) {
+                prompt.append("Requirements:\n");
+                int budget = MAX_TRACEABILITY_CHARS;
+                for (Object item : list) {
+                    if (budget <= 0) {
+                        prompt.append("[remaining requirements omitted: prompt budget exhausted]\n");
+                        break;
+                    }
+                    if (!(item instanceof Map<?, ?> row)) {
+                        continue;
+                    }
+                    String line = "- " + traceValue(row.get("id"), 200)
+                        + ": " + traceValue(row.get("status"), 100) + "\n";
+                    prompt.append(line);
+                    budget -= line.length();
+                }
+            }
+        }
+        prompt.append(closeBlock(nonce)).append("\n\n");
+    }
+
+    private static String traceValue(Object value, int max) {
+        if (value == null) {
+            return "";
+        }
+        String text = String.valueOf(value)
+            .replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "");
+        return escapeUntrusted(truncate(text, max, "[truncated]"));
     }
 
     private static void appendChangedFiles(StringBuilder prompt, List<ChangedFile> files) {
@@ -381,8 +446,25 @@ public final class ReviewPromptBuilder {
         int round,
         List<PreviousFinding> previousFindings,
         String reviewPass,
-        String ciContext
+        String ciContext,
+        Map<String, Object> traceability
     ) {
+        public Request(
+            Ticket ticket,
+            String phase,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs,
+            List<String> repositoryInstructions,
+            PullRequest pullRequest,
+            int round,
+            List<PreviousFinding> previousFindings,
+            String reviewPass,
+            String ciContext
+        ) {
+            this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
+                pullRequest, round, previousFindings, reviewPass, ciContext, null);
+        }
+
         public Request(
             Ticket ticket,
             String phase,
@@ -395,7 +477,7 @@ public final class ReviewPromptBuilder {
             String reviewPass
         ) {
             this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
-                pullRequest, round, previousFindings, reviewPass, null);
+                pullRequest, round, previousFindings, reviewPass, null, null);
         }
 
         /** Backwards-compatible primary-pass constructor. */
@@ -410,7 +492,7 @@ public final class ReviewPromptBuilder {
             List<PreviousFinding> previousFindings
         ) {
             this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
-                pullRequest, round, previousFindings, "primary", null);
+                pullRequest, round, previousFindings, "primary", null, null);
         }
 
         public Request {
@@ -426,6 +508,9 @@ public final class ReviewPromptBuilder {
                 ? "primary"
                 : reviewPass.trim().toLowerCase();
             ciContext = ciContext == null || ciContext.isBlank() ? null : ciContext;
+            traceability = traceability == null || traceability.isEmpty()
+                ? null
+                : traceability;
         }
     }
 

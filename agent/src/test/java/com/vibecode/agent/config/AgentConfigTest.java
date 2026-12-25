@@ -3,12 +3,37 @@ package com.vibecode.agent.config;
 import com.vibecode.agent.harness.HarnessConfig;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for AgentConfig parsing and validation.
  */
 class AgentConfigTest {
+
+    @Test
+    void FR1StaleReviewModeEnvVarsDoNotRestoreLegacyReviewerOnAgentStartup() throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty(
+            "surefire.test.class.path", System.getProperty("java.class.path"));
+        ProcessBuilder builder = new ProcessBuilder(
+            javaBin, "-cp", classpath,
+            com.vibecode.agent.StaleReviewEnvAgentProbe.class.getName());
+        builder.environment().put("AGENT_ROLE", "reviewer");
+        builder.environment().put("REVIEW_HARNESS_MODE", "legacy");
+        builder.environment().put("REVIEW_LEGACY_SHADOW", "true");
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String output = new String(
+            process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean exited = process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(exited, "stale-env agent startup probe did not finish: " + output);
+        assertEquals(0, process.exitValue(), output);
+        assertTrue(output.contains("REVIEW_WORKER_ONLY"), output);
+    }
 
     @Test
     void testGetGitHubBranchName() {

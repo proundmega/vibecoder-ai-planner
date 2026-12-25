@@ -178,10 +178,8 @@ project from the runtime declaration, and the backend authorizes the project.
 `PROJECT_ID` / `AGENT_PROJECT_ID` remain an optional project hint, and
 `REPO_OWNER` / `REPO_NAME` an optional build fallback. Provider credentials and
 models come from the backend registry; `AI_*` variables are development
-fallbacks only. Reviewer runtimes default to `REVIEW_HARNESS_MODE=legacy`;
-OpenCode/OpenCode Go providers require `REVIEW_HARNESS_MODE=opencode`, and the
-agent Compose file forwards `REVIEW_HARNESS_MODE` (`legacy` | `opencode`) and
-`REVIEW_LEGACY_SHADOW` (`true` | `false`).
+fallbacks only. Reviewer runtimes always use the read-only OpenCode
+harness reviewer (comment-only review plus attestation, never direct `done`).
 
 See [`agent/ENROLLMENT.md`](agent/ENROLLMENT.md) for the enrollment walkthrough
 and [`agent/README.md`](agent/README.md) for the full node, supervisor and
