@@ -1,10 +1,54 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { id: 'agent-1' } }),
+  useRouter: () => ({ back: vi.fn() }),
+}))
+
+vi.mock('@xterm/xterm', () => ({
+  Terminal: vi.fn(() => ({
+    loadAddon: vi.fn(),
+    open: vi.fn(),
+    onData: vi.fn(),
+    onResize: vi.fn(),
+    write: vi.fn(),
+    dispose: vi.fn(),
+    focus: vi.fn(),
+  })),
+}))
+
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: vi.fn(() => ({ fit: vi.fn() })),
+}))
+
+import TerminalView from '@/views/TerminalView.vue'
 
 describe('TerminalView WebSocket auth (BP-58)', () => {
   let mockSend
 
   beforeEach(() => {
     mockSend = vi.fn()
+  })
+
+  it('renders the styled compact Close button', async () => {
+    vi.stubGlobal('WebSocket', class MockWebSocket {
+      static OPEN = 1
+      readyState = 1
+      close = vi.fn()
+      send = vi.fn()
+    })
+
+    const wrapper = mount(TerminalView)
+    await flushPromises()
+
+    const button = wrapper.find('.terminal-header button')
+    expect(button.exists()).toBe(true)
+    expect(button.classes()).toEqual(expect.arrayContaining(['btn', 'btn-sm', 'btn-secondary']))
+    expect(button.text()).toContain('Close')
+
+    wrapper.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('should send auth message with correct format on WebSocket open', () => {

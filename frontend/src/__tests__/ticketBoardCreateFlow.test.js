@@ -72,6 +72,19 @@ describe('TicketBoard create flow', () => {
     })
   })
 
+  it('renders ticket cards with the ticket-content wrapper', async () => {
+    ticketsApi.fetchTickets.mockResolvedValue([
+      { id: 't1', title: 'Styled ticket', status: 'backlog', priority: 'high' },
+    ])
+
+    const wrapper = mount(TicketBoard)
+    await flushPromises()
+
+    const content = wrapper.find('.ticket-content')
+    expect(content.exists()).toBe(true)
+    expect(content.find('.ticket-title').text()).toBe('Styled ticket')
+  })
+
   it('keeps the modal open and surfaces the error when creation fails', async () => {
     ticketsApi.createTicket.mockRejectedValue(new Error('Creation failed'))
 
