@@ -17,6 +17,7 @@ describe('retired configuration cleanup', () => {
       'backend/.env.example',
       'README.md',
       'agent/ENROLLMENT.md',
+      'planning/DONE/fg-54-agent-fleet/05_RUNBOOK.md',
       'backend/src/api/agentNodes.js',
       'backend/src/api/agentEnrollmentGate.js',
     ]) {
