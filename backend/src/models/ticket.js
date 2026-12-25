@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { ValidationError } = require('../errors/HttpError');
+const { phaseForStatusChange } = require('../constants/ticketPhases');
 
 const VALID_TRANSITIONS = {
   backlog: ['in_progress'],
@@ -124,6 +125,12 @@ class Ticket {
         throw new ValidationError(`Invalid status transition from ${current.status} to ${status}`);
       }
     }
+    const nextPhase = status !== undefined
+      ? phaseForStatusChange(current?.phase, status)
+      : undefined;
+    const phaseChanges = status !== undefined && current
+      ? nextPhase !== (current.phase || 'draft')
+      : status !== undefined;
 
     // Build dynamic SET clause — only include fields that are not undefined
     // This allows passing null to actually clear a field (COALESCE would preserve existing value)
@@ -144,6 +151,11 @@ class Ticket {
     if (status !== undefined) {
       sets.push(`status = $${idx}`);
       vals.push(status);
+      idx++;
+    }
+    if (phaseChanges) {
+      sets.push(`phase = $${idx}`);
+      vals.push(nextPhase);
       idx++;
     }
     if (priority !== undefined) {
@@ -192,7 +204,7 @@ class Ticket {
     // sees the row already gone) and the delete affects zero rows instead.
     const result = await db.query(
       `UPDATE tickets
-          SET deleted_at = NOW(), status = 'done'
+          SET deleted_at = NOW(), status = 'done', phase = 'done'
         WHERE id = $1
           AND deleted_at IS NULL
           AND status <> 'in_progress'
@@ -211,9 +223,10 @@ class Ticket {
       throw new ValidationError(`Invalid status transition from ${current.status} to ${status}`);
     }
 
+    const phase = phaseForStatusChange(current.phase, status);
     await db.query(
-      'UPDATE tickets SET status = $1, updated_at = NOW() WHERE id = $2',
-      [status, id]
+      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3',
+      [status, phase, id]
     );
   }
 

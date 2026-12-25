@@ -2,6 +2,7 @@ const { pool } = require('../db');
 const DependencyService = require('./DependencyService');
 const HarnessBudgetService = require('./HarnessBudgetService');
 const { redactText, redactPayload } = require('../utils/harnessRedaction');
+const { phaseForStatusSql } = require('../constants/ticketPhases');
 const logger = require('../utils/logger');
 const {
   NotFoundError,
@@ -947,7 +948,8 @@ class HarnessRunService {
        UPDATE tickets t
        SET assigned_runtime_id = NULL,
            locked_at = NULL,
-           status = 'backlog'
+           status = 'backlog',
+           phase = ${phaseForStatusSql('backlog')}
        FROM run
        WHERE t.id = run.ticket_id
          AND t.status = 'in_progress'
@@ -1092,6 +1094,11 @@ class HarnessRunService {
              status = CASE
                WHEN t.status IN ('in_progress', 'backlog') THEN 'review'
                ELSE t.status
+             END,
+             phase = CASE
+               WHEN t.status IN ('in_progress', 'backlog')
+                 THEN ${phaseForStatusSql('review')}
+               ELSE t.phase
              END
          FROM run, marked
          WHERE marked.id = run.id
@@ -1131,7 +1138,8 @@ class HarnessRunService {
          UPDATE tickets t
          SET assigned_runtime_id = NULL,
              locked_at = NULL,
-             status = 'backlog'
+             status = 'backlog',
+             phase = ${phaseForStatusSql('backlog')}
          FROM run, marked
          WHERE marked.id = run.id
            AND run.is_latest

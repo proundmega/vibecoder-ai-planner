@@ -10,7 +10,7 @@ const {
   ConflictError,
   ReadinessError,
 } = require('../errors/HttpError');
-const { TICKET_PHASES } = require('../constants/ticketPhases');
+const { TICKET_PHASES, PHASE_TO_STATUS } = require('../constants/ticketPhases');
 
 function traceActor(actorType, actorId) {
   return {
@@ -71,18 +71,7 @@ class PhaseService {
       'in_progress',
     ];
 
-    this.PHASE_TO_STATUS = {
-      draft: 'backlog',
-      planning: 'backlog',
-      plan_approved: 'backlog',
-      assigned: 'in_progress',
-      in_progress: 'in_progress',
-      blocked: 'in_progress',
-      review: 'review',
-      human_approval: 'review',
-      done: 'done',
-      deployed: 'done',
-    };
+    this.PHASE_TO_STATUS = PHASE_TO_STATUS;
   }
 
   /**

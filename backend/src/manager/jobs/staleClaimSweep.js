@@ -1,6 +1,7 @@
 'use strict';
 
 const logger = require('../../utils/logger');
+const { phaseForStatusSql } = require('../../constants/ticketPhases');
 const { positiveInt } = require('./shared');
 
 /**
@@ -34,6 +35,7 @@ async function staleClaimSweep(pool, options = {}) {
         SET assigned_runtime_id = NULL,
             locked_at = NULL,
             status = 'backlog',
+            phase = ${phaseForStatusSql('backlog')},
             updated_at = NOW()
        FROM stale
       WHERE t.id = stale.id
