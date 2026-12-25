@@ -71,7 +71,7 @@ This ticket records the missing reviewer harness. It is **not** part of fg-30 Ph
 | D1 | Filter the legacy review queue by `phase=review` and add a `phase` query to the ticket list | self | Safety | follow-up; only matters while the legacy path runs in shadow mode | open |
 | D2 | Write `04_SPECIFICATION.md` for the reviewer Phase 1 | self | Documentation | follow-up; the merged slices are the de facto spec | open |
 | D3 | Dogfood a real PR with legacy shadow vs the harness reviewer | self | Validation | follow-up; needs a live run and a review-capable model | open |
-| D4 | Deprecate the legacy `ReviewProcessor` after parity | self | Cleanup | follow-up; blocks on D3 | open |
+| D4 | Deprecate the legacy `ReviewProcessor` after parity | self | Cleanup | fg-157 | open |
 | D5 | Wire the fg-31 reviewer into the agent review cycle | self | Integration | done in `fg-138` (#526-#531, `8331217d`): phase queue, attempt routes and `ReviewWorker` wired behind `REVIEW_HARNESS_MODE` | done (fg-138, `8331217d`) |
 
 ## Decisions needed from the user

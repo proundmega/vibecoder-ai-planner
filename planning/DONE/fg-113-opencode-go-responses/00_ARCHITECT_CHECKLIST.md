@@ -72,7 +72,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Migrate the harness client to the OpenCode V2 `/api/*` API and bump the agent image pin | fg-113 review | Agent | fg-112 (#452) | done (#452) |
 | D2 | The supervisor periodic re-declare restarts children mid-run; the live E2E used a direct worker child | fg-113 E2E | Agent | follow-up | open |
-| D3 | The reviewer role rejects `opencode-go` in the legacy review path; route reviews through the harness or a supported provider | fg-113 E2E | Agent | follow-up | open |
+| D3 | The reviewer role rejects `opencode-go` in the legacy review path; route reviews through the harness or a supported provider | fg-113 E2E | Agent | fg-157 | open |
 
 ## Decisions needed from the user
 
