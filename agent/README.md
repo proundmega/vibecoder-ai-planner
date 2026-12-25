@@ -308,6 +308,10 @@ forwarded by `agent/docker-compose.yml` for a standalone supervisor. PoolManager
 was removed in fg-54; any future pool implementation must forward the same
 settings.
 
+The complete Compose-interpolated agent reference — including every
+`AGENT_STORAGE_*`, `SUPERVISOR_*`, `GIT_*`, path, logging and sizing setting
+with its explanation and default — lives in `agent/.env.example`.
+
 | Variable | Description | Default |
 |---|---|---|
 | `BACKEND_URL` | Backend API base URL | _(required)_ |

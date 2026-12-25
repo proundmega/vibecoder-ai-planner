@@ -105,6 +105,11 @@ Required for `docker compose --env-file .env.local up`:
 | `PGADMIN_PASSWORD` | PgAdmin password | `changeme` |
 | `ENCRYPTION_KEY` | 64 hex chars for AES-256 | `0123456789abcdef...` |
 
+The complete Docker Compose-interpolated server reference — including every
+`MANAGER_*`, `SANDBOX_*`, `POOL_*`, `AGENT_*`, `GIT_*` and CI setting with its
+explanation and default — lives in `.env.example`. The equivalent agent
+Compose reference is in `agent/.env.example`.
+
 ### Backend `.env`
 
 | Variable | Description | Default |

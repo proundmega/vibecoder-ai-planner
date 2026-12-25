@@ -22,6 +22,9 @@ agent/
   deploy.sh                  pull the agent image and start the supervisor
 ```
 
+Both `.env.example` files document every Compose-interpolated variable with
+its explanation and safe default; edit only the settings you need.
+
 ## Prerequisites
 
 - Docker Engine with the Compose plugin on both the server and remote agent hosts.
