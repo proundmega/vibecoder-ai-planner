@@ -7,13 +7,24 @@
           Provider credentials and the models the fleet may attach to a runtime.
         </p>
       </div>
-      <VButton
-        v-if="canManage"
-        variant="primary"
-        @click="showAddForm = !showAddForm"
-      >
-        Add credential
-      </VButton>
+      <div class="page-actions">
+        <VButton
+          v-if="canManage"
+          variant="primary"
+          full-width
+          @click="showAddForm = !showAddForm"
+        >
+          Add credential
+        </VButton>
+        <VButton
+          variant="secondary"
+          full-width
+          :disabled="loading"
+          @click="showRoleCoverage = !showRoleCoverage"
+        >
+          {{ showRoleCoverage ? 'Hide role coverage' : 'Check role coverage' }}
+        </VButton>
+      </div>
     </div>
 
     <div v-if="loading" class="loading">Loading credentials...</div>
@@ -21,6 +32,39 @@
     <div v-else>
       <div v-if="error" class="error-message">{{ error }}</div>
       <div v-if="notice" class="notice">{{ notice }}</div>
+
+      <div
+        v-if="showRoleCoverage"
+        :class="[
+          'role-coverage',
+          roleCoverage.missing.length === 0 ? 'role-coverage-ok' : 'role-coverage-warning',
+        ]"
+        role="status"
+        aria-live="polite"
+      >
+        <div class="role-coverage-header">
+          <strong>
+            {{ roleCoverage.missing.length === 0 ? 'Role coverage OK' : 'Role coverage incomplete' }}
+          </strong>
+          <span class="role-coverage-hint">
+            {{ roleCoverage.activeCredentials }} active credential{{ roleCoverage.activeCredentials === 1 ? '' : 's' }}
+            · verified models only
+          </span>
+        </div>
+        <ul class="role-coverage-list">
+          <li
+            v-for="role in ROLE_OPTIONS"
+            :key="role"
+            :class="{ missing: roleCoverage.entries[role].length === 0 }"
+          >
+            <span class="role-tag">{{ role }}</span>
+            <span v-if="roleCoverage.entries[role].length === 0" class="coverage-missing">
+              Missing — assign {{ role }} to a verified model
+            </span>
+            <span v-else>{{ coverageModelsLabel(role) }}</span>
+          </li>
+        </ul>
+      </div>
 
       <div v-if="credentials.length > 0" class="registry-toolbar">
         <label class="filter-toggle">
@@ -579,6 +623,11 @@ interface ModelDeleteConflict {
   runtimes: string[]
 }
 
+interface CoverageModel {
+  credentialName: string
+  model: string
+}
+
 interface EditableModel {
   roles: AgentRuntimeRole[]
   effort: ReasoningEffort
@@ -619,6 +668,7 @@ const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 const showAddForm = ref(false)
+const showRoleCoverage = ref(false)
 const savingCredential = ref(false)
 const deletingId = ref('')
 const deletingModelId = ref('')
@@ -672,6 +722,41 @@ function maskedCredential(credential: ProviderCredential): string {
 
 function modelsFor(credential: ProviderCredential): ProviderModel[] {
   return credential.models ?? []
+}
+
+const roleCoverage = computed(() => {
+  const entries: Record<AgentRuntimeRole, CoverageModel[]> = {
+    worker: [],
+    reviewer: [],
+    planner: [],
+  }
+  let activeCredentials = 0
+  for (const credential of credentials.value) {
+    if (credential.status !== 'active') continue
+    activeCredentials += 1
+    for (const model of modelsFor(credential)) {
+      if (model.status !== 'verified') continue
+      for (const role of ROLE_OPTIONS) {
+        if (Array.isArray(model.roles) && model.roles.includes(role)) {
+          entries[role].push({
+            credentialName: credential.name,
+            model: model.display_name || model.model,
+          })
+        }
+      }
+    }
+  }
+  const missing = ROLE_OPTIONS.filter((role) => entries[role].length === 0)
+  return { entries, missing, activeCredentials }
+})
+
+function coverageModelsLabel(role: AgentRuntimeRole): string {
+  const models = roleCoverage.value.entries[role]
+  const labels = models.slice(0, 3).map(
+    (entry) => `${entry.model} (${entry.credentialName})`
+  )
+  const suffix = models.length > 3 ? ` +${models.length - 3} more` : ''
+  return `${models.length} verified ${models.length === 1 ? 'model' : 'models'}: ${labels.join(', ')}${suffix}`
 }
 
 function isModelUseful(model: ProviderModel): boolean {
@@ -1139,6 +1224,13 @@ onMounted(() => {
   font-size: var(--font-size-2xl);
 }
 
+.page-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 170px;
+}
+
 .page-subtitle {
   margin: 0;
   color: var(--color-text-muted);
@@ -1188,6 +1280,63 @@ onMounted(() => {
   border-radius: var(--radius-md);
   padding: 10px 12px;
   margin-bottom: 16px;
+}
+
+.role-coverage {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.role-coverage-ok {
+  background: var(--color-success-bg);
+  border-color: var(--color-success);
+}
+
+.role-coverage-warning {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+}
+
+.role-coverage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.role-coverage-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.role-coverage-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+}
+
+.role-coverage-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.role-coverage-list li.missing .role-tag {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.coverage-missing {
+  color: var(--color-error);
+  font-weight: 500;
 }
 
 .filter-toggle {

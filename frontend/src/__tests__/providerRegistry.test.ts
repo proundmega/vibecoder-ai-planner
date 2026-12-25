@@ -483,6 +483,84 @@ describe('Provider registry view', () => {
     expect(wrapper.text()).toContain('Delete selected (1)')
   })
 
+  it('checks role coverage from active credentials and verified models', async () => {
+    wrapper = await mountView()
+
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    expect(checkCoverage).toBeTruthy()
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.classes()).toContain('role-coverage-warning')
+    expect(panel.text()).toContain('Role coverage incomplete')
+    expect(panel.text()).toContain('1 active credential')
+    expect(panel.text()).not.toContain('o3-preview')
+    expect(panel.text()).not.toContain('legacy-model')
+
+    const items = panel.findAll('li')
+    expect(items[0].text()).toContain('worker')
+    expect(items[0].text()).toContain('1 verified model: GPT-4o (Acme production)')
+    expect(items[1].text()).toContain('reviewer')
+    expect(items[1].text()).toContain('1 verified model: GPT-4o (Acme production)')
+    expect(items[2].text()).toContain('planner')
+    expect(items[2].text()).toContain('Missing — assign planner')
+  })
+
+  it('reports complete role coverage when every role has a verified model', async () => {
+    const plannerModel = {
+      ...credential.models[0],
+      id: 14,
+      model: 'planner-model',
+      display_name: 'Planner',
+      roles: ['planner'] as const,
+    }
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>).mockResolvedValue([
+      credential.models[0],
+      plannerModel,
+    ])
+
+    wrapper = await mountView()
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.classes()).toContain('role-coverage-ok')
+    expect(panel.text()).toContain('Role coverage OK')
+    expect(panel.text()).not.toContain('Missing —')
+  })
+
+  it('ignores disabled credentials when checking role coverage', async () => {
+    const disabledCredential = {
+      ...credential,
+      id: 2,
+      name: 'Disabled key',
+      status: 'disabled' as const,
+    }
+    const plannerModel = {
+      ...credential.models[0],
+      id: 14,
+      credential_id: 2,
+      model: 'planner-model',
+      display_name: 'Planner',
+      roles: ['planner'] as const,
+    }
+    ;(registryApi.listCredentials as ReturnType<typeof vi.fn>)
+      .mockResolvedValue([credential, disabledCredential])
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>)
+      .mockImplementation(async (id: number | string) =>
+        String(id) === '2' ? [plannerModel] : credential.models
+      )
+
+    wrapper = await mountView()
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.text()).toContain('Role coverage incomplete')
+    expect(panel.text()).toContain('1 active credential')
+    expect(panel.text()).toContain('Missing — assign planner')
+  })
+
   it('hides management controls without PROJECT_MANAGE_MEMBERS', async () => {
     authState.manage = false
     wrapper = await mountView()
@@ -494,5 +572,10 @@ describe('Provider registry view', () => {
     expect(labels).not.toContain('Delete')
     expect(labels).not.toContain('Test')
     expect(wrapper.find('.model-table input[type="checkbox"]').exists()).toBe(false)
+
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    expect(checkCoverage).toBeTruthy()
+    await checkCoverage!.trigger('click')
+    expect(wrapper.find('.role-coverage').exists()).toBe(true)
   })
 })
