@@ -276,7 +276,8 @@ describe('MergeService (fg-36c1)', () => {
       'done',
       'human',
       'user-1',
-      expect.objectContaining({ mergeCommitSha: MERGED })
+      expect.objectContaining({ mergeCommitSha: MERGED }),
+      { skipCompletionGate: true }
     );
   });
 

@@ -1,5 +1,6 @@
 const TicketService = require('../../services/TicketService');
 const ApprovalService = require('../../services/ApprovalService');
+const PhaseService = require('../../services/PhaseService');
 const { pool: storePool } = require('../../db');
 const { CompletionApprovalRequiredError } = require('../../errors/HttpError');
 
@@ -135,6 +136,37 @@ describe('FLOW-2 completion approval gate (real PostgreSQL)', () => {
     ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
 
     expect(await state(id)).toMatchObject({ status: 'review', phase: 'human_approval' });
+  });
+
+  test('phase transition human_approval -> done is gated and succeeds with an approved plan', async () => {
+    const id = await insertReviewTicket();
+
+    await expect(
+      PhaseService.transition(String(id), 'done', 'human', String(ownerId))
+    ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+    expect(await state(id)).toMatchObject({
+      status: 'review',
+      phase: 'human_approval',
+    });
+
+    await global.db.query(
+      "UPDATE tickets SET plan_approved_at = NOW(), planning_status = 'completed' WHERE id = $1",
+      [id]
+    );
+    const transition = await PhaseService.transition(String(id), 'done', 'human', String(ownerId));
+
+    expect(transition).toMatchObject({
+      fromPhase: 'human_approval',
+      toPhase: 'done',
+      status: 'done',
+    });
+    expect(await state(id)).toMatchObject({ status: 'done', phase: 'done' });
+    const history = await global.db.query(
+      `SELECT from_phase, to_phase FROM ticket_phases
+        WHERE ticket_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [id]
+    );
+    expect(history.rows[0]).toEqual({ from_phase: 'human_approval', to_phase: 'done' });
   });
 
   test('allows review -> done with a committed approved plan', async () => {

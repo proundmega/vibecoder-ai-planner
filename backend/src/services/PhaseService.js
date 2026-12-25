@@ -4,6 +4,7 @@ const TicketReadinessService = require('./TicketReadinessService');
 const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const RequirementTraceService = require('./RequirementTraceService');
+const TicketCompletionService = require('./TicketCompletionService');
 const {
   NotFoundError,
   ValidationError,
@@ -124,6 +125,14 @@ class PhaseService {
       }
 
       const newStatus = this.PHASE_TO_STATUS[toPhase] || ticket.status;
+      const skipCompletionGate = options?.skipCompletionGate === true;
+
+      // FLOW-7: phase transitions into done use the same completion gate as
+      // status updates. Only the merge path may skip it after verifying human
+      // approval, checks and the pinned review head.
+      if (toPhase === 'done' && !skipCompletionGate) {
+        await TicketCompletionService.assertCanComplete(ticketId, { db: client });
+      }
 
       // bp-134/fg-45: gate entering execution. fg-45 evaluates the target, so
       // `assigned`, `in_progress` and `blocked` are all gated; a grandfathered
@@ -177,6 +186,7 @@ class PhaseService {
           // transition() ran the readiness gate above when the target is
           // execution; the helper's guard only protects other callers.
           readinessChecked: newStatus === 'in_progress',
+          completionChecked: toPhase === 'done',
         });
       }
 
@@ -366,6 +376,7 @@ class PhaseService {
     actorId = null,
     metadata = null,
     readinessChecked = false,
+    completionChecked = false,
     reviewedSha = null,
   } = {}) {
     if (!ticket || ticket.id == null) {
@@ -378,6 +389,9 @@ class PhaseService {
       // Entering execution is gated; do not let a caller skip it.
       throw new ValidationError(
         `Use transition() to enter '${toPhase}': it runs the readiness gate`);
+    }
+    if (toPhase === 'done' && !completionChecked) {
+      await TicketCompletionService.assertCanComplete(ticketId, { db: client });
     }
     const allowed = this.ALLOWED_TRANSITIONS[currentPhase] || [];
     if (!allowed.includes(toPhase)) {
