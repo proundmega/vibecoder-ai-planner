@@ -1,7 +1,9 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
+import { getGithubDiff } from '@/api/review'
+import DiffViewer from '@/components/DiffViewer.vue'
 
-defineProps({
+const props = defineProps({
   ticketId: { type: String, required: true },
   projectId: { type: String, required: true },
 })
@@ -12,6 +14,25 @@ const commentText = ref('')
 const requestingChanges = ref(false)
 const approving = ref(false)
 const error = ref('')
+const diffFiles = ref([])
+const diffLoading = ref(true)
+const diffError = ref('')
+
+async function loadDiff() {
+  diffLoading.value = true
+  diffError.value = ''
+  try {
+    const data = await getGithubDiff(props.ticketId)
+    diffFiles.value = Array.isArray(data?.files) ? data.files : []
+  } catch (e) {
+    diffFiles.value = []
+    diffError.value = e?.message || 'Failed to load diff'
+  } finally {
+    diffLoading.value = false
+  }
+}
+
+onMounted(loadDiff)
 
 async function handleApprove() {
   error.value = ''
@@ -51,17 +72,15 @@ async function handleRequestChanges() {
 
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <!-- Diff viewer placeholder -->
-    <div class="diff-placeholder">
-      <div class="diff-icon">&#128196;</div>
-      <h3>Diff Viewer</h3>
-      <p>Diff viewer will appear here (bp-34 — Code Review UI)</p>
-      <div class="mock-diff">
-        <div class="diff-line added"><span class="diff-sign">+</span> + New code added</div>
-        <div class="diff-line removed"><span class="diff-sign">-</span> - Old code removed</div>
-        <div class="diff-line unchanged">  Unchanged code</div>
-        <div class="diff-line added"><span class="diff-sign">+</span> + More new code</div>
+    <div class="diff-section">
+      <h3>Changes</h3>
+      <div v-if="diffLoading" class="diff-state">Loading diff...</div>
+      <div v-else-if="diffError" class="diff-state diff-error">
+        <span>Diff unavailable: {{ diffError }}</span>
+        <button type="button" @click="loadDiff" class="btn-retry">Retry</button>
       </div>
+      <div v-else-if="diffFiles.length === 0" class="diff-state">No files to review yet</div>
+      <DiffViewer v-else :files="diffFiles" />
     </div>
 
     <!-- Comments -->
@@ -118,63 +137,43 @@ async function handleRequestChanges() {
   font-size: 14px;
 }
 
-.diff-placeholder {
-  padding: 24px;
-  background: #f3f4f6;
-  border: 2px dashed #d1d5db;
-  border-radius: 8px;
-  text-align: center;
+.diff-section {
   margin-bottom: 24px;
 }
 
-.diff-icon {
-  font-size: 32px;
-  margin-bottom: 8px;
+.diff-section h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  color: #374151;
 }
 
-.diff-placeholder h3 {
-  margin: 0 0 4px;
+.diff-state {
+  padding: 20px;
+  border: 1px dashed #d1d5db;
+  border-radius: 8px;
+  background: #f9fafb;
   color: #6b7280;
-}
-
-.diff-placeholder p {
-  margin: 0 0 16px;
-  color: #9ca3af;
   font-size: 13px;
 }
 
-.mock-diff {
-  text-align: left;
-  background: white;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  padding: 12px;
-  font-family: monospace;
-  font-size: 13px;
-}
-
-.diff-line {
-  padding: 2px 8px;
-  line-height: 1.6;
-}
-
-.diff-sign {
-  font-weight: bold;
-  margin-right: 4px;
-}
-
-.diff-line.added {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.diff-line.removed {
-  background: #fee2e2;
+.diff-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: #fecaca;
+  background: #fef2f2;
   color: #991b1b;
 }
 
-.diff-line.unchanged {
-  color: #6b7280;
+.btn-retry {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  background: #ef4444;
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
 }
 
 .comments-section {
