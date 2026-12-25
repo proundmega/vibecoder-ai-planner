@@ -9,6 +9,7 @@ const TicketAttachmentService = require('../services/TicketAttachmentService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const ProjectAccessService = require('../services/ProjectAccessService');
+const TicketCompletionService = require('./TicketCompletionService');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError, ReadinessError } = require('../errors/HttpError');
 
@@ -297,6 +298,48 @@ class TicketService {
       agentId: actorMeta.agentId || null,
       role,
     };
+
+    if (data.status === 'done') {
+      const client = await pool.connect();
+      let committed = false;
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query(
+          'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [id]
+        );
+        if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
+        const lockedTicket = locked.rows[0];
+        const contentUpdates = { ...updates };
+        delete contentUpdates.status;
+        const hasContentChange = [
+          'title', 'description', 'priority', 'assigneeId', 'prUrl',
+          'milestoneId', 'estimate', 'dependsOn',
+        ].some(key => contentUpdates[key] !== undefined);
+        if (hasContentChange) {
+          await Ticket.update(id, contentUpdates, client);
+        }
+        // Re-evaluate readiness after content edits BEFORE the completion gate:
+        // a failing edit clears plan approval inside this transaction and the
+        // gate must see that cleared fact (or the whole write rolls back).
+        if (data.title !== undefined || data.description !== undefined) {
+          await TicketReadinessService.refreshReadyState(id, actor, { db: client });
+        }
+        if (lockedTicket.status === 'review') {
+          await TicketCompletionService.assertCanComplete(id, { db: client });
+        }
+        const updated = await Ticket.update(id, { status: 'done' }, client);
+        await client.query('COMMIT');
+        committed = true;
+        return updated;
+      } catch (error) {
+        if (!committed) await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
     const entersExecution = data.status === 'in_progress' && ticket.status !== 'in_progress';
     if (!entersExecution) {
       // Single SQL round-trip; returns the persisted ticket.
@@ -399,6 +442,31 @@ class TicketService {
   }
 
   async updateStatus(ticketId, status, userId, userRole = null, actorMeta = {}) {
+    if (status === 'done') {
+      const client = await pool.connect();
+      let committed = false;
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query(
+          'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [ticketId]
+        );
+        if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
+        const lockedTicket = locked.rows[0];
+        if (lockedTicket.status === 'review') {
+          await TicketCompletionService.assertCanComplete(ticketId, { db: client });
+        }
+        await Ticket.updateStatus(ticketId, status, userId, client);
+        await client.query('COMMIT');
+        committed = true;
+        return undefined;
+      } catch (error) {
+        if (!committed) await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
     if (status !== 'in_progress') {
       return await Ticket.updateStatus(ticketId, status, userId);
     }
