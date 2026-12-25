@@ -23,7 +23,7 @@ const { pool } = require('../db');
 const Ticket = require('../models/ticket');
 const Project = require('../models/project');
 const TicketService = require('../services/TicketService');
-const { phaseForStatusChange } = require('../constants/ticketPhases');
+const { phaseForStatusChange, phaseForStatusSql } = require('../constants/ticketPhases');
 
 function row(overrides = {}) {
   return {
@@ -61,17 +61,31 @@ describe('FLOW-1 phase/status synchronization', () => {
     expect(phaseForStatusChange('deployed', 'in_progress')).toBe('in_progress');
   });
 
+  test('phaseForStatusSql builds the same compatibility rule for raw SQL', () => {
+    expect(phaseForStatusSql('backlog')).toBe(
+      "CASE WHEN t.phase IN ('draft', 'planning', 'plan_approved') "
+      + "THEN t.phase ELSE 'draft' END"
+    );
+    expect(phaseForStatusSql('review', 'ticket')).toBe(
+      "CASE WHEN ticket.phase IN ('review', 'human_approval') "
+      + "THEN ticket.phase ELSE 'review' END"
+    );
+    expect(() => phaseForStatusSql('unknown')).toThrow('Unknown ticket status');
+    expect(() => phaseForStatusSql('backlog', 't; DROP TABLE tickets')).toThrow('Invalid SQL alias');
+  });
+
   test('Ticket.update writes the synchronized phase with a status transition', async () => {
     pool.query
       .mockResolvedValueOnce({ rows: [row({ status: 'backlog', phase: 'draft' })] })
       .mockResolvedValueOnce({ rows: [row({ status: 'in_progress', phase: 'in_progress' })] });
 
-    await Ticket.update(1, { status: 'in_progress' });
+    const updated = await Ticket.update(1, { status: 'in_progress' });
 
     const [sql, params] = pool.query.mock.calls[1];
     expect(sql).toContain('status = $1');
     expect(sql).toContain('phase = $2');
     expect(params).toEqual(['in_progress', 'in_progress', 1]);
+    expect(updated).toMatchObject({ status: 'in_progress', phase: 'in_progress' });
   });
 
   test('Ticket.update resolves phase drift even when the status is unchanged', async () => {
@@ -112,6 +126,18 @@ describe('FLOW-1 phase/status synchronization', () => {
     expect(params).toEqual(['done', 'done', 1]);
   });
 
+  test('Ticket.delete writes phase=done alongside the soft-delete status', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 1 }] });
+
+    const deleted = await Ticket.delete(1);
+
+    expect(deleted).toBe(true);
+    const [sql, params] = pool.query.mock.calls[0];
+    expect(sql).toContain("status = 'done'");
+    expect(sql).toContain("phase = 'done'");
+    expect(params).toEqual([1]);
+  });
+
   test('pickup writes phase=in_progress alongside the backlog -> in_progress status', async () => {
     const ticket = row({
       id: '42',
@@ -133,7 +159,7 @@ describe('FLOW-1 phase/status synchronization', () => {
     };
     pool.connect.mockResolvedValueOnce(client);
 
-    await TicketService.pickUpTicket('42', {
+    const picked = await TicketService.pickUpTicket('42', {
       runtimeId: '7',
       operatorId: '100',
       role: 'member',
@@ -142,6 +168,7 @@ describe('FLOW-1 phase/status synchronization', () => {
     const updateCall = client.query.mock.calls.find(([sql]) => String(sql).includes('UPDATE tickets'));
     expect(updateCall[0]).toContain('phase = $3');
     expect(updateCall[1]).toEqual(['7', '42', 'in_progress']);
+    expect(picked).toMatchObject({ status: 'in_progress', phase: 'in_progress' });
   });
 
   test('release writes phase=draft alongside in_progress -> backlog', async () => {
@@ -163,10 +190,11 @@ describe('FLOW-1 phase/status synchronization', () => {
     };
     pool.connect.mockResolvedValueOnce(client);
 
-    await TicketService.releaseTicket('42', { runtimeId: '7' });
+    const released = await TicketService.releaseTicket('42', { runtimeId: '7' });
 
     const updateCall = client.query.mock.calls.find(([sql]) => String(sql).includes('UPDATE tickets'));
     expect(updateCall[0]).toContain('phase = $3');
     expect(updateCall[1]).toEqual(['42', '7', 'draft']);
+    expect(released).toMatchObject({ status: 'backlog', phase: 'draft' });
   });
 });

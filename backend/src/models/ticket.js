@@ -204,7 +204,7 @@ class Ticket {
     // sees the row already gone) and the delete affects zero rows instead.
     const result = await db.query(
       `UPDATE tickets
-          SET deleted_at = NOW(), status = 'done'
+          SET deleted_at = NOW(), status = 'done', phase = 'done'
         WHERE id = $1
           AND deleted_at IS NULL
           AND status <> 'in_progress'
