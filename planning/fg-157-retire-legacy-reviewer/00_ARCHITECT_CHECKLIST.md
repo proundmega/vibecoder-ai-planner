@@ -1,7 +1,7 @@
 ---
 id: "fg-157"
 title: "Retire the Legacy Direct-API Reviewer"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Agent"
@@ -9,8 +9,8 @@ template: full
 risk: "high"
 created: "2026-12-25"
 updated: "2026-12-25"
-pr: null
-branch: null
+pr: 616
+branch: "feat/fg-157-retire-legacy-reviewer"
 depends_on: ["fg-31", "fg-112", "fg-113", "fg-138", "fg-142"]
 ---
 
@@ -52,9 +52,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | PR #615 merged as `92dd6f1e` | ☑ |
+| Implementation completed | PR #616 (`0de509c9`) | ☐ |
+| Verification results | `03` Results row — agent 1616 tests (0 failures, 10 skipped); backend/frontend suites; verify-matrix preflight 0 errors | ☑ |
 
 ## Deferred register (canonical)
 
