@@ -22,7 +22,7 @@ const {
   heartbeatSchema,
   runtimePatchSchema,
 } = require('../validators/agentFleet');
-const { enrollmentEnabled, requireSecureTransport } = require('./agentEnrollmentGate');
+const { requireSecureTransport } = require('./agentEnrollmentGate');
 const agentEnrollmentRateLimit = require('../middleware/agentEnrollmentRateLimit');
 
 const router = express.Router();
@@ -37,13 +37,6 @@ function fail(res, error) {
     .status(status)
     .json(errorBody(error.code || 'INTERNAL_SERVER_ERROR', error.message || 'Request failed'));
 }
-
-// Gate only the node/admin surface; this router is mounted at the app root so
-// an unscoped `router.use` would 404 unrelated routes.
-router.use('/agent-nodes', (req, res, next) => {
-  if (!enrollmentEnabled()) return res.status(404).json(errorBody('NOT_FOUND', 'Not found'));
-  next();
-});
 
 // ---------------------------------------------------------------------------
 // Enrollment and credentials (bearer secrets; TLS required outside tests)

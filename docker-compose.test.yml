@@ -7,7 +7,6 @@ services:
   api:
     environment:
       - INTEGRATION_TESTS=1
-      - AGENT_ENROLLMENT_ENABLED=1
       - ALLOW_INSECURE_AGENT_ENROLLMENT=1
       # Keep the startup purge on the documented defaults so the token-cleanup
       # integration fixture cannot be deleted by a shorter API window.

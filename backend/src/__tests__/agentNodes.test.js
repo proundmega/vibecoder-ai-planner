@@ -35,14 +35,24 @@ function asUser(userId, role) {
 describe('Agent node routes (FR1, FR3, FR20, FR21, NFR1)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.AGENT_ENROLLMENT_ENABLED = 'true';
     PermissionService.hasAnyPermission.mockResolvedValue(true);
     pool.query.mockResolvedValue({ rows: [] });
     asUser('7', 'project_admin');
   });
 
-  afterEach(() => {
+  it('keeps the fleet routes available without any retired enrollment feature flag', async () => {
+    const previous = process.env.AGENT_ENROLLMENT_ENABLED;
     delete process.env.AGENT_ENROLLMENT_ENABLED;
+    jest.spyOn(AgentNodeService, 'listNodes').mockResolvedValue([]);
+    try {
+      const res = await request(app)
+        .get('/api/v1/agent-nodes')
+        .set('Authorization', 'Bearer mock-token');
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ success: true, data: [] });
+    } finally {
+      if (previous !== undefined) process.env.AGENT_ENROLLMENT_ENABLED = previous;
+    }
   });
 
   it('enrolls a node and returns the one-time credential pair', async () => {

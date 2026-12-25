@@ -1,12 +1,8 @@
 /**
- * Shared gates for node enrollment/refresh. Kept separate from the removed
- * legacy fg-53 enrollment routes.
+ * Shared transport gate for node enrollment/refresh. Enrollment is always
+ * mounted; HTTPS is required outside loopback/tests unless the explicit
+ * local/LAN opt-in is set.
  */
-function enrollmentEnabled() {
-  const value = String(process.env.AGENT_ENROLLMENT_ENABLED || '').trim().toLowerCase();
-  return value === '1' || value === 'true';
-}
-
 function isLoopback(ip) {
   if (!ip) return false;
   const normalized = ip.replace(/^::ffff:/, '');
@@ -28,4 +24,4 @@ function requireSecureTransport(req, res, next) {
   });
 }
 
-module.exports = { enrollmentEnabled, requireSecureTransport };
+module.exports = { requireSecureTransport };

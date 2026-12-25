@@ -16,7 +16,8 @@ a `(node, project, role)` grant. The legacy `agents` table, static agent keys,
   before any cleanup SQL.
 - Node host with Docker and a writable `repos` directory owned by uid 100,
   gid 101.
-- Backend with `AGENT_ENROLLMENT_ENABLED=1` and the fleet routes mounted.
+- Backend with the agent fleet routes available (enrollment is always mounted;
+  no separate feature flag is required).
 - The project repository configured and its installation mapped.
 - `SANDBOX_MODE=docker` and `SANDBOX_REQUIRE=true` for an isolated run. Host
   mode is for a trusted repo only.
