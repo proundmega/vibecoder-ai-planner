@@ -217,6 +217,7 @@ async function handleEditSaved(updates) {
   if (ticket.value) {
     Object.assign(ticket.value, updates)
     error.value = null
+    notice.value = null
     // assigneeName is derived from the assignee_id join, so refetch when the
     // assignment changed instead of leaving the header stale.
     if (updates.assigneeId !== undefined) {
@@ -230,6 +231,7 @@ async function handleDelete() {
   deleting.value = true
   showDeleteConfirm.value = false
   deleteError.value = null
+  notice.value = null
 
   try {
     await deleteTicket(ticket.value.id)
@@ -252,6 +254,7 @@ async function handleDelete() {
 async function addCommentText() {
   if (!newComment.value.trim() || !ticket.value) return
   error.value = null
+  notice.value = null
   try {
     const comment = await addComment(ticket.value.id, newComment.value.trim())
     if (comment) {
@@ -271,6 +274,7 @@ async function handleFileUpload(event) {
   if (!file || !ticket.value) return
   uploading.value = true
   uploadError.value = ''
+  notice.value = null
   try {
     await uploadAttachment(ticket.value.id, file)
     attachments.value = await fetchAttachments(ticket.value.id)
@@ -289,6 +293,7 @@ async function handleFileUpload(event) {
 
 async function handleDeleteAttachment(attachmentId) {
   if (!ticket.value) return
+  notice.value = null
   try {
     await deleteAttachment(ticket.value.id, attachmentId)
     attachments.value = attachments.value.filter(a => a.id !== attachmentId)
@@ -353,6 +358,7 @@ async function handleApplyTemplate() {
   modalError.value = ''
   planningError.value = null
   planningSuccess.value = null
+  notice.value = null
   try {
     await applyTemplate(ticketId, selectedTemplate.value)
     planningSuccess.value = `Template "${selectedTemplate.value}" applied successfully`
@@ -372,6 +378,7 @@ async function handleSaveFile() {
   savingFile.value = true
   planningError.value = null
   planningSuccess.value = null
+  notice.value = null
   try {
     await upsertPlanningFile(ticketId, editingFile.value.key, editingContent.value)
     planningSuccess.value = 'Planning file saved'
@@ -388,6 +395,7 @@ async function handleSaveFile() {
 
 async function handleUpdateStatus(status) {
   if (!editingFile.value) return
+  notice.value = null
   try {
     await updatePlanningStatus(ticketId, status)
     planningStatus.value = status
@@ -461,6 +469,7 @@ function canMergeTicket() {
 }
 
 async function refreshAfterMerge(result) {
+  notice.value = null
   if (result?.alreadyMerged && result?.externalMerge) {
     mergeNotice.value = 'This was merged externally.'
   }

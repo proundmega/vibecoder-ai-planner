@@ -398,6 +398,23 @@ describe('TicketDetail', () => {
     expect(wrapper.find('.error-banner[role="alert"]').exists()).toBe(false)
   })
 
+  it('clears the approval success notice when an unrelated action starts', async () => {
+    approvalsApi.createApproval.mockResolvedValue({ id: 'a1', status: 'pending' })
+    ticketsApi.addComment.mockResolvedValue({ id: 'c1', content: 'hello' })
+
+    const wrapper = await mountDetail(baseTicket({ status: 'review' }))
+    await findButton(wrapper, 'Request Approval to Done').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.success[role="status"]').exists()).toBe(true)
+
+    await wrapper.find('input[placeholder="Add a comment..."]').setValue('hello')
+    await findButton(wrapper, 'Add').trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.addComment).toHaveBeenCalledWith('t1', 'hello')
+    expect(wrapper.find('.success[role="status"]').exists()).toBe(false)
+  })
+
   it('shows approval request failures on the loaded ticket', async () => {
     approvalsApi.createApproval.mockRejectedValue(new Error('approval failed'))
 
