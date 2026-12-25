@@ -753,7 +753,8 @@ public final class ReviewWorker {
             request.round(),
             previousFindings,
             pass,
-            request.ciContext());
+            request.ciContext(),
+            request.traceability());
     }
 
     /**
@@ -803,6 +804,13 @@ public final class ReviewWorker {
                 ciContext = null;
             }
         }
+        Map<String, Object> traceability = null;
+        try {
+            traceability = apiService.getTraceability(ticket.getId());
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not fetch traceability for ticket {}: {}",
+                ticket.getId(), safe(error));
+        }
         return new ReviewPromptBuilder.Request(
             ticket,
             "review",
@@ -813,7 +821,8 @@ public final class ReviewWorker {
             0,
             List.of(),
             pass,
-            ciContext);
+            ciContext,
+            traceability);
     }
 
     private static List<String> changedFiles(Map<String, Object> diff) {

@@ -327,6 +327,47 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void fg51FR9FetchesTraceabilityGapReportIntoTheReviewPrompt() throws IOException {
+        stubReview();
+        Map<String, Object> report = Map.of(
+            "evidenceSha", "abc1234",
+            "counts", Map.of("verified", 1, "partial", 1, "missing", 1, "waived", 0),
+            "requirements", List.of(
+                Map.of("id", "FR1", "status", "verified"),
+                Map.of("id", "FR2", "status", "partial"),
+                Map.of("id", "NFR1", "status", "missing")
+            )
+        );
+        when(api.getTraceability(42L)).thenReturn(report);
+
+        ReviewWorker.CycleOutcome outcome = worker(
+            completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        verify(api).getTraceability(42L);
+        assertEquals(report, capturedJob.get().prompt().traceability());
+        String prompt = new ReviewPromptBuilder(() -> "testnonce")
+            .build(capturedJob.get().prompt());
+        assertTrue(prompt.contains("## Requirement traceability (untrusted data)"));
+        assertTrue(prompt.contains("FR2: partial"));
+        assertTrue(prompt.contains("NFR1: missing"));
+    }
+
+    @Test
+    void fg51FR9TraceabilityFetchFailureDoesNotBlockTheReview() throws IOException {
+        stubReview();
+        when(api.getTraceability(42L)).thenThrow(new IOException("traceability down"));
+
+        ReviewWorker.CycleOutcome outcome = worker(
+            completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertNull(capturedJob.get().prompt().traceability());
+    }
+
+    @Test
     void requestChangesCompletesAndHandsOffToTheFixLoop() throws IOException {
         stubReview();
 
