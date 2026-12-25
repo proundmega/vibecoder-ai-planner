@@ -18,9 +18,12 @@
   `CiClient`, mergeability checks, comment-only publish and phase reconcile.
 - Live env/doc references exist in `agent/docker-compose.yml`,
   `agent/.env.example`, root `.env.example`, `README.md`, `AGENTS.md`,
-  `planning/fg-142-.../`, `backend/src/__tests__/agentReviewComposeWiring.test.js`
-  and agent tests (`AgentAppReviewModeTest`, `AgentAppWiringTest`,
-  `AgentAppReviewRefreshTest`, `ReviewModeTest`, `ReviewProcessorTest`).
+  `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md`,
+  `planning/fg-142-review-harness-provider-defaults/`,
+  `backend/src/__tests__/agentReviewComposeWiring.test.js` and agent tests
+  (`AgentAppReviewModeTest`, `AgentAppWiringTest`,
+  `AgentAppReviewRefreshTest`, `AgentAppMergerTest`, `ReviewModeTest`,
+  `ReviewProcessorTest`, `ReviewContextTest`, `ClaudeProviderTest`).
 
 ## Design
 
@@ -44,11 +47,15 @@
    keeps its own path). Delete/rewrite tests that only exercised removed
    classes; keep tests covering shared review semantics under the harness.
 4. **Configuration/docs removal.** Delete both env entries and comments from
-   agent Compose/env examples, root/backend docs and live runbooks; update
+   agent Compose/env examples, root/backend docs and live runbooks, including
+   `planning/DONE/fg-140-jenkins-ci-integration/05_RUNBOOK.md`; update
    `AGENTS.md` and `agent/README.md` to state the harness reviewer is the only
-   reviewer path. Historical `planning/DONE/fg-31`/`fg-138`/`fg-142` evidence
-   stays as history; live runbooks are updated. Add a cleanup regression test
-   that scans live files and asserts the names stay gone.
+   reviewer path. Historical `planning/fg-31-automatic-review-harness`,
+   `planning/DONE/fg-138-reviewer-cycle-wiring` and
+   `planning/fg-142-review-harness-provider-defaults` records stay as history;
+   live runbooks are updated. Add a cleanup regression test that scans live
+   files and asserts the names stay gone; add an agent config startup test
+   with both stale variables set to prove they are ignored safely.
 5. **Rollout/verification.** Run full agent and backend suites, a disposable
    live review smoke (comment-only review + `human_approval`, no direct `done`)
    and the standard lint/typecheck/build/planning checks. No database, API or

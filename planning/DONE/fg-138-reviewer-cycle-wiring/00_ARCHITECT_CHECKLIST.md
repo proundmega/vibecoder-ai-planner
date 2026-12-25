@@ -73,7 +73,7 @@ The wiring is one flow change with three independently shippable slices:
 |---|---|---|---|---|---|
 | D1 | Reviewer identity for `APPROVE`/`REQUEST_CHANGES` | fg-31 | Security | follow-up; Phase 1 stays COMMENT-only | open |
 | D2 | Inline review comments for commentable diff lines | fg-31 | UX | follow-up; findings stay in the summary body | open |
-| D3 | Legacy `ReviewProcessor` removal after dogfood parity | fg-31 D3/D4 | Cleanup | follow-up; blocks on real-PR dogfood | open |
+| D3 | Legacy `ReviewProcessor` removal after dogfood parity | fg-31 D3/D4 | Cleanup | fg-157 | open |
 | D4 | Reviewer cost dashboards and per-project budgets | fg-38 | Observability | follow-up; attempt usage is recorded per review | open |
 | D5 | Sandbox-owned review verification | fg-31 design | Security | follow-up; slice 3 uses the supervisor host verifier, so enable the harness only for trusted repositories until sandbox verification lands | open |
 | D6 | Provider-neutral review publishing | self | Integration | follow-up; slice 3 publishes COMMENT reviews through GitHub, so self-hosted providers keep the ticket in review | open |

@@ -64,7 +64,7 @@ spec-review/estimator passes or CI context behavior.
 | Agent/harness | Single reviewer path; legacy direct-API review and shadow mode removed. | `AgentApp`, `ReviewWorker`, `OpenCodeConfigWriter`, tests |
 | Permissions/auth | No change; existing runtime grants and review attestation remain authoritative. | Role/attestation tests |
 | Background jobs/external calls | One reviewer poll path; removes direct provider calls and duplicate/shadow review calls. | Agent cycle tests |
-| Downstream tickets | Closes `fg-142` D1, `fg-138` D3 and `fg-31` D4. | Suite indexes/notes |
+| Downstream tickets | Closes `fg-142` D1, `fg-138` D3, `fg-31` D4 and `fg-113` D3; reviewer role no longer depends on a legacy fallback. | Suite indexes/notes |
 | Rollback | Revert the implementation commit/PR; no migration or persisted state. | No data migration |
 
 ## Out of scope

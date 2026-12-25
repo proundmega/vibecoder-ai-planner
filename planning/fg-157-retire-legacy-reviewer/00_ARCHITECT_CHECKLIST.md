@@ -29,8 +29,8 @@ rollout flags plus the legacy `ReviewProcessor`/direct-provider stack.
 
 ## Relationships
 
-- `fg-142` D1, `fg-138` D3 and `fg-31` D4 all own deferred legacy-reviewer
-  removal; this suite delivers that shared scope.
+- `fg-142` D1, `fg-138` D3, `fg-31` D4 and `fg-113` D3 own the shared
+  legacy-reviewer removal/follow-ups; this suite delivers that shared scope.
 - `fg-112`/`fg-113` own the OpenCode harness/API baseline used by review.
 - `fg-54` runtime/grant enforcement, `fg-51` review attestation and `fg-47`
   second-pass behavior remain authoritative and unchanged.
