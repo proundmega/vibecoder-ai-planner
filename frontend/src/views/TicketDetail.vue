@@ -25,6 +25,7 @@ const ciRefreshKey = ref(0)
 const mergeNotice = ref(null)
 const loading = ref(true)
 const error = ref(null)
+const notice = ref(null)
 const newComment = ref('')
 const comments = ref([])
 // The board sends `?edit=1` after creating a ticket so the user lands in the
@@ -147,6 +148,7 @@ async function changeStatus(newStatus) {
   
   const currentStatus = ticket.value.status
   const allowed = validTransitions[currentStatus]
+  notice.value = null
   
   if (!allowed?.includes(newStatus)) {
     error.value = `Cannot transition from ${currentStatus} to ${newStatus}`
@@ -184,11 +186,12 @@ async function requestApproval() {
   if (!ticket.value) return
   approving.value = true
   error.value = null
+  notice.value = null
   
   try {
     const approval = await createApproval(ticket.value.id)
     approvals.value.push(approval)
-    error.value = 'Approval request submitted. Awaiting review.'
+    notice.value = 'Approval request submitted. Awaiting review.'
   } catch (err) {
     console.error('Failed to request approval:', err)
     error.value = err.message || 'Failed to request approval'
@@ -214,6 +217,7 @@ async function handleEditSaved(updates) {
   if (ticket.value) {
     Object.assign(ticket.value, updates)
     error.value = null
+    notice.value = null
     // assigneeName is derived from the assignee_id join, so refetch when the
     // assignment changed instead of leaving the header stale.
     if (updates.assigneeId !== undefined) {
@@ -227,6 +231,7 @@ async function handleDelete() {
   deleting.value = true
   showDeleteConfirm.value = false
   deleteError.value = null
+  notice.value = null
 
   try {
     await deleteTicket(ticket.value.id)
@@ -248,6 +253,8 @@ async function handleDelete() {
 
 async function addCommentText() {
   if (!newComment.value.trim() || !ticket.value) return
+  error.value = null
+  notice.value = null
   try {
     const comment = await addComment(ticket.value.id, newComment.value.trim())
     if (comment) {
@@ -267,6 +274,7 @@ async function handleFileUpload(event) {
   if (!file || !ticket.value) return
   uploading.value = true
   uploadError.value = ''
+  notice.value = null
   try {
     await uploadAttachment(ticket.value.id, file)
     attachments.value = await fetchAttachments(ticket.value.id)
@@ -285,6 +293,7 @@ async function handleFileUpload(event) {
 
 async function handleDeleteAttachment(attachmentId) {
   if (!ticket.value) return
+  notice.value = null
   try {
     await deleteAttachment(ticket.value.id, attachmentId)
     attachments.value = attachments.value.filter(a => a.id !== attachmentId)
@@ -349,6 +358,7 @@ async function handleApplyTemplate() {
   modalError.value = ''
   planningError.value = null
   planningSuccess.value = null
+  notice.value = null
   try {
     await applyTemplate(ticketId, selectedTemplate.value)
     planningSuccess.value = `Template "${selectedTemplate.value}" applied successfully`
@@ -368,6 +378,7 @@ async function handleSaveFile() {
   savingFile.value = true
   planningError.value = null
   planningSuccess.value = null
+  notice.value = null
   try {
     await upsertPlanningFile(ticketId, editingFile.value.key, editingContent.value)
     planningSuccess.value = 'Planning file saved'
@@ -384,6 +395,7 @@ async function handleSaveFile() {
 
 async function handleUpdateStatus(status) {
   if (!editingFile.value) return
+  notice.value = null
   try {
     await updatePlanningStatus(ticketId, status)
     planningStatus.value = status
@@ -457,6 +469,7 @@ function canMergeTicket() {
 }
 
 async function refreshAfterMerge(result) {
+  notice.value = null
   if (result?.alreadyMerged && result?.externalMerge) {
     mergeNotice.value = 'This was merged externally.'
   }
@@ -507,6 +520,9 @@ async function refreshAfterMerge(result) {
     </div>
 
     <div v-else>
+      <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
+      <div v-if="notice" class="success" role="status">{{ notice }}</div>
+
       <div class="ticket-header">
         <span class="badge status" :class="ticket?.status">{{ ticket?.status }}</span>
         <span class="title">{{ ticket?.title }}</span>
