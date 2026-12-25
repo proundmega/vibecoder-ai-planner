@@ -360,6 +360,207 @@ describe('Provider registry view', () => {
     })
   })
 
+  it('hides untested or unassigned models when the filter is enabled', async () => {
+    wrapper = await mountView()
+
+    expect(wrapper.findAll('.model-table tbody tr')).toHaveLength(3)
+    await wrapper.get('[data-testid="hide-unused-models"]').setValue(true)
+
+    const rows = wrapper.findAll('.model-table tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('gpt-4o')
+    expect(wrapper.text()).not.toContain('o3-preview')
+    expect(wrapper.text()).not.toContain('legacy-model')
+    expect(wrapper.find('.count').text()).toBe('1 / 3')
+  })
+
+  it('hides a verified model that has no assigned roles', async () => {
+    const verifiedUnassigned = {
+      ...credential.models[0],
+      id: 13,
+      model: 'verified-unassigned',
+      display_name: 'Verified but unassigned',
+      roles: [] as const,
+    }
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>).mockResolvedValue([
+      verifiedUnassigned,
+      credential.models[0],
+    ])
+
+    wrapper = await mountView()
+    await wrapper.get('[data-testid="hide-unused-models"]').setValue(true)
+
+    const rows = wrapper.findAll('.model-table tbody tr')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('gpt-4o')
+    expect(wrapper.text()).not.toContain('verified-unassigned')
+  })
+
+  it('shows a filter empty state when all models are hidden', async () => {
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>).mockResolvedValue([
+      credential.models[1],
+      credential.models[2],
+    ])
+
+    wrapper = await mountView()
+    await wrapper.get('[data-testid="hide-unused-models"]').setValue(true)
+
+    expect(wrapper.find('.model-table').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No models match the current filter')
+    expect(wrapper.find('.count').text()).toBe('0 / 2')
+  })
+
+  it('deletes selected models in bulk and reloads the list', async () => {
+    wrapper = await mountView()
+
+    const rows = wrapper.findAll('.model-table tbody tr')
+    await rows[0].get('input[type="checkbox"]').setValue(true)
+    await rows[1].get('input[type="checkbox"]').setValue(true)
+
+    const bulkDelete = wrapper.findAll('button')
+      .find(button => button.text() === 'Delete selected (2)')
+    expect(bulkDelete).toBeTruthy()
+    await bulkDelete!.trigger('click')
+    await flushPromises()
+
+    expect(registryApi.deleteModel).toHaveBeenCalledTimes(2)
+    expect(registryApi.deleteModel).toHaveBeenNthCalledWith(1, 10)
+    expect(registryApi.deleteModel).toHaveBeenNthCalledWith(2, 11)
+    expect(registryApi.listCredentials).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Deleted 2 models')
+  })
+
+  it('select-all only selects visible models when the filter is enabled', async () => {
+    wrapper = await mountView()
+    await wrapper.get('[data-testid="hide-unused-models"]').setValue(true)
+
+    await wrapper.get('.model-table thead input[type="checkbox"]').setValue(true)
+    const bulkDelete = wrapper.findAll('button')
+      .find(button => button.text() === 'Delete selected (1)')
+    expect(bulkDelete).toBeTruthy()
+    await bulkDelete!.trigger('click')
+    await flushPromises()
+
+    expect(registryApi.deleteModel).toHaveBeenCalledTimes(1)
+    expect(registryApi.deleteModel).toHaveBeenCalledWith(10)
+  })
+
+  it('clears selected models when the visibility filter changes', async () => {
+    wrapper = await mountView()
+
+    const rows = wrapper.findAll('.model-table tbody tr')
+    await rows[1].get('input[type="checkbox"]').setValue(true)
+    expect(wrapper.text()).toContain('Delete selected (1)')
+
+    await wrapper.get('[data-testid="hide-unused-models"]').setValue(true)
+    const bulkDelete = wrapper.get('.section-actions button')
+    expect(bulkDelete.text()).toBe('Delete selected')
+    expect(bulkDelete.attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps failed bulk deletions selected and shows the conflict', async () => {
+    const inUse = Object.assign(new Error('Model is attached to runtimes'), {
+      status: 409,
+      details: { runtimes: [{ id: 1, name: 'worker-1' }] },
+    })
+    ;(registryApi.deleteModel as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(inUse)
+
+    wrapper = await mountView()
+    const rows = wrapper.findAll('.model-table tbody tr')
+    await rows[0].get('input[type="checkbox"]').setValue(true)
+    await rows[1].get('input[type="checkbox"]').setValue(true)
+
+    const bulkDelete = wrapper.findAll('button')
+      .find(button => button.text() === 'Delete selected (2)')
+    await bulkDelete!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Deleted 1 model; 1 could not be deleted')
+    expect(wrapper.text()).toContain('Model is attached to runtimes')
+    expect(wrapper.text()).toContain('used by worker-1')
+    expect(wrapper.text()).toContain('Delete selected (1)')
+  })
+
+  it('checks role coverage from active credentials and verified models', async () => {
+    wrapper = await mountView()
+
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    expect(checkCoverage).toBeTruthy()
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.classes()).toContain('role-coverage-warning')
+    expect(panel.text()).toContain('Role coverage incomplete')
+    expect(panel.text()).toContain('1 active credential')
+    expect(panel.text()).not.toContain('o3-preview')
+    expect(panel.text()).not.toContain('legacy-model')
+
+    const items = panel.findAll('li')
+    expect(items[0].text()).toContain('worker')
+    expect(items[0].text()).toContain('1 verified model: GPT-4o (Acme production)')
+    expect(items[1].text()).toContain('reviewer')
+    expect(items[1].text()).toContain('1 verified model: GPT-4o (Acme production)')
+    expect(items[2].text()).toContain('planner')
+    expect(items[2].text()).toContain('Missing — assign planner')
+  })
+
+  it('reports complete role coverage when every role has a verified model', async () => {
+    const plannerModel = {
+      ...credential.models[0],
+      id: 14,
+      model: 'planner-model',
+      display_name: 'Planner',
+      roles: ['planner'] as const,
+    }
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>).mockResolvedValue([
+      credential.models[0],
+      plannerModel,
+    ])
+
+    wrapper = await mountView()
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.classes()).toContain('role-coverage-ok')
+    expect(panel.text()).toContain('Role coverage OK')
+    expect(panel.text()).not.toContain('Missing —')
+  })
+
+  it('ignores disabled credentials when checking role coverage', async () => {
+    const disabledCredential = {
+      ...credential,
+      id: 2,
+      name: 'Disabled key',
+      status: 'disabled' as const,
+    }
+    const plannerModel = {
+      ...credential.models[0],
+      id: 14,
+      credential_id: 2,
+      model: 'planner-model',
+      display_name: 'Planner',
+      roles: ['planner'] as const,
+    }
+    ;(registryApi.listCredentials as ReturnType<typeof vi.fn>)
+      .mockResolvedValue([credential, disabledCredential])
+    ;(registryApi.listCredentialModels as ReturnType<typeof vi.fn>)
+      .mockImplementation(async (id: number | string) =>
+        String(id) === '2' ? [plannerModel] : credential.models
+      )
+
+    wrapper = await mountView()
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    await checkCoverage!.trigger('click')
+
+    const panel = wrapper.get('.role-coverage')
+    expect(panel.text()).toContain('Role coverage incomplete')
+    expect(panel.text()).toContain('1 active credential')
+    expect(panel.text()).toContain('Missing — assign planner')
+  })
+
   it('hides management controls without PROJECT_MANAGE_MEMBERS', async () => {
     authState.manage = false
     wrapper = await mountView()
@@ -370,5 +571,11 @@ describe('Provider registry view', () => {
     expect(labels).not.toContain('Discover')
     expect(labels).not.toContain('Delete')
     expect(labels).not.toContain('Test')
+    expect(wrapper.find('.model-table input[type="checkbox"]').exists()).toBe(false)
+
+    const checkCoverage = getButton(wrapper, 'Check role coverage')
+    expect(checkCoverage).toBeTruthy()
+    await checkCoverage!.trigger('click')
+    expect(wrapper.find('.role-coverage').exists()).toBe(true)
   })
 })
