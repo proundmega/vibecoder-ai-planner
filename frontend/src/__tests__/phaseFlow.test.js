@@ -50,4 +50,73 @@ describe('PhaseFlow', () => {
     expect(wrapper.find('.error-state').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('fetchPhaseHistory is not defined')
   })
+
+  it('shows bounded metadata details in the phase history timeline', async () => {
+    phasesApi.fetchPhaseHistory.mockResolvedValue([
+      {
+        id: 'h1',
+        to_phase: 'human_approval',
+        actor_type: 'human',
+        created_at: '2026-01-01T00:00:00Z',
+        metadata: { action: 'approved', source: 'github-review' },
+      },
+      {
+        id: 'h2',
+        to_phase: 'in_progress',
+        actor_type: 'human',
+        created_at: '2026-01-02T00:00:00Z',
+        metadata: {
+          feedback: 'Please add regression tests',
+          template: 'specification',
+          content: 'private planning body that must not be rendered',
+          conflict: { files: 2 },
+        },
+      },
+      {
+        id: 'h3',
+        to_phase: 'done',
+        actor_type: 'human',
+        created_at: '2026-01-03T00:00:00Z',
+        metadata: null,
+      },
+    ])
+
+    const wrapper = mount(PhaseFlow)
+    await flushPromises()
+
+    const details = wrapper.findAll('.history-detail').map(node => node.text())
+    expect(details).toEqual([
+      'action: approved \u00b7 source: github-review',
+      'feedback: Please add regression tests \u00b7 template: specification',
+    ])
+    expect(wrapper.text()).not.toContain('private planning body')
+  })
+
+  it('truncates long metadata values and ignores malformed metadata', async () => {
+    phasesApi.fetchPhaseHistory.mockResolvedValue([
+      {
+        id: 'h1',
+        to_phase: 'planning',
+        actor_type: 'human',
+        created_at: '2026-01-01T00:00:00Z',
+        metadata: { reason: 'x'.repeat(140) },
+      },
+      {
+        id: 'h2',
+        to_phase: 'done',
+        actor_type: 'human',
+        created_at: '2026-01-02T00:00:00Z',
+        metadata: '{not json',
+      },
+    ])
+
+    const wrapper = mount(PhaseFlow)
+    await flushPromises()
+
+    const detail = wrapper.find('.history-detail').text()
+    expect(detail.length).toBeLessThanOrEqual(200)
+    expect(detail.startsWith('reason: ')).toBe(true)
+    expect(detail.endsWith('...')).toBe(true)
+    expect(wrapper.findAll('.history-detail')).toHaveLength(1)
+  })
 })

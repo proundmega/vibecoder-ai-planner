@@ -99,6 +99,41 @@ async function loadPhaseData() {
   }
 }
 
+const HISTORY_DETAIL_KEYS = [
+  'reason', 'feedback', 'action', 'template', 'agentId', 'source', 'summary',
+]
+const HISTORY_DETAIL_VALUE_MAX = 80
+const HISTORY_DETAIL_MAX = 200
+
+function historyDetail(entry) {
+  let metadata = entry?.metadata
+  if (typeof metadata === 'string') {
+    try {
+      metadata = JSON.parse(metadata)
+    } catch {
+      return ''
+    }
+  }
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return ''
+  }
+  const parts = []
+  for (const key of HISTORY_DETAIL_KEYS) {
+    const raw = metadata[key]
+    if (typeof raw !== 'string' && typeof raw !== 'number') continue
+    const value = String(raw).replace(/\s+/g, ' ').trim()
+    if (!value) continue
+    const clipped = value.length > HISTORY_DETAIL_VALUE_MAX
+      ? `${value.slice(0, HISTORY_DETAIL_VALUE_MAX - 3)}...`
+      : value
+    parts.push(`${key}: ${clipped}`)
+  }
+  const detail = parts.join(' \u00b7 ')
+  return detail.length > HISTORY_DETAIL_MAX
+    ? `${detail.slice(0, HISTORY_DETAIL_MAX - 3)}...`
+    : detail
+}
+
 async function handleTransition(targetPhase, metadata = {}) {
   if (transitioning.value) return
   transitioning.value = true
@@ -151,6 +186,9 @@ onMounted(loadPhaseData)
           <span class="history-by">
             by {{ entry.actor_type }}
             <span class="history-time">{{ new Date(entry.created_at).toLocaleString() }}</span>
+          </span>
+          <span v-if="historyDetail(entry)" class="history-detail">
+            {{ historyDetail(entry) }}
           </span>
         </div>
       </div>
@@ -295,6 +333,18 @@ onMounted(loadPhaseData)
 
 .history-time {
   margin-left: 4px;
+}
+
+.history-detail {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 11px;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .loading-state {
