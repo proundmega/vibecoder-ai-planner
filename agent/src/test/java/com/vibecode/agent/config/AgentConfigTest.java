@@ -3,12 +3,43 @@ package com.vibecode.agent.config;
 import com.vibecode.agent.harness.HarnessConfig;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for AgentConfig parsing and validation.
  */
 class AgentConfigTest {
+
+    /** Minimal main used to prove stale env vars do not affect startup. */
+    public static class StaleReviewEnvProbe {
+        public static void main(String[] args) {
+            AgentConfig config = new AgentConfig();
+            System.out.println("role=" + config.getRole());
+        }
+    }
+
+    @Test
+    void FR1StaleReviewModeEnvVarsAreIgnoredAtStartup() throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty(
+            "surefire.test.class.path", System.getProperty("java.class.path"));
+        ProcessBuilder builder = new ProcessBuilder(
+            javaBin, "-cp", classpath, StaleReviewEnvProbe.class.getName());
+        builder.environment().put("REVIEW_HARNESS_MODE", "legacy");
+        builder.environment().put("REVIEW_LEGACY_SHADOW", "true");
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String output = new String(
+            process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean exited = process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(exited, "stale-env agent probe did not finish: " + output);
+        assertEquals(0, process.exitValue(), output);
+        assertTrue(output.contains("role=worker"), output);
+    }
 
     @Test
     void testGetGitHubBranchName() {

@@ -14,6 +14,9 @@ Host supervisor and worker runtime for the fg-54 agent fleet.
 - **No secrets in supervisor config.** `agent.ini` carries roles, model refs,
   counts and optional effort only. Unknown keys and secret-looking values are
   rejected at startup.
+- **Single reviewer path (fg-157).** Reviewer runtimes always use the read-only
+  OpenCode harness reviewer: comment-only review plus attestation, advancing to
+  `human_approval` (never direct `done`). No review-mode flag is needed.
 
 > **Clean cut (fg-54).** The previous model — one project-bound agent per
 > container, a static key pair, a client-asserted mode and fused

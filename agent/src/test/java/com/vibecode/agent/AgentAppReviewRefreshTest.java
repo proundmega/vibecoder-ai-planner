@@ -1,27 +1,23 @@
 package com.vibecode.agent;
 
 import com.vibecode.agent.config.AgentConfig;
-import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.harness.ReviewWorker;
 import com.vibecode.agent.service.ApiService;
-import com.vibecode.agent.service.ReviewProcessor;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * fg-138 FR4 regression: a provider refresh must rebuild both reviewer paths.
- * Rebuilding only the legacy processor re-enabled its status writes in shadow
- * mode (the human-approval bypass) and left the harness on the old key/model.
+ * fg-157 FR2: provider refreshes rebuild the single harness reviewer path.
+ * There is no legacy direct-API reviewer or shadow status-write path anymore.
  */
 class AgentAppReviewRefreshTest {
 
@@ -75,28 +71,24 @@ class AgentAppReviewRefreshTest {
     }
 
     @Test
-    void providerRefreshKeepsShadowSafetyAndRebuildsTheHarness() throws Exception {
+    void FR2ProviderRefreshRebuildsOnlyTheHarnessReviewer() throws Exception {
         ModeConfig config = new ModeConfig();
         config.setRuntimeId("77");
         config.setProjectId("5");
         RotatingApi api = new RotatingApi(config);
         api.providerConfig = provider("model/one", "key-one-123456");
-        ReviewMode shadow = ReviewMode.from(Map.of(
-            "REVIEW_HARNESS_MODE", "opencode",
-            "REVIEW_LEGACY_SHADOW", "true")::get);
 
-        AgentApp app = new AgentApp(config, null, api, shadow);
+        AgentApp app = new AgentApp(config, null, api);
 
-        ReviewProcessor before = (ReviewProcessor) field(app, "reviewProcessor");
+        assertThrows(NoSuchFieldException.class,
+            () -> AgentApp.class.getDeclaredField("reviewProcessor"));
+        assertThrows(NoSuchFieldException.class,
+            () -> AgentApp.class.getDeclaredField("reviewMode"));
         Object workerBefore = field(app, "reviewWorker");
         Object specBefore = field(app, "specReviewWorker");
-        assertNotNull(before);
-        assertNotNull(workerBefore);
+        assertNotNull(workerBefore, "reviewer runtime must build ReviewWorker");
         assertNotNull(specBefore, "fg-52 spec passes are enabled on the reviewer runtime");
-        assertFalse((Boolean) field(before, "writeStatus"));
-        assertTrue((Boolean) field(before, "phaseScoped"));
 
-        // Force the next poll to refresh and rotate the provider config.
         java.lang.reflect.Field refreshAt = AgentApp.class.getDeclaredField("lastProviderRefreshAt");
         refreshAt.setAccessible(true);
         refreshAt.setLong(app, 0L);
@@ -104,46 +96,24 @@ class AgentAppReviewRefreshTest {
 
         app.refreshProviderSettingsIfDue();
 
-        ReviewProcessor after = (ReviewProcessor) field(app, "reviewProcessor");
         Object workerAfter = field(app, "reviewWorker");
         Object specAfter = field(app, "specReviewWorker");
-        assertNotSame(before, after, "the legacy processor must be rebuilt");
-        assertFalse((Boolean) field(after, "writeStatus"),
-            "shadow must not regain status writes after a refresh");
-        assertTrue((Boolean) field(after, "phaseScoped"),
-            "shadow must keep the phase-scoped list after a refresh");
         assertNotNull(workerAfter);
         assertNotSame(workerBefore, workerAfter, "the harness must be rebuilt");
         assertEquals("model/two", field(workerAfter, "model"));
         assertNotNull(specAfter, "the spec passes must survive a refresh");
         assertNotSame(specBefore, specAfter, "the spec passes must use the refreshed model");
         assertEquals("model/two", field(specAfter, "model"));
+        assertNull(safeField(app, "reviewProcessor"));
     }
 
-    @Test
-    void plainLegacyKeepsStatusWritesAfterRefresh() throws Exception {
-        ModeConfig config = new ModeConfig();
-        config.setRuntimeId("77");
-        config.setProjectId("5");
-        RotatingApi api = new RotatingApi(config);
-        api.providerConfig = provider("model/one", "key-one-123456");
-        ReviewMode legacy = ReviewMode.from(name -> null);
-
-        AgentApp app = new AgentApp(config, null, api, legacy);
-        java.lang.reflect.Field refreshAt = AgentApp.class.getDeclaredField("lastProviderRefreshAt");
-        refreshAt.setAccessible(true);
-        refreshAt.setLong(app, 0L);
-        api.providerConfig = provider("model/two", "key-two-654321");
-
-        app.refreshProviderSettingsIfDue();
-
-        assertEquals(null, field(app, "reviewWorker"),
-            "plain legacy never builds a harness reviewer");
-        assertNotNull(field(app, "specReviewWorker"),
-            "fg-52 spec passes do not depend on REVIEW_HARNESS_MODE");
-        ReviewProcessor after = (ReviewProcessor) field(app, "reviewProcessor");
-        assertTrue((Boolean) field(after, "writeStatus"),
-            "plain legacy keeps its status writes after a refresh");
-        assertFalse((Boolean) field(after, "phaseScoped"));
+    private static Object safeField(Object target, String name) {
+        try {
+            return field(target, name);
+        } catch (NoSuchFieldException e) {
+            return null;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 }

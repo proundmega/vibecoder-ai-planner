@@ -183,9 +183,8 @@ closed), `HARNESS_PROTECTED_PATHS`, `HARNESS_MODEL`, `HARNESS_MAX_FILES`,
 `HARNESS_LEASE_SECONDS`, `HARNESS_HEARTBEAT_SECONDS`,
 `HARNESS_DURABILITY_REQUIRED`, `HARNESS_RESUME_MODE`,
 `HARNESS_REAPER_INTERVAL_SECONDS`, `HARNESS_WORKSPACE_RETENTION_HOURS`.
-Reviewer rollout (fg-142): `REVIEW_HARNESS_MODE` (`legacy` | `opencode`,
-default `legacy`; OpenCode/OpenCode Go providers require `opencode`) and
-`REVIEW_LEGACY_SHADOW` (`true` | `false`, default `false`).
+Reviewer path (fg-157): the read-only OpenCode harness reviewer is the only
+reviewer path (comment-only review plus attestation; never direct `done`).
 Host sizing (fg-43): `AGENT_HOST_MAX_RUNTIMES` (default 50),
 `SUPERVISOR_CPUS`, `SUPERVISOR_MEMORY_LIMIT`,
 `SUPERVISOR_MEMORY_BUDGET_MB`; `agent/scripts/host-init.sh` writes

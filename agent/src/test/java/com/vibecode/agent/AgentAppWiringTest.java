@@ -3,7 +3,6 @@ package com.vibecode.agent;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
-import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.GitHubService;
@@ -13,18 +12,19 @@ import com.vibecode.agent.service.WorkspaceManager;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * fg-35: AgentApp must build its GitHub clients from the provider object so
- * refresh() reaches GitHubTokenProvider instead of the interface default.
+ * fg-35/fg-157 FR2: AgentApp must build its GitHub clients from the provider
+ * object so refresh() reaches GitHubTokenProvider, and must expose no legacy
+ * reviewer/rollout-mode fields.
  */
 class AgentAppWiringTest {
 
@@ -44,23 +44,14 @@ class AgentAppWiringTest {
     }
 
     @Test
-    void selectsTheReviewerForEachMode() {
-        ReviewMode legacy = ReviewMode.from(name -> null);
-        assertTrue(AgentApp.shouldRunLegacyReviewer(legacy));
-        assertFalse(AgentApp.shouldRunHarnessReviewer(legacy));
-
-        ReviewMode harness = ReviewMode.from(
-            Map.of("REVIEW_HARNESS_MODE", "opencode")::get);
-        assertFalse(AgentApp.shouldRunLegacyReviewer(harness));
-        assertTrue(AgentApp.shouldRunHarnessReviewer(harness));
-
-        Map<String, String> shadowEnv = new HashMap<>();
-        shadowEnv.put("REVIEW_HARNESS_MODE", "opencode");
-        shadowEnv.put("REVIEW_LEGACY_SHADOW", "true");
-        ReviewMode shadowed = ReviewMode.from(shadowEnv::get);
-        assertTrue(AgentApp.shouldRunHarnessReviewer(shadowed));
-        assertTrue(AgentApp.shouldRunLegacyReviewer(shadowed));
-        assertFalse(shadowed.legacyWritesAllowed());
+    void FR2AgentAppHasNoLegacyReviewerOrRolloutModeState() {
+        assertThrows(NoSuchFieldException.class,
+            () -> AgentApp.class.getDeclaredField("reviewProcessor"));
+        assertThrows(NoSuchFieldException.class,
+            () -> AgentApp.class.getDeclaredField("reviewMode"));
+        assertFalse(java.util.Arrays.stream(AgentApp.class.getDeclaredMethods())
+            .anyMatch(method -> method.getName().equals("shouldRunLegacyReviewer")
+                || method.getName().equals("shouldRunHarnessReviewer")));
     }
 
     @Test

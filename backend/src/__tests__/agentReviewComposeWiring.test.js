@@ -2,7 +2,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-describe('fg-142 agent review-mode compose wiring and docs', () => {
+describe('fg-157 agent review harness compose wiring and docs', () => {
   const findRepoFile = (relative) => {
     for (const base of [path.resolve(__dirname, '../../..'), process.cwd()]) {
       const candidate = path.join(base, relative);
@@ -18,12 +18,12 @@ describe('fg-142 agent review-mode compose wiring and docs', () => {
   );
   const readme = findRepoFile('README.md');
   const agentsDoc = findRepoFile('AGENTS.md');
+  const retiredFlags = ['REVIEW_HARNESS_MODE', 'REVIEW_LEGACY_SHADOW'];
 
   const render = (overrides = {}) => {
     const env = { ...process.env };
     for (const key of [
-      'REVIEW_HARNESS_MODE',
-      'REVIEW_LEGACY_SHADOW',
+      ...retiredFlags,
       'COMPOSE_PROJECT_NAME',
       'ROOT_COMPOSE_PROJECT',
       'VIBECODE_NETWORK',
@@ -57,11 +57,11 @@ describe('fg-142 agent review-mode compose wiring and docs', () => {
     if (!error) return;
     if (process.env.CI || process.env.VIBECODE_CI) {
       throw new Error(
-        `docker compose is required in CI for fg-142 wiring: ${error.message}`
+        `docker compose is required in CI for fg-157 wiring: ${error.message}`
       );
     }
     console.warn(
-      `docker compose unavailable locally; skipping fg-142 compose assertions: ${error.message}`
+      `docker compose unavailable locally; skipping fg-157 compose assertions: ${error.message}`
     );
   });
 
@@ -71,46 +71,28 @@ describe('fg-142 agent review-mode compose wiring and docs', () => {
     return config.services.supervisor?.environment || {};
   };
 
-  it('FR1 forwards REVIEW_HARNESS_MODE and REVIEW_LEGACY_SHADOW with safe defaults', () => {
-    const environment = supervisorEnvironment();
-    if (!environment) return;
-    expect(environment.REVIEW_HARNESS_MODE).toBe('legacy');
-    expect(environment.REVIEW_LEGACY_SHADOW).toBe('false');
-  });
-
-  it('FR1 interpolates explicit review-mode overrides through Compose', () => {
+  it('FR1 compose never forwards retired reviewer mode flags even when set in env', () => {
     const environment = supervisorEnvironment({
       REVIEW_HARNESS_MODE: 'opencode',
       REVIEW_LEGACY_SHADOW: 'true',
     });
     if (!environment) return;
-    expect(environment.REVIEW_HARNESS_MODE).toBe('opencode');
-    expect(environment.REVIEW_LEGACY_SHADOW).toBe('true');
+    for (const flag of retiredFlags) {
+      expect(environment).not.toHaveProperty(flag);
+    }
   });
 
-  it('FR1/NFR1 documents both variables, allowed values and interpolation without secrets', () => {
-    const rootEnv = fs.readFileSync(rootEnvExample, 'utf8');
-    const agentEnv = fs.readFileSync(agentEnvExample, 'utf8');
-    const runbookText = fs.readFileSync(runbook, 'utf8');
-    const readmeText = fs.readFileSync(readme, 'utf8');
-    const agentsText = fs.readFileSync(agentsDoc, 'utf8');
-
-    for (const doc of [rootEnv, agentEnv, runbookText, readmeText, agentsText]) {
-      expect(doc).toContain('REVIEW_HARNESS_MODE');
-      expect(doc).toContain('REVIEW_LEGACY_SHADOW');
+  it('FR1/NFR2 live env templates, docs and compose omit retired flags and describe harness-only review', () => {
+    for (const file of [rootEnvExample, agentEnvExample, runbook, readme, agentsDoc, composeFile]) {
+      const text = fs.readFileSync(file, 'utf8');
+      for (const flag of retiredFlags) {
+        expect(text).not.toContain(flag);
+      }
     }
-    expect(rootEnv).toContain('REVIEW_HARNESS_MODE=legacy');
-    expect(rootEnv).toContain('REVIEW_LEGACY_SHADOW=false');
-    expect(rootEnv).toContain('legacy | opencode');
-    expect(agentEnv).toContain('REVIEW_HARNESS_MODE=legacy');
-    expect(agentEnv).toContain('REVIEW_LEGACY_SHADOW=false');
-    expect(agentEnv).toContain('legacy | opencode');
-    expect(runbookText).toContain('REVIEW_HARNESS_MODE=opencode');
-    expect(runbookText).toContain('allowed: `legacy` or `opencode`');
-
-    const compose = fs.readFileSync(composeFile, 'utf8');
-    expect(compose).toContain('- REVIEW_HARNESS_MODE=${REVIEW_HARNESS_MODE:-legacy}');
-    expect(compose).toContain('- REVIEW_LEGACY_SHADOW=${REVIEW_LEGACY_SHADOW:-false}');
-    expect(compose).not.toMatch(/(?:API_KEY|TOKEN|SECRET)=(?!\$\{)[A-Za-z0-9_-]{16,}/);
+    expect(fs.readFileSync(readme, 'utf8')).toMatch(/harness reviewer/i);
+    expect(fs.readFileSync(agentsDoc, 'utf8')).toMatch(/harness reviewer/i);
+    expect(fs.readFileSync(runbook, 'utf8')).toMatch(/harness reviewer/i);
+    expect(fs.readFileSync(composeFile, 'utf8'))
+      .not.toMatch(/(?:API_KEY|TOKEN|SECRET)=(?!\$\{)[A-Za-z0-9_-]{16,}/);
   });
 });

@@ -3,7 +3,6 @@ package com.vibecode.agent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.harness.AutoMergeClient;
-import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import org.junit.jupiter.api.Test;
@@ -21,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * fg-139 FR2/NFR4: a merger runtime gets only the merge-only client; no repo,
+ * fg-157 FR2: a merger runtime gets only the merge-only client; no repo,
  * token, build, review, spec-review or fix worker is constructed, and its
  * cycle only calls the merger client.
  */
@@ -122,12 +121,13 @@ class AgentAppMergerTest {
         config.setProjectId("5");
         MergerStubApi api = new MergerStubApi(config);
 
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+        AgentApp app = new AgentApp(config, null, api);
 
         assertNotNull(field(app, "autoMergeClient"));
         assertTrue(field(app, "autoMergeClient") instanceof AutoMergeClient);
         assertNull(field(app, "ticketWorker"));
-        assertNull(field(app, "reviewProcessor"));
+        assertTrue(java.util.Arrays.stream(AgentApp.class.getDeclaredFields())
+            .noneMatch(field -> field.getName().equals("reviewProcessor")));
         assertNull(field(app, "reviewWorker"));
         assertNull(field(app, "specReviewWorker"));
         assertNull(field(app, "gitHubService"));
@@ -151,7 +151,7 @@ class AgentAppMergerTest {
                 + "\"prUrl\":\"https://github.com/org/repo/pull/1\","
                 + "\"reviewedSha\":\"" + SHA + "\"}", Ticket.class);
         api.reviewTickets = List.of(parsed);
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+        AgentApp app = new AgentApp(config, null, api);
 
         app.processMergerCycle();
 
@@ -169,7 +169,7 @@ class AgentAppMergerTest {
         Ticket ticket = ticket(42L);
         ticket.setPhase("review");
         api.reviewTickets = List.of(ticket);
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+        AgentApp app = new AgentApp(config, null, api);
 
         app.processMergerCycle();
 
@@ -185,7 +185,7 @@ class AgentAppMergerTest {
         Ticket ticket = ticket(42L);
         ticket.setReviewedSha(null);
         api.reviewTickets = List.of(ticket);
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null));
+        AgentApp app = new AgentApp(config, null, api);
 
         app.processMergerCycle();
 
@@ -200,7 +200,7 @@ class AgentAppMergerTest {
         MergerStubApi api = new MergerStubApi(config);
         api.reviewTickets = List.of(ticket(42L));
         long[] now = {1_000_000L};
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+        AgentApp app = new AgentApp(config, null, api,
             () -> now[0]);
 
         app.processMergerCycle();
@@ -225,7 +225,7 @@ class AgentAppMergerTest {
         api.reviewTickets = List.of(ticket(42L));
         api.mergeFailuresRemaining = 2;
         long[] now = {1_000_000L};
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+        AgentApp app = new AgentApp(config, null, api,
             () -> now[0]);
 
         app.processMergerCycle();
@@ -249,7 +249,7 @@ class AgentAppMergerTest {
         MergerStubApi api = new MergerStubApi(config);
         api.reviewTickets = List.of(ticket(42L));
         long[] now = {1_000_000L};
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+        AgentApp app = new AgentApp(config, null, api,
             () -> now[0]);
         app.processMergerCycle();
 
@@ -272,7 +272,7 @@ class AgentAppMergerTest {
         MergerStubApi api = new MergerStubApi(config);
         api.reviewTickets = List.of(ticket(42L));
         long[] now = {1_000_000L};
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+        AgentApp app = new AgentApp(config, null, api,
             () -> now[0]);
         app.processMergerCycle();
 
@@ -294,7 +294,7 @@ class AgentAppMergerTest {
         api.reviewTickets = List.of(ticket(42L));
         api.mergeReturnsMerged = true;
         long[] now = {1_000_000L};
-        AgentApp app = new AgentApp(config, null, api, ReviewMode.from(name -> null),
+        AgentApp app = new AgentApp(config, null, api,
             () -> now[0]);
         app.processMergerCycle();
 

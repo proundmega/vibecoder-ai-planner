@@ -10,7 +10,6 @@ import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
 import com.vibecode.agent.harness.ProviderSettings;
-import com.vibecode.agent.harness.ReviewMode;
 import com.vibecode.agent.harness.ReviewWorker;
 import com.vibecode.agent.harness.SpecReviewWorker;
 import com.vibecode.agent.model.Ticket;
@@ -61,8 +60,7 @@ public class AgentApp {
     private volatile GitHubService gitHubService;
     private final GitHubTokenProvider githubTokenProvider;
     private volatile TicketWorker ticketWorker;
-    private volatile ReviewProcessor reviewProcessor;
-    /** fg-138: harness reviewer; null in legacy mode or without a harness worker. */
+    /** fg-157: the OpenCode harness reviewer is the only reviewer path. */
     private volatile ReviewWorker reviewWorker;
     /** fg-52: independent spec-review/estimator passes; null when disabled. */
     private volatile SpecReviewWorker specReviewWorker;
@@ -72,7 +70,6 @@ public class AgentApp {
     static final long MERGER_RETRY_INTERVAL_MS = 300_000L;
     private final Map<Long, MergerAttempt> mergerAttempts = new ConcurrentHashMap<>();
     private final LongSupplier mergerClock;
-    private final ReviewMode reviewMode;
     private volatile long lastProviderRefreshAt = 0;
     /** Minimum interval between provider-config reads (audit volume). */
     private static final long MIN_PROVIDER_REFRESH_MS = 60_000L;
@@ -100,27 +97,13 @@ public class AgentApp {
     }
 
     AgentApp(AgentConfig config, AgentAuthManager authManager, ApiService apiService) {
-        this(config, authManager, apiService, ReviewMode.fromEnvironment());
-    }
-
-    /**
-     * @param reviewMode explicit mode for tests; production reads the
-     *     environment through the delegating constructor.
-     */
-    AgentApp(
-        AgentConfig config,
-        AgentAuthManager authManager,
-        ApiService apiService,
-        ReviewMode reviewMode
-    ) {
-        this(config, authManager, apiService, reviewMode, System::currentTimeMillis);
+        this(config, authManager, apiService, System::currentTimeMillis);
     }
 
     AgentApp(
         AgentConfig config,
         AgentAuthManager authManager,
         ApiService apiService,
-        ReviewMode reviewMode,
         LongSupplier mergerClock
     ) {
         this.config = config;
@@ -130,7 +113,6 @@ public class AgentApp {
             ? new com.vibecode.agent.service.RuntimeApi(config, authManager)
             : null;
         this.mergerClock = mergerClock == null ? System::currentTimeMillis : mergerClock;
-        this.reviewMode = reviewMode == null ? ReviewMode.fromEnvironment() : reviewMode;
         // #182 gates repository/token reads on a running runtime. Report
         // running before the constructor reads the project repository; the
         // supervisor declares the runtime as pending before spawning us.
@@ -146,7 +128,6 @@ public class AgentApp {
             this.githubAccessToken = null;
             this.gitHubService = null;
             this.ticketWorker = null;
-            this.reviewProcessor = null;
             this.reviewWorker = null;
             this.specReviewWorker = null;
             this.fixWorker = null;
@@ -166,7 +147,6 @@ public class AgentApp {
         this.lastProviderRefreshAt = System.currentTimeMillis();
         RedactionRegistry.register(config.getEnrollmentToken(), config.getPoolLeaseToken(),
             config.getAiApiKey(), providerSettings.apiKey(), System.getenv("GITHUB_TOKEN"));
-        AiProvider aiProvider = createAiProvider(providerSettings);
         this.githubTokenProvider = createGitHubTokenProvider();
         // Local/SSH repositories have no bearer credential; do not call the
         // token route just to log a 400 at startup.
@@ -204,56 +184,33 @@ public class AgentApp {
                 ? harnessConfig.modelOverride()
                 : providerSettings.model());
 
-        configureReviewers(providerSettings, aiProvider, wiring);
-        if (this.reviewMode.legacyShadow()) {
-            log.info("Legacy reviewer shadow mode: comments only, no status writes");
-        }
+        configureReviewers(providerSettings, wiring);
     }
 
     /**
-     * Build both reviewer paths from the current provider and wiring. Called by
-     * the constructor and by a provider refresh (fg-138 FR4): rebuilding only
-     * the legacy processor would re-enable status writes in shadow mode and
-     * leave the harness on a stale key/model.
+     * Build the harness reviewer from the current provider and wiring. Called
+     * by the constructor and by a provider refresh (fg-138 FR4) so a rotated
+     * key/effort rebuilds the harness reviewer on the fresh model/key.
      */
     private void configureReviewers(
         ProviderSettings settings,
-        AiProvider aiProvider,
         GitHubWiring wiring
     ) {
-        boolean openCode = isOpenCodeProvider(settings);
-        if (supportsLegacyProvider(settings)) {
-            this.reviewProcessor = new ReviewProcessor(
-                apiService, aiProvider, config.getRuntimeId(),
-                reviewMode.legacyWritesAllowed(), reviewMode.harnessEnabled());
-        } else {
-            this.reviewProcessor = null;
-            if (openCode && !reviewMode.harnessEnabled()) {
-                log.warn("Review processing disabled for provider '{}': "
-                        + "set REVIEW_HARNESS_MODE=opencode to use the OpenCode harness",
-                    boundedProviderType(settings));
-            } else if (!openCode) {
-                log.warn("Review processing disabled: provider '{}' is not supported by the legacy reviewer",
-                    boundedProviderType(settings));
-            }
-        }
-
-        if (shouldRunHarnessReviewer(reviewMode) && ticketWorker instanceof HarnessTicketProcessor) {
+        if (config.isReviewer() && ticketWorker instanceof HarnessTicketProcessor) {
             this.reviewWorker = new ReviewWorker(
                 config, apiService, settings, wiring.gitHubService(),
                 githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
                 wiring.gitService());
-            log.info("Review harness enabled (REVIEW_HARNESS_MODE=opencode)");
+            log.info("Review harness enabled");
         } else {
             this.reviewWorker = null;
-            if (shouldRunHarnessReviewer(reviewMode)) {
-                log.warn("Review harness requested but the ticket worker is not the OpenCode harness");
+            if (config.isReviewer()) {
+                log.warn("Review harness unavailable: ticket worker is not the OpenCode harness");
             }
         }
 
-        // fg-52: the spec passes are independent of REVIEW_HARNESS_MODE. They
-        // use the OpenCode harness and only run on a reviewer runtime; the
-        // project must still opt into shadow autonomy.
+        // fg-52: the spec passes use the OpenCode harness and only run on a
+        // reviewer runtime; the project must still opt into shadow autonomy.
         if (config.isReviewer()
             && ticketWorker instanceof HarnessTicketProcessor
             && settings != null) {
@@ -264,21 +221,6 @@ public class AgentApp {
         } else {
             this.specReviewWorker = null;
         }
-    }
-
-    /** The harness reviewer runs only in `opencode` mode (fg-138 FR4). */
-    static boolean shouldRunHarnessReviewer(ReviewMode mode) {
-        return mode != null && mode.harnessEnabled();
-    }
-
-    /**
-     * Legacy keeps commenting in `legacy` mode and, during the bake, alongside
-     * the harness when `REVIEW_LEGACY_SHADOW=true`. Its status writes stay off
-     * outside plain legacy mode.
-     */
-    static boolean shouldRunLegacyReviewer(ReviewMode mode) {
-        return mode != null
-            && (mode.mode() == ReviewMode.Mode.LEGACY || mode.legacyShadow());
     }
 
     record GitHubWiring(
@@ -321,21 +263,6 @@ public class AgentApp {
             config, apiService, providerSettings, gitHubService,
             tokenProvider, githubToken, harnessConfig, gitService);
         return new GitHubWiring(gitHubService, ticketWorker, gitService);
-    }
-
-    private static boolean isOpenCodeProvider(ProviderSettings settings) {
-        if (settings == null) return false;
-        String type = settings.normalizedType();
-        return type.equals("opencode") || type.equals("opencode-go");
-    }
-
-    private static boolean supportsLegacyProvider(ProviderSettings settings) {
-        return settings != null && !isOpenCodeProvider(settings);
-    }
-
-    private static String boundedProviderType(ProviderSettings settings) {
-        String type = settings == null ? "unknown" : settings.normalizedType();
-        return type.length() > 32 ? type.substring(0, 32) : type;
     }
 
     private GitHubTokenProvider createGitHubTokenProvider() {
@@ -600,14 +527,13 @@ public class AgentApp {
             next.normalizedType(), next.model());
         this.providerSettings = next;
         RedactionRegistry.register(next.apiKey());
-        AiProvider aiProvider = createAiProvider(next);
         GitHubWiring wiring = createGitHubWiring(
             config, apiService, next,
             githubTokenProvider, githubAccessToken, config.getHarnessConfig());
         this.gitHubService = wiring.gitHubService();
         this.ticketWorker = wiring.ticketWorker();
         this.fixWorker = createFixWorker(next);
-        configureReviewers(next, aiProvider, wiring);
+        configureReviewers(next, wiring);
         startupRecoveryComplete = false;
     }
 
@@ -640,40 +566,6 @@ public class AgentApp {
             && java.util.Objects.equals(a.model(), b.model())
             && a.maxTokens() == b.maxTokens()
             && java.util.Objects.equals(a.effort(), b.effort());
-    }
-
-    private AiProvider createAiProvider(ProviderSettings settings) {
-        String type = settings.normalizedType();
-        int maxTokens = settings.maxTokens() > 0 ? settings.maxTokens() : config.getAiMaxTokens();
-
-        switch (type) {
-            case "openai":
-                log.info("Using OpenAI provider, model: {}", settings.model());
-                return new OpenAiProvider(settings.apiKey(), settings.model(), settings.effort(), settings.effortExplicit());
-            case "generic":
-                log.info("Using OpenAI-compatible provider: {}, model: {}",
-                    settings.baseUrl(), settings.model());
-                return new OpenAiCompatibleProvider(
-                    settings.baseUrl(), settings.model(), settings.apiKey(), maxTokens,
-                    settings.effort(), settings.effortExplicit());
-            case "opencode":
-            case "opencode-go":
-                if (settings.baseUrl() != null && !settings.baseUrl().isBlank()) {
-                    log.info("Using OpenAI-compatible OpenCode endpoint: {}, model: {}",
-                        settings.baseUrl(), settings.model());
-                    return new OpenAiCompatibleProvider(
-                        settings.baseUrl(), settings.model(), settings.apiKey(), maxTokens,
-                        settings.effort(), settings.effortExplicit());
-                }
-                log.warn("Provider '{}' is supported by the OpenCode harness; legacy provider disabled",
-                    type);
-                return new ClaudeProvider(settings.apiKey(), settings.model(), settings.effort(), settings.effortExplicit());
-            case "claude":
-            case "anthropic":
-            default:
-                log.info("Using Claude provider, model: {}", settings.model());
-                return new ClaudeProvider(settings.apiKey(), settings.model(), settings.effort(), settings.effortExplicit());
-        }
     }
 
     /**
@@ -1118,12 +1010,6 @@ public class AgentApp {
             }
             if (specReviewWorker != null) {
                 specReviewWorker.pollOnce();
-                ran = true;
-            }
-            // A shadow comparison keeps the legacy comments while the harness
-            // proves parity; neither can write status in shadow mode.
-            if (reviewProcessor != null && shouldRunLegacyReviewer(reviewMode)) {
-                reviewProcessor.processReviewCycle();
                 ran = true;
             }
             if (!ran) {
