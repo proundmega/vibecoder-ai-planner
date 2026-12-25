@@ -109,43 +109,6 @@ const options = {
             updatedAt: { type: 'string', format: 'date-time' },
           },
         },
-        ResolvedProviderConfig: {
-          type: 'object',
-          required: [
-            'provider', 'endpoint_url', 'model', 'api_key',
-            'max_tokens', 'temperature', 'is_fallback',
-          ],
-          properties: {
-            provider: {
-              type: 'string',
-              description: 'Registered provider type (for example openai, anthropic or opencode-go)',
-            },
-            endpoint_url: {
-              type: 'string',
-              nullable: true,
-              description: 'Resolved inference endpoint; null when the provider has no configured/default endpoint',
-            },
-            model: {
-              type: 'string',
-              description: 'Verified registry model selected for the requested role or phase',
-            },
-            api_key: {
-              type: 'string',
-              description: 'Decrypted provider credential for the authorized caller; never log or persist it',
-            },
-            max_tokens: {
-              type: 'integer',
-              minimum: 1,
-            },
-            temperature: {
-              type: 'number',
-              minimum: 0,
-            },
-            is_fallback: {
-              type: 'boolean',
-            },
-          },
-        },
         ErrorDetailsObject: {
           type: 'object',
           additionalProperties: true,

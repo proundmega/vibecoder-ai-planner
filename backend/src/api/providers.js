@@ -36,31 +36,68 @@ const { ForbiddenError, ValidationError } = require('../errors/HttpError');
  *               properties:
  *                 success: { type: boolean }
  *                 data:
- *                   $ref: '#/components/schemas/ResolvedProviderConfig'
+ *                   type: object
+ *                   required: [provider, endpoint_url, model, api_key, max_tokens, temperature, is_fallback]
+ *                   properties:
+ *                     provider:
+ *                       type: string
+ *                       description: Registered provider type (for example openai, anthropic or opencode-go)
+ *                     endpoint_url:
+ *                       type: string
+ *                       nullable: true
+ *                       description: Resolved inference endpoint; null when the provider has no configured/default endpoint
+ *                     model:
+ *                       type: string
+ *                       description: Verified registry model selected for the requested role or phase
+ *                     api_key:
+ *                       type: string
+ *                       description: Decrypted provider credential for the authorized caller; never log or persist it
+ *                     max_tokens: { type: integer, minimum: 1 }
+ *                     temperature: { type: number, minimum: 0 }
+ *                     is_fallback: { type: boolean }
  *       400:
  *         description: Invalid project id or request
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               type: object
+ *               required: [success, error]
+ *               properties:
+ *                 success: { type: boolean, enum: [false] }
+ *                 error: { $ref: '#/components/schemas/Error' }
  *       401:
- *         description: Authentication required
+ *         description: Authentication required (legacy string error shape from verifyToken)
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               type: object
+ *               required: [error]
+ *               properties:
+ *                 error:
+ *                   type: string
+ *                   enum:
+ *                     - Missing authentication token
+ *                     - Invalid authentication token
  *       403:
  *         description: Caller cannot access the requested project
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               type: object
+ *               required: [success, error]
+ *               properties:
+ *                 success: { type: boolean, enum: [false] }
+ *                 error: { $ref: '#/components/schemas/Error' }
  *       500:
  *         description: No active verified provider configuration could be resolved
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Error'
+ *               type: object
+ *               required: [success, error]
+ *               properties:
+ *                 success: { type: boolean, enum: [false] }
+ *                 error: { $ref: '#/components/schemas/Error' }
  */
 router.post('/resolve', verifyToken, async (req, res, next) => {
   try {

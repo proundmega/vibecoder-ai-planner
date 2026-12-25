@@ -26,7 +26,6 @@ export { ProjectCiConfig } from './models/ProjectCiConfig';
 export type { ProjectCiConfigUpdate } from './models/ProjectCiConfigUpdate';
 export type { ProjectCiTestResult } from './models/ProjectCiTestResult';
 export type { ProjectCiWebhookSecret } from './models/ProjectCiWebhookSecret';
-export type { ResolvedProviderConfig } from './models/ResolvedProviderConfig';
 export { Ticket } from './models/Ticket';
 export { User } from './models/User';
 

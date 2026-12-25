@@ -3,7 +3,6 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { NumericId } from '../models/NumericId';
-import type { ResolvedProviderConfig } from '../models/ResolvedProviderConfig';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -29,7 +28,27 @@ export class ProvidersService {
         },
     ): CancelablePromise<{
         success: boolean;
-        data: ResolvedProviderConfig;
+        data: {
+            /**
+             * Registered provider type (for example openai, anthropic or opencode-go)
+             */
+            provider: string;
+            /**
+             * Resolved inference endpoint; null when the provider has no configured/default endpoint
+             */
+            endpoint_url: string | null;
+            /**
+             * Verified registry model selected for the requested role or phase
+             */
+            model: string;
+            /**
+             * Decrypted provider credential for the authorized caller; never log or persist it
+             */
+            api_key: string;
+            max_tokens: number;
+            temperature: number;
+            is_fallback: boolean;
+        };
     }> {
         return __request(OpenAPI, {
             method: 'POST',
@@ -38,7 +57,7 @@ export class ProvidersService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid project id or request`,
-                401: `Authentication required`,
+                401: `Authentication required (legacy string error shape from verifyToken)`,
                 403: `Caller cannot access the requested project`,
                 500: `No active verified provider configuration could be resolved`,
             },
