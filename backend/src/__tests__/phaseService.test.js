@@ -70,6 +70,12 @@ describe('PhaseService', () => {
       expect(Object.keys(phaseService.ALLOWED_TRANSITIONS)).toEqual([...TICKET_PHASES]);
     });
 
+    test('only advertises canonical phase targets', () => {
+      const { TICKET_PHASES } = require('../constants/ticketPhases');
+      const targets = Object.values(phaseService.ALLOWED_TRANSITIONS).flat();
+      expect(targets.filter((phase) => !TICKET_PHASES.includes(phase))).toEqual([]);
+    });
+
     test('done should allow deployed and in_progress', () => {
       expect(phaseService.ALLOWED_TRANSITIONS.done).toEqual(['deployed', 'in_progress']);
     });
@@ -127,7 +133,16 @@ describe('PhaseService', () => {
       const allowed = await phaseService.getAllowedNextPhases('ticket-123');
       expect(allowed).toContain('review');
       expect(allowed).toContain('blocked');
-      expect(allowed).toContain('backlog');
+      expect(allowed).not.toContain('backlog');
+    });
+
+    test('should not advertise the status-only backlog target from review', async () => {
+      mockPool.query.mockResolvedValueOnce({
+        rows: [{ phase: 'review' }]
+      });
+
+      const allowed = await phaseService.getAllowedNextPhases('ticket-123');
+      expect(allowed).toEqual(['human_approval', 'in_progress']);
     });
 
     test('should throw NotFoundError for non-existent ticket', async () => {

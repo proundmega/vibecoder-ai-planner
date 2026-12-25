@@ -28,9 +28,12 @@ class PhaseService {
       planning: ['plan_approved', 'draft'],
       plan_approved: ['assigned', 'planning'],
       assigned: ['in_progress', 'planning'],
-      in_progress: ['review', 'blocked', 'backlog'],
+      // `backlog` is a ticket status, not a phase; returning to backlog goes
+      // through the status endpoint. Advertising it here would make
+      // /phases/allowed return a target the phase validator rejects.
+      in_progress: ['review', 'blocked'],
       blocked: ['in_progress'],
-      review: ['human_approval', 'in_progress', 'backlog'],
+      review: ['human_approval', 'in_progress'],
       human_approval: ['done', 'review'],
       done: ['deployed', 'in_progress'],
       deployed: ['done'],
@@ -41,10 +44,17 @@ class PhaseService {
     const transitionPhases = Object.keys(this.ALLOWED_TRANSITIONS);
     const unknown = transitionPhases.filter((phase) => !TICKET_PHASES.includes(phase));
     const missing = TICKET_PHASES.filter((phase) => !transitionPhases.includes(phase));
-    if (unknown.length || missing.length) {
+    const invalidTargets = [];
+    for (const [fromPhase, targets] of Object.entries(this.ALLOWED_TRANSITIONS)) {
+      for (const target of targets) {
+        if (!TICKET_PHASES.includes(target)) invalidTargets.push(`${fromPhase}->${target}`);
+      }
+    }
+    if (unknown.length || missing.length || invalidTargets.length) {
       throw new Error(
         `PhaseService phases drift from constants/ticketPhases: `
-          + `unknown=[${unknown.join(', ')}] missing=[${missing.join(', ')}]`
+          + `unknown=[${unknown.join(', ')}] missing=[${missing.join(', ')}] `
+          + `invalidTargets=[${invalidTargets.join(', ')}]`
       );
     }
 
