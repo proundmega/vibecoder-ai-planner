@@ -31,6 +31,8 @@ vi.mock('@/api/tickets', () => ({
   fetchComments: vi.fn(),
   deleteTicket: vi.fn(),
   dependencyBlockedMessage: () => null,
+  readinessIssueSummary: () => null,
+  fetchReadiness: vi.fn(() => Promise.resolve(null)),
   fetchProjectUsers: vi.fn(),
 }))
 
@@ -366,6 +368,47 @@ describe('TicketDetail', () => {
 
     expect(mockRouter.replace).toHaveBeenCalledWith({ query: {} })
     expect(wrapper.findComponent(TicketEditModal).exists()).toBe(false)
+  })
+
+  it('shows a status transition failure on the loaded ticket', async () => {
+    ticketsApi.updateTicket.mockRejectedValue(new Error('dependencies incomplete'))
+
+    const wrapper = await mountDetail(baseTicket({ status: 'in_progress' }))
+    await findButton(wrapper, 'Submit Review').trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.updateTicket).toHaveBeenCalledWith('t1', { status: 'review' })
+    expect(wrapper.find('.ticket-header').exists()).toBe(true)
+    const banner = wrapper.find('.error-banner[role="alert"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('Failed to update status: dependencies incomplete')
+  })
+
+  it('shows approval success as a status notice, not an error', async () => {
+    approvalsApi.createApproval.mockResolvedValue({ id: 'a1', status: 'pending' })
+
+    const wrapper = await mountDetail(baseTicket({ status: 'review' }))
+    await findButton(wrapper, 'Request Approval to Done').trigger('click')
+    await flushPromises()
+
+    expect(approvalsApi.createApproval).toHaveBeenCalledWith('t1')
+    const notice = wrapper.find('.success[role="status"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toBe('Approval request submitted. Awaiting review.')
+    expect(wrapper.find('.error-banner[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows approval request failures on the loaded ticket', async () => {
+    approvalsApi.createApproval.mockRejectedValue(new Error('approval failed'))
+
+    const wrapper = await mountDetail(baseTicket({ status: 'review' }))
+    await findButton(wrapper, 'Request Approval to Done').trigger('click')
+    await flushPromises()
+
+    const banner = wrapper.find('.error-banner[role="alert"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('approval failed')
+    expect(wrapper.find('.success[role="status"]').exists()).toBe(false)
   })
 
   it('refetches the ticket after a 409 delete conflict', async () => {

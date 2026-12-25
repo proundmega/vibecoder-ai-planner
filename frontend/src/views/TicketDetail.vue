@@ -25,6 +25,7 @@ const ciRefreshKey = ref(0)
 const mergeNotice = ref(null)
 const loading = ref(true)
 const error = ref(null)
+const notice = ref(null)
 const newComment = ref('')
 const comments = ref([])
 // The board sends `?edit=1` after creating a ticket so the user lands in the
@@ -147,6 +148,7 @@ async function changeStatus(newStatus) {
   
   const currentStatus = ticket.value.status
   const allowed = validTransitions[currentStatus]
+  notice.value = null
   
   if (!allowed?.includes(newStatus)) {
     error.value = `Cannot transition from ${currentStatus} to ${newStatus}`
@@ -184,11 +186,12 @@ async function requestApproval() {
   if (!ticket.value) return
   approving.value = true
   error.value = null
+  notice.value = null
   
   try {
     const approval = await createApproval(ticket.value.id)
     approvals.value.push(approval)
-    error.value = 'Approval request submitted. Awaiting review.'
+    notice.value = 'Approval request submitted. Awaiting review.'
   } catch (err) {
     console.error('Failed to request approval:', err)
     error.value = err.message || 'Failed to request approval'
@@ -248,6 +251,7 @@ async function handleDelete() {
 
 async function addCommentText() {
   if (!newComment.value.trim() || !ticket.value) return
+  error.value = null
   try {
     const comment = await addComment(ticket.value.id, newComment.value.trim())
     if (comment) {
@@ -507,6 +511,9 @@ async function refreshAfterMerge(result) {
     </div>
 
     <div v-else>
+      <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
+      <div v-if="notice" class="success" role="status">{{ notice }}</div>
+
       <div class="ticket-header">
         <span class="badge status" :class="ticket?.status">{{ ticket?.status }}</span>
         <span class="title">{{ ticket?.title }}</span>
