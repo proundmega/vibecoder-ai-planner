@@ -879,7 +879,7 @@ describe('TicketService.delete()', () => {
   it('should delete ticket when user is the owner', async () => {
     mockTicketFindById.mockResolvedValue({ id: 1, ownerId: 1 });
     pool.query.mockResolvedValueOnce({ rows: [{ id: 1, role: 'user' }] });
-    mockTicketDelete.mockResolvedValue(undefined);
+    mockTicketDelete.mockResolvedValue(true);
 
     await TicketService.delete(1, 1);
 
@@ -890,7 +890,7 @@ describe('TicketService.delete()', () => {
     mockTicketFindById.mockResolvedValue({ id: 1, ownerId: 2 });
     mockPermissionHasPermission.mockResolvedValue(true);
     pool.query.mockResolvedValueOnce({ rows: [{ id: 1, role: 'project_admin' }] });
-    mockTicketDelete.mockResolvedValue(undefined);
+    mockTicketDelete.mockResolvedValue(true);
 
     await TicketService.delete(1, 1);
 
@@ -901,7 +901,7 @@ describe('TicketService.delete()', () => {
     mockTicketFindById.mockResolvedValue({ id: 1, ownerId: 2 });
     mockPermissionHasPermission.mockResolvedValue(true);
     pool.query.mockResolvedValueOnce({ rows: [{ id: 1, role: 'member' }] });
-    mockTicketDelete.mockResolvedValue(undefined);
+    mockTicketDelete.mockResolvedValue(true);
 
     await TicketService.delete(1, 1);
 
@@ -912,7 +912,7 @@ describe('TicketService.delete()', () => {
     mockTicketFindById.mockResolvedValue({ id: 1, ownerId: 2 });
     mockPermissionHasPermission.mockResolvedValue(true);
     pool.query.mockResolvedValueOnce({ rows: [{ id: 1, role: 'super_admin' }] });
-    mockTicketDelete.mockResolvedValue(undefined);
+    mockTicketDelete.mockResolvedValue(true);
 
     await TicketService.delete(1, 1);
 

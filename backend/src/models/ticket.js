@@ -185,11 +185,21 @@ class Ticket {
     return result.rows.length > 0 ? this.fromRow(result.rows[0]) : null;
   }
 
-  static async delete(id) {
-    await pool.query(
-      'UPDATE tickets SET deleted_at = NOW(), status = \'done\' WHERE id = $1',
+  static async delete(id, db = pool) {
+    // The in-progress guard is part of the UPDATE predicate so a concurrent
+    // backlog -> in_progress transition cannot race a read-then-write delete:
+    // PostgreSQL re-evaluates the predicate against the locked row (or this
+    // sees the row already gone) and the delete affects zero rows instead.
+    const result = await db.query(
+      `UPDATE tickets
+          SET deleted_at = NOW(), status = 'done'
+        WHERE id = $1
+          AND deleted_at IS NULL
+          AND status <> 'in_progress'
+        RETURNING id`,
       [id]
     );
+    return result.rows.length > 0;
   }
 
   static async updateStatus(id, status, _userId, db = pool) {

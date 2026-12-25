@@ -382,7 +382,19 @@ class TicketService {
       );
     }
 
-    await Ticket.delete(id);
+    const deleted = await Ticket.delete(id);
+    if (deleted === false) {
+      // The ticket changed between the checks above and the guarded UPDATE.
+      // Report the current state rather than pretending the delete succeeded.
+      const current = await Ticket.findById(id);
+      if (!current) throw new NotFoundError('Ticket not found');
+      if (current.status === 'in_progress') {
+        throw new ConflictError(
+          'Cannot delete a ticket that is in progress. Move it to backlog first.'
+        );
+      }
+      throw new ConflictError('Ticket changed while it was being deleted. Please retry.');
+    }
   }
 
   async updateStatus(ticketId, status, userId, userRole = null, actorMeta = {}) {

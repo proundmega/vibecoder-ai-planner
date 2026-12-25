@@ -84,15 +84,28 @@ describe('Persistence Layer - Soft Delete', () => {
   });
 
   describe('Ticket', () => {
-    it('should soft delete ticket by setting deleted_at', async () => {
-      pool.query.mockResolvedValue({ rows: [] });
+    it('should soft delete ticket with an in-progress guard in the UPDATE', async () => {
+      pool.query.mockResolvedValue({ rows: [{ id: 'ticket-1' }] });
       
-      await Ticket.delete('ticket-1');
+      const deleted = await Ticket.delete('ticket-1');
       
+      expect(deleted).toBe(true);
       expect(pool.query).toHaveBeenCalledWith(
-        'UPDATE tickets SET deleted_at = NOW(), status = \'done\' WHERE id = $1',
+        expect.stringContaining("status <> 'in_progress'"),
         ['ticket-1']
       );
+      const sql = pool.query.mock.calls[0][0];
+      expect(sql).toContain('deleted_at = NOW()');
+      expect(sql).toContain('deleted_at IS NULL');
+      expect(sql).toContain('RETURNING id');
+    });
+
+    it('returns false when the guarded ticket delete affects no row', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      const deleted = await Ticket.delete('ticket-1');
+
+      expect(deleted).toBe(false);
     });
 
     it('should filter soft-deleted tickets in findByProject', async () => {

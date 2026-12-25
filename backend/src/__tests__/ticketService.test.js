@@ -227,10 +227,50 @@ describe('TicketService', () => {
         status: 'backlog',
       });
       PermissionService.hasPermission.mockResolvedValueOnce(true);
+      Ticket.delete.mockResolvedValueOnce(true);
 
       await TicketService.delete('t1', 100, 'member');
 
       expect(Ticket.delete).toHaveBeenCalledWith('t1');
+    });
+
+    test('rejects a delete that loses the race to an in_progress transition', async () => {
+      Ticket.findById
+        .mockResolvedValueOnce({
+          id: 't1',
+          ownerId: 100,
+          projectId: 1,
+          status: 'backlog',
+        })
+        .mockResolvedValueOnce({
+          id: 't1',
+          ownerId: 100,
+          projectId: 1,
+          status: 'in_progress',
+        });
+      PermissionService.hasPermission.mockResolvedValueOnce(true);
+      Ticket.delete.mockResolvedValueOnce(false);
+
+      await expect(TicketService.delete('t1', 100, 'member'))
+        .rejects
+        .toThrow('Cannot delete a ticket that is in progress. Move it to backlog first.');
+    });
+
+    test('reports not found when the ticket disappears during delete', async () => {
+      Ticket.findById
+        .mockResolvedValueOnce({
+          id: 't1',
+          ownerId: 100,
+          projectId: 1,
+          status: 'backlog',
+        })
+        .mockResolvedValueOnce(null);
+      PermissionService.hasPermission.mockResolvedValueOnce(true);
+      Ticket.delete.mockResolvedValueOnce(false);
+
+      await expect(TicketService.delete('t1', 100, 'member'))
+        .rejects
+        .toThrow(NotFoundError);
     });
 
     test('should return Forbidden before the in-progress guard for a non-member', async () => {
@@ -280,6 +320,7 @@ describe('TicketService', () => {
     });
 
     test('delete should trust userRole from controller, not re-query User', async () => {
+      Ticket.delete.mockResolvedValueOnce(true);
       await TicketService.delete('t1', 100, 'member');
       
       // User.find should NOT be called since userRole is passed
@@ -294,6 +335,7 @@ describe('TicketService', () => {
     });
 
     test('delete with agent role should use agent role for permissions', async () => {
+      Ticket.delete.mockResolvedValueOnce(true);
       await TicketService.delete('t1', 100, 'agent');
       
       expect(PermissionService.hasPermission).toHaveBeenCalledWith('agent', 'TICKET_DELETE');
@@ -306,6 +348,7 @@ describe('TicketService', () => {
     });
 
     test('delete without userRole falls back to member', async () => {
+      Ticket.delete.mockResolvedValueOnce(true);
       await TicketService.delete('t1', 100, undefined);
       
       expect(PermissionService.hasPermission).toHaveBeenCalledWith('member', 'TICKET_DELETE');

@@ -34,7 +34,7 @@ describe('TicketService project-membership authorization (bp-133 FR4)', () => {
     jest.clearAllMocks();
     Ticket.findById.mockResolvedValue(ticket);
     Ticket.update.mockResolvedValue(ticket);
-    Ticket.delete.mockResolvedValue(undefined);
+    Ticket.delete.mockResolvedValue(true);
     Project.findById.mockResolvedValue({ id: '10', ownerId: '900' });
     PermissionService.hasPermission.mockResolvedValue(true);
     pool.query.mockResolvedValue({ rows: [] });
