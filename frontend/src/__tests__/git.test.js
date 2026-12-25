@@ -366,6 +366,21 @@ describe('git API', () => {
     )
   })
 
+  it('fetches the provider-neutral ticket review diff', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue({
+      files: [{ filename: 'src/a.js', status: 'removed', patch: '@@ -1 +0,0 @@' }],
+      prNumber: 7,
+    })
+
+    const files = await git.fetchTicketReviewDiff('7')
+
+    expect(get).toHaveBeenCalledWith('/api/v1/git/7/review/diff')
+    expect(files).toEqual([
+      { filename: 'src/a.js', status: 'removed', patch: '@@ -1 +0,0 @@' },
+    ])
+  })
+
   it('FR4 fetches review mergeability including the review gate status', async () => {
     const { get } = await import('../api/client')
     get.mockResolvedValue({

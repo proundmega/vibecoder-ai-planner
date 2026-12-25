@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { html, parse } from 'diff2html'
 
 const props = defineProps({
@@ -49,24 +49,43 @@ function expandAll() {
 }
 
 function fileIcon(status) {
-  if (status === 'added') return 'A'
-  if (status === 'deleted') return 'D'
-  if (status === 'modified') return 'M'
-  if (status === 'renamed') return 'R'
+  const normalized = String(status || '').toLowerCase()
+  if (normalized === 'added') return 'A'
+  if (normalized === 'deleted' || normalized === 'removed') return 'D'
+  if (normalized === 'modified' || normalized === 'changed') return 'M'
+  if (normalized === 'renamed') return 'R'
+  if (normalized === 'copied') return 'C'
   return '?'
+}
+
+function diff2htmlOutputFormat(mode) {
+  return mode === 'split' || mode === 'side-by-side'
+    ? 'side-by-side'
+    : 'line-by-line'
 }
 
 function onLineClick(filename, lineNumber) {
   emit('line-click', filename, lineNumber)
 }
 
-function renderDiff(filename, patch, el) {
-  if (!el || !patch) return
-  const parsedDiff = parse(patch)
+function patchWithHeaders(file) {
+  const patch = file.patch || ''
+  if (patch.startsWith('diff --git ')) return patch
+  const filename = file.filename
+  const status = String(file.status || '').toLowerCase()
+  const oldPath = status === 'added' ? '/dev/null' : `a/${filename}`
+  const newPath = status === 'deleted' || status === 'removed' ? '/dev/null' : `b/${filename}`
+  return `diff --git a/${filename} b/${filename}\n--- ${oldPath}\n+++ ${newPath}\n${patch}`
+}
+
+function renderDiff(file, el) {
+  if (!el || !file || !file.patch) return
+  const filename = file.filename
+  const parsedDiff = parse(patchWithHeaders(file))
   const output = html(parsedDiff, {
     drawFileList: false,
     matching: 'lines',
-    outputFormat: internalViewMode.value,
+    outputFormat: diff2htmlOutputFormat(internalViewMode.value),
     highlight: true,
   })
   el.innerHTML = output
@@ -79,11 +98,23 @@ function renderDiff(filename, patch, el) {
   })
 }
 
-watch(internalViewMode, () => {
+function renderAll() {
   for (const f of props.files) {
     const el = diffContainers.value.get(f.filename)
-    if (el) renderDiff(f.filename, f.patch, el)
+    if (el) renderDiff(f, el)
   }
+}
+
+onMounted(() => {
+  nextTick(renderAll)
+})
+
+watch(() => props.files, () => {
+  nextTick(renderAll)
+}, { deep: true })
+
+watch(internalViewMode, () => {
+  nextTick(renderAll)
 })
 
 function hasComments(filename) {
