@@ -496,6 +496,10 @@ class PoolLeaseService {
           SET assigned_runtime_id = NULL,
               locked_at = NULL,
               status = 'backlog',
+              phase = CASE
+                WHEN t.phase IN ('draft', 'planning', 'plan_approved') THEN t.phase
+                ELSE 'draft'
+              END,
               updated_at = NOW()
         WHERE t.assigned_runtime_id = $1
           AND t.status = 'in_progress'

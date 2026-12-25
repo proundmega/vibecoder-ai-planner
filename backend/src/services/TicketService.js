@@ -9,6 +9,7 @@ const TicketAttachmentService = require('../services/TicketAttachmentService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const ProjectAccessService = require('../services/ProjectAccessService');
+const { phaseForStatusChange } = require('../constants/ticketPhases');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError, ReadinessError } = require('../errors/HttpError');
 
 class TicketService {
@@ -530,12 +531,14 @@ class TicketService {
         db: client,
       });
 
+      const nextPhase = phaseForStatusChange(ticket.phase, 'in_progress');
       const result = await client.query(
         `UPDATE tickets
-         SET assigned_runtime_id = $1, locked_at = CURRENT_TIMESTAMP, status = 'in_progress'
+         SET assigned_runtime_id = $1, locked_at = CURRENT_TIMESTAMP,
+             status = 'in_progress', phase = $3
          WHERE id = $2 AND status = 'backlog' AND assigned_runtime_id IS NULL
          RETURNING *`,
-        [runtimeId, ticketId]
+        [runtimeId, ticketId, nextPhase]
       );
 
       if (result.rows.length === 0) {
@@ -590,14 +593,16 @@ class TicketService {
       // The assignment predicate makes the clear conditional on the row still
       // carrying the assignment we just authorized under the row lock, so a
       // racing release/pickup cannot clear a newer claim.
+      const nextPhase = phaseForStatusChange(ticket.phase, 'backlog');
       const result = await client.query(
         `UPDATE tickets
-         SET assigned_runtime_id = NULL, locked_at = NULL, status = 'backlog'
+         SET assigned_runtime_id = NULL, locked_at = NULL,
+             status = 'backlog', phase = $3
          WHERE id = $1
            AND (($2::bigint IS NOT NULL AND assigned_runtime_id = $2)
                 OR $2::bigint IS NULL)
          RETURNING *`,
-        [ticketId, runtimeId]
+        [ticketId, runtimeId, nextPhase]
       );
 
       if (result.rows.length === 0) {
