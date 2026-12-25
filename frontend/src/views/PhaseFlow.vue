@@ -134,6 +134,11 @@ function historyDetail(entry) {
     : detail
 }
 
+const historyEntries = computed(() => phaseHistory.value.map(entry => ({
+  ...entry,
+  detail: historyDetail(entry),
+})))
+
 async function handleTransition(targetPhase, metadata = {}) {
   if (transitioning.value) return
   transitioning.value = true
@@ -172,14 +177,14 @@ onMounted(loadPhaseData)
     </div>
 
     <!-- Phase history -->
-    <div v-if="phaseHistory.length > 0" class="phase-history">
+    <div v-if="historyEntries.length > 0" class="phase-history">
       <h3>Phase History</h3>
       <div class="history-list">
         <div
-          v-for="(entry, idx) in phaseHistory"
-          :key="idx"
+          v-for="(entry, idx) in historyEntries"
+          :key="entry.id || idx"
           class="history-entry"
-          :class="{ current: idx === phaseHistory.length - 1 }"
+          :class="{ current: idx === historyEntries.length - 1 }"
         >
           <span class="history-arrow" v-if="idx > 0">&#8594;</span>
           <span class="history-phase">{{ entry.to_phase }}</span>
@@ -187,8 +192,8 @@ onMounted(loadPhaseData)
             by {{ entry.actor_type }}
             <span class="history-time">{{ new Date(entry.created_at).toLocaleString() }}</span>
           </span>
-          <span v-if="historyDetail(entry)" class="history-detail">
-            {{ historyDetail(entry) }}
+          <span v-if="entry.detail" class="history-detail">
+            {{ entry.detail }}
           </span>
         </div>
       </div>

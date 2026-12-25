@@ -92,6 +92,24 @@ describe('PhaseFlow', () => {
     expect(wrapper.text()).not.toContain('private planning body')
   })
 
+  it('renders valid JSON-string metadata', async () => {
+    phasesApi.fetchPhaseHistory.mockResolvedValue([
+      {
+        id: 'h1',
+        to_phase: 'human_approval',
+        actor_type: 'human',
+        created_at: '2026-01-01T00:00:00Z',
+        metadata: JSON.stringify({ reason: 'from json', template: 'specification' }),
+      },
+    ])
+
+    const wrapper = mount(PhaseFlow)
+    await flushPromises()
+
+    expect(wrapper.find('.history-detail').text())
+      .toBe('reason: from json \u00b7 template: specification')
+  })
+
   it('truncates long metadata values and ignores malformed metadata', async () => {
     phasesApi.fetchPhaseHistory.mockResolvedValue([
       {
@@ -118,5 +136,31 @@ describe('PhaseFlow', () => {
     expect(detail.startsWith('reason: ')).toBe(true)
     expect(detail.endsWith('...')).toBe(true)
     expect(wrapper.findAll('.history-detail')).toHaveLength(1)
+  })
+
+  it('truncates the overall detail line after 200 characters', async () => {
+    phasesApi.fetchPhaseHistory.mockResolvedValue([
+      {
+        id: 'h1',
+        to_phase: 'planning',
+        actor_type: 'human',
+        created_at: '2026-01-01T00:00:00Z',
+        metadata: {
+          reason: 'a'.repeat(80),
+          feedback: 'b'.repeat(80),
+          action: 'c'.repeat(80),
+          template: 'd'.repeat(80),
+        },
+      },
+    ])
+
+    const wrapper = mount(PhaseFlow)
+    await flushPromises()
+
+    const detail = wrapper.find('.history-detail').text()
+    expect(detail).toHaveLength(200)
+    expect(detail.startsWith(`reason: ${'a'.repeat(80)} \u00b7 feedback: ${'b'.repeat(80)}`)).toBe(true)
+    expect(detail.endsWith('...')).toBe(true)
+    expect(detail).not.toContain('template:')
   })
 })
