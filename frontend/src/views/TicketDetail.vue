@@ -949,7 +949,8 @@ h1 {
   margin-bottom: 20px;
 }
 
-.ticket-header .status {
+.badge {
+  display: inline-block;
   padding: 5px 12px;
   border-radius: 4px;
   font-size: 12px;

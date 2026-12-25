@@ -32,9 +32,11 @@ describe('ErrorPage', () => {
     expect(wrapper.text()).toContain('Page Not Found')
   })
 
-  it('has Go to Dashboard button', () => {
+  it('has a styled Go to Dashboard button', () => {
     vi.mocked(useRoute).mockReturnValue({ query: {} } as unknown as ReturnType<typeof useRoute>)
     const wrapper = mount(ErrorPage)
-    expect(wrapper.find('button').text()).toBe('Go to Dashboard')
+    const button = wrapper.find('button')
+    expect(button.text()).toBe('Go to Dashboard')
+    expect(button.classes()).toContain('v-btn')
   })
 })
