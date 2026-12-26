@@ -61,8 +61,6 @@ class PhaseService {
       );
     }
 
-    this.BACKLOG_COMPATIBLE_PHASES = ['draft', 'planning', 'plan_approved', 'assigned'];
-
     // fg-138 / fg-31 D5: phases a reviewer may reconcile to `review` once the
     // ticket already reports status=review. `blocked` and the approval/terminal
     // phases are not safe to move without a human.
@@ -631,37 +629,6 @@ class PhaseService {
     );
 
     return result.rows;
-  }
-
-  async getGateStatus(ticketId, phase) {
-    const ticketResult = await pool.query(
-      `SELECT t.planning_status, t.template_schema
-       FROM tickets t
-       WHERE t.id = $1 AND t.deleted_at IS NULL`,
-      [ticketId]
-    );
-
-    if (ticketResult.rows.length === 0) {
-      throw new NotFoundError('Ticket not found');
-    }
-
-    const ticket = ticketResult.rows[0];
-
-    const gates = {
-      planning_complete: ticket.planning_status === 'completed',
-      plan_approved: ticket.planning_status === 'completed',
-    };
-
-    return {
-      phase,
-      gates,
-      allPassed: Object.values(gates).every(Boolean),
-      failedGates: Object.entries(gates).filter(([, passed]) => !passed).map(([name]) => name),
-    };
-  }
-
-  isBacklogCompatible(phase) {
-    return this.BACKLOG_COMPATIBLE_PHASES.includes(phase);
   }
 
   getPhaseToStatus() {

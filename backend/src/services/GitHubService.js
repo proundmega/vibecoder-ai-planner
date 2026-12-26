@@ -7,11 +7,12 @@ const GitProjectService = require('./GitProjectService');
  * response shapes; provider-neutral callers use `GitProjectService` directly.
  */
 class GitHubService {
-  async connectProject(projectId, repoUrl, accessToken, userId) {
+  async connectProject(projectId, repoUrl, accessToken, userId, defaultBranch = null) {
     return GitProjectService.connect(projectId, {
       provider: 'github',
       repoUrl,
       token: accessToken,
+      ...(defaultBranch ? { defaultBranch } : {}),
     }, userId);
   }
 

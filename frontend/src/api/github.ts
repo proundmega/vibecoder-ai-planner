@@ -106,8 +106,18 @@ export function getRepoStatus(projectId: string): Promise<RepoStatus | null> {
     .catch(() => null)
 }
 
-export function connectRepo(projectId: string, repoUrl: string, accessToken: string): Promise<RepoStatus | null> {
-  return post<RawRepoStatus>(`/api/v1/github/${projectId}/repo/connect`, { repoUrl, accessToken })
+export function connectRepo(
+  projectId: string,
+  repoUrl: string,
+  accessToken: string,
+  branch?: string,
+): Promise<RepoStatus | null> {
+  const body: { repoUrl: string; accessToken: string; branch?: string } = {
+    repoUrl,
+    accessToken,
+  }
+  if (branch) body.branch = branch
+  return post<RawRepoStatus>(`/api/v1/github/${projectId}/repo/connect`, body)
     .then(normalizeRepoStatus)
 }
 

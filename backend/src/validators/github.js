@@ -7,6 +7,7 @@ const connectRepoSchema = Joi.object({
   }),
   accessToken: Joi.string().min(1).optional(),
   branch: Joi.string().min(1).max(100).optional(),
+  defaultBranch: Joi.string().min(1).max(100).optional(),
 });
 
 const createBranchSchema = Joi.object({

@@ -104,6 +104,24 @@ describe('github API', () => {
       expect(result?.defaultBranch).toBe('main')
       expect(result?.connected).toBe(true)
     })
+
+    it('includes an explicit branch when provided', async () => {
+      const { post } = await import('../api/client')
+      post.mockResolvedValue({
+        repoUrl: 'org/repo',
+        defaultBranch: 'develop',
+        isActive: true,
+      })
+
+      const result = await github.connectRepo('proj-123', 'https://github.com/org/repo', 'ghp_testtoken123', 'develop')
+
+      expect(post).toHaveBeenCalledWith('/api/v1/github/proj-123/repo/connect', {
+        repoUrl: 'https://github.com/org/repo',
+        accessToken: 'ghp_testtoken123',
+        branch: 'develop',
+      })
+      expect(result?.defaultBranch).toBe('develop')
+    })
   })
 
   describe('disconnectRepo', () => {

@@ -1,4 +1,5 @@
 const GitHubService = require('../services/GitHubService');
+const GitProjectService = require('../services/GitProjectService');
 const { GitHubProvider } = require('../providers/github');
 const { encrypt, decrypt } = require('../utils/crypto');
 
@@ -55,6 +56,21 @@ describe('GitHubService', () => {
   });
 
   describe('connectProject', () => {
+    it('forwards an explicit default branch to GitProjectService', async () => {
+      const connect = jest.spyOn(GitProjectService, 'connect')
+        .mockResolvedValueOnce({ id: 1, defaultBranch: 'develop' });
+
+      const result = await GitHubService.connectProject(1, 'owner/repo', 'test-token', 100, 'develop');
+
+      expect(connect).toHaveBeenCalledWith(1, {
+        provider: 'github',
+        repoUrl: 'owner/repo',
+        token: 'test-token',
+        defaultBranch: 'develop',
+      }, 100);
+      expect(result.defaultBranch).toBe('develop');
+    });
+
     it('should connect a repository with valid PAT', async () => {
       Project.findById.mockResolvedValue({ id: 1, ownerId: 100 });
       User.find.mockResolvedValue({ role: 'project_admin' });

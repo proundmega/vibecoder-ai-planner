@@ -41,6 +41,25 @@ describe('GitHub Controller', () => {
         '1', 'owner/repo', 'ghp_token123', 'user-1'
       );
     });
+
+    it('forwards an explicit branch to the service', async () => {
+      const repo = { id: 1, repoUrl: 'owner/repo', defaultBranch: 'develop' };
+      GitHubService.connectProject.mockResolvedValue(repo);
+
+      mockReq.params.projectId = '1';
+      mockReq.body = {
+        repoUrl: 'owner/repo',
+        accessToken: 'ghp_token123',
+        branch: 'develop',
+      };
+
+      await githubController.connectRepo(mockReq, mockRes, nextFn);
+
+      expect(GitHubService.connectProject).toHaveBeenCalledWith(
+        '1', 'owner/repo', 'ghp_token123', 'user-1', 'develop'
+      );
+      expect(mockRes.status).toHaveBeenCalledWith(201);
+    });
   });
 
   describe('disconnectRepo', () => {

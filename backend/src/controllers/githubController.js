@@ -17,9 +17,12 @@ async function requireProjectAccess(req, projectId, message) {
 async function connectRepo(req, res, next) {
   try {
     const projectId = req.params.projectId;
-    const { repoUrl, accessToken } = req.body;
+    const { repoUrl, accessToken, branch, defaultBranch } = req.body;
+    const selectedBranch = branch || defaultBranch;
 
-    const repo = await GitHubService.connectProject(projectId, repoUrl, accessToken, req.user.userId);
+    const args = [projectId, repoUrl, accessToken, req.user.userId];
+    if (selectedBranch) args.push(selectedBranch);
+    const repo = await GitHubService.connectProject(...args);
     res.status(201).json({ success: true, data: repo });
   } catch (error) {
     next(error);
