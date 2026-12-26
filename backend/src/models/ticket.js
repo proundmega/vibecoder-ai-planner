@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { ValidationError } = require('../errors/HttpError');
+const { ValidationError, ConflictError } = require('../errors/HttpError');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 
 const VALID_TRANSITIONS = {
@@ -35,6 +35,7 @@ class Ticket {
     this.dependsOn = data.dependsOn ?? data.depends_on ?? [];
     this.intakeProposalId = data.intakeProposalId ?? data.intake_proposal_id ?? null;
     this.intakeItemIndex = data.intakeItemIndex ?? data.intake_item_index ?? null;
+    this.archivedAt = data.archivedAt ?? data.archived_at ?? null;
     this.createdAt = data.createdAt;
     this.updatedAt = data.updatedAt;
   }
@@ -56,7 +57,21 @@ class Ticket {
       'FROM tickets t ' +
       'LEFT JOIN users u ON t.assignee_id = u.id ' +
       'JOIN projects p ON t.project_id = p.id ' +
-      'WHERE t.project_id = $1 AND t.deleted_at IS NULL ORDER BY t.created_at DESC',
+      'WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NULL ' +
+      'ORDER BY t.created_at DESC',
+      [projectId]
+    );
+    return result.rows.map(r => this.fromRow(r));
+  }
+
+  static async findArchivedByProject(projectId, _uid) {
+    const result = await pool.query(
+      'SELECT t.*, u.name as assignee_name, p.name as project_name ' +
+      'FROM tickets t ' +
+      'LEFT JOIN users u ON t.assignee_id = u.id ' +
+      'JOIN projects p ON t.project_id = p.id ' +
+      'WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NOT NULL ' +
+      'ORDER BY t.archived_at DESC, t.created_at DESC',
       [projectId]
     );
     return result.rows.map(r => this.fromRow(r));
@@ -71,6 +86,7 @@ class Ticket {
         WHERE project_id = $1
           AND status = $2
           AND deleted_at IS NULL
+          AND archived_at IS NULL
           AND ($3::text IS NULL OR phase = $3)
         ORDER BY created_at`,
       [projectId, status, phase || null]
@@ -111,6 +127,8 @@ class Ticket {
       dependsOn: row.depends_on,
       intake_proposal_id: row.intake_proposal_id,
       intake_item_index: row.intake_item_index,
+      archived_at: row.archived_at,
+      archivedAt: row.archived_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     });
@@ -119,6 +137,9 @@ class Ticket {
   static async update(id, { title, description, status, priority, assigneeId, prUrl, milestoneId, estimate, dependsOn }, db = pool) {
     // Fetch current ticket to validate transitions
     const current = await Ticket.findById(id, db);
+    if (current?.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before editing');
+    }
     if (current && status && status !== current.status) {
       const allowed = VALID_TRANSITIONS[current.status] || [];
       if (!allowed.includes(status)) {
@@ -192,22 +213,51 @@ class Ticket {
     sets.push(`updated_at = NOW()`);
     vals.push(id);
 
-    const query = `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`;
+    const query = `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx} AND archived_at IS NULL RETURNING *`;
     const result = await db.query(query, vals);
     return result.rows.length > 0 ? this.fromRow(result.rows[0]) : null;
   }
 
   static async delete(id, db = pool) {
-    // The in-progress guard is part of the UPDATE predicate so a concurrent
-    // backlog -> in_progress transition cannot race a read-then-write delete:
-    // PostgreSQL re-evaluates the predicate against the locked row (or this
-    // sees the row already gone) and the delete affects zero rows instead.
+    // The in-progress/done guards are part of the UPDATE predicate so a
+    // concurrent transition cannot race a read-then-write delete: PostgreSQL
+    // re-evaluates the predicate against the locked row (or this sees the row
+    // already gone) and the delete affects zero rows instead. Completed tickets
+    // must be archived so they remain recoverable.
     const result = await db.query(
       `UPDATE tickets
           SET deleted_at = NOW(), status = 'done', phase = 'done'
         WHERE id = $1
           AND deleted_at IS NULL
           AND status <> 'in_progress'
+          AND status <> 'done'
+        RETURNING id`,
+      [id]
+    );
+    return result.rows.length > 0;
+  }
+
+  static async archive(id, db = pool) {
+    const result = await db.query(
+      `UPDATE tickets
+          SET archived_at = NOW(), updated_at = NOW()
+        WHERE id = $1
+          AND deleted_at IS NULL
+          AND archived_at IS NULL
+          AND status = 'done'
+        RETURNING id`,
+      [id]
+    );
+    return result.rows.length > 0;
+  }
+
+  static async restore(id, db = pool) {
+    const result = await db.query(
+      `UPDATE tickets
+          SET archived_at = NULL, updated_at = NOW()
+        WHERE id = $1
+          AND deleted_at IS NULL
+          AND archived_at IS NOT NULL
         RETURNING id`,
       [id]
     );
@@ -217,6 +267,9 @@ class Ticket {
   static async updateStatus(id, status, _userId, db = pool) {
     const current = await Ticket.findById(id, db);
     if (!current) throw new Error('Ticket not found');
+    if (current.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before changing status');
+    }
 
     const allowed = VALID_TRANSITIONS[current.status] || [];
     if (!allowed.includes(status)) {
@@ -225,7 +278,7 @@ class Ticket {
 
     const phase = phaseForStatusChange(current.phase, status);
     await db.query(
-      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3',
+      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3 AND archived_at IS NULL',
       [status, phase, id]
     );
   }

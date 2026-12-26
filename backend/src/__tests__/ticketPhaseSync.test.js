@@ -121,7 +121,7 @@ describe('FLOW-1 phase/status synchronization', () => {
 
     const [sql, params] = pool.query.mock.calls[1];
     expect(sql).toBe(
-      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3'
+      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3 AND archived_at IS NULL'
     );
     expect(params).toEqual(['done', 'done', 1]);
   });

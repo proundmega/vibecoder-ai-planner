@@ -103,6 +103,7 @@ const SQL_FILES = [
 // (see migrate()) makes sure the legacy chain is never executed again once the
 // cut is in place.
 SQL_FILES.push(path.join(__dirname, './057_agent_fleet_clean_cut.sql'));
+SQL_FILES.push(path.join(__dirname, './096_ticket_archive.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),

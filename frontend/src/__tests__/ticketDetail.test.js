@@ -30,6 +30,8 @@ vi.mock('@/api/tickets', () => ({
   addComment: vi.fn(),
   fetchComments: vi.fn(),
   deleteTicket: vi.fn(),
+  archiveTicket: vi.fn(),
+  restoreTicket: vi.fn(),
   dependencyBlockedMessage: () => null,
   readinessIssueSummary: () => null,
   fetchReadiness: vi.fn(() => Promise.resolve(null)),
@@ -170,6 +172,54 @@ describe('TicketDetail', () => {
     expect(deleteButton.attributes('disabled')).toBeDefined()
     expect(wrapper.find('.delete-ticket-action').attributes('title')).toContain('Backlog')
     expect(wrapper.find('.delete-hint').text()).toContain('Move this ticket to Backlog')
+  })
+
+  it('offers Archive instead of Delete for a done ticket and archives on confirm', async () => {
+    ticketsApi.archiveTicket.mockResolvedValue({ message: 'Ticket archived' })
+    const wrapper = await mountDetail(baseTicket({ status: 'done', phase: 'done' }))
+
+    expect(findButton(wrapper, 'Delete Ticket')).toBeUndefined()
+    const archive = findButton(wrapper, 'Archive Ticket')
+    expect(archive).toBeTruthy()
+
+    await archive.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.archive-confirm').exists()).toBe(true)
+
+    await wrapper.find('.archive-confirm .btn-submit').trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.archiveTicket).toHaveBeenCalledWith('t1')
+    expect(mockRouter.push).toHaveBeenCalledWith('/projects/p1/tickets')
+  })
+
+  it('shows an archived banner and restores an archived ticket', async () => {
+    ticketsApi.fetchTicket
+      .mockResolvedValueOnce(baseTicket({ status: 'done', phase: 'done', archivedAt: '2026-01-03T04:05:06Z' }))
+      .mockResolvedValueOnce(baseTicket({ status: 'done', phase: 'done', archivedAt: null }))
+    ticketsApi.restoreTicket.mockResolvedValue({ message: 'Ticket restored' })
+
+    const wrapper = await mountDetail(baseTicket({ status: 'done', archivedAt: '2026-01-03T04:05:06Z' }))
+    expect(wrapper.find('.archived-banner').text()).toContain('Restore this ticket')
+    expect(findButton(wrapper, 'Delete Ticket')).toBeUndefined()
+    expect(findButton(wrapper, 'Edit Ticket')).toBeUndefined()
+    expect(findButton(wrapper, 'Apply Template')).toBeUndefined()
+    expect(wrapper.find('.actions').exists()).toBe(false)
+    expect(wrapper.find('.comment-input').exists()).toBe(false)
+    expect(wrapper.find('.upload-area').exists()).toBe(false)
+    expect(wrapper.find('.planning-editor').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'ReadinessPanel' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'TicketAutonomyPanel' }).exists()).toBe(false)
+
+    const restore = findButton(wrapper, 'Restore Ticket')
+    expect(restore).toBeTruthy()
+    await restore.trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.restoreTicket).toHaveBeenCalledWith('t1')
+    expect(ticketsApi.fetchTicket).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.archived-banner').exists()).toBe(false)
+    expect(wrapper.find('.success[role="status"]').text()).toContain('Ticket restored')
   })
 
   it('renders the autonomy panel on the ticket', async () => {

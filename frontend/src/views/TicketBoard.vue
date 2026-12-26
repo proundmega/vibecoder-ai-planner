@@ -3,7 +3,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { fetchProjects } from '@/api/projects'
-import { fetchTickets, fetchTicket, updateTicket, createTicket, blockerSummary, dependencyBlockedMessage, readinessIssueSummary } from '@/api/tickets'
+import { fetchTickets, fetchArchivedTickets, fetchTicket, updateTicket, createTicket, restoreTicket, blockerSummary, dependencyBlockedMessage, readinessIssueSummary } from '@/api/tickets'
 import ReadinessIssues from '@/components/ReadinessIssues.vue'
 
 const route = useRoute()
@@ -26,6 +26,9 @@ const creating = ref(false)
 const creationError = ref(null)
 const statusError = ref(null)
 const statusIssues = ref([])
+const showArchived = ref(false)
+const archiveError = ref(null)
+const restoringTicketId = ref(null)
 
 watch(showCreateTicket, (value) => {
   if (!value) {
@@ -73,14 +76,43 @@ onMounted(async () => {
 
 async function loadTickets(projectId) {
   statusError.value = null
+  archiveError.value = null
+  error.value = null
   try {
-    tickets.value = await fetchTickets(projectId)
+    tickets.value = showArchived.value
+      ? await fetchArchivedTickets(projectId)
+      : await fetchTickets(projectId)
   } catch (err) {
     console.error('Failed to load tickets:', err)
     error.value = 'Failed to load tickets'
     tickets.value = []
   } finally {
     loading.value = false
+  }
+}
+
+async function toggleArchived() {
+  if (!selectedProjectId.value) return
+  showArchived.value = !showArchived.value
+  loading.value = true
+  await loadTickets(selectedProjectId.value)
+}
+
+function canRestore() {
+  return typeof authStore.canDeleteTicket === 'function' && authStore.canDeleteTicket()
+}
+
+async function handleRestore(ticket) {
+  restoringTicketId.value = ticket.id
+  archiveError.value = null
+  try {
+    await restoreTicket(ticket.id)
+    await loadTickets(selectedProjectId.value)
+  } catch (err) {
+    console.error('Failed to restore ticket:', err)
+    archiveError.value = err.message || 'Failed to restore ticket'
+  } finally {
+    restoringTicketId.value = null
   }
 }
 
@@ -187,6 +219,10 @@ async function handleCreateTicket() {
           + New Ticket
         </button>
 
+        <button v-if="selectedProjectId" @click="toggleArchived" class="btn-secondary">
+          {{ showArchived ? 'Back to Board' : 'Archived' }}
+        </button>
+
         <div v-if="showCreateTicket" class="modal-overlay" @click.self="showCreateTicket = false">
           <div class="modal">
             <h2>Create New Ticket</h2>
@@ -239,6 +275,39 @@ async function handleCreateTicket() {
     <div v-else-if="error" class="error">
       <p>{{ error }}</p>
       <button @click="loadTickets(selectedProjectId || projects[0]?.id)">Retry</button>
+    </div>
+
+    <div v-else-if="showArchived" class="archived-view">
+      <div v-if="archiveError" class="status-error">
+        <span>{{ archiveError }}</span>
+        <button @click="archiveError = null">Dismiss</button>
+      </div>
+      <div v-if="tickets.length === 0" class="empty">
+        <p>No archived tickets.</p>
+      </div>
+      <div v-else class="archived-list">
+        <div
+          v-for="ticket in tickets"
+          :key="ticket.id"
+          class="archived-card"
+          @click="router.push(`/projects/${route.params.id}/tickets/${ticket.id}`)"
+        >
+          <div class="archived-card-info">
+            <div class="ticket-title">{{ ticket.title || 'Untitled' }}</div>
+            <div class="archived-meta">
+              Archived {{ ticket.archivedAt ? new Date(ticket.archivedAt).toLocaleString() : '' }}
+            </div>
+          </div>
+          <button
+            v-if="canRestore()"
+            class="btn-restore"
+            :disabled="restoringTicketId === ticket.id"
+            @click.stop="handleRestore(ticket)"
+          >
+            {{ restoringTicketId === ticket.id ? 'Restoring...' : 'Restore' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <div v-else-if="tickets.length === 0" class="empty">
@@ -337,6 +406,73 @@ async function handleCreateTicket() {
 }
 
 .btn-primary:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  padding: 8px 16px;
+  background: white;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: #f9fafb;
+}
+
+.archived-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.archived-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.archived-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  cursor: pointer;
+}
+
+.archived-card-info {
+  min-width: 0;
+}
+
+.archived-meta {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.btn-restore {
+  padding: 8px 16px;
+  background: #10b981;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn-restore:hover:not(:disabled) {
+  background: #059669;
+}
+
+.btn-restore:disabled {
   background: #9ca3af;
   cursor: not-allowed;
 }

@@ -194,13 +194,63 @@ router.put('/:ticketId', verifyTokenOrAgent, requireRuntime('running'), forTicke
  *       200:
  *         description: Ticket deleted
  *       409:
- *         description: Ticket is in progress and must be moved to backlog before deletion
+ *         description: Ticket is in progress or done (done tickets must be archived)
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
 router.delete('/:ticketId', verifyToken, validatePathParams({ ticketId: pathParams.ticketId }), ticketController.deleteTicket);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/archive:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Archive a completed ticket
+ *     description: >
+ *       Only `done` tickets can be archived. Archived tickets are hidden from
+ *       the active project board and agent backlog and can be restored later.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Ticket archived
+ *       409:
+ *         description: Ticket is not done or is already archived
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
+router.post('/:ticketId/archive', verifyToken, validatePathParams({ ticketId: pathParams.ticketId }), ticketController.archiveTicket);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/restore:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Restore an archived ticket
+ *     description: Returns an archived ticket to the active project board.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Ticket restored
+ *       409:
+ *         description: Ticket is not archived
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
+router.post('/:ticketId/restore', verifyToken, validatePathParams({ ticketId: pathParams.ticketId }), ticketController.restoreTicket);
 
 /**
  * @openapi

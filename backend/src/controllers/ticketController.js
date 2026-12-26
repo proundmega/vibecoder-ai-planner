@@ -94,6 +94,24 @@ async function deleteTicket(req, res, next) {
   }
 }
 
+async function archiveTicket(req, res, next) {
+  try {
+    await TicketService.archive(req.params.ticketId, req.user.userId, req.user.role);
+    res.json({ success: true, data: { message: 'Ticket archived' } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function restoreTicket(req, res, next) {
+  try {
+    await TicketService.restore(req.params.ticketId, req.user.userId, req.user.role);
+    res.json({ success: true, data: { message: 'Ticket restored' } });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getProjectTickets(req, res, next) {
   try {
     let tickets;
@@ -103,6 +121,8 @@ async function getProjectTickets(req, res, next) {
         req.query.status,
         req.query.phase || null
       );
+    } else if (req.query.archived === 'true' || req.query.archived === '1') {
+      tickets = await TicketService.findArchivedByProject(req.params.projectId, req.user.userId);
     } else {
       tickets = await TicketService.findByProject(req.params.projectId, req.user.userId);
     }
@@ -318,6 +338,8 @@ module.exports = {
   createTicket,
   updateTicket,
   deleteTicket,
+  archiveTicket,
+  restoreTicket,
   getProjectTickets,
   getBacklogTickets,
   getTicketComments,

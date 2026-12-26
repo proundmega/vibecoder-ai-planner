@@ -118,6 +118,9 @@ class PhaseService {
       }
 
       const ticket = ticketResult.rows[0];
+      if (ticket.archived_at) {
+        throw new ConflictError('Archived tickets must be restored before changing phase');
+      }
       const currentPhase = ticket.phase || 'draft';
 
       const allowed = this.ALLOWED_TRANSITIONS[currentPhase] || [];
@@ -502,6 +505,9 @@ class PhaseService {
   } = {}) {
     if (!ticket || ticket.id == null) {
       throw new ValidationError('A locked ticket row is required');
+    }
+    if (ticket.archived_at || ticket.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before changing phase');
     }
     const ticketId = ticket.id;
     const currentPhase = ticket.phase || 'draft';

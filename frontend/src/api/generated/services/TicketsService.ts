@@ -148,7 +148,50 @@ export class TicketsService {
                 'ticketId': ticketId,
             },
             errors: {
-                409: `Ticket is in progress and must be moved to backlog before deletion`,
+                409: `Ticket is in progress or done (done tickets must be archived)`,
+            },
+        });
+    }
+    /**
+     * Archive a completed ticket
+     * Only `done` tickets can be archived. Archived tickets are hidden from the active project board and agent backlog and can be restored later.
+     *
+     * @param ticketId
+     * @returns any Ticket archived
+     * @throws ApiError
+     */
+    public static postTicketsArchive(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/archive',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                409: `Ticket is not done or is already archived`,
+            },
+        });
+    }
+    /**
+     * Restore an archived ticket
+     * Returns an archived ticket to the active project board.
+     * @param ticketId
+     * @returns any Ticket restored
+     * @throws ApiError
+     */
+    public static postTicketsRestore(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/restore',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                409: `Ticket is not archived`,
             },
         });
     }

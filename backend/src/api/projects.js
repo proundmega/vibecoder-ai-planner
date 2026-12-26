@@ -142,6 +142,10 @@ router.delete('/:id', verifyToken, requireAnyPermission('PROJECT_DELETE'), proje
  *         name: id
  *         required: true
  *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: archived
+ *         description: When `true`, list archived tickets instead of active tickets.
+ *         schema: { type: boolean }
  *     responses:
  *       200:
  *         description: List of tickets

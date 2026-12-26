@@ -104,11 +104,25 @@ describe('bp-134 dependency gates', () => {
   });
 
   it('does not gate a non-execution status transition', async () => {
+    Ticket.findById.mockResolvedValueOnce({
+      id: '10', status: 'in_progress', archivedAt: null,
+    });
     Ticket.updateStatus.mockResolvedValueOnce(undefined);
 
     await TicketService.updateStatus('10', 'review', '100');
 
     expect(DependencyService.assertReady).not.toHaveBeenCalled();
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-execution status transition for an archived ticket', async () => {
+    Ticket.findById.mockResolvedValueOnce({
+      id: '10', status: 'done', archivedAt: new Date(),
+    });
+
+    await expect(TicketService.updateStatus('10', 'review', '100'))
+      .rejects.toThrow('Archived tickets must be restored before changing status');
+    expect(Ticket.updateStatus).not.toHaveBeenCalled();
     expect(pool.connect).not.toHaveBeenCalled();
   });
 

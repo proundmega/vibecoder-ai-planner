@@ -2,7 +2,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { fetchTicket, updateTicket, addComment, fetchComments, deleteTicket, dependencyBlockedMessage, fetchReadiness, readinessIssueSummary } from '@/api/tickets'
+import { fetchTicket, updateTicket, addComment, fetchComments, deleteTicket, archiveTicket, restoreTicket, dependencyBlockedMessage, fetchReadiness, readinessIssueSummary } from '@/api/tickets'
 import { getTicketApprovals, createApproval } from '@/api/approvals'
 import { fetchAttachments, uploadAttachment, deleteAttachment } from '@/api/ticketAttachments'
 import { listPlanningFiles, getPlanningFile, upsertPlanningFile, applyTemplate, updatePlanningStatus } from '@/api/ticketPlanning'
@@ -33,7 +33,10 @@ const comments = ref([])
 // so ownership-based permission checks can run.
 const showEditModal = ref(false)
 const showDeleteConfirm = ref(false)
+const showArchiveConfirm = ref(false)
 const deleting = ref(false)
+const archiving = ref(false)
+const restoring = ref(false)
 const deleteError = ref(null)
 const attachments = ref([])
 const uploading = ref(false)
@@ -82,7 +85,7 @@ const hasPendingApproval = computed(() => {
 })
 
 const canUpdate = () => {
-  if (!authStore.user.value) return false
+  if (!authStore.user.value || !ticket.value || ticket.value.archivedAt) return false
   if (authStore.canUpdateTicket()) return true
   if (authStore.hasRole('user') && ticket.value?.ownerId === authStore.user.value.id) return true
   return false
@@ -251,6 +254,40 @@ async function handleDelete() {
   }
 }
 
+async function handleArchive() {
+  archiving.value = true
+  showArchiveConfirm.value = false
+  deleteError.value = null
+  notice.value = null
+
+  try {
+    await archiveTicket(ticket.value.id)
+    router.push(`/projects/${route.params.id}/tickets`)
+  } catch (err) {
+    console.error('Failed to archive ticket:', err)
+    deleteError.value = 'Failed to archive ticket: ' + err.message
+    archiving.value = false
+  }
+}
+
+async function handleRestore() {
+  restoring.value = true
+  deleteError.value = null
+  notice.value = null
+
+  try {
+    await restoreTicket(ticket.value.id)
+    const fresh = await fetchTicket(ticket.value.id)
+    if (fresh) ticket.value = fresh
+    notice.value = 'Ticket restored to the board.'
+  } catch (err) {
+    console.error('Failed to restore ticket:', err)
+    deleteError.value = 'Failed to restore ticket: ' + err.message
+  } finally {
+    restoring.value = false
+  }
+}
+
 async function addCommentText() {
   if (!newComment.value.trim() || !ticket.value) return
   error.value = null
@@ -340,10 +377,12 @@ async function loadPlanning() {
     planningFiles.value = await listPlanningFiles(ticketId)
     if (planningFiles.value.length > 0) {
       const mainFile = planningFiles.value.find(f => f.key === 'planning.md') || planningFiles.value[0]
-      const content = await getPlanningFile(ticketId, mainFile.key)
-      editingFile.value = mainFile
-      editingContent.value = content?.content || ''
       planningStatus.value = mainFile.status || ''
+      if (!ticket.value?.archivedAt) {
+        const content = await getPlanningFile(ticketId, mainFile.key)
+        editingFile.value = mainFile
+        editingContent.value = content?.content || ''
+      }
     }
   } catch (err) {
     console.error('Failed to load planning:', err)
@@ -492,7 +531,26 @@ async function refreshAfterMerge(result) {
       <div class="action-buttons">
         <button v-if="canUpdate()" @click="showEditModal = true" class="btn-edit">Edit Ticket</button>
         <span
-          v-if="canDelete()"
+          v-if="canDelete() && ticket?.archivedAt"
+          class="archive-ticket-action"
+        >
+          <button
+            @click="handleRestore"
+            class="btn-restore"
+            :disabled="restoring"
+          >{{ restoring ? 'Restoring...' : 'Restore Ticket' }}</button>
+        </span>
+        <span
+          v-else-if="canDelete() && ticket?.status === 'done'"
+          class="archive-ticket-action"
+        >
+          <button
+            @click="showArchiveConfirm = true"
+            class="btn-archive"
+          >Archive Ticket</button>
+        </span>
+        <span
+          v-else-if="canDelete()"
           class="delete-ticket-action"
           :title="ticket?.status === 'in_progress' ? 'Move this ticket to Backlog before deleting it' : ''"
         >
@@ -526,6 +584,12 @@ async function refreshAfterMerge(result) {
       <div class="ticket-header">
         <span class="badge status" :class="ticket?.status">{{ ticket?.status }}</span>
         <span class="title">{{ ticket?.title }}</span>
+        <span v-if="ticket?.archivedAt" class="badge archived-badge">archived</span>
+      </div>
+
+      <div v-if="ticket?.archivedAt" class="archived-banner" role="status">
+        Archived on {{ new Date(ticket.archivedAt).toLocaleString() }}.
+        Restore this ticket to return it to the board.
       </div>
 
       <div class="meta">
@@ -538,10 +602,10 @@ async function refreshAfterMerge(result) {
         <p>{{ ticket.description }}</p>
       </div>
 
-      <TicketQuestionCard :ticket-id="ticketId" />
+      <TicketQuestionCard v-if="ticket && !ticket.archivedAt" :ticket-id="ticketId" />
 
       <ReadinessPanel
-        v-if="readiness"
+        v-if="readiness && !ticket?.archivedAt"
         :ticket-id="ticketId"
         :readiness="readiness"
         :can-approve="canApproveReadiness()"
@@ -551,7 +615,7 @@ async function refreshAfterMerge(result) {
       />
 
       <TicketAutonomyPanel
-        v-if="ticket"
+        v-if="ticket && !ticket.archivedAt"
         :ticket-id="ticketId"
         :can-veto="canVetoAutonomy()"
         :can-evaluate="canVetoAutonomy()"
@@ -571,7 +635,7 @@ async function refreshAfterMerge(result) {
       </p>
 
       <TicketMergeAction
-        v-if="ticket"
+        v-if="ticket && !ticket.archivedAt"
         :ticket-id="ticketId"
         :status="ticket.status"
         :phase="ticket.phase"
@@ -599,7 +663,7 @@ async function refreshAfterMerge(result) {
         <p>This ticket cannot start until these dependencies are done.</p>
       </div>
 
-      <div class="actions">
+      <div v-if="!ticket?.archivedAt" class="actions">
         <h3>Status Transitions</h3>
         <button v-if="canUpdate()" @click="changeStatus('backlog')" :disabled="ticket?.status === 'backlog'">Move to Backlog</button>
         <button v-if="canUpdate() && ticket?.status === 'backlog'" @click="changeStatus('in_progress')">Start Work</button>
@@ -684,6 +748,7 @@ async function refreshAfterMerge(result) {
                 </span>
               </div>
               <VButton
+                v-if="!ticket?.archivedAt"
                 variant="secondary"
                 size="small"
                 @click="editingFile = file; editingContent = ''; loadPlanningFile(file.key)"
@@ -771,7 +836,7 @@ async function refreshAfterMerge(result) {
             </div>
           </div>
 
-          <div v-if="editingFile" class="planning-editor">
+          <div v-if="editingFile && !ticket?.archivedAt" class="planning-editor">
             <div class="editor-header">
               <h4>{{ editingFile.key }}</h4>
               <div class="editor-actions">
@@ -864,6 +929,22 @@ async function refreshAfterMerge(result) {
         </div>
       </div>
     </div>
+
+    <div v-if="showArchiveConfirm" class="modal-overlay" @click.self="showArchiveConfirm = false">
+      <div class="modal archive-confirm">
+        <h2>Archive Ticket</h2>
+        <p>
+          Archive <strong>{{ ticket?.title }}</strong>? It will be hidden from the
+          active board and can be restored later.
+        </p>
+        <div class="modal-actions">
+          <button @click="showArchiveConfirm = false" class="btn-cancel">Cancel</button>
+          <button @click="handleArchive" class="btn-submit" :disabled="archiving">
+            {{ archiving ? 'Archiving...' : 'Archive' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -895,8 +976,57 @@ async function refreshAfterMerge(result) {
   gap: 10px;
 }
 
-.delete-ticket-action {
+.delete-ticket-action,
+.archive-ticket-action {
   display: inline-flex;
+}
+
+.archived-badge {
+  background: #e5e7eb;
+  color: #374151;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.archived-banner {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #f3f4f6;
+  color: #374151;
+  font-size: 13px;
+}
+
+.btn-archive {
+  padding: 8px 16px;
+  background: #f59e0b;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-archive:hover {
+  background: #d97706;
+}
+
+.btn-restore {
+  padding: 8px 16px;
+  background: #10b981;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-restore:hover:not(:disabled) {
+  background: #059669;
+}
+
+.btn-restore:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
 }
 
 .delete-hint {

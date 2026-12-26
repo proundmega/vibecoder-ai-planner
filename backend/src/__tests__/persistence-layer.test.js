@@ -108,26 +108,73 @@ describe('Persistence Layer - Soft Delete', () => {
       expect(deleted).toBe(false);
     });
 
-    it('should filter soft-deleted tickets in findByProject', async () => {
+    it('should filter soft-deleted and archived tickets in findByProject', async () => {
       pool.query.mockResolvedValue({ rows: [] });
       
       await Ticket.findByProject('proj-1', 'user-1');
       
-      expect(pool.query).toHaveBeenCalledWith(
-        expect.stringContaining('AND t.deleted_at IS NULL'),
-        ['proj-1']
-      );
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('AND t.deleted_at IS NULL');
+      expect(sql).toContain('AND t.archived_at IS NULL');
+      expect(params).toEqual(['proj-1']);
     });
 
-    it('should filter soft-deleted tickets in findByStatus', async () => {
+    it('should list archived tickets separately in findArchivedByProject', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await Ticket.findArchivedByProject('proj-1', 'user-1');
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('AND t.archived_at IS NOT NULL');
+      expect(sql).toContain('AND t.deleted_at IS NULL');
+      expect(params).toEqual(['proj-1']);
+    });
+
+    it('should filter soft-deleted and archived tickets in findByStatus', async () => {
       pool.query.mockResolvedValue({ rows: [] });
       
       await Ticket.findByStatus('proj-1', 'backlog');
       
-      expect(pool.query).toHaveBeenCalledWith(
-        expect.stringContaining('AND deleted_at IS NULL'),
-        ['proj-1', 'backlog', null]
-      );
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('AND deleted_at IS NULL');
+      expect(sql).toContain('AND archived_at IS NULL');
+      expect(params).toEqual(['proj-1', 'backlog', null]);
+    });
+
+    it('guards Ticket.archive to active done tickets', async () => {
+      pool.query.mockResolvedValue({ rows: [{ id: 'ticket-1' }] });
+
+      const archived = await Ticket.archive('ticket-1');
+
+      expect(archived).toBe(true);
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('archived_at = NOW()');
+      expect(sql).toContain("status = 'done'");
+      expect(sql).toContain('archived_at IS NULL');
+      expect(params).toEqual(['ticket-1']);
+    });
+
+    it('guards Ticket.restore to Archived tickets', async () => {
+      pool.query.mockResolvedValue({ rows: [{ id: 'ticket-1' }] });
+
+      const restored = await Ticket.restore('ticket-1');
+
+      expect(restored).toBe(true);
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('archived_at = NULL');
+      expect(sql).toContain('archived_at IS NOT NULL');
+      expect(params).toEqual(['ticket-1']);
+    });
+
+    it('blocks done tickets in the guarded Ticket.delete SQL', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      const deleted = await Ticket.delete('ticket-1');
+
+      expect(deleted).toBe(false);
+      const [sql] = pool.query.mock.calls[0];
+      expect(sql).toContain("status <> 'in_progress'");
+      expect(sql).toContain("status <> 'done'");
     });
 
     it('should filter soft-deleted tickets in findById', async () => {

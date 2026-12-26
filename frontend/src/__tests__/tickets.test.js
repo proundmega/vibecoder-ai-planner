@@ -117,6 +117,27 @@ describe('tickets API', () => {
     expect(result).toEqual({ deleted: true })
   })
 
+  it('fetchArchivedTickets calls get with archived query', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue([{ id: 't1', archivedAt: '2026-01-01T00:00:00Z' }])
+
+    const result = await tickets.fetchArchivedTickets('proj-1')
+
+    expect(get).toHaveBeenCalledWith('/api/v1/projects/proj-1/tickets?archived=true')
+    expect(result).toEqual([{ id: 't1', archivedAt: '2026-01-01T00:00:00Z' }])
+  })
+
+  it('archiveTicket and restoreTicket post to their action routes', async () => {
+    const { post } = await import('../api/client')
+    post.mockResolvedValue({ message: 'ok' })
+
+    await tickets.archiveTicket('t1')
+    await tickets.restoreTicket('t1')
+
+    expect(post).toHaveBeenNthCalledWith(1, '/api/v1/tickets/t1/archive', {})
+    expect(post).toHaveBeenNthCalledWith(2, '/api/v1/tickets/t1/restore', {})
+  })
+
   it('deleteTicket throws on error (not swallowed)', async () => {
     const { del } = await import('../api/client')
     del.mockRejectedValue(new Error('Delete failed'))
