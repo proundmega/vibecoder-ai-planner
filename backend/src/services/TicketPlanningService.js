@@ -173,9 +173,23 @@ class TicketPlanningService {
       for (const fileDef of templateFiles) {
         const content = getContent(fileDef.key);
 
+        // Re-applying a template (at creation, via the route, or when retrying
+        // a rejected plan) must advance the file version instead of colliding
+        // with uq_ticket_planning(ticket_id, file_key, version).
         await client.query(
           `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by)
-           VALUES ($1, $2, $3, 1, $4)`,
+           VALUES (
+             $1::bigint, $2::varchar(100), $3::text,
+             COALESCE((
+               SELECT MAX(version) FROM ticket_planning
+                WHERE ticket_id = $1::bigint AND file_key = $2::varchar(100)
+             ), 0) + 1,
+             $4::bigint
+           )
+           ON CONFLICT (ticket_id, file_key, version) DO UPDATE
+             SET content = EXCLUDED.content,
+                 created_by = EXCLUDED.created_by,
+                 updated_at = NOW()`,
           [ticketId, fileDef.key, content, userId]
         );
       }

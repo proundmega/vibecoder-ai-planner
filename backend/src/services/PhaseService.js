@@ -13,6 +13,7 @@ const {
   ReadinessError,
 } = require('../errors/HttpError');
 const { TICKET_PHASES, PHASE_TO_STATUS } = require('../constants/ticketPhases');
+const logger = require('../utils/logger');
 
 function traceActor(actorType, actorId) {
   return {
@@ -196,6 +197,15 @@ class PhaseService {
       await client.query('COMMIT');
       committed = true;
       if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
+      const planningMetadataApplied = toPhase === 'plan_approved'
+        && actorType === 'human'
+        && metadata
+        && typeof metadata === 'object'
+        && !Array.isArray(metadata)
+        && (metadata.template !== undefined || metadata.content !== undefined);
+      if (planningMetadataApplied) {
+        await this._refreshPlanningMetadataEffects(ticketId, actorId);
+      }
 
       const result = { ticketId, fromPhase: currentPhase, toPhase, status: newStatus };
       if (fixRequest) {
@@ -440,6 +450,27 @@ class PhaseService {
     }
   }
 
+  async _refreshPlanningMetadataEffects(ticketId, actorId) {
+    const actor = {
+      type: 'user',
+      userId: actorId == null ? null : actorId,
+      role: 'member',
+    };
+    try {
+      const files = await TicketPlanningService.list(ticketId, actorId);
+      const contents = {};
+      for (const file of files) contents[file.key] = file.content;
+      await TicketReadinessService.seedCriteriaFromPlanning(ticketId, contents, actor);
+    } catch (error) {
+      logger.warn(`[readiness] skipped criteria seed for ticket ${ticketId}: ${error.message}`);
+    }
+    try {
+      await TicketReadinessService.refreshReadyState(ticketId, actor);
+    } catch (error) {
+      logger.warn(`[readiness] could not refresh ready state for ticket ${ticketId}: ${error.message}`);
+    }
+  }
+
   /**
    * Validate and apply one transition inside a caller-owned transaction.
    *
@@ -479,10 +510,12 @@ class PhaseService {
       await TicketCompletionService.assertCanComplete(ticketId, { db: client });
     }
 
-    if (toPhase === 'planning') {
+    // Only human callers may apply UI metadata edits; agent callers still
+    // record metadata in phase history but cannot rewrite ticket/planning data.
+    if (toPhase === 'planning' && actorType === 'human') {
       await this._applyDraftMetadata(client, ticketId, metadata);
     }
-    if (toPhase === 'plan_approved') {
+    if (toPhase === 'plan_approved' && actorType === 'human') {
       await this._applyPlanningMetadata(client, ticketId, metadata, actorType, actorId);
     }
 

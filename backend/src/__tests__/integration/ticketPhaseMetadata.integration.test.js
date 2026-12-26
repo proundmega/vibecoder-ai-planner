@@ -118,6 +118,44 @@ describe('FLOW-4 phase transition metadata persistence (real PostgreSQL)', () =>
     expect(files.rows.every((row) => String(row.created_by) === String(ownerId))).toBe(true);
   });
 
+  test('re-applying a template after existing files and retrying a rejected plan advances versions', async () => {
+    const id = await insertTicket({ phase: 'planning' });
+    await global.db.query(
+      `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by)
+       VALUES ($1, '01_SIMPLE_TASKS.md', 'pre-existing tasks', 1, $2)`,
+      [id, ownerId]
+    );
+
+    const first = await PhaseService.transition(
+      String(id), 'plan_approved', 'human', String(ownerId),
+      { template: 'simple', content: 'first notes' }
+    );
+    expect(first.toPhase).toBe('plan_approved');
+
+    const rejected = await PhaseService.transition(
+      String(id), 'planning', 'human', String(ownerId), { reason: 'needs edits' }
+    );
+    expect(rejected.toPhase).toBe('planning');
+
+    const retried = await PhaseService.transition(
+      String(id), 'plan_approved', 'human', String(ownerId),
+      { template: 'simple', content: 'second notes' }
+    );
+    expect(retried.toPhase).toBe('plan_approved');
+
+    const versions = await global.db.query(
+      `SELECT file_key, version, content FROM ticket_planning
+        WHERE ticket_id = $1 ORDER BY file_key, version`,
+      [id]
+    );
+    const tasks = versions.rows.filter((row) => row.file_key === '01_SIMPLE_TASKS.md');
+    expect(tasks.map((row) => row.version)).toEqual([1, 2, 3]);
+    expect(tasks[0].content).toBe('pre-existing tasks');
+    const notes = versions.rows.filter((row) => row.file_key === 'planning.md');
+    expect(notes.map((row) => row.version)).toEqual([1, 2]);
+    expect(notes.map((row) => row.content)).toEqual(['first notes', 'second notes']);
+  });
+
   test('template failure rolls back the phase transition and writes no planning rows', async () => {
     const id = await insertTicket({ phase: 'planning' });
 
