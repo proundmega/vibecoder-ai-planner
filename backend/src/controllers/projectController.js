@@ -89,7 +89,10 @@ async function deleteProject(req, res, next) {
 
 async function getProjectTickets(req, res, next) {
   try {
-    const tickets = await TicketService.findByProject(req.params.id, req.user.userId);
+    const archivedOnly = req.query.archived === 'true' || req.query.archived === '1';
+    const tickets = archivedOnly
+      ? await TicketService.findArchivedByProject(req.params.id, req.user.userId)
+      : await TicketService.findByProject(req.params.id, req.user.userId);
     res.json({ success: true, data: tickets });
   } catch (error) {
     next(error);

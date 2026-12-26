@@ -291,3 +291,53 @@ describe('Ticket Controller', () => {
     });
   });
 });
+
+describe('Ticket Controller archive and restore (UX-3)', () => {
+  let mockReq, mockRes, nextFn;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    nextFn = jest.fn();
+    mockRes = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    mockReq = {
+      params: { ticketId: '1' },
+      body: {},
+      query: {},
+      user: { userId: 'u1', role: 'member' },
+    };
+  });
+
+  test('archiveTicket returns the archived message', async () => {
+    TicketService.archive.mockResolvedValue();
+    await ticketController.archiveTicket(mockReq, mockRes, nextFn);
+    expect(TicketService.archive).toHaveBeenCalledWith('1', 'u1', 'member');
+    expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: { message: 'Ticket archived' } });
+  });
+
+  test('archiveTicket forwards errors', async () => {
+    const error = new Error('Only completed tickets can be archived');
+    TicketService.archive.mockRejectedValue(error);
+    await ticketController.archiveTicket(mockReq, mockRes, nextFn);
+    expect(nextFn).toHaveBeenCalledWith(error);
+  });
+
+  test('restoreTicket returns the restored message', async () => {
+    TicketService.restore.mockResolvedValue();
+    await ticketController.restoreTicket(mockReq, mockRes, nextFn);
+    expect(TicketService.restore).toHaveBeenCalledWith('1', 'u1', 'member');
+    expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: { message: 'Ticket restored' } });
+  });
+
+  test('getProjectTickets lists archived tickets when archived=true', async () => {
+    const archived = [{ id: 'a1', archivedAt: new Date() }];
+    TicketService.findArchivedByProject.mockResolvedValue(archived);
+    mockReq.params = { projectId: 'p1' };
+    mockReq.query = { archived: 'true' };
+
+    await ticketController.getProjectTickets(mockReq, mockRes, nextFn);
+
+    expect(TicketService.findArchivedByProject).toHaveBeenCalledWith('p1', 'u1');
+    expect(TicketService.findByProject).not.toHaveBeenCalled();
+    expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: archived });
+  });
+});

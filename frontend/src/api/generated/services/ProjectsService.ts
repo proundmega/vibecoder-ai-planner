@@ -118,17 +118,22 @@ export class ProjectsService {
     /**
      * Get all tickets for a project
      * @param id
+     * @param archived When `true`, list archived tickets instead of active tickets.
      * @returns any List of tickets
      * @throws ApiError
      */
     public static getProjectsTickets(
         id: NumericId,
+        archived?: boolean,
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/projects/{id}/tickets',
             path: {
                 'id': id,
+            },
+            query: {
+                'archived': archived,
             },
         });
     }

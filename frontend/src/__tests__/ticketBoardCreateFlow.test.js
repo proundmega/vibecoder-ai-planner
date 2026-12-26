@@ -16,6 +16,7 @@ vi.mock('@/stores/auth', () => ({
     user: { value: { id: 'u1', role: 'project_admin' } },
     canCreateTicket: () => true,
     canUpdateTicket: () => true,
+    canDeleteTicket: () => true,
   }),
 }))
 
@@ -25,9 +26,11 @@ vi.mock('@/api/projects', () => ({
 
 vi.mock('@/api/tickets', () => ({
   fetchTickets: vi.fn(),
+  fetchArchivedTickets: vi.fn(),
   fetchTicket: vi.fn(),
   updateTicket: vi.fn(),
   createTicket: vi.fn(),
+  restoreTicket: vi.fn(),
   blockerSummary: () => null,
   dependencyBlockedMessage: () => null,
   readinessIssueSummary: () => null,
@@ -50,6 +53,7 @@ describe('TicketBoard create flow', () => {
     vi.clearAllMocks()
     projectsApi.fetchProjects.mockResolvedValue([{ id: 'p1', name: 'Project' }])
     ticketsApi.fetchTickets.mockResolvedValue([])
+    ticketsApi.fetchArchivedTickets.mockResolvedValue([])
   })
 
   it('opens the new ticket in the Edit Ticket view after saving', async () => {
@@ -95,5 +99,34 @@ describe('TicketBoard create flow', () => {
     expect(mockRouter.push).not.toHaveBeenCalled()
     expect(wrapper.find('.creation-error').exists()).toBe(true)
     expect(wrapper.text()).toContain('Create New Ticket')
+  })
+
+  it('loads archived tickets and restores one from the archived view', async () => {
+    ticketsApi.fetchTickets.mockResolvedValue([
+      { id: 't1', title: 'Active ticket', status: 'backlog', priority: 'medium' },
+    ])
+    ticketsApi.fetchArchivedTickets
+      .mockResolvedValueOnce([
+        { id: 't2', title: 'Old done ticket', status: 'done', priority: 'medium', archivedAt: '2026-01-03T04:05:06Z' },
+      ])
+      .mockResolvedValueOnce([])
+    ticketsApi.restoreTicket.mockResolvedValue({ message: 'Ticket restored' })
+
+    const wrapper = mount(TicketBoard)
+    await flushPromises()
+
+    await wrapper.findAll('button').find(button => button.text() === 'Archived').trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.fetchArchivedTickets).toHaveBeenCalledWith('p1')
+    expect(wrapper.find('.archived-card').text()).toContain('Old done ticket')
+    expect(wrapper.find('.archived-card').text()).toContain('Archived')
+
+    await wrapper.find('.archived-card .btn-restore').trigger('click')
+    await flushPromises()
+
+    expect(ticketsApi.restoreTicket).toHaveBeenCalledWith('t2')
+    expect(ticketsApi.fetchArchivedTickets).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('No archived tickets.')
   })
 })

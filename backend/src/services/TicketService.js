@@ -114,6 +114,13 @@ class TicketService {
     return DependencyService.enrich(await Ticket.findByStatus(projectId, status, phase));
   }
 
+  async findArchivedByProject(projectId, userId) {
+    const project = await Project.findById(projectId);
+    if (!project) throw new NotFoundError('Project not found');
+
+    return DependencyService.enrich(await Ticket.findArchivedByProject(projectId, userId));
+  }
+
   /**
    * Agent execution view: only dependency-ready backlog tickets.
    */
@@ -404,10 +411,7 @@ class TicketService {
     }
   }
 
-  async delete(id, userId, userRole) {
-    const ticket = await Ticket.findById(id);
-    if (!ticket) throw new NotFoundError('Ticket not found');
-
+  async _assertCanRemoveTicket(ticket, userId, userRole) {
     const role = userRole || 'member';
     const canDelete = await PermissionService.hasPermission(role, 'TICKET_DELETE');
     if (!canDelete && ticket.ownerId !== userId) {
@@ -418,11 +422,70 @@ class TicketService {
       throw new ForbiddenError('Unauthorized: not a member of this ticket\'s project');
     }
 
+    return role;
+  }
+
+  async archive(id, userId, userRole) {
+    const ticket = await Ticket.findById(id);
+    if (!ticket) throw new NotFoundError('Ticket not found');
+
+    await this._assertCanRemoveTicket(ticket, userId, userRole);
+
+    if (ticket.status !== 'done') {
+      throw new ConflictError('Only completed tickets can be archived');
+    }
+    if (ticket.archivedAt) {
+      throw new ConflictError('Ticket is already archived');
+    }
+
+    const archived = await Ticket.archive(id);
+    if (archived === false) {
+      // Re-check the guarded UPDATE's zero-row outcome.
+      const current = await Ticket.findById(id);
+      if (!current) throw new NotFoundError('Ticket not found');
+      if (current.status !== 'done') {
+        throw new ConflictError('Only completed tickets can be archived');
+      }
+      if (current.archivedAt) throw new ConflictError('Ticket is already archived');
+      throw new ConflictError('Ticket changed while it was being archived. Please retry.');
+    }
+  }
+
+  async restore(id, userId, userRole) {
+    const ticket = await Ticket.findById(id);
+    if (!ticket) throw new NotFoundError('Ticket not found');
+
+    await this._assertCanRemoveTicket(ticket, userId, userRole);
+
+    if (!ticket.archivedAt) {
+      throw new ConflictError('Ticket is not archived');
+    }
+
+    const restored = await Ticket.restore(id);
+    if (restored === false) {
+      const current = await Ticket.findById(id);
+      if (!current) throw new NotFoundError('Ticket not found');
+      if (!current.archivedAt) throw new ConflictError('Ticket is not archived');
+      throw new ConflictError('Ticket changed while it was being restored. Please retry.');
+    }
+  }
+
+  async delete(id, userId, userRole) {
+    const ticket = await Ticket.findById(id);
+    if (!ticket) throw new NotFoundError('Ticket not found');
+
+    await this._assertCanRemoveTicket(ticket, userId, userRole);
+
     // Work-in-progress tickets are protected from deletion. Move the ticket
     // back to backlog first (in_progress -> backlog is an allowed transition).
     if (ticket.status === 'in_progress') {
       throw new ConflictError(
         'Cannot delete a ticket that is in progress. Move it to backlog first.'
+      );
+    }
+    if (ticket.status === 'done') {
+      throw new ConflictError(
+        'Completed tickets must be archived instead of deleted.'
       );
     }
 
@@ -435,6 +498,11 @@ class TicketService {
       if (current.status === 'in_progress') {
         throw new ConflictError(
           'Cannot delete a ticket that is in progress. Move it to backlog first.'
+        );
+      }
+      if (current.status === 'done') {
+        throw new ConflictError(
+          'Completed tickets must be archived instead of deleted.'
         );
       }
       throw new ConflictError('Ticket changed while it was being deleted. Please retry.');

@@ -28,6 +28,7 @@ export interface Ticket {
   phase?: string
   reviewedSha?: string | null
   externalMerge?: boolean
+  archivedAt?: string | null
   createdAt?: string
   updatedAt?: string
 }
@@ -60,6 +61,18 @@ export function fetchTickets(projectId: string): Promise<Ticket[]> {
 
 export function fetchTicket(id: string): Promise<Ticket | null> {
   return get<Ticket>(`/api/v1/tickets/${id}`).catch(() => null)
+}
+
+export function fetchArchivedTickets(projectId: string): Promise<Ticket[]> {
+  return get<Ticket[]>(`/api/v1/projects/${projectId}/tickets?archived=true`).catch(() => [])
+}
+
+export function archiveTicket(id: string): Promise<{ message?: string } | null> {
+  return post<{ message?: string } | null>(`/api/v1/tickets/${id}/archive`, {})
+}
+
+export function restoreTicket(id: string): Promise<{ message?: string } | null> {
+  return post<{ message?: string } | null>(`/api/v1/tickets/${id}/restore`, {})
 }
 
 // fg-45: errors must reach the view. A readiness rejection is a 409
