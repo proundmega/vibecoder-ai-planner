@@ -3,6 +3,7 @@ const router = express.Router();
 
 const userRouter = require('../user');
 const usersManagementRouter = require('../users');
+const userApiTokensRouter = require('../userApiTokens');
 const projectsRouter = require('../projects');
 const repoProfilesRouter = require('../repoProfiles');
 const ticketsRouter = require('../tickets');
@@ -224,6 +225,7 @@ router.use('/compute-nodes', computeNodesRouter);
 // Mount all route modules under /v1
 router.use('/users-management', userRouter);
 router.use('/users', usersManagementRouter);
+router.use('/user/api-tokens', userApiTokensRouter);
 // Repo-profile routes must be mounted before the generic /projects router.
 router.use('/projects', repoProfilesRouter);
 router.use('/projects', projectsRouter);

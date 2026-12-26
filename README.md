@@ -334,6 +334,7 @@ All responses: `{ success: boolean, data: ..., requestId?: string }` or `{ succe
 | POST | `/api/auth/register` | None | Register (3/60s rate limit) |
 | POST | `/api/auth/login` | None | Login (5/60s, lockout after 10 failures) |
 | GET | `/api/auth/me` | JWT | Current user info |
+| GET/POST/DELETE | `/api/v1/user/api-tokens/*` | JWT | Scoped, expiring personal API tokens (raw token shown once, only SHA-256 stored) |
 | GET/POST | `/api/v1/projects/*` | JWT | Project CRUD |
 | GET/POST/PUT/DELETE | `/api/v1/tickets/*` | JWT | Ticket CRUD + status transitions |
 | GET/POST/PATCH | `/api/v1/agent-nodes/*` | JWT / node token | Node fleet management, enrollment and runtime heartbeat |
@@ -341,7 +342,7 @@ All responses: `{ success: boolean, data: ..., requestId?: string }` or `{ succe
 | POST | `/api/v1/providers/resolve` | JWT | Resolve a verified registry model by role or phase |
 
 **Auth:**
-- User auth: JWT via `Authorization: Bearer <token>` header
+- User auth: JWT via `Authorization: Bearer <token>` header, or a scoped personal API token (`pat_...`, same header). Token management (`/api/v1/user/api-tokens`) requires a JWT login session; `read` scopes allow GET/HEAD/OPTIONS and `write` scopes allow mutating methods.
 - Node/runtime auth: `X-API-Key` with a node access token plus `X-Agent-Runtime`; legacy static agent API keys are removed
 
 **Rate limiting:**

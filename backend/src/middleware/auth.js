@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
 const PoolLeaseService = require('../services/PoolLeaseService');
+const UserApiTokenService = require('../services/UserApiTokenService');
 const { recordAuthEvent } = require('./agentRole');
 const { authFailureCounter } = require('../services/AgentEnrollmentMetrics');
 const { getSecret } = require('../utils/jwt');
@@ -152,12 +153,33 @@ exports.getLockoutRemainingMs = getLockoutRemainingMs;
 exports.recordFailedAttempt = recordFailedAttempt;
 exports.clearFailedAttempts = clearFailedAttempts;
 
-exports.verifyToken = (req, res, next) => {
+exports.verifyToken = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
     
     if (!token) {
       return res.status(401).json({ error: 'Missing authentication token' });
+    }
+
+    if (UserApiTokenService.isToken(token)) {
+      const auth = await UserApiTokenService.authenticate(token, {
+        method: req.method,
+      });
+      if (auth.status === 'scope_denied') {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'INSUFFICIENT_SCOPE',
+            message: `API token requires the '${auth.requiredScope}' scope`,
+          },
+        });
+      }
+      if (auth.status !== 'ok') {
+        return res.status(401).json({ error: 'Invalid authentication token' });
+      }
+      req.user = auth.user;
+      req.apiToken = auth.token;
+      return next();
     }
 
     const decoded = jwt.verify(token, getSecret());
@@ -167,6 +189,21 @@ exports.verifyToken = (req, res, next) => {
     console.error('verifyToken:', error);
     return res.status(401).json({ error: 'Invalid authentication token' });
   }
+};
+
+// Token management and other session-only operations must be performed from a
+// login JWT, not from a personal API token (a PAT must not mint more PATs).
+exports.requireJwtSession = (req, res, next) => {
+  if (req.user?.authType === 'pat') {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: 'FORBIDDEN',
+        message: 'Personal API tokens cannot manage API tokens',
+      },
+    });
+  }
+  return next();
 };
 
 exports.requireRole = (...allowedRoles) => {
