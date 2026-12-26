@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue'
-import { post } from '@/api/client'
+import { computed, ref } from 'vue'
+import TicketQuestionCard from '@/components/TicketQuestionCard.vue'
 
 const props = defineProps({
   phaseData: { type: Object, required: true },
@@ -10,35 +10,23 @@ const props = defineProps({
 
 const emit = defineEmits(['transition', 'back'])
 
-const replyText = ref('')
-const sending = ref(false)
+const answered = ref(false)
 const unblocking = ref(false)
-const error = ref('')
 
-async function sendReply() {
-  if (!replyText.value.trim()) return
-  sending.value = true
-  error.value = ''
-  try {
-    await post(`/api/v1/tickets/${props.ticketId}/messages`, {
-      messageType: 'feedback',
-      content: replyText.value.trim(),
-    })
-    replyText.value = ''
-  } catch (e) {
-    error.value = e.message || 'Failed to send reply'
-  } finally {
-    sending.value = false
-  }
+const canUnblock = computed(() => (
+  Array.isArray(props.phaseData?.allowedTransitions)
+    ? props.phaseData.allowedTransitions.includes('in_progress')
+    : true
+))
+
+function handleAnswered() {
+  answered.value = true
 }
 
-async function handleUnblock() {
-  error.value = ''
+function handleUnblock() {
   unblocking.value = true
   try {
     emit('transition', 'in_progress')
-  } catch (e) {
-    error.value = e.message || 'Failed to unblock'
   } finally {
     unblocking.value = false
   }
@@ -53,34 +41,31 @@ async function handleUnblock() {
     </div>
 
     <p class="phase-description">
-      The agent is blocked and needs your input to proceed.
+      The ticket is paused. If the harness asked a question, answer it below so
+      the agent can continue.
     </p>
 
-    <div v-if="error" class="error-banner">{{ error }}</div>
-
-    <div class="agent-question">
-      <h3>Agent's Question</h3>
-      <div class="question-content">
-        <p>The agent has paused and is waiting for your response. Reply below to unblock.</p>
-      </div>
+    <div v-if="answered" class="answered-banner" role="status">
+      Your answer was sent. The harness will resume.
     </div>
 
-    <div class="reply-form">
-      <label for="reply">Your Reply</label>
-      <textarea
-        id="reply"
-        v-model="replyText"
-        rows="4"
-        placeholder="Answer the agent's question or provide guidance..."
-      ></textarea>
-      <div class="reply-actions">
-        <button @click="sendReply" :disabled="sending || !replyText.trim()" class="btn-send">
-          {{ sending ? 'Sending...' : 'Send Reply' }}
-        </button>
-        <button @click="handleUnblock" :disabled="unblocking" class="btn-unblock">
-          {{ unblocking ? 'Unblocking...' : 'Mark as Unblocked' }}
-        </button>
-      </div>
+    <TicketQuestionCard :ticket-id="ticketId" @answered="handleAnswered" />
+
+    <p class="empty-note">
+      No question showing? The ticket was paused manually — mark it unblocked
+      when the pause no longer applies.
+    </p>
+
+    <div class="form-actions">
+      <button @click="emit('back')" class="btn-secondary">Back</button>
+      <button
+        v-if="canUnblock"
+        @click="handleUnblock"
+        :disabled="unblocking"
+        class="btn-unblock"
+      >
+        {{ unblocking ? 'Unblocking...' : 'Mark as Unblocked' }}
+      </button>
     </div>
   </div>
 </template>
@@ -111,84 +96,39 @@ async function handleUnblock() {
   margin-bottom: 24px;
 }
 
-.error-banner {
+.answered-banner {
   padding: 12px 16px;
-  background: #fee2e2;
-  color: #991b1b;
+  background: #d1fae5;
+  color: #065f46;
   border-radius: 6px;
   margin-bottom: 20px;
   font-size: 14px;
 }
 
-.agent-question {
-  padding: 16px;
-  background: #fef3c7;
-  border-radius: 8px;
-  border: 1px solid #fde68a;
+.empty-note {
+  color: #6b7280;
+  font-size: 13px;
   margin-bottom: 24px;
 }
 
-.agent-question h3 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  color: #92400e;
-}
-
-.question-content p {
-  margin: 0;
-  color: #78350f;
-  font-size: 14px;
-}
-
-.reply-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.reply-form label {
-  font-size: 14px;
-  font-weight: 500;
-  color: #374151;
-}
-
-.reply-form textarea {
-  padding: 10px 12px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font-size: 14px;
-  font-family: inherit;
-  resize: vertical;
-}
-
-.reply-form textarea:focus {
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
-}
-
-.reply-actions {
+.form-actions {
   display: flex;
   gap: 12px;
+  justify-content: flex-end;
 }
 
-.btn-send {
+.btn-secondary {
   padding: 10px 20px;
-  background: #3b82f6;
-  color: white;
-  border: none;
+  background: white;
+  color: #6b7280;
+  border: 1px solid #d1d5db;
   border-radius: 6px;
   cursor: pointer;
   font-size: 14px;
 }
 
-.btn-send:hover:not(:disabled) {
-  background: #2563eb;
-}
-
-.btn-send:disabled {
-  background: #9ca3af;
-  cursor: not-allowed;
+.btn-secondary:hover {
+  background: #f9fafb;
 }
 
 .btn-unblock {

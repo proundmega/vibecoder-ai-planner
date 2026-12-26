@@ -182,6 +182,24 @@ export function deleteCriterion(ticketId: string, criterionId: string): Promise<
   return del<void>(`/api/v1/tickets/${ticketId}/acceptance-criteria/${criterionId}`)
 }
 
+export interface TicketMessage {
+  id: string
+  ticketId?: string
+  userId?: string
+  userName?: string | null
+  messageType?: string
+  content: string
+  metadata?: Record<string, unknown>
+  createdAt?: string
+  created_at?: string
+}
+
+export function fetchTicketMessages(ticketId: string, limit = 50): Promise<TicketMessage[]> {
+  return get<TicketMessage[]>(`/api/v1/tickets/${ticketId}/messages?limit=${limit}`)
+    .then(rows => (Array.isArray(rows) ? rows : []))
+    .catch(() => [])
+}
+
 export function deleteTicket(id: string): Promise<void> {
   return del<void>(`/api/v1/tickets/${id}`)
 }

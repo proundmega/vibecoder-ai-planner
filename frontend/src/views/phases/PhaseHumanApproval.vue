@@ -1,7 +1,9 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { fetchTicketReviewDiff } from '@/api/git'
+import DiffViewer from '@/components/DiffViewer.vue'
 
-defineProps({
+const props = defineProps({
   phaseData: { type: Object, required: true },
   ticketId: { type: String, required: true },
   projectId: { type: String, required: true },
@@ -13,6 +15,24 @@ const rejecting = ref(false)
 const approving = ref(false)
 const rejectReason = ref('')
 const error = ref('')
+const diffFiles = ref([])
+const diffLoading = ref(true)
+const diffError = ref('')
+
+async function loadDiff() {
+  diffLoading.value = true
+  diffError.value = ''
+  try {
+    diffFiles.value = await fetchTicketReviewDiff(props.ticketId)
+  } catch (e) {
+    diffFiles.value = []
+    diffError.value = e?.message || 'Failed to load diff'
+  } finally {
+    diffLoading.value = false
+  }
+}
+
+onMounted(loadDiff)
 
 async function handleApprove() {
   error.value = ''
@@ -61,7 +81,11 @@ async function handleReject() {
         </div>
         <div class="summary-row">
           <span class="summary-label">Files Changed:</span>
-          <span class="summary-value">0 (bp-34/35)</span>
+          <span class="summary-value">
+            <template v-if="diffLoading">Loading...</template>
+            <template v-else-if="diffError">Unavailable</template>
+            <template v-else>{{ diffFiles.length }}</template>
+          </span>
         </div>
         <div class="summary-row">
           <span class="summary-label">Status:</span>
@@ -70,6 +94,17 @@ async function handleReject() {
           </span>
         </div>
       </div>
+    </div>
+
+    <div class="diff-section">
+      <h3>Changes</h3>
+      <div v-if="diffLoading" class="diff-state">Loading diff...</div>
+      <div v-else-if="diffError" class="diff-state diff-error">
+        <span>Diff unavailable: {{ diffError }}</span>
+        <button type="button" @click="loadDiff" class="btn-retry">Retry</button>
+      </div>
+      <div v-else-if="diffFiles.length === 0" class="diff-state">No files to review yet</div>
+      <DiffViewer v-else :files="diffFiles" />
     </div>
 
     <div class="reject-section" v-if="phaseData.allowedTransitions?.includes('in_progress')">
@@ -256,5 +291,44 @@ async function handleReject() {
 
 .btn-secondary:hover {
   background: #f9fafb;
+}
+
+.diff-section {
+  margin-bottom: 24px;
+}
+
+.diff-section h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  color: #374151;
+}
+
+.diff-state {
+  padding: 20px;
+  border: 1px dashed #d1d5db;
+  border-radius: 8px;
+  background: #f9fafb;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.diff-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.btn-retry {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  background: #ef4444;
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
 }
 </style>

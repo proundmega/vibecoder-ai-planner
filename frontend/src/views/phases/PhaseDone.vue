@@ -1,11 +1,25 @@
 <script setup>
-defineProps({
+import { computed } from 'vue'
+
+const props = defineProps({
   phaseData: { type: Object, required: true },
   ticketId: { type: String, required: true },
   projectId: { type: String, required: true },
 })
 
 const emit = defineEmits(['transition', 'back'])
+
+const completedAt = computed(() => {
+  const history = Array.isArray(props.phaseData?.history) ? props.phaseData.history : []
+  const entry = [...history].reverse().find(row => row.to_phase === 'done')
+  if (!entry?.created_at) return ''
+  return new Date(entry.created_at).toLocaleString()
+})
+
+const canMarkDeployed = computed(() => {
+  const allowed = props.phaseData?.allowedTransitions
+  return Array.isArray(allowed) && allowed.includes('deployed')
+})
 </script>
 
 <template>
@@ -16,7 +30,7 @@ const emit = defineEmits(['transition', 'back'])
     </div>
 
     <p class="phase-description">
-      This ticket has been completed. Ready for deployment.
+      This ticket has been completed.
     </p>
 
     <div class="summary-section">
@@ -30,20 +44,25 @@ const emit = defineEmits(['transition', 'back'])
         </div>
         <div class="summary-row">
           <span class="summary-label">Completed:</span>
-          <span class="summary-value">{{ new Date().toLocaleString() }}</span>
+          <span class="summary-value">{{ completedAt || 'Recorded in phase history' }}</span>
         </div>
       </div>
     </div>
 
     <div class="deploy-section">
+      <h3>Deployment</h3>
+      <p class="deploy-note">
+        Deployments are performed manually outside this application. Mark the
+        ticket as deployed once your deployment completes.
+      </p>
       <button
-        disabled
-        class="btn-deploy"
-        title="Requires bp-37 — Deployment Pipeline"
+        v-if="canMarkDeployed"
+        type="button"
+        @click="emit('transition', 'deployed')"
+        class="btn-primary"
       >
-        &#128640; Deploy to Staging
+        Mark as Deployed
       </button>
-      <p class="deploy-note">Deployment requires bp-37 — Deployment Pipeline</p>
     </div>
 
     <div class="form-actions">
@@ -85,7 +104,8 @@ const emit = defineEmits(['transition', 'back'])
   margin-bottom: 24px;
 }
 
-.summary-section h3 {
+.summary-section h3,
+.deploy-section h3 {
   margin: 0 0 12px;
   font-size: 16px;
   color: #374151;
@@ -126,29 +146,32 @@ const emit = defineEmits(['transition', 'back'])
 }
 
 .deploy-section {
-  text-align: center;
   margin-bottom: 24px;
-  padding: 24px;
+  padding: 16px;
   background: #f9fafb;
   border-radius: 8px;
   border: 1px solid #e5e7eb;
 }
 
-.btn-deploy {
-  padding: 12px 24px;
-  background: #9ca3af;
+.deploy-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.btn-primary {
+  padding: 10px 20px;
+  background: #3b82f6;
   color: white;
   border: none;
   border-radius: 6px;
-  cursor: not-allowed;
-  font-size: 16px;
+  cursor: pointer;
+  font-size: 14px;
   font-weight: 500;
 }
 
-.deploy-note {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: #9ca3af;
+.btn-primary:hover {
+  background: #2563eb;
 }
 
 .form-actions {

@@ -1,57 +1,55 @@
 <script setup>
-defineProps({
+import { computed } from 'vue'
+
+const props = defineProps({
   phaseData: { type: Object, required: true },
   ticketId: { type: String, required: true },
   projectId: { type: String, required: true },
 })
 
 const emit = defineEmits(['transition', 'back'])
+
+const deployedEntry = computed(() => {
+  const history = Array.isArray(props.phaseData?.history) ? props.phaseData.history : []
+  return [...history].reverse().find(row => row.to_phase === 'deployed') || null
+})
+
+const recordedAt = computed(() => {
+  if (!deployedEntry.value?.created_at) return 'Not recorded'
+  return new Date(deployedEntry.value.created_at).toLocaleString()
+})
 </script>
 
 <template>
   <div class="phase-deployed">
     <h2>Deployed</h2>
     <div class="status-badge deployed">
-      &#128640; Successfully Deployed
+      &#128640; Deployed
     </div>
 
     <p class="phase-description">
-      This ticket has been deployed to the target environment.
+      This ticket is marked as deployed. Deployment execution is managed
+      manually outside this application.
     </p>
 
     <div class="deployment-info">
-      <h3>Deployment Details</h3>
+      <h3>Deployment Record</h3>
       <table class="info-table">
         <tbody>
           <tr>
-            <td class="info-label">Environment:</td>
-            <td class="info-value">staging (stub)</td>
+            <td class="info-label">Phase entered:</td>
+            <td class="info-value">{{ recordedAt }}</td>
           </tr>
           <tr>
-            <td class="info-label">Timestamp:</td>
-            <td class="info-value">{{ new Date().toLocaleString() }}</td>
+            <td class="info-label">Recorded by:</td>
+            <td class="info-value">{{ deployedEntry?.actor_type || 'Not recorded' }}</td>
           </tr>
           <tr>
-            <td class="info-label">Triggered by:</td>
-            <td class="info-value">human (stub)</td>
-          </tr>
-          <tr>
-            <td class="info-label">Commit SHA:</td>
-            <td class="info-value">N/A</td>
+            <td class="info-label">Deployment details:</td>
+            <td class="info-value">Managed by your external deployment pipeline</td>
           </tr>
         </tbody>
       </table>
-    </div>
-
-    <div class="rollback-section">
-      <button
-        disabled
-        class="btn-rollback"
-        title="Requires bp-37 — Deployment Pipeline"
-      >
-        &#8634; Rollback
-      </button>
-      <p class="rollback-note">Rollback requires bp-37 — Deployment Pipeline</p>
     </div>
 
     <div class="form-actions">
@@ -121,31 +119,6 @@ const emit = defineEmits(['transition', 'back'])
 
 .info-value {
   color: #374151;
-}
-
-.rollback-section {
-  text-align: center;
-  margin-bottom: 24px;
-  padding: 16px;
-  background: #fef3c7;
-  border-radius: 8px;
-  border: 1px solid #fde68a;
-}
-
-.btn-rollback {
-  padding: 10px 20px;
-  background: #9ca3af;
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: not-allowed;
-  font-size: 14px;
-}
-
-.rollback-note {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: #92400e;
 }
 
 .form-actions {

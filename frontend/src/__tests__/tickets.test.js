@@ -124,6 +124,23 @@ describe('tickets API', () => {
     await expect(tickets.deleteTicket('t1')).rejects.toThrow('Delete failed')
   })
 
+  it('fetchTicketMessages calls get with the messages URL and limit', async () => {
+    const { get } = await import('../api/client')
+    get.mockResolvedValue([{ id: 'm1', content: 'Agent update' }])
+
+    const result = await tickets.fetchTicketMessages('t1', 25)
+
+    expect(get).toHaveBeenCalledWith('/api/v1/tickets/t1/messages?limit=25')
+    expect(result).toEqual([{ id: 'm1', content: 'Agent update' }])
+  })
+
+  it('fetchTicketMessages returns an empty array on error', async () => {
+    const { get } = await import('../api/client')
+    get.mockRejectedValue(new Error('Network error'))
+
+    await expect(tickets.fetchTicketMessages('t1')).resolves.toEqual([])
+  })
+
   it('fetchComments calls get with correct URL', async () => {
     const { get } = await import('../api/client')
     get.mockResolvedValue([{ id: 'c1', content: 'Comment 1' }])
