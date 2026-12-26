@@ -1,7 +1,7 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
-defineProps({
+const props = defineProps({
   phaseData: { type: Object, required: true },
   ticketId: { type: String, required: true },
   projectId: { type: String, required: true },
@@ -13,6 +13,20 @@ const rejecting = ref(false)
 const approving = ref(false)
 const rejectReason = ref('')
 const error = ref('')
+
+function parsedMetadata(entry) {
+  if (!entry) return null
+  const metadata = entry.metadata
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null
+  return metadata
+}
+
+const planTemplate = computed(() => {
+  const history = Array.isArray(props.phaseData?.history) ? props.phaseData.history : []
+  const entry = [...history].reverse().find(row => row.to_phase === 'plan_approved')
+  const template = parsedMetadata(entry)?.template
+  return typeof template === 'string' && template.trim() ? template : 'See saved planning files'
+})
 
 async function handleApprove() {
   error.value = ''
@@ -59,7 +73,7 @@ async function handleReject() {
     <div class="plan-preview">
       <h3>Plan Details</h3>
       <div class="plan-content">
-        <p>Template: <strong>{{ phaseData.currentPhase }}</strong></p>
+        <p>Template: <strong>{{ planTemplate }}</strong></p>
         <p>Status: <span class="badge">completed</span></p>
         <p>Review the planning documents above. Make a decision below.</p>
       </div>

@@ -1,54 +1,75 @@
 import { mount } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import PhaseBlocked from '@/views/phases/PhaseBlocked.vue'
-import { post } from '@/api/client'
+import TicketQuestionCard from '@/components/TicketQuestionCard.vue'
 
-vi.mock('@/api/client', () => ({
-  post: vi.fn(),
+vi.mock('@/components/TicketQuestionCard.vue', () => ({
+  default: {
+    name: 'TicketQuestionCard',
+    props: ['ticketId'],
+    emits: ['answered'],
+    template: '<div class="ticket-question-stub">{{ ticketId }}</div>',
+  },
 }))
 
 describe('PhaseBlocked', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    post.mockResolvedValue({ success: true })
   })
 
-  it('posts feedback to /api/v1/tickets/1/messages with messageType=feedback', async () => {
+  it('renders the real harness question card for the ticket', () => {
     const wrapper = mount(PhaseBlocked, {
       props: {
-        phaseData: { id: 1, name: 'Blocked' },
-        ticketId: '1',
+        phaseData: { allowedTransitions: ['in_progress'] },
+        ticketId: '42',
         projectId: 'proj-1',
       },
     })
 
-    // Set reply text
-    const textarea = wrapper.find('#reply')
-    await textarea.setValue('Please proceed with the fix')
-    
-    // Click send
-    await wrapper.find('.btn-send').trigger('click')
-
-    expect(post).toHaveBeenCalledWith('/api/v1/tickets/1/messages', {
-      messageType: 'feedback',
-      content: 'Please proceed with the fix',
-    })
+    const card = wrapper.findComponent(TicketQuestionCard)
+    expect(card.exists()).toBe(true)
+    expect(card.props('ticketId')).toBe('42')
+    expect(wrapper.find('textarea').exists()).toBe(false)
   })
 
-  it('does not post when reply text is empty', async () => {
+  it('shows confirmation after the question is answered', async () => {
     const wrapper = mount(PhaseBlocked, {
       props: {
-        phaseData: { id: 1, name: 'Blocked' },
-        ticketId: '1',
+        phaseData: { allowedTransitions: ['in_progress'] },
+        ticketId: '42',
         projectId: 'proj-1',
       },
     })
 
-    const textarea = wrapper.find('#reply')
-    await textarea.setValue('   ')
-    
-    await wrapper.find('.btn-send').trigger('click')
+    wrapper.findComponent(TicketQuestionCard).vm.$emit('answered')
+    await wrapper.vm.$nextTick()
 
-    expect(post).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Your answer was sent')
+  })
+
+  it('marks the ticket unblocked', async () => {
+    const wrapper = mount(PhaseBlocked, {
+      props: {
+        phaseData: { allowedTransitions: ['in_progress'] },
+        ticketId: '42',
+        projectId: 'proj-1',
+      },
+    })
+
+    await wrapper.find('.btn-unblock').trigger('click')
+
+    expect(wrapper.emitted('transition')).toEqual([['in_progress']])
+  })
+
+  it('hides the unblock action when the transition is not allowed', () => {
+    const wrapper = mount(PhaseBlocked, {
+      props: {
+        phaseData: { allowedTransitions: [] },
+        ticketId: '42',
+        projectId: 'proj-1',
+      },
+    })
+
+    expect(wrapper.find('.btn-unblock').exists()).toBe(false)
   })
 })

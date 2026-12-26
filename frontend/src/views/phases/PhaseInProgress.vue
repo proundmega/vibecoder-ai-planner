@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue'
-import { post } from '@/api/client'
+import { computed, onMounted, ref } from 'vue'
+import { fetchTicketMessages } from '@/api/tickets'
 
 const props = defineProps({
   phaseData: { type: Object, required: true },
@@ -10,44 +10,41 @@ const props = defineProps({
 
 const emit = defineEmits(['transition', 'back'])
 
-const activeTab = ref('feed')
-const feedbackText = ref('')
-const submitting = ref(false)
+const messages = ref([])
+const loading = ref(true)
+const loadError = ref('')
 const requestingReview = ref(false)
+const blocking = ref(false)
+const blockReason = ref('')
 const error = ref('')
 
-const tabs = [
-  { key: 'feed', label: 'Status Feed' },
-  { key: 'feedback', label: 'Feedback' },
-]
+const canBlock = computed(() => (
+  Array.isArray(props.phaseData?.allowedTransitions)
+    ? props.phaseData.allowedTransitions.includes('blocked')
+    : true
+))
 
-const statusEntries = [
-  { time: 'Just now', message: 'Agent started working on this ticket', type: 'info' },
-  { time: 'Just now', message: 'Cloning repository...', type: 'info' },
-]
+const statusEntries = computed(() => messages.value.map((message) => {
+  const timestamp = message.createdAt || message.created_at
+  const type = message.messageType === 'status' ? 'status' : 'info'
+  return {
+    id: message.id,
+    message: message.content,
+    author: message.userName || (message.userId ? `User #${message.userId}` : ''),
+    time: timestamp ? new Date(timestamp).toLocaleString() : '',
+    type,
+  }
+}))
 
-const feedbackEntries = ref([])
-
-async function sendFeedback() {
-  if (!feedbackText.value.trim()) return
-  submitting.value = true
+async function loadMessages() {
+  loading.value = true
+  loadError.value = ''
   try {
-    const response = await post(`/api/v1/tickets/${props.ticketId}/messages`, {
-      messageType: 'feedback',
-      content: feedbackText.value.trim(),
-    })
-    if (response) {
-      feedbackEntries.value.push({
-        content: feedbackText.value.trim(),
-        created_at: new Date().toISOString(),
-        from_user: true,
-      })
-    }
-    feedbackText.value = ''
+    messages.value = await fetchTicketMessages(props.ticketId)
   } catch (e) {
-    error.value = e.message || 'Failed to send feedback'
+    loadError.value = e.message || 'Failed to load ticket activity'
   } finally {
-    submitting.value = false
+    loading.value = false
   }
 }
 
@@ -62,82 +59,81 @@ async function handleRequestReview() {
     requestingReview.value = false
   }
 }
+
+async function handleBlock() {
+  error.value = ''
+  blocking.value = true
+  try {
+    const reason = blockReason.value.trim()
+    emit('transition', 'blocked', reason ? { reason } : {})
+    blockReason.value = ''
+  } catch (e) {
+    error.value = e.message || 'Failed to mark blocked'
+  } finally {
+    blocking.value = false
+  }
+}
+
+onMounted(loadMessages)
 </script>
 
 <template>
   <div class="phase-in-progress">
     <h2>In Progress</h2>
     <p class="phase-description">
-      Monitor the agent's progress and provide feedback.
+      Monitor the agent's ticket activity. For questions that need a human answer,
+      the agent will request a decision in the question inbox.
     </p>
 
     <div v-if="error" class="error-banner">{{ error }}</div>
 
-    <!-- Tabs -->
-    <div class="tabs">
-      <button
-        v-for="tab in tabs"
-        :key="tab.key"
-        @click="activeTab = tab.key"
-        :class="['tab', { active: activeTab === tab.key }]"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
-
-    <!-- Status Feed -->
-    <div v-if="activeTab === 'feed'" class="tab-content">
-      <div class="status-feed">
+    <div class="status-feed">
+      <div v-if="loading" class="status-placeholder">Loading activity...</div>
+      <div v-else-if="loadError" class="status-placeholder">
+        <p>{{ loadError }}</p>
+        <button type="button" class="btn-secondary" @click="loadMessages">Retry</button>
+      </div>
+      <template v-else>
         <div
-          v-for="(entry, idx) in statusEntries"
-          :key="idx"
+          v-for="entry in statusEntries"
+          :key="entry.id"
           class="status-entry"
           :class="entry.type"
         >
           <div class="status-dot"></div>
           <div class="status-text">
             <p>{{ entry.message }}</p>
-            <span class="status-time">{{ entry.time }}</span>
+            <span class="status-time">
+              <template v-if="entry.author">{{ entry.author }} · </template>{{ entry.time }}
+            </span>
           </div>
         </div>
-        <div class="status-placeholder">
-          <p>Agent activity will appear here in real-time.</p>
+        <div v-if="statusEntries.length === 0" class="status-placeholder">
+          <p>No ticket activity has been recorded yet.</p>
         </div>
-      </div>
+      </template>
     </div>
 
-    <!-- Feedback -->
-    <div v-else-if="activeTab === 'feedback'" class="tab-content">
-      <div class="feedback-list">
-        <div
-          v-for="(fb, idx) in feedbackEntries"
-          :key="idx"
-          class="feedback-item"
-          :class="{ 'my-feedback': fb.from_user }"
-        >
-          <div class="feedback-bubble">{{ fb.content }}</div>
-          <span class="feedback-time">{{ new Date(fb.created_at).toLocaleTimeString() }}</span>
-        </div>
-        <div v-if="feedbackEntries.length === 0" class="empty-feedback">
-          <p>No feedback yet. Send a message to the agent.</p>
-        </div>
-      </div>
-
-      <div class="feedback-input">
-        <textarea
-          v-model="feedbackText"
-          rows="3"
-          placeholder="Type a message to the agent..."
-          @keyup.enter.ctrl="sendFeedback"
-        ></textarea>
-        <button @click="sendFeedback" :disabled="submitting || !feedbackText.trim()" class="btn-send">
-          {{ submitting ? 'Sending...' : 'Send' }}
-        </button>
-      </div>
+    <div v-if="canBlock" class="block-section">
+      <label for="block-reason">Block reason (optional)</label>
+      <input
+        id="block-reason"
+        v-model="blockReason"
+        type="text"
+        placeholder="Why is this ticket paused?"
+      />
     </div>
 
     <div class="form-actions">
       <button @click="emit('back')" class="btn-secondary">Back</button>
+      <button
+        v-if="canBlock"
+        @click="handleBlock"
+        :disabled="blocking"
+        class="btn-danger"
+      >
+        {{ blocking ? 'Blocking...' : 'Mark Blocked' }}
+      </button>
       <button @click="handleRequestReview" :disabled="requestingReview" class="btn-primary">
         {{ requestingReview ? 'Requesting...' : 'Request Review' }}
       </button>
@@ -169,43 +165,11 @@ async function handleRequestReview() {
   font-size: 14px;
 }
 
-.tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  border-bottom: 2px solid #e5e7eb;
-}
-
-.tab {
-  padding: 10px 20px;
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
-  cursor: pointer;
-  font-size: 14px;
-  color: #6b7280;
-  transition: all 0.2s;
-}
-
-.tab:hover {
-  color: #3b82f6;
-}
-
-.tab.active {
-  color: #3b82f6;
-  border-bottom-color: #3b82f6;
-  font-weight: 500;
-}
-
-.tab-content {
-  min-height: 200px;
-}
-
 .status-feed {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  margin-bottom: 24px;
 }
 
 .status-entry {
@@ -222,9 +186,14 @@ async function handleRequestReview() {
   flex-shrink: 0;
 }
 
+.status-entry.status .status-dot {
+  background: #10b981;
+}
+
 .status-text p {
   margin: 0 0 4px;
   color: #374151;
+  white-space: pre-wrap;
 }
 
 .status-time {
@@ -239,96 +208,31 @@ async function handleRequestReview() {
   font-style: italic;
 }
 
-.feedback-list {
+.block-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 16px;
-  max-height: 300px;
-  overflow-y: auto;
+  gap: 6px;
+  margin-bottom: 20px;
 }
 
-.feedback-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.feedback-item.my-feedback {
-  align-items: flex-end;
-}
-
-.feedback-bubble {
-  padding: 10px 14px;
-  background: #f3f4f6;
-  border-radius: 12px;
-  max-width: 80%;
+.block-section label {
   font-size: 14px;
+  font-weight: 500;
   color: #374151;
 }
 
-.feedback-item.my-feedback .feedback-bubble {
-  background: #3b82f6;
-  color: white;
-}
-
-.feedback-time {
-  font-size: 11px;
-  color: #9ca3af;
-}
-
-.empty-feedback {
-  text-align: center;
-  padding: 24px;
-  color: #9ca3af;
-}
-
-.feedback-input {
-  display: flex;
-  gap: 8px;
-}
-
-.feedback-input textarea {
-  flex: 1;
+.block-section input {
   padding: 10px 12px;
   border: 1px solid #d1d5db;
   border-radius: 6px;
   font-size: 14px;
   font-family: inherit;
-  resize: none;
-}
-
-.feedback-input textarea:focus {
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
-}
-
-.btn-send {
-  padding: 10px 20px;
-  background: #3b82f6;
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-.btn-send:hover:not(:disabled) {
-  background: #2563eb;
-}
-
-.btn-send:disabled {
-  background: #9ca3af;
-  cursor: not-allowed;
 }
 
 .form-actions {
   display: flex;
   gap: 12px;
   justify-content: flex-end;
-  margin-top: 24px;
 }
 
 .btn-primary {
@@ -346,9 +250,24 @@ async function handleRequestReview() {
   background: #2563eb;
 }
 
-.btn-primary:disabled {
+.btn-primary:disabled,
+.btn-danger:disabled {
   background: #9ca3af;
   cursor: not-allowed;
+}
+
+.btn-danger {
+  padding: 10px 20px;
+  background: #f59e0b;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #d97706;
 }
 
 .btn-secondary {
