@@ -1340,7 +1340,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 DiffSummary diff = workspace.stageFreshDiff();
                 emitDiffCollected(diff);
                 try {
-                    publishingGuard.assertPublishable(diff);
+                    publishingGuard.assertPublishable(diff, workspace.guardedTreePaths());
                     secretLeakGuard.assertClean(workspace.guardedChangedBlobs());
                 } catch (IllegalStateException e) {
                     failAndRelease(pickedUp.getId(), "Publishing blocked: " + e.getMessage());

@@ -79,6 +79,8 @@ public class WorkspaceManager {
      * A larger blob is rejected instead of being truncated (fail closed).
      */
     private static final int MAX_GUARDED_BLOB_BYTES = 8 * 1024 * 1024;
+    /** Bound for the guarded tree's path list used by the alias guard. */
+    private static final int MAX_GUARDED_TREE_PATH_BYTES = 16 * 1024 * 1024;
     /** A base fetch/merge that exceeds this bounds a hung remote (fg-36b2b). */
     private static final Duration DEFAULT_MERGE_TIMEOUT = Duration.ofMinutes(10);
     private static final Pattern WORKSPACE_DIR_PATTERN =
@@ -1660,6 +1662,29 @@ public class WorkspaceManager {
         // a second write-tree that a surviving process could influence.
         this.guardedTree = runGitWithIndex("write-tree");
         return diffFromTree(base, guardedTree);
+    }
+
+    /**
+     * List every path in the guarded tree for deterministic publish guards such
+     * as the normalized duplicate-alias check (FIX-2). Paths are returned raw
+     * with git's NUL separator so newlines or non-ASCII names are preserved.
+     */
+    public List<String> guardedTreePaths() throws IOException {
+        if (guardedTree == null) {
+            throw new IOException("No guarded tree is staged");
+        }
+        String listing = new String(
+            runGitBytes(
+                MAX_GUARDED_TREE_PATH_BYTES,
+                "ls-tree", "-r", "-z", "--name-only", guardedTree),
+            StandardCharsets.UTF_8);
+        List<String> paths = new ArrayList<>();
+        for (String path : listing.split("\u0000", -1)) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        return List.copyOf(paths);
     }
 
     /**

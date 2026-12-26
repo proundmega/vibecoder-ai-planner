@@ -127,6 +127,7 @@ class HarnessTicketProcessorTest {
         when(workspace.stageFreshDiff()).thenReturn(new DiffSummary(
             List.of(new DiffSummary.ChangedFile("src/App.java", "modified")), 12, 3));
         when(workspace.guardedChangedBlobs()).thenReturn(List.of());
+        when(workspace.guardedTreePaths()).thenReturn(List.of("src/App.java"));
         when(workspace.commitAndPushStaged(anyString(), anyString())).thenReturn("abc1234");
 
         harness = mock(HarnessClient.class);

@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -99,6 +100,7 @@ class FixWorkerTest {
         when(workspace.stageFreshDiff()).thenReturn(new DiffSummary(
             List.of(new DiffSummary.ChangedFile("src/App.java", "modified")), 12, 3));
         when(workspace.guardedChangedBlobs()).thenReturn(List.of());
+        when(workspace.guardedTreePaths()).thenReturn(List.of("src/App.java"));
         when(workspace.commitStaged(anyString())).thenReturn("commit1");
         when(workspace.publishFastForward(anyString(), anyString(), anyString()))
             .thenReturn("commit1");
@@ -322,7 +324,7 @@ class FixWorkerTest {
             eq(1), eq("req-1"), eq(SHA), isNull(), isNull());
         verify(workspace).cloneExistingBranch(eq(REPO_URL), eq("feat/filter"), eq(SHA), any());
         verify(workspace).setPublishOwner("7", 1);
-        verify(publishingGuard).assertPublishable(any(DiffSummary.class));
+        verify(publishingGuard).assertPublishable(any(DiffSummary.class), anyList());
         verify(secretLeakGuard).assertClean(any());
         verify(workspace).commitStaged(
             "fix(#42): address review feedback for Add filter");
@@ -711,7 +713,7 @@ class FixWorkerTest {
     void failsTheRunWhenTheGuardRejectsTheDiff() throws Exception {
         due(entry());
         doThrow(new IllegalStateException("Refusing to publish protected path: .env"))
-            .when(publishingGuard).assertPublishable(any(DiffSummary.class));
+            .when(publishingGuard).assertPublishable(any(DiffSummary.class), anyList());
 
         assertEquals(1, worker().pollOnce());
 

@@ -1,6 +1,13 @@
 package com.vibecode.agent.harness;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -43,6 +50,10 @@ public final class PublishingGuard {
     }
 
     public void assertPublishable(DiffSummary diff) {
+        assertPublishable(diff, null);
+    }
+
+    public void assertPublishable(DiffSummary diff, Collection<String> treePaths) {
         if (diff == null || diff.isEmpty()) {
             throw new IllegalStateException("Nothing to publish: the workspace has no changes");
         }
@@ -73,6 +84,82 @@ public final class PublishingGuard {
                 }
             }
         }
+        assertNoAliasCollisions(diff, treePaths);
+    }
+
+    /**
+     * FIX-2: refuse to publish newly added files that normalize to the same
+     * module path as another file in the published tree. The prompt asks the
+     * model not to create aliases (`color-mode.js`/`colormode.js`), but that is
+     * probabilistic; this deterministic check stops the collision before push.
+     *
+     * <p>When a tree listing is available, only newly added paths can introduce
+     * a collision so pre-existing repository files do not block unrelated
+     * edits. The one-argument overload treats the diff itself as the universe
+     * for compatibility with callers that only have a diff.</p>
+     */
+    private void assertNoAliasCollisions(DiffSummary diff, Collection<String> treePaths) {
+        boolean diffOnly = treePaths == null;
+        Set<String> changedPaths = new TreeSet<>();
+        Set<String> addedPaths = new TreeSet<>();
+        for (DiffSummary.ChangedFile file : diff.files()) {
+            if (file == null || file.path() == null) continue;
+            String path = normalizePath(file.path());
+            if (path.isBlank() || "deleted".equalsIgnoreCase(file.status())) continue;
+            changedPaths.add(path);
+            if ("added".equalsIgnoreCase(file.status())) {
+                addedPaths.add(path);
+            }
+        }
+        if (changedPaths.isEmpty()) return;
+
+        Set<String> universe = new TreeSet<>(changedPaths);
+        if (!diffOnly) {
+            for (String path : treePaths) {
+                if (path == null) continue;
+                String normalized = normalizePath(path);
+                if (!normalized.isBlank()) universe.add(normalized);
+            }
+        }
+
+        Map<String, Set<String>> groups = new TreeMap<>();
+        for (String path : universe) {
+            String key = aliasCollisionKey(path);
+            if (key == null) continue;
+            groups.computeIfAbsent(key, ignored -> new TreeSet<>()).add(path);
+        }
+        for (Map.Entry<String, Set<String>> entry : groups.entrySet()) {
+            Set<String> paths = entry.getValue();
+            if (paths.size() < 2) continue;
+            boolean introducesCollision = diffOnly
+                || paths.stream().anyMatch(addedPaths::contains);
+            if (!introducesCollision) continue;
+            List<String> listed = new ArrayList<>(paths);
+            throw new IllegalStateException(
+                "Refusing to publish duplicate alias paths that normalize to '"
+                    + entry.getKey() + "': " + String.join(", ", listed)
+                    + ". Consolidate them into one canonical file before publishing.");
+        }
+    }
+
+    /**
+     * Normalize a path for duplicate-alias detection: same directory, same
+     * extension, and a case-insensitive stem with separators removed, so
+     * `color-mode.js`, `color_mode.js`, `ColorMode.js` and `colormode.js` share
+     * one key. Hidden files and extensionless names are ignored to avoid
+     * clashing build metadata such as `.gitignore` or `Makefile`.
+     */
+    static String aliasCollisionKey(String path) {
+        String normalized = normalizePath(path).toLowerCase(Locale.ROOT);
+        int slash = normalized.lastIndexOf('/');
+        String directory = slash >= 0 ? normalized.substring(0, slash + 1) : "";
+        String name = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+        if (name.startsWith(".")) return null;
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) return null;
+        String stem = name.substring(0, dot).replaceAll("[^a-z0-9]", "");
+        if (stem.isEmpty()) return null;
+        return directory + stem + name.substring(dot);
     }
 
     private static String normalizePath(String path) {
