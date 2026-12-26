@@ -812,48 +812,11 @@ describe('PhaseService', () => {
     });
   });
 
-  describe('getGateStatus', () => {
-    test('should return gate status for planning_complete', async () => {
-      mockPool.query.mockResolvedValueOnce({
-        rows: [{ planning_status: 'completed', template_schema: null }]
-      });
-
-      const status = await phaseService.getGateStatus('ticket-123', 'plan_approved');
-      expect(status.gates.planning_complete).toBe(true);
-      expect(status.allPassed).toBe(true);
-    });
-
-    test('should return failed gates when planning not complete', async () => {
-      mockPool.query.mockResolvedValueOnce({
-        rows: [{ planning_status: 'not_started', template_schema: null }]
-      });
-
-      const status = await phaseService.getGateStatus('ticket-123', 'plan_approved');
-      expect(status.gates.planning_complete).toBe(false);
-      expect(status.failedGates).toContain('planning_complete');
-      expect(status.allPassed).toBe(false);
-    });
-
-    test('should throw NotFoundError for non-existent ticket', async () => {
-      mockPool.query.mockResolvedValueOnce({ rows: [] });
-
-      await expect(phaseService.getGateStatus('nonexistent', 'plan_approved')).rejects.toThrow(NotFoundError);
-    });
-  });
-
-  describe('isBacklogCompatible', () => {
-    test('should return true for backlog-compatible phases', () => {
-      expect(phaseService.isBacklogCompatible('draft')).toBe(true);
-      expect(phaseService.isBacklogCompatible('planning')).toBe(true);
-      expect(phaseService.isBacklogCompatible('plan_approved')).toBe(true);
-      expect(phaseService.isBacklogCompatible('assigned')).toBe(true);
-    });
-
-    test('should return false for non-backlog-compatible phases', () => {
-      expect(phaseService.isBacklogCompatible('in_progress')).toBe(false);
-      expect(phaseService.isBacklogCompatible('review')).toBe(false);
-      expect(phaseService.isBacklogCompatible('done')).toBe(false);
-      expect(phaseService.isBacklogCompatible('deployed')).toBe(false);
+  describe('removed dead gate helpers (FLOW-8)', () => {
+    test('getGateStatus and isBacklogCompatible stay removed', () => {
+      expect(phaseService.getGateStatus).toBeUndefined();
+      expect(phaseService.isBacklogCompatible).toBeUndefined();
+      expect(phaseService.BACKLOG_COMPATIBLE_PHASES).toBeUndefined();
     });
   });
 
