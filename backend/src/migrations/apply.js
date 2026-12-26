@@ -96,13 +96,13 @@ const SQL_FILES = [
   path.join(__dirname, './092_pool_leases.sql'),
   path.join(__dirname, './093_autonomy_samples_cohorts.sql'),
   path.join(__dirname, './094_autonomy_merge_quota_reservations.sql'),
-  path.join(__dirname, './096_ticket_archive.sql'),
 ];
 
 // 057 is the destructive clean cut and runs after 059. The migration ledger
 // (see migrate()) makes sure the legacy chain is never executed again once the
 // cut is in place.
 SQL_FILES.push(path.join(__dirname, './057_agent_fleet_clean_cut.sql'));
+SQL_FILES.push(path.join(__dirname, './096_ticket_archive.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),
