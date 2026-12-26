@@ -591,6 +591,7 @@ describe('PhaseService', () => {
         release: jest.fn(),
       };
       mockPool.connect.mockReturnValue(mockClient);
+      mockPool.query.mockResolvedValueOnce({ rows: [{ role: 'super_admin' }] });
 
       const result = await phaseService.transition(
         'ticket-1',
@@ -608,13 +609,22 @@ describe('PhaseService', () => {
         mockClient, 'ticket-1', 'planning.md', '# Plan Notes', 'user-1'
       );
       expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+      expect(mockPool.query).toHaveBeenCalledWith(
+        'SELECT role FROM users WHERE id = $1', ['user-1']
+      );
       expect(TicketPlanningService.list).toHaveBeenCalledWith('ticket-1', 'user-1');
       expect(TicketReadinessService.seedCriteriaFromPlanning).toHaveBeenCalledWith(
-        'ticket-1', {}, expect.objectContaining({ type: 'user', userId: 'user-1' })
+        'ticket-1', {}, expect.objectContaining({
+          type: 'user', userId: 'user-1', role: 'super_admin',
+        })
       );
       expect(TicketReadinessService.refreshReadyState).toHaveBeenCalledWith(
-        'ticket-1', expect.objectContaining({ type: 'user', userId: 'user-1' })
+        'ticket-1', expect.objectContaining({
+          type: 'user', userId: 'user-1', role: 'super_admin',
+        })
       );
+      expect(mockClient.release.mock.invocationCallOrder[0])
+        .toBeLessThan(TicketPlanningService.list.mock.invocationCallOrder[0]);
     });
 
     test('ignores draft metadata edits from agent callers', async () => {

@@ -104,6 +104,9 @@ class PhaseService {
     });
     const client = await pool.connect();
     let committed = false;
+    let readiness = null;
+    let planningMetadataApplied = false;
+    let transitionResult = null;
     try {
       await client.query('BEGIN');
 
@@ -141,7 +144,6 @@ class PhaseService {
       // bp-134/fg-45: gate entering execution. fg-45 evaluates the target, so
       // `assigned`, `in_progress` and `blocked` are all gated; a grandfathered
       // or ready ticket still passes.
-      let readiness = null;
       if (newStatus === 'in_progress') {
         await DependencyService.assertReady(ticketId, {
           client,
@@ -196,27 +198,22 @@ class PhaseService {
 
       await client.query('COMMIT');
       committed = true;
-      if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
-      const planningMetadataApplied = toPhase === 'plan_approved'
+      planningMetadataApplied = toPhase === 'plan_approved'
         && actorType === 'human'
         && metadata
         && typeof metadata === 'object'
         && !Array.isArray(metadata)
         && (metadata.template !== undefined || metadata.content !== undefined);
-      if (planningMetadataApplied) {
-        await this._refreshPlanningMetadataEffects(ticketId, actorId);
-      }
 
-      const result = { ticketId, fromPhase: currentPhase, toPhase, status: newStatus };
+      transitionResult = { ticketId, fromPhase: currentPhase, toPhase, status: newStatus };
       if (fixRequest) {
-        result.fixRequest = fixRequest;
-        result.created = fixRequestCreated;
+        transitionResult.fixRequest = fixRequest;
+        transitionResult.created = fixRequestCreated;
       } else if (manualFix?.existing) {
         // Retry of an already-queued request: the ticket only needed moving.
-        result.fixRequest = manualFix.existing;
-        result.created = false;
+        transitionResult.fixRequest = manualFix.existing;
+        transitionResult.created = false;
       }
-      return result;
     } catch (error) {
       if (!committed) await client.query('ROLLBACK');
       if (error instanceof ReadinessError) await TicketReadinessService.emitBlocked(error.result);
@@ -224,6 +221,11 @@ class PhaseService {
     } finally {
       client.release();
     }
+    if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
+    if (planningMetadataApplied) {
+      await this._refreshPlanningMetadataEffects(ticketId, actorId);
+    }
+    return transitionResult;
   }
 
   /**
@@ -456,6 +458,17 @@ class PhaseService {
       userId: actorId == null ? null : actorId,
       role: 'member',
     };
+    if (actor.userId != null) {
+      try {
+        const roleResult = await pool.query(
+          'SELECT role FROM users WHERE id = $1',
+          [actor.userId]
+        );
+        if (roleResult?.rows?.[0]?.role) actor.role = roleResult.rows[0].role;
+      } catch (error) {
+        logger.warn(`[readiness] could not resolve actor role for ticket ${ticketId}: ${error.message}`);
+      }
+    }
     try {
       const files = await TicketPlanningService.list(ticketId, actorId);
       const contents = {};
