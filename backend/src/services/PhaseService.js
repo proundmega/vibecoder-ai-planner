@@ -5,6 +5,7 @@ const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const RequirementTraceService = require('./RequirementTraceService');
 const TicketCompletionService = require('./TicketCompletionService');
+const TicketPlanningService = require('./TicketPlanningService');
 const {
   NotFoundError,
   ValidationError,
@@ -12,6 +13,7 @@ const {
   ReadinessError,
 } = require('../errors/HttpError');
 const { TICKET_PHASES, PHASE_TO_STATUS } = require('../constants/ticketPhases');
+const logger = require('../utils/logger');
 
 function traceActor(actorType, actorId) {
   return {
@@ -102,6 +104,9 @@ class PhaseService {
     });
     const client = await pool.connect();
     let committed = false;
+    let readiness = null;
+    let planningMetadataApplied = false;
+    let transitionResult = null;
     try {
       await client.query('BEGIN');
 
@@ -139,7 +144,6 @@ class PhaseService {
       // bp-134/fg-45: gate entering execution. fg-45 evaluates the target, so
       // `assigned`, `in_progress` and `blocked` are all gated; a grandfathered
       // or ready ticket still passes.
-      let readiness = null;
       if (newStatus === 'in_progress') {
         await DependencyService.assertReady(ticketId, {
           client,
@@ -194,18 +198,22 @@ class PhaseService {
 
       await client.query('COMMIT');
       committed = true;
-      if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
+      planningMetadataApplied = toPhase === 'plan_approved'
+        && actorType === 'human'
+        && metadata
+        && typeof metadata === 'object'
+        && !Array.isArray(metadata)
+        && (metadata.template !== undefined || metadata.content !== undefined);
 
-      const result = { ticketId, fromPhase: currentPhase, toPhase, status: newStatus };
+      transitionResult = { ticketId, fromPhase: currentPhase, toPhase, status: newStatus };
       if (fixRequest) {
-        result.fixRequest = fixRequest;
-        result.created = fixRequestCreated;
+        transitionResult.fixRequest = fixRequest;
+        transitionResult.created = fixRequestCreated;
       } else if (manualFix?.existing) {
         // Retry of an already-queued request: the ticket only needed moving.
-        result.fixRequest = manualFix.existing;
-        result.created = false;
+        transitionResult.fixRequest = manualFix.existing;
+        transitionResult.created = false;
       }
-      return result;
     } catch (error) {
       if (!committed) await client.query('ROLLBACK');
       if (error instanceof ReadinessError) await TicketReadinessService.emitBlocked(error.result);
@@ -213,6 +221,11 @@ class PhaseService {
     } finally {
       client.release();
     }
+    if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
+    if (planningMetadataApplied) {
+      await this._refreshPlanningMetadataEffects(ticketId, actorId);
+    }
+    return transitionResult;
   }
 
   /**
@@ -365,6 +378,112 @@ class PhaseService {
     }
   }
 
+  async _applyDraftMetadata(client, ticketId, metadata) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return;
+    const sets = [];
+    const vals = [];
+    let idx = 1;
+    if (metadata.title !== undefined) {
+      if (typeof metadata.title !== 'string' || !metadata.title.trim()) {
+        throw new ValidationError('Draft title must be a non-empty string');
+      }
+      const title = metadata.title.trim();
+      if (title.length > 500) throw new ValidationError('Draft title must not exceed 500 characters');
+      sets.push(`title = $${idx++}`);
+      vals.push(title);
+    }
+    if (metadata.description !== undefined) {
+      if (typeof metadata.description !== 'string') {
+        throw new ValidationError('Draft description must be a string');
+      }
+      const description = metadata.description.trim();
+      if (description.length > 10000) {
+        throw new ValidationError('Draft description must not exceed 10000 characters');
+      }
+      sets.push(`description = $${idx++}`);
+      vals.push(description);
+    }
+    if (metadata.priority !== undefined) {
+      const priorities = ['low', 'medium', 'high', 'critical', 'urgent'];
+      if (!priorities.includes(metadata.priority)) {
+        throw new ValidationError(`Draft priority must be one of: ${priorities.join(', ')}`);
+      }
+      sets.push(`priority = $${idx++}`);
+      vals.push(metadata.priority);
+    }
+    if (sets.length === 0) return;
+    sets.push('updated_at = NOW()');
+    vals.push(ticketId);
+    await client.query(
+      `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx}`,
+      vals
+    );
+  }
+
+  async _applyPlanningMetadata(client, ticketId, metadata, actorType, actorId) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return;
+    const createdBy = actorType === 'human' && actorId != null ? actorId : null;
+    if (metadata.template !== undefined) {
+      if (typeof metadata.template !== 'string' || !metadata.template.trim()) {
+        throw new ValidationError('Planning template must be a non-empty string');
+      }
+      const templateName = metadata.template.trim();
+      await TicketPlanningService.applyTemplate(
+        ticketId,
+        templateName,
+        createdBy,
+        actorType === 'human' ? 'member' : actorType,
+        { client }
+      );
+    }
+    if (metadata.content !== undefined) {
+      if (typeof metadata.content !== 'string') {
+        throw new ValidationError('Planning content must be a string');
+      }
+      if (metadata.content.trim()) {
+        await TicketPlanningService.upsertWithClient(
+          client,
+          ticketId,
+          'planning.md',
+          metadata.content,
+          createdBy
+        );
+      }
+    }
+  }
+
+  async _refreshPlanningMetadataEffects(ticketId, actorId) {
+    const actor = {
+      type: 'user',
+      userId: actorId == null ? null : actorId,
+      role: 'member',
+    };
+    if (actor.userId != null) {
+      try {
+        const roleResult = await pool.query(
+          'SELECT role FROM users WHERE id = $1',
+          [actor.userId]
+        );
+        if (roleResult?.rows?.[0]?.role) actor.role = roleResult.rows[0].role;
+      } catch (error) {
+        logger.warn(`[readiness] could not resolve actor role for ticket ${ticketId}: ${error.message}`);
+      }
+    }
+    try {
+      const files = await TicketPlanningService.list(ticketId, actorId);
+      const contents = {};
+      for (const file of files) contents[file.key] = file.content;
+      await TicketReadinessService.seedCriteriaFromPlanning(ticketId, contents, actor);
+    } catch (error) {
+      logger.warn(`[readiness] skipped criteria seed for ticket ${ticketId}: ${error.message}`);
+    }
+    try {
+      await TicketReadinessService.refreshReadyState(ticketId, actor);
+    } catch (error) {
+      logger.warn(`[readiness] could not refresh ready state for ticket ${ticketId}: ${error.message}`);
+    }
+  }
+
   /**
    * Validate and apply one transition inside a caller-owned transaction.
    *
@@ -402,6 +521,15 @@ class PhaseService {
     }
     if (toPhase === 'done' && ticket.status !== 'done' && !completionChecked) {
       await TicketCompletionService.assertCanComplete(ticketId, { db: client });
+    }
+
+    // Only human callers may apply UI metadata edits; agent callers still
+    // record metadata in phase history but cannot rewrite ticket/planning data.
+    if (toPhase === 'planning' && actorType === 'human') {
+      await this._applyDraftMetadata(client, ticketId, metadata);
+    }
+    if (toPhase === 'plan_approved' && actorType === 'human') {
+      await this._applyPlanningMetadata(client, ticketId, metadata, actorType, actorId);
     }
 
     // fg-51 FR7: gate every entry to human_approval here so escalations and

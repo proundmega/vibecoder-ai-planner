@@ -735,7 +735,18 @@ Additional notes go here.
       for (const fileDef of fileDefinitions) {
         await client.query(
           `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by)
-           VALUES ($1, $2, $3, 1, $4)`,
+           VALUES (
+             $1::bigint, $2::varchar(100), $3::text,
+             COALESCE((
+               SELECT MAX(version) FROM ticket_planning
+                WHERE ticket_id = $1::bigint AND file_key = $2::varchar(100)
+             ), 0) + 1,
+             $4::bigint
+           )
+           ON CONFLICT (ticket_id, file_key, version) DO UPDATE
+             SET content = EXCLUDED.content,
+                 created_by = EXCLUDED.created_by,
+                 updated_at = NOW()`,
           [ticketId, fileDef.key, fileDef.content || '', userId]
         );
       }
