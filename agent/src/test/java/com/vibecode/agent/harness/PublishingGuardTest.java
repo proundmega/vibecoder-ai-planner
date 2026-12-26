@@ -125,4 +125,83 @@ class PublishingGuardTest {
 
         assertDoesNotThrow(() -> larger.assertPublishable(diff(paths)));
     }
+
+    @Test
+    void rejectsNormalizedDuplicateAliasPathsBeforePublish() {
+        DiffSummary aliases = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("src/color-mode.js", "added"),
+                new DiffSummary.ChangedFile("src/colormode.js", "added")
+            ), 4, 0);
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class, () -> guard.assertPublishable(aliases));
+
+        assertTrue(error.getMessage().contains("duplicate alias paths"), error.getMessage());
+        assertTrue(error.getMessage().contains("src/color-mode.js"), error.getMessage());
+        assertTrue(error.getMessage().contains("src/colormode.js"), error.getMessage());
+    }
+
+    @Test
+    void detectsCaseAndSeparatorVariantsOfTheSameModule() {
+        for (List<String> paths : List.of(
+            List.of("src/dark-mode.js", "src/dark_mode.js"),
+            List.of("src/dark-mode.js", "src/DarkMode.js"),
+            List.of("src/Color_Mode.ts", "src/color-mode.ts")
+        )) {
+            DiffSummary aliases = new DiffSummary(
+                paths.stream()
+                    .map(path -> new DiffSummary.ChangedFile(path, "added"))
+                    .toList(),
+                2, 0
+            );
+            assertThrows(IllegalStateException.class, () -> guard.assertPublishable(aliases));
+        }
+    }
+
+    @Test
+    void rejectsANewAliasAgainstAnExistingTreeFile() {
+        DiffSummary added = new DiffSummary(
+            List.of(new DiffSummary.ChangedFile("src/darkmode.js", "added")), 2, 0);
+
+        IllegalStateException error = assertThrows(
+            IllegalStateException.class,
+            () -> guard.assertPublishable(
+                added, List.of("README.md", "src/dark-mode.js", "src/darkmode.js")));
+
+        assertTrue(error.getMessage().contains("src/dark-mode.js"), error.getMessage());
+        assertTrue(error.getMessage().contains("src/darkmode.js"), error.getMessage());
+    }
+
+    @Test
+    void allowsPreExistingAliasPairsAndUnrelatedCanonicalFiles() {
+        DiffSummary edit = new DiffSummary(
+            List.of(new DiffSummary.ChangedFile("README.md", "modified")), 1, 1);
+
+        assertDoesNotThrow(() -> guard.assertPublishable(
+            edit, List.of("README.md", "src/dark-mode.js", "src/darkmode.js")));
+
+        DiffSummary canonical = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("src/color-mode.js", "modified"),
+                new DiffSummary.ChangedFile("src/color-picker.js", "modified")
+            ), 2, 0);
+        assertDoesNotThrow(() -> guard.assertPublishable(canonical, List.of(
+            "src/color-mode.js", "src/color-picker.js")));
+    }
+
+    @Test
+    void treatsDifferentDirectoriesExtensionsAndExtensionlessNamesAsDistinct() {
+        assertDoesNotThrow(() -> guard.assertPublishable(diff(
+            "a/color-mode.js", "b/colormode.js", "src/colormode.ts", "Makefile", "make_file")));
+
+        DiffSummary added = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("src/color-mode.js", "added"),
+                new DiffSummary.ChangedFile("src/colormode.ts", "added"),
+                new DiffSummary.ChangedFile(".gitignore", "added"),
+                new DiffSummary.ChangedFile("gitignore", "added")
+            ), 2, 0);
+        assertDoesNotThrow(() -> guard.assertPublishable(added));
+    }
 }

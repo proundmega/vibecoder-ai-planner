@@ -1687,6 +1687,34 @@ class WorkspaceManagerTest {
     }
 
     @Test
+    void guardedTreePathsExposeAliasCollisionsToThePublishingGuard() throws Exception {
+        Path repoDir = initRepo("guarded-tree-aliases");
+        Files.writeString(repoDir.resolve("color-mode.js"), "export const mode = 'light';\n");
+        runGit(repoDir, "add", ".");
+        runGit(repoDir, "commit", "-m", "base color mode");
+
+        WorkspaceManager wm = new WorkspaceManager(tempDir.toString(), "test-repo", false, null);
+        setRepoDir(wm, repoDir);
+        Files.writeString(repoDir.resolve("colormode.js"), "export const mode = 'dark';\n");
+
+        DiffSummary diff = wm.stageFreshDiff();
+        try {
+            List<String> treePaths = wm.guardedTreePaths();
+            assertTrue(treePaths.contains("README.md"));
+            assertTrue(treePaths.contains("color-mode.js"));
+            assertTrue(treePaths.contains("colormode.js"));
+
+            IllegalStateException error = assertThrows(
+                IllegalStateException.class,
+                () -> new PublishingGuard(List.of()).assertPublishable(diff, treePaths));
+            assertTrue(error.getMessage().contains("color-mode.js"), error.getMessage());
+            assertTrue(error.getMessage().contains("colormode.js"), error.getMessage());
+        } finally {
+            wm.discardStaged();
+        }
+    }
+
+    @Test
     void guardedChangedBlobsDetectPlusPrefixedLinesAndSecretFilenames() throws Exception {
         Path repoDir = initRepo("guarded-blob-plus");
         String secret = "oc_sk_live_1234567890";

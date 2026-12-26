@@ -843,7 +843,7 @@ public final class FixWorker {
     private FixTicketProcessor.Publisher publish(WorkspaceManager workspace) {
         return (message, claim) -> {
             DiffSummary diff = workspace.stageFreshDiff();
-            publishingGuard.assertPublishable(diff);
+            publishingGuard.assertPublishable(diff, workspace.guardedTreePaths());
             secretLeakGuard.assertClean(workspace.guardedChangedBlobs());
             String commit = workspace.commitStaged(message);
             workspace.discardStaged();
