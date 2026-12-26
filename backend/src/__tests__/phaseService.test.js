@@ -29,17 +29,23 @@ jest.mock('../services/RequirementTraceService', () => ({
   assertGate: jest.fn().mockResolvedValue({ allowed: true }),
 }));
 
+jest.mock('../services/TicketCompletionService', () => ({
+  assertCanComplete: jest.fn().mockResolvedValue({ allowed: true }),
+}));
+
 const phaseService = require('../services/PhaseService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
 const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const RequirementTraceService = require('../services/RequirementTraceService');
+const TicketCompletionService = require('../services/TicketCompletionService');
 const {
   NotFoundError,
   ValidationError,
   ConflictError,
   TraceabilityGateError,
+  CompletionApprovalRequiredError,
 } = require('../errors/HttpError');
 
 describe('PhaseService', () => {
@@ -48,6 +54,7 @@ describe('PhaseService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     FixDispatchService.prepareManual.mockResolvedValue(null);
+    TicketCompletionService.assertCanComplete.mockResolvedValue({ allowed: true });
   });
 
   describe('ALLOWED_TRANSITIONS', () => {
@@ -465,11 +472,11 @@ describe('PhaseService', () => {
       );
     });
 
-    test('should handle rollback from deployed to done', async () => {
+    test('should handle legacy deployed -> done without gating because status is already done', async () => {
       const mockClient = {
         query: jest.fn()
           .mockResolvedValueOnce({})  // BEGIN
-          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'deployed' }] })
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'deployed', status: 'done' }] })
           .mockResolvedValueOnce({})  // UPDATE
           .mockResolvedValueOnce({})  // INSERT
           .mockResolvedValueOnce({}), // COMMIT
@@ -479,6 +486,57 @@ describe('PhaseService', () => {
 
       const result = await phaseService.transition('ticket-1', 'done', 'human', 'user-1');
       expect(result.toPhase).toBe('done');
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
+    });
+
+    test('gates human_approval -> done on the completion service and rolls back', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({
+            rows: [{ id: 'ticket-1', phase: 'human_approval', status: 'review' }],
+          })
+          .mockResolvedValueOnce({}), // ROLLBACK
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+      TicketCompletionService.assertCanComplete.mockRejectedValueOnce(
+        new CompletionApprovalRequiredError({})
+      );
+
+      await expect(
+        phaseService.transition('ticket-1', 'done', 'human', 'user-1')
+      ).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+
+      expect(TicketCompletionService.assertCanComplete).toHaveBeenCalledWith(
+        'ticket-1', { db: mockClient }
+      );
+      expect(mockClient.query.mock.calls.some(
+        ([sql]) => String(sql).includes('UPDATE tickets') || String(sql).includes('INSERT INTO ticket_phases')
+      )).toBe(false);
+      expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+    });
+
+    test('allows the merge path to skip the completion gate explicitly', async () => {
+      const mockClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({
+            rows: [{ id: 'ticket-1', phase: 'human_approval', status: 'review' }],
+          })
+          .mockResolvedValueOnce({}) // UPDATE
+          .mockResolvedValueOnce({}) // INSERT
+          .mockResolvedValueOnce({}), // COMMIT
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      await phaseService.transition(
+        'ticket-1', 'done', 'human', 'user-1', { mergeCommitSha: 'abc' },
+        { skipCompletionGate: true }
+      );
+
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
     });
 
     test('manual request-changes hands the transition to the fix service', async () => {
@@ -692,6 +750,44 @@ describe('PhaseService', () => {
         'review'
       )).rejects.toThrow(ValidationError);
       expect(client.query).not.toHaveBeenCalled();
+    });
+
+    test('gates direct applyTransition callers entering done after validating the transition', async () => {
+      const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+      TicketCompletionService.assertCanComplete.mockRejectedValueOnce(
+        new CompletionApprovalRequiredError({})
+      );
+
+      await expect(phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'human_approval', status: 'review' },
+        'done'
+      )).rejects.toBeInstanceOf(CompletionApprovalRequiredError);
+      expect(TicketCompletionService.assertCanComplete).toHaveBeenCalledWith(
+        'ticket-1', { db: client }
+      );
+      expect(client.query).not.toHaveBeenCalled();
+
+      TicketCompletionService.assertCanComplete.mockClear();
+      await expect(phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'draft', status: 'backlog' },
+        'done'
+      )).rejects.toThrow(ValidationError);
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
+    });
+
+    test('legacy deployed -> done skips the completion gate in applyTransition when status is done', async () => {
+      const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+
+      const result = await phaseService.applyTransition(
+        client,
+        { id: 'ticket-1', phase: 'deployed', status: 'done' },
+        'done'
+      );
+
+      expect(result).toMatchObject({ fromPhase: 'deployed', toPhase: 'done', status: 'done' });
+      expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
     });
   });
 });

@@ -792,7 +792,10 @@ class MergeService {
             reviewNumber: review.number,
             mergeMethod,
             alreadyMerged,
-          }
+          },
+          // The merge path has already verified human approval, checks and
+          // the pinned review head before calling the provider merge.
+          { skipCompletionGate: true }
         );
       ticketPhase = transition && transition.toPhase ? transition.toPhase : 'done';
     } catch (error) {
