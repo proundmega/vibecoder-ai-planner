@@ -111,3 +111,44 @@ describe('Ticket model regression tests', () => {
     });
   });
 });
+
+describe('Ticket model archived ticket guards (UX-3 review)', () => {
+  beforeEach(() => {
+    pool.query.mockReset();
+  });
+
+  test('update rejects an archived ticket before writing', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        id: 1,
+        project_id: 2,
+        title: 'Done',
+        status: 'done',
+        phase: 'done',
+        archived_at: new Date(),
+      }],
+    });
+
+    await expect(Ticket.update(1, { title: 'Changed' }))
+      .rejects.toThrow('Archived tickets must be restored before editing');
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][0]).toContain('SELECT * FROM tickets');
+  });
+
+  test('updateStatus rejects an archived ticket before writing', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        id: 1,
+        project_id: 2,
+        title: 'Done',
+        status: 'done',
+        phase: 'done',
+        archived_at: new Date(),
+      }],
+    });
+
+    await expect(Ticket.updateStatus(1, 'review', 100))
+      .rejects.toThrow('Archived tickets must be restored before changing status');
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+});

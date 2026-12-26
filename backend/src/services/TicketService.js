@@ -234,6 +234,10 @@ class TicketService {
       throw new ForbiddenError('Unauthorized: not a member of this ticket\'s project');
     }
 
+    if (ticket.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before editing');
+    }
+
     // Validate title not empty (if being updated)
     if (data.title !== undefined && data.title !== null && !data.title.trim()) {
       throw new ValidationError('Title cannot be empty');
@@ -317,6 +321,9 @@ class TicketService {
         );
         if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
         const lockedTicket = locked.rows[0];
+        if (lockedTicket.archived_at) {
+          throw new ConflictError('Archived tickets must be restored before editing');
+        }
         const contentUpdates = { ...updates };
         delete contentUpdates.status;
         const hasContentChange = [
@@ -365,10 +372,13 @@ class TicketService {
     try {
       await client.query('BEGIN');
       const locked = await client.query(
-        'SELECT id FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
         [id]
       );
       if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
+      if (locked.rows[0].archived_at) {
+        throw new ConflictError('Archived tickets must be restored before editing');
+      }
 
       await DependencyService.assertReady(id, {
         client,
@@ -521,6 +531,9 @@ class TicketService {
         );
         if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
         const lockedTicket = locked.rows[0];
+        if (lockedTicket.archived_at) {
+          throw new ConflictError('Archived tickets must be restored before changing status');
+        }
         if (lockedTicket.status === 'review') {
           await TicketCompletionService.assertCanComplete(ticketId, { db: client });
         }
@@ -536,6 +549,11 @@ class TicketService {
       }
     }
     if (status !== 'in_progress') {
+      const ticket = await Ticket.findById(ticketId);
+      if (!ticket) throw new NotFoundError('Ticket not found');
+      if (ticket.archivedAt) {
+        throw new ConflictError('Archived tickets must be restored before changing status');
+      }
       return await Ticket.updateStatus(ticketId, status, userId);
     }
 
@@ -544,10 +562,13 @@ class TicketService {
     try {
       await client.query('BEGIN');
       const locked = await client.query(
-        'SELECT id FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
         [ticketId]
       );
       if (locked.rows.length === 0) throw new NotFoundError('Ticket not found');
+      if (locked.rows[0].archived_at) {
+        throw new ConflictError('Archived tickets must be restored before changing status');
+      }
 
       await DependencyService.assertReady(ticketId, {
         client,

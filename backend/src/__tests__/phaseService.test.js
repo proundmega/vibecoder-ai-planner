@@ -1021,3 +1021,55 @@ describe('fg-51 requirement trace gate', () => {
     expect(mockClient.query).not.toHaveBeenCalledWith('COMMIT');
   });
 });
+
+describe('PhaseService archived ticket guard (UX-3 review)', () => {
+  const mockPool = require('../db').pool;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    FixDispatchService.prepareManual.mockResolvedValue(null);
+  });
+
+  test('transition refuses an archived ticket and rolls back before writing', async () => {
+    const client = {
+      query: jest.fn(async (sql) => {
+        if (String(sql) === 'BEGIN') return {};
+        if (String(sql).includes('SELECT * FROM tickets')) {
+          return { rows: [{ id: 'ticket-1', phase: 'done', status: 'done', archived_at: new Date() }] };
+        }
+        if (String(sql) === 'ROLLBACK') return {};
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    mockPool.connect.mockReturnValue(client);
+
+    await expect(
+      phaseService.transition('ticket-1', 'in_progress', 'human', 'user-1')
+    ).rejects.toThrow('Archived tickets must be restored before changing phase');
+
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(client.query.mock.calls.some(([sql]) =>
+      String(sql).includes('INSERT INTO ticket_phases'))).toBe(false);
+    expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
+  });
+
+  test('applyTransition refuses an archived locked row', async () => {
+    const client = { query: jest.fn() };
+    const ticket = {
+      id: 'ticket-1',
+      phase: 'done',
+      status: 'done',
+      archived_at: new Date(),
+    };
+
+    await expect(
+      phaseService.applyTransition(client, ticket, 'in_progress', {
+        actorType: 'human',
+        actorId: 'user-1',
+      })
+    ).rejects.toThrow('Archived tickets must be restored before changing phase');
+
+    expect(client.query).not.toHaveBeenCalled();
+  });
+});

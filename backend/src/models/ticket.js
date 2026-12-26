@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { ValidationError } = require('../errors/HttpError');
+const { ValidationError, ConflictError } = require('../errors/HttpError');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 
 const VALID_TRANSITIONS = {
@@ -137,6 +137,9 @@ class Ticket {
   static async update(id, { title, description, status, priority, assigneeId, prUrl, milestoneId, estimate, dependsOn }, db = pool) {
     // Fetch current ticket to validate transitions
     const current = await Ticket.findById(id, db);
+    if (current?.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before editing');
+    }
     if (current && status && status !== current.status) {
       const allowed = VALID_TRANSITIONS[current.status] || [];
       if (!allowed.includes(status)) {
@@ -210,7 +213,7 @@ class Ticket {
     sets.push(`updated_at = NOW()`);
     vals.push(id);
 
-    const query = `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`;
+    const query = `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx} AND archived_at IS NULL RETURNING *`;
     const result = await db.query(query, vals);
     return result.rows.length > 0 ? this.fromRow(result.rows[0]) : null;
   }
@@ -264,6 +267,9 @@ class Ticket {
   static async updateStatus(id, status, _userId, db = pool) {
     const current = await Ticket.findById(id, db);
     if (!current) throw new Error('Ticket not found');
+    if (current.archivedAt) {
+      throw new ConflictError('Archived tickets must be restored before changing status');
+    }
 
     const allowed = VALID_TRANSITIONS[current.status] || [];
     if (!allowed.includes(status)) {
@@ -272,7 +278,7 @@ class Ticket {
 
     const phase = phaseForStatusChange(current.phase, status);
     await db.query(
-      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3',
+      'UPDATE tickets SET status = $1, phase = $2, updated_at = NOW() WHERE id = $3 AND archived_at IS NULL',
       [status, phase, id]
     );
   }

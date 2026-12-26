@@ -85,7 +85,7 @@ const hasPendingApproval = computed(() => {
 })
 
 const canUpdate = () => {
-  if (!authStore.user.value) return false
+  if (!authStore.user.value || !ticket.value || ticket.value.archivedAt) return false
   if (authStore.canUpdateTicket()) return true
   if (authStore.hasRole('user') && ticket.value?.ownerId === authStore.user.value.id) return true
   return false
@@ -377,10 +377,12 @@ async function loadPlanning() {
     planningFiles.value = await listPlanningFiles(ticketId)
     if (planningFiles.value.length > 0) {
       const mainFile = planningFiles.value.find(f => f.key === 'planning.md') || planningFiles.value[0]
-      const content = await getPlanningFile(ticketId, mainFile.key)
-      editingFile.value = mainFile
-      editingContent.value = content?.content || ''
       planningStatus.value = mainFile.status || ''
+      if (!ticket.value?.archivedAt) {
+        const content = await getPlanningFile(ticketId, mainFile.key)
+        editingFile.value = mainFile
+        editingContent.value = content?.content || ''
+      }
     }
   } catch (err) {
     console.error('Failed to load planning:', err)
@@ -600,10 +602,10 @@ async function refreshAfterMerge(result) {
         <p>{{ ticket.description }}</p>
       </div>
 
-      <TicketQuestionCard :ticket-id="ticketId" />
+      <TicketQuestionCard v-if="ticket && !ticket.archivedAt" :ticket-id="ticketId" />
 
       <ReadinessPanel
-        v-if="readiness"
+        v-if="readiness && !ticket?.archivedAt"
         :ticket-id="ticketId"
         :readiness="readiness"
         :can-approve="canApproveReadiness()"
@@ -613,7 +615,7 @@ async function refreshAfterMerge(result) {
       />
 
       <TicketAutonomyPanel
-        v-if="ticket"
+        v-if="ticket && !ticket.archivedAt"
         :ticket-id="ticketId"
         :can-veto="canVetoAutonomy()"
         :can-evaluate="canVetoAutonomy()"
@@ -633,7 +635,7 @@ async function refreshAfterMerge(result) {
       </p>
 
       <TicketMergeAction
-        v-if="ticket"
+        v-if="ticket && !ticket.archivedAt"
         :ticket-id="ticketId"
         :status="ticket.status"
         :phase="ticket.phase"
@@ -661,7 +663,7 @@ async function refreshAfterMerge(result) {
         <p>This ticket cannot start until these dependencies are done.</p>
       </div>
 
-      <div class="actions">
+      <div v-if="!ticket?.archivedAt" class="actions">
         <h3>Status Transitions</h3>
         <button v-if="canUpdate()" @click="changeStatus('backlog')" :disabled="ticket?.status === 'backlog'">Move to Backlog</button>
         <button v-if="canUpdate() && ticket?.status === 'backlog'" @click="changeStatus('in_progress')">Start Work</button>
@@ -746,6 +748,7 @@ async function refreshAfterMerge(result) {
                 </span>
               </div>
               <VButton
+                v-if="!ticket?.archivedAt"
                 variant="secondary"
                 size="small"
                 @click="editingFile = file; editingContent = ''; loadPlanningFile(file.key)"
@@ -833,7 +836,7 @@ async function refreshAfterMerge(result) {
             </div>
           </div>
 
-          <div v-if="editingFile" class="planning-editor">
+          <div v-if="editingFile && !ticket?.archivedAt" class="planning-editor">
             <div class="editor-header">
               <h4>{{ editingFile.key }}</h4>
               <div class="editor-actions">

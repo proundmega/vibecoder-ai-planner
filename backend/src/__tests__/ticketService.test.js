@@ -515,3 +515,100 @@ describe('TicketService archive and restore (UX-3)', () => {
       .rejects.toThrow('Completed tickets must be archived instead of deleted.');
   });
 });
+
+describe('TicketService archived ticket mutation guards (UX-3 review)', () => {
+  const { pool } = require('../db');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    PermissionService.hasPermission.mockResolvedValue(true);
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 100 });
+  });
+
+  test('rejects editing an archived ticket', async () => {
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'done', ownerId: 100, projectId: 1, archivedAt: new Date(),
+    });
+
+    await expect(TicketService.update('t1', { title: 'Renamed' }, 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before editing');
+    expect(Ticket.update).not.toHaveBeenCalled();
+  });
+
+  test('rejects an archived ticket entering in_progress', async () => {
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'done', ownerId: 100, projectId: 1, archivedAt: new Date(),
+    });
+
+    await expect(TicketService.update('t1', { status: 'in_progress' }, 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before editing');
+    expect(Ticket.update).not.toHaveBeenCalled();
+  });
+
+  test('rejects a locked archive race through update', async () => {
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'done', ownerId: 100, projectId: 1, archivedAt: null,
+    });
+    const client = {
+      query: jest.fn(async (sql) => {
+        if (String(sql).includes('SELECT * FROM tickets')) {
+          return { rows: [{ id: 't1', archived_at: new Date(), status: 'done' }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValueOnce(client);
+
+    await expect(TicketService.update('t1', { status: 'done' }, 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before editing');
+    expect(Ticket.update).not.toHaveBeenCalled();
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  test('rejects status changes on an archived review ticket', async () => {
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'review', ownerId: 100, projectId: 1, archivedAt: new Date(),
+    });
+
+    await expect(TicketService.updateStatus('t1', 'review', 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before changing status');
+    expect(Ticket.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('rejects archived done status write inside the lock', async () => {
+    const client = {
+      query: jest.fn(async (sql) => {
+        if (String(sql).includes('SELECT * FROM tickets')) {
+          return { rows: [{ id: 't1', status: 'review', archived_at: new Date() }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValueOnce(client);
+
+    await expect(TicketService.updateStatus('t1', 'done', 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before changing status');
+    expect(Ticket.updateStatus).not.toHaveBeenCalled();
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+
+  test('rejects archived in_progress status write inside the lock', async () => {
+    const client = {
+      query: jest.fn(async (sql) => {
+        if (String(sql).includes('SELECT * FROM tickets')) {
+          return { rows: [{ id: 't1', archived_at: new Date() }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValueOnce(client);
+
+    await expect(TicketService.updateStatus('t1', 'in_progress', 100, 'member'))
+      .rejects.toThrow('Archived tickets must be restored before changing status');
+    expect(Ticket.updateStatus).not.toHaveBeenCalled();
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+});

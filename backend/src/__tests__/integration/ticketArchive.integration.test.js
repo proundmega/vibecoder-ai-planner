@@ -1,4 +1,5 @@
 const TicketService = require('../../services/TicketService');
+const PhaseService = require('../../services/PhaseService');
 const Ticket = require('../../models/ticket');
 const { pool: storePool } = require('../../db');
 
@@ -60,9 +61,35 @@ describe('UX-3 ticket archive lifecycle (real PostgreSQL)', () => {
     const byId = await Ticket.findById(doneId);
     expect(byId.archivedAt).toBeTruthy();
 
+    // Archived tickets are read-only: editing, status writes and phase
+    // transitions must not mutate them while archived_at remains set.
+    await expect(
+      TicketService.update(doneId, { title: 'Archived edit' }, ownerId, 'project_admin')
+    ).rejects.toThrow('Archived tickets must be restored before editing');
+    await expect(
+      TicketService.updateStatus(doneId, 'review', ownerId, 'project_admin')
+    ).rejects.toThrow('Archived tickets must be restored before changing status');
+    await expect(
+      TicketService.updateStatus(doneId, 'done', ownerId, 'project_admin')
+    ).rejects.toThrow('Archived tickets must be restored before changing status');
+    await expect(
+      PhaseService.transition(String(doneId), 'in_progress', 'human', String(ownerId))
+    ).rejects.toThrow('Archived tickets must be restored before changing phase');
+
+    const unchanged = (await global.db.query(
+      'SELECT title, status, phase, archived_at FROM tickets WHERE id = $1',
+      [doneId]
+    )).rows[0];
+    expect(unchanged.title).toBe('Done ticket');
+    expect(unchanged.status).toBe('done');
+    expect(unchanged.phase).toBe('done');
+    expect(unchanged.archived_at).not.toBeNull();
+
     await TicketService.restore(doneId, ownerId, 'project_admin');
     const restored = await Ticket.findById(doneId);
     expect(restored.archivedAt).toBeNull();
+    await TicketService.update(doneId, { title: 'Restored edit' }, ownerId, 'project_admin');
+    expect((await Ticket.findById(doneId)).title).toBe('Restored edit');
     expect((await TicketService.findArchivedByProject(projectId, ownerId)).map((row) => String(row.id)))
       .toEqual([]);
     expect((await TicketService.findByProject(projectId, ownerId)).map((row) => String(row.id)))
