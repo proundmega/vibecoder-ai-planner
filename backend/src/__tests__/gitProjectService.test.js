@@ -347,6 +347,65 @@ describe('GitProjectService', () => {
       expect(result.accessToken).toBeUndefined();
     });
 
+    it('prefers an explicit branch over the provider-detected default branch', async () => {
+      const provider = fakeProvider({
+        validateRepoAccess: jest.fn().mockResolvedValue({
+          accessible: true,
+          defaultBranch: 'main',
+        }),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      pool.query.mockResolvedValue({
+        rows: [{
+          id: 1,
+          project_id: 1,
+          provider: 'github',
+          repo_url: 'https://github.com/group/repo',
+          default_branch: 'develop',
+          is_active: true,
+          auth_mode: 'pat',
+        }],
+      });
+
+      await GitProjectService.connect(1, {
+        provider: 'github',
+        repoUrl: 'https://github.com/group/repo',
+        token: 'secret',
+        defaultBranch: 'develop',
+      }, 100);
+
+      expect(pool.query.mock.calls[0][1][4]).toBe('develop');
+    });
+
+    it('falls back to the provider-detected branch when none is supplied', async () => {
+      const provider = fakeProvider({
+        validateRepoAccess: jest.fn().mockResolvedValue({
+          accessible: true,
+          defaultBranch: 'trunk',
+        }),
+      });
+      jest.spyOn(gitProviders.registry, 'get').mockReturnValue(provider);
+      pool.query.mockResolvedValue({
+        rows: [{
+          id: 1,
+          project_id: 1,
+          provider: 'github',
+          repo_url: 'https://github.com/group/repo',
+          default_branch: 'trunk',
+          is_active: true,
+          auth_mode: 'pat',
+        }],
+      });
+
+      await GitProjectService.connect(1, {
+        provider: 'github',
+        repoUrl: 'https://github.com/group/repo',
+        token: 'secret',
+      }, 100);
+
+      expect(pool.query.mock.calls[0][1][4]).toBe('trunk');
+    });
+
     it('stores the expanded clone URL for a self-hosted shorthand', async () => {
       const provider = fakeProvider({
         parseRepoUrl: jest.fn().mockReturnValue({

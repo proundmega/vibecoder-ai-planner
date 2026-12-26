@@ -225,7 +225,7 @@ class GitProjectService {
         providerId,
         repoUrl,
         token ? encrypt(token) : null,
-        validation.defaultBranch || input.defaultBranch || 'main',
+        input.defaultBranch || validation.defaultBranch || 'main',
         baseUrl,
         input.providerProjectId || null,
         authMode,
