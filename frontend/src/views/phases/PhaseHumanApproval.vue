@@ -54,7 +54,7 @@ async function handleReject() {
   }
   rejecting.value = true
   try {
-    emit('transition', 'in_progress', { reason: rejectReason.value.trim() })
+    emit('transition', 'review', { reason: rejectReason.value.trim() })
   } catch (e) {
     error.value = e.message || 'Rejection failed'
   } finally {
@@ -107,7 +107,7 @@ async function handleReject() {
       <DiffViewer v-else :files="diffFiles" />
     </div>
 
-    <div class="reject-section" v-if="phaseData.allowedTransitions?.includes('in_progress')">
+    <div class="reject-section" v-if="phaseData.allowedTransitions?.includes('review')">
       <label for="rejectReason">Rejection Reason</label>
       <textarea
         id="rejectReason"
@@ -120,7 +120,7 @@ async function handleReject() {
     <div class="form-actions">
       <button @click="emit('back')" class="btn-secondary">Back</button>
       <button
-        v-if="phaseData.allowedTransitions?.includes('in_progress')"
+        v-if="phaseData.allowedTransitions?.includes('review')"
         @click="handleReject"
         :disabled="rejecting"
         class="btn-danger"

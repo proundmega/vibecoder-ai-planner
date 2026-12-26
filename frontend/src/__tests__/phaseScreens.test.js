@@ -73,6 +73,54 @@ describe('PhaseDeployed', () => {
 describe('PhaseHumanApproval', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    fetchTicketReviewDiff.mockResolvedValue([])
+  })
+
+  it('rejects a human_approval ticket back to review using the backend-allowed transition', async () => {
+    const wrapper = mountPhase(PhaseHumanApproval, {
+      allowedTransitions: ['done', 'review'],
+    })
+    await flushPromises()
+
+    const reject = wrapper.findAll('button').find(button => button.text() === 'Reject')
+    expect(reject).toBeTruthy()
+    expect(wrapper.find('#rejectReason').exists()).toBe(true)
+
+    await wrapper.find('#rejectReason').setValue('The plan still needs changes')
+    await reject.trigger('click')
+
+    expect(wrapper.emitted('transition')).toEqual([
+      ['review', { reason: 'The plan still needs changes' }],
+    ])
+  })
+
+  it('requires a rejection reason and hides reject when review is not allowed', async () => {
+    const wrapper = mountPhase(PhaseHumanApproval, {
+      allowedTransitions: ['done', 'review'],
+    })
+    await flushPromises()
+
+    const reject = wrapper.findAll('button').find(button => button.text() === 'Reject')
+    await reject.trigger('click')
+
+    expect(wrapper.emitted('transition')).toBeUndefined()
+    expect(wrapper.find('.error-banner').text()).toContain('Please provide a reason for rejection')
+
+    const withoutReject = mountPhase(PhaseHumanApproval, { allowedTransitions: ['done'] })
+    expect(withoutReject.find('#rejectReason').exists()).toBe(false)
+    expect(withoutReject.findAll('button').some(button => button.text() === 'Reject')).toBe(false)
+  })
+
+  it('approves human_approval into done', async () => {
+    const wrapper = mountPhase(PhaseHumanApproval, {
+      allowedTransitions: ['done', 'review'],
+    })
+    await flushPromises()
+
+    const approve = wrapper.findAll('button').find(button => button.text().includes('Approve'))
+    await approve.trigger('click')
+
+    expect(wrapper.emitted('transition')).toEqual([['done']])
   })
 
   it('loads the live review diff and reports the real file count', async () => {
