@@ -33,6 +33,11 @@ jest.mock('../services/TicketCompletionService', () => ({
   assertCanComplete: jest.fn().mockResolvedValue({ allowed: true }),
 }));
 
+jest.mock('../services/TicketPlanningService', () => ({
+  applyTemplate: jest.fn().mockResolvedValue([]),
+  upsertWithClient: jest.fn().mockResolvedValue(1),
+}));
+
 const phaseService = require('../services/PhaseService');
 const DependencyService = require('../services/DependencyService');
 const TicketReadinessService = require('../services/TicketReadinessService');
@@ -40,6 +45,7 @@ const FixDispatchService = require('../services/FixDispatchService');
 const FixRequestService = require('../services/FixRequestService');
 const RequirementTraceService = require('../services/RequirementTraceService');
 const TicketCompletionService = require('../services/TicketCompletionService');
+const TicketPlanningService = require('../services/TicketPlanningService');
 const {
   NotFoundError,
   ValidationError,
@@ -55,6 +61,8 @@ describe('PhaseService', () => {
     jest.clearAllMocks();
     FixDispatchService.prepareManual.mockResolvedValue(null);
     TicketCompletionService.assertCanComplete.mockResolvedValue({ allowed: true });
+    TicketPlanningService.applyTemplate.mockResolvedValue([]);
+    TicketPlanningService.upsertWithClient.mockResolvedValue(1);
   });
 
   describe('ALLOWED_TRANSITIONS', () => {
@@ -537,6 +545,85 @@ describe('PhaseService', () => {
       );
 
       expect(TicketCompletionService.assertCanComplete).not.toHaveBeenCalled();
+    });
+
+    test('persists draft title, description and priority metadata on draft -> planning', async () => {
+      const mockClient = {
+        query: jest.fn(async (sql) => {
+          if (String(sql).includes('SELECT * FROM tickets')) {
+            return { rows: [{ id: 'ticket-1', phase: 'draft', status: 'backlog' }] };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      const result = await phaseService.transition(
+        'ticket-1',
+        'planning',
+        'human',
+        'user-1',
+        { title: ' Updated title ', description: 'Updated description', priority: 'high' }
+      );
+
+      expect(result).toMatchObject({ fromPhase: 'draft', toPhase: 'planning', status: 'backlog' });
+      const update = mockClient.query.mock.calls.find(([sql]) =>
+        String(sql).includes('UPDATE tickets SET title = $1'));
+      expect(update[1]).toEqual(['Updated title', 'Updated description', 'high', 'ticket-1']);
+      expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+    });
+
+    test('applies template and saves content metadata on planning -> plan_approved', async () => {
+      const mockClient = {
+        query: jest.fn(async (sql) => {
+          if (String(sql).includes('SELECT * FROM tickets')) {
+            return { rows: [{ id: 'ticket-1', phase: 'planning', status: 'backlog' }] };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+
+      const result = await phaseService.transition(
+        'ticket-1',
+        'plan_approved',
+        'human',
+        'user-1',
+        { template: 'simple', content: '# Plan Notes' }
+      );
+
+      expect(result).toMatchObject({ fromPhase: 'planning', toPhase: 'plan_approved' });
+      expect(TicketPlanningService.applyTemplate).toHaveBeenCalledWith(
+        'ticket-1', 'simple', 'user-1', 'member', { client: mockClient }
+      );
+      expect(TicketPlanningService.upsertWithClient).toHaveBeenCalledWith(
+        mockClient, 'ticket-1', 'planning.md', '# Plan Notes', 'user-1'
+      );
+      expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+    });
+
+    test('rolls back the phase transition when template application fails', async () => {
+      const mockClient = {
+        query: jest.fn(async (sql) => {
+          if (String(sql).includes('SELECT * FROM tickets')) {
+            return { rows: [{ id: 'ticket-1', phase: 'planning', status: 'backlog' }] };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      mockPool.connect.mockReturnValue(mockClient);
+      TicketPlanningService.applyTemplate.mockRejectedValueOnce(new Error('template missing'));
+
+      await expect(
+        phaseService.transition('ticket-1', 'plan_approved', 'human', 'user-1', { template: 'missing' })
+      ).rejects.toThrow('template missing');
+
+      expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+      expect(mockClient.query.mock.calls.some(([sql]) =>
+        String(sql).includes('INSERT INTO ticket_phases'))).toBe(false);
     });
 
     test('manual request-changes hands the transition to the fix service', async () => {

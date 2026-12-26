@@ -80,43 +80,47 @@ class TicketPlanningService {
     };
   }
 
+  async upsertWithClient(client, ticketId, fileKey, content, userId) {
+    const latestResult = await client.query(
+      `SELECT version FROM ticket_planning
+       WHERE ticket_id = $1 AND file_key = $2
+       ORDER BY version DESC LIMIT 1`,
+      [ticketId, fileKey]
+    );
+
+    const newVersion = latestResult.rows.length > 0
+      ? latestResult.rows[0].version + 1
+      : 1;
+
+    await client.query(
+      `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (ticket_id, file_key, version) DO NOTHING`,
+      [ticketId, fileKey, content, newVersion, userId]
+    );
+
+    // `completed` is sticky: editing a planning file after approval must not
+    // silently reopen planning. The readiness refresh below decides whether
+    // the approval survives or is invalidated.
+    await client.query(
+      `UPDATE tickets
+          SET planning_status = CASE
+                WHEN planning_status = 'completed' THEN planning_status
+                ELSE 'in_progress'
+              END,
+              updated_at = NOW()
+        WHERE id = $1`,
+      [ticketId]
+    );
+
+    return newVersion;
+  }
+
   async upsert(ticketId, fileKey, content, userId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-
-      const latestResult = await client.query(
-        `SELECT version FROM ticket_planning 
-         WHERE ticket_id = $1 AND file_key = $2 
-         ORDER BY version DESC LIMIT 1`,
-        [ticketId, fileKey]
-      );
-
-      const newVersion = latestResult.rows.length > 0
-        ? latestResult.rows[0].version + 1
-        : 1;
-
-      await client.query(
-        `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())
-         ON CONFLICT (ticket_id, file_key, version) DO NOTHING`,
-        [ticketId, fileKey, content, newVersion, userId]
-      );
-
-      // `completed` is sticky: editing a planning file after approval must not
-      // silently reopen planning. The readiness refresh below decides whether
-      // the approval survives or is invalidated.
-      await client.query(
-        `UPDATE tickets
-            SET planning_status = CASE
-                  WHEN planning_status = 'completed' THEN planning_status
-                  ELSE 'in_progress'
-                END,
-                updated_at = NOW()
-          WHERE id = $1`,
-        [ticketId]
-      );
-
+      await this.upsertWithClient(client, ticketId, fileKey, content, userId);
       await client.query('COMMIT');
       await TicketReadinessService.refreshReadyState(ticketId, { type: 'user', userId });
 

@@ -5,6 +5,7 @@ const FixDispatchService = require('./FixDispatchService');
 const FixRequestService = require('./FixRequestService');
 const RequirementTraceService = require('./RequirementTraceService');
 const TicketCompletionService = require('./TicketCompletionService');
+const TicketPlanningService = require('./TicketPlanningService');
 const {
   NotFoundError,
   ValidationError,
@@ -365,6 +366,80 @@ class PhaseService {
     }
   }
 
+  async _applyDraftMetadata(client, ticketId, metadata) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return;
+    const sets = [];
+    const vals = [];
+    let idx = 1;
+    if (metadata.title !== undefined) {
+      if (typeof metadata.title !== 'string' || !metadata.title.trim()) {
+        throw new ValidationError('Draft title must be a non-empty string');
+      }
+      const title = metadata.title.trim();
+      if (title.length > 500) throw new ValidationError('Draft title must not exceed 500 characters');
+      sets.push(`title = $${idx++}`);
+      vals.push(title);
+    }
+    if (metadata.description !== undefined) {
+      if (typeof metadata.description !== 'string') {
+        throw new ValidationError('Draft description must be a string');
+      }
+      const description = metadata.description.trim();
+      if (description.length > 10000) {
+        throw new ValidationError('Draft description must not exceed 10000 characters');
+      }
+      sets.push(`description = $${idx++}`);
+      vals.push(description);
+    }
+    if (metadata.priority !== undefined) {
+      const priorities = ['low', 'medium', 'high', 'critical', 'urgent'];
+      if (!priorities.includes(metadata.priority)) {
+        throw new ValidationError(`Draft priority must be one of: ${priorities.join(', ')}`);
+      }
+      sets.push(`priority = $${idx++}`);
+      vals.push(metadata.priority);
+    }
+    if (sets.length === 0) return;
+    sets.push('updated_at = NOW()');
+    vals.push(ticketId);
+    await client.query(
+      `UPDATE tickets SET ${sets.join(', ')} WHERE id = $${idx}`,
+      vals
+    );
+  }
+
+  async _applyPlanningMetadata(client, ticketId, metadata, actorType, actorId) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return;
+    const createdBy = actorType === 'human' && actorId != null ? actorId : null;
+    if (metadata.template !== undefined) {
+      if (typeof metadata.template !== 'string' || !metadata.template.trim()) {
+        throw new ValidationError('Planning template must be a non-empty string');
+      }
+      const templateName = metadata.template.trim();
+      await TicketPlanningService.applyTemplate(
+        ticketId,
+        templateName,
+        createdBy,
+        actorType === 'human' ? 'member' : actorType,
+        { client }
+      );
+    }
+    if (metadata.content !== undefined) {
+      if (typeof metadata.content !== 'string') {
+        throw new ValidationError('Planning content must be a string');
+      }
+      if (metadata.content.trim()) {
+        await TicketPlanningService.upsertWithClient(
+          client,
+          ticketId,
+          'planning.md',
+          metadata.content,
+          createdBy
+        );
+      }
+    }
+  }
+
   /**
    * Validate and apply one transition inside a caller-owned transaction.
    *
@@ -402,6 +477,13 @@ class PhaseService {
     }
     if (toPhase === 'done' && ticket.status !== 'done' && !completionChecked) {
       await TicketCompletionService.assertCanComplete(ticketId, { db: client });
+    }
+
+    if (toPhase === 'planning') {
+      await this._applyDraftMetadata(client, ticketId, metadata);
+    }
+    if (toPhase === 'plan_approved') {
+      await this._applyPlanningMetadata(client, ticketId, metadata, actorType, actorId);
     }
 
     // fg-51 FR7: gate every entry to human_approval here so escalations and
