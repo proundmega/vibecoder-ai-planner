@@ -17,15 +17,15 @@
 
 | File | Action | Change |
 |---|---|---|
-| `agent/src/main/java/com/vibecode/agent/harness/PromptBuilder.java` | MODIFY | Clarify-before-implement instructions gated on question-loop availability. |
+| `agent/src/main/java/com/vibecode/agent/harness/PromptBuilder.java`, `HarnessTicketProcessor.java` | MODIFY | Clarify-before-implement instructions gated on question-loop availability. |
 | `agent/src/main/java/com/vibecode/agent/harness/ReviewPromptBuilder.java` | MODIFY | Opt-in read-only spec-convergence rubric and output guidance. |
-| `agent/src/main/java/com/vibecode/agent/harness/ReviewResultParser.java` | MODIFY | Keep convergence gap metadata bounded and carried in existing finding fields. |
+| `agent/src/main/java/com/vibecode/agent/harness/ReviewResultParser.java`, `ReviewWorker.java` | MODIFY | Bounded convergence gap metadata in existing finding fields; worker flag, acceptance criteria and request wiring. |
 | `agent/src/main/java/com/vibecode/agent/harness/HarnessConfig.java` | MODIFY | Parse/validate `HARNESS_SPEC_CONVERGENCE` boolean default `false`. |
 | `agent/src/test/java/com/vibecode/agent/harness/PromptBuilderTest.java` | MODIFY | FR1 clarify enabled/disabled, cap, formatting and skip tests. |
 | `agent/src/test/java/com/vibecode/agent/harness/ReviewPromptBuilderTest.java` | MODIFY | FR2 convergence rubric, gap types, source refs, skip-no-requirements tests. |
 | `agent/src/test/java/com/vibecode/agent/harness/ReviewResultParserTest.java` | MODIFY | FR2 clean/zero findings, gap round-trip, bounds; NFR1 disabled unchanged. |
 | `agent/src/test/java/com/vibecode/agent/harness/HarnessConfigTest.java` | MODIFY | NFR1 flag default/invalid values and question-loop gating. |
-| `AGENTS.md` | MODIFY | Document `HARNESS_SPEC_CONVERGENCE` and clarify behavior in harness env list. |
+| `AGENTS.md`, `agent/README.md`, `agent/.env.example`, `agent/docker-compose.yml` | MODIFY | Document `HARNESS_SPEC_CONVERGENCE` and clarify behavior in harness env docs/wiring. |
 
 ## Verification matrix (canonical)
 
@@ -40,10 +40,11 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | primary | pending | — | — |
-| 1 | implementation review (PR #641) | pending | — | — |
+| 1 | implementation review (PR #641) | Nit follow-ups: acceptance criteria not fetched; parser gap/source pairing and case-sensitive spec tag; missing contradicts/unrequested parser cases; misplaced Javadoc/03 per-file omissions | Fixed in `063803ff`: worker fetches acceptance criteria with failure fallback, parser requires gap/source together and matches `[spec` case-insensitively, added contradicts/unrequested tests, moved Javadoc and updated 03/README/env docs | Re-review pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-29 | `ea7c66bf` | `bash scripts/verify-local.sh` passed (agent 1663 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted prompt/review/config/worker tests passed | PR #641 in review; tests passed |
+| 2026-12-29 | `063803ff` | Nit follow-up: `bash scripts/verify-local.sh` passed (agent 1665 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted review parser/worker tests passed | PR #641 updated; re-review pending |

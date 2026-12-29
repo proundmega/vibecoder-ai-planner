@@ -65,7 +65,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | PR #636 merged as `5f5a3582` | ☑ |
 | Implementation completed | PR #641 (`ea7c66bf`) | ☐ |
-| Verification results | `bash scripts/verify-local.sh` passed (agent 1663 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); targeted prompt/review/config/worker tests passed | ☑ |
+| Verification results | `bash scripts/verify-local.sh` passed (agent 1665 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); targeted prompt/review/config/worker tests passed | ☑ |
 
 ## Deferred register (canonical)
 
