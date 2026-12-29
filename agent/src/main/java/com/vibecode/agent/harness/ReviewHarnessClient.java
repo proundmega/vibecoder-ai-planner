@@ -58,6 +58,25 @@ public final class ReviewHarnessClient implements AutoCloseable {
     }
 
     /**
+     * Read-only QA session (fg-159): sandbox read/grep/bash allowed, edits and
+     * publishing denied. The caller owns the sandbox bridge lifecycle.
+     */
+    public static ReviewHarnessClient openQa(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        SandboxBashBridge bridge,
+        Duration terminalTimeout
+    ) {
+        return new ReviewHarnessClient(
+            new OpenCodeClient(config, provider, tempDir, bridge,
+                OpenCodeConfigWriter.Mode.QA),
+            new ReviewPromptBuilder(),
+            terminalTimeout
+        );
+    }
+
+    /**
      * Start the harness in the workspace, send the review prompt and return the
      * assistant's final text. OpenCode event delivery is asynchronous, so a
      * blank transcript waits for a terminal (idle/error) event. An empty or
@@ -79,6 +98,22 @@ public final class ReviewHarnessClient implements AutoCloseable {
             throw new IOException("review prompt is required");
         }
         return runner.run(harness, workspace, title, prompt);
+    }
+
+    /** Same as {@link #review(Path, String, String)} with a raw event observer. */
+    public String review(
+        Path workspace,
+        String title,
+        String prompt,
+        java.util.function.Consumer<HarnessEvent> observer
+    ) throws IOException {
+        if (workspace == null) {
+            throw new IOException("review workspace is required");
+        }
+        if (prompt == null || prompt.isBlank()) {
+            throw new IOException("review prompt is required");
+        }
+        return runner.run(harness, workspace, title, prompt, observer);
     }
 
     public boolean isHealthy() {

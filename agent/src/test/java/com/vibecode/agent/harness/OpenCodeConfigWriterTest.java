@@ -219,6 +219,29 @@ class OpenCodeConfigWriterTest {
     }
 
     @Test
+    void qaModeAllowsSandboxBashButDeniesEditsAndPublishing() throws Exception {
+        ProviderSettings provider = new ProviderSettings(
+            "opencode-go", "oc_sk_secret", null, "beam-free", 4096);
+        Path configFile = OpenCodeConfigWriter.write(
+            tempDir, provider, config(null), true, OpenCodeConfigWriter.Mode.QA);
+        JsonNode permission = mapper.readTree(configFile.toFile()).path("permission");
+
+        for (String denied : List.of(
+            "edit", "write", "multiedit", "patch", "apply_patch",
+            "sandbox_write", "sandbox_edit", "read", "grep", "lsp",
+            "webfetch", "websearch", "task", "question", "doom_loop",
+            "external_directory", "bash", "shell"
+        )) {
+            assertEquals("deny", permission.path(denied).asText(), denied);
+        }
+        for (String allowed : List.of(
+            "sandbox_bash", "sandbox_read", "sandbox_grep", "glob", "todowrite"
+        )) {
+            assertEquals("allow", permission.path(allowed).asText(), allowed);
+        }
+    }
+
+    @Test
     void writesGenericOpenAiCompatibleProvider() throws Exception {
         ProviderSettings provider = new ProviderSettings(
             "generic", "sk-local", "http://localhost:11434/v1", "qwen", 4096);

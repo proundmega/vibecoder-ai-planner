@@ -10,7 +10,7 @@ risk: "high"
 created: "2026-12-29"
 updated: "2026-12-29"
 pr: null
-branch: null
+branch: "feat/fg-159-behavioral-qa-verification"
 depends_on: ["fg-31", "fg-32", "fg-34", "fg-36", "fg-39", "fg-41", "fg-42", "fg-51"]
 ---
 
@@ -42,14 +42,14 @@ run the software, gather evidence, and report `PASS`/`FAIL`/`PARTIAL`.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 

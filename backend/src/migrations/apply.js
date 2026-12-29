@@ -104,6 +104,7 @@ const SQL_FILES = [
 // cut is in place.
 SQL_FILES.push(path.join(__dirname, './057_agent_fleet_clean_cut.sql'));
 SQL_FILES.push(path.join(__dirname, './096_ticket_archive.sql'));
+SQL_FILES.push(path.join(__dirname, './097_qa_verifications.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),

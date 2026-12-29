@@ -185,7 +185,7 @@ function connectionUrlIssue(url, passwordEnv) {
 const TOP_LEVEL = new Set([
   'schema_version', 'repo_url', 'base_branch', 'languages', 'image',
   'setup', 'verify', 'caches', 'env', 'timeouts', 'max_round_minutes',
-  'services', 'flaky_tests', 'flaky_retries', 'test_data', 'egress',
+  'services', 'flaky_tests', 'flaky_retries', 'test_data', 'egress', 'qa',
 ]);
 
 function envIssue(env, options = {}) {
@@ -352,6 +352,15 @@ const profileSchema = Joi.object({
       .max(20)
       .default([]),
   }).unknown(false).default({ setup: [], cleanup: [] }),
+  qa: Joi.object({
+    enabled: Joi.boolean().default(false),
+    required: Joi.boolean().default(false),
+    exercise: Joi.array()
+      .items(Joi.string().trim().min(1).max(1000).pattern(COMMAND))
+      .max(10)
+      .default([]),
+    timeout_minutes: Joi.number().integer().min(1).max(60).default(20),
+  }).unknown(false).default({ enabled: false, required: false, exercise: [], timeout_minutes: 20 }),
   egress: Joi.object({
     tls_mode: Joi.string().valid('terminate').default('terminate'),
     origin_ca_hosts: Joi.array().items(Joi.string().max(253)).min(1).max(16),
@@ -386,6 +395,10 @@ function validateRepoProfile(value) {
       if (issue) issues.push(`${field}[${index}] ${issue}`);
     });
   }
+  ((validated.qa && validated.qa.exercise) || []).forEach((command, index) => {
+    const issue = commandIssue(command);
+    if (issue) issues.push(`qa.exercise[${index}] ${issue}`);
+  });
   for (const field of ['setup', 'cleanup']) {
     ((validated.test_data && validated.test_data[field]) || []).forEach((command, index) => {
       const issue = commandIssue(command);

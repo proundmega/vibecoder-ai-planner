@@ -28,6 +28,7 @@ const FixRequestService = require('../services/FixRequestService');
 const FixEscalationService = require('../services/FixEscalationService');
 const AutonomyGateService = require('../services/AutonomyGateService');
 const ReviewerIdentityService = require('../services/ReviewerIdentityService');
+const QaVerificationService = require('../services/QaVerificationService');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -908,6 +909,18 @@ router.post(
           );
         }
         reviewedAttemptSha = attempt.reviewed_sha || null;
+      }
+      const qaGate = await QaVerificationService.evaluateGate(
+        req.params.ticketId, reviewedAttemptSha, { db: pool });
+      if (qaGate.required && !qaGate.passed) {
+        const error = new ConflictError(
+          qaGate.reason === 'qa_not_passed'
+            ? 'Behavioral QA did not pass for the current head SHA'
+            : 'A behavioral QA pass is required for the current head SHA'
+        );
+        error.code = 'QA_GATE_BLOCKED';
+        error.details = { reason: qaGate.reason, qaGate };
+        throw error;
       }
       const approvalGate = actorType === 'agent'
         ? await AutonomyGateService.reviewApprovalGate(

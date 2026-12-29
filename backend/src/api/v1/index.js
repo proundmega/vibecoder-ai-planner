@@ -44,6 +44,7 @@ const evalRouter = require('../eval');
 const intakeRouter = require('../intake');
 const poolRouter = require('../pool');
 const ciRouter = require('../ci');
+const qaRouter = require('../qa');
 const computeNodesRouter = require('../compute-nodes');
 const IpWhitelistService = require('../../services/IpWhitelistService');
 const GitWebhookDeliveryRetentionService = require('../../services/GitWebhookDeliveryRetentionService');
@@ -200,6 +201,9 @@ router.patch('/tickets/:ticketId/planning/status', verifyTokenOrAgent, requireRu
 
 // CI routes must be mounted before the generic /projects and /tickets routers.
 router.use('/', ciRouter);
+
+// fg-159: QA verification routes must be mounted before generic /projects and /tickets routers.
+router.use('/', qaRouter);
 
 // Milestone routes (under /projects/:projectId/milestones) — must be before router.use('/projects')
 router.use('/', milestonesRouter);

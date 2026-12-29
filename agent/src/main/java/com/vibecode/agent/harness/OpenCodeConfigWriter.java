@@ -32,7 +32,9 @@ public final class OpenCodeConfigWriter {
         NORMAL,
         REVIEW,
         /** Tool-less completion-judge session: every tool is denied. */
-        JUDGE
+        JUDGE,
+        /** Read-only QA session: sandbox read/grep/bash allowed, edits denied. */
+        QA
     }
 
     private OpenCodeConfigWriter() {
@@ -262,6 +264,34 @@ public final class OpenCodeConfigWriter {
         boolean questionLoopEnabled,
         Mode mode
     ) {
+        if (mode == Mode.QA) {
+            Map<String, Object> permission = new LinkedHashMap<>();
+            permission.put("edit", "deny");
+            permission.put("write", "deny");
+            permission.put("multiedit", "deny");
+            permission.put("patch", "deny");
+            permission.put("apply_patch", "deny");
+            permission.put("sandbox_write", "deny");
+            permission.put("sandbox_edit", "deny");
+            for (String tool : List.of("glob", "todowrite")) {
+                permission.put(tool, "allow");
+            }
+            permission.put("read", "deny");
+            permission.put("grep", "deny");
+            permission.put("lsp", "deny");
+            permission.put("sandbox_read", "allow");
+            permission.put("sandbox_grep", "allow");
+            permission.put("webfetch", "deny");
+            permission.put("websearch", "deny");
+            permission.put("task", "deny");
+            permission.put("question", "deny");
+            permission.put("doom_loop", "deny");
+            permission.put("external_directory", "deny");
+            permission.put("bash", "deny");
+            permission.put("shell", "deny");
+            permission.put("sandbox_bash", "allow");
+            return permission;
+        }
         if (mode == Mode.JUDGE) {
             Map<String, Object> denied = new LinkedHashMap<>();
             // Catch-all for tools not enumerated below (including future or

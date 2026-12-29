@@ -1112,6 +1112,48 @@ export class TicketsService {
         });
     }
     /**
+     * Read the latest behavioral QA verification for a ticket
+     * @param ticketId
+     * @returns any Latest QA verification and evidence, or null
+     * @throws ApiError
+     */
+    public static getTicketsQa(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/qa',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                403: `Not a member of the ticket project`,
+                404: `Ticket not found`,
+            },
+        });
+    }
+    /**
+     * Re-queue behavioral QA for the ticket's current PR head
+     * @param ticketId
+     * @returns any QA verification queued
+     * @throws ApiError
+     */
+    public static postTicketsQaRerun(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/qa/rerun',
+            path: {
+                'ticketId': ticketId,
+            },
+            errors: {
+                403: `Ticket update permission or project membership required`,
+                409: `No linked PR or QA is not enabled for the active profile`,
+            },
+        });
+    }
+    /**
      * Record a failed fix attempt
      * Requeues with backoff, or escalates at the attempt limit. FR10 no-progress failures (a moved remote, an empty publish or an identical verification failure twice) escalate immediately and set `noProgress`.
      *

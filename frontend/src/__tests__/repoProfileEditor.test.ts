@@ -430,4 +430,47 @@ describe('RepoProfileEditor', () => {
 
     expect(wrapper.text()).toContain('Dry run succeeded')
   })
+
+  it('round-trips the optional behavioral QA block', async () => {
+    const qaProfile = {
+      ...row.profile,
+      qa: {
+        enabled: true,
+        required: true,
+        exercise: ['npm run smoke'],
+        timeout_minutes: 30,
+      },
+    }
+    const qaRow = { ...row, profile: qaProfile }
+    vi.mocked(getRepoProfile).mockResolvedValueOnce({
+      active: null, latest: qaRow, versions: [qaRow],
+    } as never)
+
+    const wrapper = mount(RepoProfileEditor, {
+      props: { projectId: '1' },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Behavioral QA')
+    const qaExercise = wrapper.find('textarea[placeholder="npm run smoke"]')
+    expect(qaExercise.exists()).toBe(true)
+    expect((qaExercise.element as HTMLTextAreaElement).value).toContain('npm run smoke')
+    await qaExercise.setValue('npm run smoke\ncurl -fsS http://localhost:3000/health')
+    await button(wrapper, 'Save draft')!.trigger('click')
+    await flushPromises()
+
+    expect(updateRepoProfile).toHaveBeenCalledWith(
+      '1',
+      'p1',
+      expect.objectContaining({
+        qa: {
+          enabled: true,
+          required: true,
+          exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
+          timeout_minutes: 30,
+        },
+      }),
+    )
+  })
+
 })

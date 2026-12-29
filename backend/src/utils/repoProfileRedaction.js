@@ -81,6 +81,9 @@ function redactProfile(profile) {
   if (Array.isArray(output.setup)) output.setup = output.setup.map(redactText);
   if (Array.isArray(output.verify)) output.verify = output.verify.map(redactText);
   if (output.env) output.env = redactStringMap(output.env);
+  if (output.qa && Array.isArray(output.qa.exercise)) {
+    output.qa = { ...output.qa, exercise: output.qa.exercise.map(redactText) };
+  }
   if (Array.isArray(output.services)) {
     output.services = output.services.map((service) => {
       if (!service || typeof service !== 'object') return service;

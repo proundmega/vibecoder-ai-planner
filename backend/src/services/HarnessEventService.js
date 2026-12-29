@@ -48,6 +48,11 @@ const KNOWN_EVENT_TYPES = Object.freeze(new Set([
   'merge_queue.reconciled',
   'merge_queue.superseded',
   'merge_queue.forced',
+  'qa.enqueued',
+  'qa.claimed',
+  'qa.completed',
+  'qa.failed',
+  'qa.cancelled',
 ]));
 const AUDIT_TYPES = Object.freeze(new Set([
   'audit.publish',

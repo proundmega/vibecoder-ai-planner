@@ -102,6 +102,36 @@ public class RepoProfile {
     @JsonProperty("test_data")
     private TestData testData = new TestData();
     private Egress egress;
+    private Qa qa;
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY,
+        getterVisibility = JsonAutoDetect.Visibility.NONE,
+        isGetterVisibility = JsonAutoDetect.Visibility.NONE,
+        setterVisibility = JsonAutoDetect.Visibility.NONE)
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public static class Qa {
+        private boolean enabled;
+        private boolean required;
+        private List<String> exercise = List.of();
+        @JsonProperty("timeout_minutes")
+        private int timeoutMinutes = 20;
+
+        public boolean enabled() {
+            return enabled;
+        }
+
+        public boolean required() {
+            return required;
+        }
+
+        public List<String> exercise() {
+            return exercise == null ? List.of() : List.copyOf(exercise);
+        }
+
+        public int timeoutMinutes() {
+            return timeoutMinutes;
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public static class TestData {
@@ -379,6 +409,15 @@ public class RepoProfile {
         return egress;
     }
 
+    /** Optional behavioral QA block; absent means disabled. */
+    public Qa qa() {
+        return qa == null ? new Qa() : qa;
+    }
+
+    public boolean qaEnabled() {
+        return qa != null && qa.enabled();
+    }
+
     /** Environment applied to the sandbox/verification process. */
     public Map<String, String> environment() {
         return Map.copyOf(env());
@@ -446,9 +485,23 @@ public class RepoProfile {
         }
         validateCommands(testData().setup(), "test_data.setup");
         validateCommands(testData().cleanup(), "test_data.cleanup");
+        validateQa();
         validateEgress();
     }
 
+
+    private void validateQa() {
+        if (qa == null) {
+            return;
+        }
+        if (qa.exercise().size() > 10) {
+            throw new IllegalArgumentException("profile qa.exercise has too many commands");
+        }
+        validateCommands(qa.exercise(), "qa.exercise");
+        if (qa.timeoutMinutes() < 1 || qa.timeoutMinutes() > 60) {
+            throw new IllegalArgumentException("profile qa.timeout_minutes must be 1-60");
+        }
+    }
 
     private void validateServices() {
         if (services().size() > 5) {

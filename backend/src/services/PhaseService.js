@@ -226,7 +226,30 @@ class PhaseService {
     if (planningMetadataApplied) {
       await this._refreshPlanningMetadataEffects(ticketId, actorId);
     }
+    if (toPhase === 'review') {
+      await this._enqueueQa(ticketId);
+    } else if (toPhase === 'human_approval' || toPhase === 'done') {
+      await this._cancelQa(ticketId, 'ticket_not_review');
+    }
     return transitionResult;
+  }
+
+  async _enqueueQa(ticketId) {
+    try {
+      const QaVerificationService = require('./QaVerificationService');
+      await QaVerificationService.enqueueForTicket(ticketId);
+    } catch (error) {
+      logger.debug?.(`QA enqueue skipped for ticket ${ticketId}: ${error.message}`);
+    }
+  }
+
+  async _cancelQa(ticketId, reason) {
+    try {
+      const QaVerificationService = require('./QaVerificationService');
+      await QaVerificationService.cancelForTicket(ticketId, reason);
+    } catch (error) {
+      logger.debug?.(`QA cancel skipped for ticket ${ticketId}: ${error.message}`);
+    }
   }
 
   /**
@@ -261,6 +284,7 @@ class PhaseService {
       if (currentPhase === 'review') {
         await client.query('COMMIT');
         committed = true;
+        await this._enqueueQa(ticketId);
         return {
           ticketId,
           fromPhase: currentPhase,
@@ -293,6 +317,7 @@ class PhaseService {
       );
       await client.query('COMMIT');
       committed = true;
+      await this._enqueueQa(ticketId);
       return {
         ticketId,
         fromPhase: currentPhase,

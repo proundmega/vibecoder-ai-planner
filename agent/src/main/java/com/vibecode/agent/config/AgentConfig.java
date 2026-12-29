@@ -71,6 +71,7 @@ public class AgentConfig {
     private final boolean dryRun;
     private final int maxTicketsPerCycle;
     private final boolean fixWorkerEnabled;
+    private final boolean qaVerificationEnabled;
     private final int fixMaxDurationMinutes;
     private final int fixLeaseSeconds;
     private final String repoCloneDir;
@@ -162,6 +163,9 @@ public class AgentConfig {
         // fg-32c2c3b: one worker runtime can also drain the fix queue. The flag
         // is worker-local so the runtime role and DB grants stay unchanged.
         this.fixWorkerEnabled = "true".equalsIgnoreCase(getEnv("FIX_WORKER_ENABLED", "false"));
+        // fg-159: reviewer runtimes claim behavioral QA jobs only when enabled.
+        this.qaVerificationEnabled =
+            "true".equalsIgnoreCase(getEnv("QA_VERIFICATION_ENABLED", "false"));
         // One knob: the fix budget. The claim lease is derived so it can never
         // expire before the publish step of a fix that uses its whole budget.
         this.fixMaxDurationMinutes = boundedInt(
@@ -433,6 +437,11 @@ public class AgentConfig {
     /** A worker that also drains the fix queue; never enabled on non-workers. */
     public boolean isFixWorkerEnabled() {
         return fixWorkerAllowed(fixWorkerEnabled, isReviewMode() || isMerger());
+    }
+
+    /** fg-159: opt-in behavioral QA claiming on reviewer runtimes. */
+    public boolean isQaVerificationEnabled() {
+        return qaVerificationEnabled && isReviewer();
     }
 
     /** Reviewers and planners never drain the fix queue, whatever the flag. */

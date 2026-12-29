@@ -337,6 +337,7 @@ with its explanation and default — lives in `agent/.env.example`.
 | `HARNESS_STUCK_MONOLOGUE_MAX` | Consecutive assistant messages without tool progress (0 disables) | `3` |
 | `HARNESS_STUCK_CONTEXT_ERROR_MAX` | Repeated context-window errors before escalation (0 disables) | `3` |
 | `HARNESS_SPEC_CONVERGENCE` | Add the opt-in reviewer spec-convergence rubric when numbered requirements exist | `false` |
+| `QA_VERIFICATION_ENABLED` | Let reviewer runtimes claim opt-in behavioral QA jobs | `false` |
 | `HARNESS_GOAL_JUDGE` | Run the opt-in tool-less completion judge before close/verification | `false` |
 | `HARNESS_GOAL_JUDGE_MAX_ROUNDS` | Maximum judge audit rounds (bounds 1–5) | `2` |
 | `HARNESS_GOAL_JUDGE_MODEL` | Optional judge model override (same configured provider only) | _(same model)_ |

@@ -554,7 +554,22 @@ class TicketService {
       if (ticket.archivedAt) {
         throw new ConflictError('Archived tickets must be restored before changing status');
       }
-      return await Ticket.updateStatus(ticketId, status, userId);
+      const updated = await Ticket.updateStatus(ticketId, status, userId);
+      if (status === 'review') {
+        try {
+          await require('./QaVerificationService').enqueueForTicket(ticketId);
+        } catch (error) {
+          logger?.debug?.(`QA enqueue skipped for ticket ${ticketId}: ${error.message}`);
+        }
+      } else if (status !== 'review') {
+        try {
+          await require('./QaVerificationService').cancelForTicket(
+            ticketId, 'ticket_not_review');
+        } catch (error) {
+          logger?.debug?.(`QA cancel skipped for ticket ${ticketId}: ${error.message}`);
+        }
+      }
+      return updated;
     }
 
     const client = await pool.connect();
@@ -596,6 +611,14 @@ class TicketService {
       throw error;
     } finally {
       client.release();
+    }
+    if (committed) {
+      try {
+        await require('./QaVerificationService').cancelForTicket(
+          ticketId, 'ticket_not_review');
+      } catch (error) {
+        logger?.debug?.(`QA cancel skipped for ticket ${ticketId}: ${error.message}`);
+      }
     }
   }
 
