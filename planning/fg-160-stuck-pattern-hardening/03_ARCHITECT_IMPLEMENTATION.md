@@ -36,9 +36,10 @@
 |---|---|---|---|---|
 | 0 | primary | pending | — | — |
 | 1 | planning review (PR #637) | No blocking findings; notes: detector lifecycle when question loop is disabled, wording for generic stuck patterns | Detector now created for every run; disabled loop aborts immediately without a question; keep `doom_loop` compatibility with pattern metadata | Re-review pending |
+| 2 | implementation review (PR #640) | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | Not run | — |
+| 2026-12-29 | `91a79352` | `bash scripts/verify-local.sh` passed (agent 1645 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted `DoomLoopDetectorTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | PR #640 in review; tests passed |
