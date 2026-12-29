@@ -36,9 +36,12 @@
 |---|---|---|---|---|
 | 0 | primary | pending | — | — |
 | 1 | planning review (PR #637) | No blocking findings; notes: detector lifecycle when question loop is disabled, wording for generic stuck patterns | Detector now created for every run; disabled loop aborts immediately without a question; keep `doom_loop` compatibility with pattern metadata | Re-review pending |
+| 2 | implementation review (PR #640) | 2 blocking: ordinary text counted as context-window errors/missed provider phrases; continue-cap abort lost trigger metadata | Fixed in `fa825777` and nit follow-up `4907f8fd`: error-only classification + provider phrases + `message.updated` info.error, preserved abort diagnostics, non-tool diagnostics clear tool metadata, transient fallback guard test, README env rows and operator-abort tests | Re-review pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | Not run | — |
+| 2026-12-29 | `91a79352` | `bash scripts/verify-local.sh` passed (agent 1645 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted `DoomLoopDetectorTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | PR #640 in review; tests passed |
+| 2026-12-29 | `fa825777` | Review fixes: `bash scripts/verify-local.sh` passed (agent 1651 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted context/abort/fallback tests passed | PR #640 updated; re-review pending |
+| 2026-12-29 | `4907f8fd` | Nit follow-up: `bash scripts/verify-local.sh` passed (agent 1653 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted non-tool diagnostics/message.updated info.error/transient fallback tests passed | PR #640 updated; re-review pending |

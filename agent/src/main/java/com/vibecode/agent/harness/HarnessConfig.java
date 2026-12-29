@@ -18,7 +18,8 @@ public record HarnessConfig(
     List<String> protectedPaths,
     String modelOverride,
     String resumeMode,
-    QuestionLoopConfig questionLoop
+    QuestionLoopConfig questionLoop,
+    StuckPatternConfig stuckPatterns
 ) {
 
     public static final String DEFAULT_BINARY = "opencode";
@@ -41,7 +42,27 @@ public record HarnessConfig(
         String resumeMode
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
-            protectedPaths, modelOverride, resumeMode, QuestionLoopConfig.disabled());
+            protectedPaths, modelOverride, resumeMode, QuestionLoopConfig.disabled(),
+            StuckPatternConfig.defaults());
+    }
+
+    /**
+     * Backwards-compatible constructor before fg-160. Uses the default stuck
+     * pattern thresholds.
+     */
+    public HarnessConfig(
+        String binary,
+        Duration startupTimeout,
+        Duration maxDuration,
+        List<String> verificationCommands,
+        List<String> protectedPaths,
+        String modelOverride,
+        String resumeMode,
+        QuestionLoopConfig questionLoop
+    ) {
+        this(binary, startupTimeout, maxDuration, verificationCommands,
+            protectedPaths, modelOverride, resumeMode, questionLoop,
+            StuckPatternConfig.defaults());
     }
 
     /** Return a copy with a shorter overall budget for one profile round. */
@@ -50,7 +71,8 @@ public record HarnessConfig(
             return this;
         }
         return new HarnessConfig(binary, startupTimeout, budget,
-            verificationCommands, protectedPaths, modelOverride, resumeMode, questionLoop);
+            verificationCommands, protectedPaths, modelOverride, resumeMode, questionLoop,
+            stuckPatterns);
     }
 
     public static HarnessConfig fromEnvironment() {
@@ -78,7 +100,8 @@ public record HarnessConfig(
             split(value(env, "HARNESS_PROTECTED_PATHS", DEFAULT_PROTECTED_PATHS)),
             model.isBlank() ? null : model,
             resumeMode,
-            QuestionLoopConfig.from(env)
+            QuestionLoopConfig.from(env),
+            StuckPatternConfig.from(env)
         );
     }
 
@@ -87,7 +110,7 @@ public record HarnessConfig(
         return new HarnessConfig(
             binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, model == null || model.isBlank() ? modelOverride : model.trim(),
-            resumeMode, questionLoop);
+            resumeMode, questionLoop, stuckPatterns);
     }
 
     public void validate() {
@@ -103,6 +126,10 @@ public record HarnessConfig(
         if (questionLoop != null) {
             questionLoop.validate();
         }
+        if (stuckPatterns == null) {
+            throw new IllegalStateException("stuck pattern configuration is required");
+        }
+        stuckPatterns.validate();
     }
 
     private static void requirePositive(Duration duration, String name) {
@@ -137,6 +164,69 @@ public record HarnessConfig(
             .map(String::trim)
             .filter(part -> !part.isBlank())
             .toList();
+    }
+
+    /**
+     * Deterministic stuck-pattern thresholds (fg-160). Every threshold may be
+     * 0 to disable that pattern; nonzero values are bounded at 1000.
+     */
+    public record StuckPatternConfig(
+        int errorRepeatMax,
+        int pingPongCycles,
+        int monologueMax,
+        int contextErrorMax
+    ) {
+        public static final int DEFAULT_ERROR_REPEAT_MAX = 3;
+        public static final int DEFAULT_PINGPONG_CYCLES = 6;
+        public static final int DEFAULT_MONOLOGUE_MAX = 3;
+        public static final int DEFAULT_CONTEXT_ERROR_MAX = 3;
+        public static final int MAX_THRESHOLD = 1000;
+
+        public static StuckPatternConfig defaults() {
+            return new StuckPatternConfig(
+                DEFAULT_ERROR_REPEAT_MAX,
+                DEFAULT_PINGPONG_CYCLES,
+                DEFAULT_MONOLOGUE_MAX,
+                DEFAULT_CONTEXT_ERROR_MAX);
+        }
+
+        public static StuckPatternConfig from(Function<String, String> env) {
+            return new StuckPatternConfig(
+                strictInt(env, "HARNESS_STUCK_ERROR_REPEAT_MAX", DEFAULT_ERROR_REPEAT_MAX),
+                strictInt(env, "HARNESS_STUCK_PINGPONG_CYCLES", DEFAULT_PINGPONG_CYCLES),
+                strictInt(env, "HARNESS_STUCK_MONOLOGUE_MAX", DEFAULT_MONOLOGUE_MAX),
+                strictInt(env, "HARNESS_STUCK_CONTEXT_ERROR_MAX", DEFAULT_CONTEXT_ERROR_MAX));
+        }
+
+        public void validate() {
+            validateThreshold(errorRepeatMax, "HARNESS_STUCK_ERROR_REPEAT_MAX");
+            validateThreshold(pingPongCycles, "HARNESS_STUCK_PINGPONG_CYCLES");
+            validateThreshold(monologueMax, "HARNESS_STUCK_MONOLOGUE_MAX");
+            validateThreshold(contextErrorMax, "HARNESS_STUCK_CONTEXT_ERROR_MAX");
+        }
+
+        private static void validateThreshold(int value, String name) {
+            if (value < 0 || value > MAX_THRESHOLD) {
+                throw new IllegalStateException(
+                    name + " must be between 0 and " + MAX_THRESHOLD);
+            }
+        }
+
+        private static int strictInt(Function<String, String> env, String name, int fallback) {
+            String raw = env.apply(name);
+            if (raw == null || raw.isBlank()) {
+                return fallback;
+            }
+            int parsed;
+            try {
+                parsed = Integer.parseInt(raw.trim());
+            } catch (NumberFormatException error) {
+                throw new IllegalStateException(name + " must be an integer between 0 and "
+                    + MAX_THRESHOLD);
+            }
+            validateThreshold(parsed, name);
+            return parsed;
+        }
     }
 
     /**

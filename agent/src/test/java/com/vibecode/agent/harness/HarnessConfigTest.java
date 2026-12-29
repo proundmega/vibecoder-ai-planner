@@ -31,6 +31,10 @@ class HarnessConfigTest {
         assertFalse(config.questionLoop().enabled());
         assertEquals(Duration.ofMinutes(60), config.questionLoop().timeout());
         assertEquals(Duration.ofSeconds(5), config.questionLoop().pollInterval());
+        assertEquals(3, config.stuckPatterns().errorRepeatMax());
+        assertEquals(6, config.stuckPatterns().pingPongCycles());
+        assertEquals(3, config.stuckPatterns().monologueMax());
+        assertEquals(3, config.stuckPatterns().contextErrorMax());
     }
 
     @Test
@@ -73,6 +77,40 @@ class HarnessConfigTest {
         assertEquals(List.of(".env*", "infra/secrets/**"), config.protectedPaths());
         assertEquals("opencode-go/beam-free", config.modelOverride());
         assertEquals("resume", config.resumeMode());
+    }
+
+    @Test
+    void parsesStuckPatternThresholdsIncludingZeroToDisable() {
+        Map<String, String> env = Map.of(
+            "HARNESS_STUCK_ERROR_REPEAT_MAX", "4",
+            "HARNESS_STUCK_PINGPONG_CYCLES", "0",
+            "HARNESS_STUCK_MONOLOGUE_MAX", "2",
+            "HARNESS_STUCK_CONTEXT_ERROR_MAX", "5"
+        );
+
+        HarnessConfig config = HarnessConfig.from(env::get);
+
+        assertEquals(4, config.stuckPatterns().errorRepeatMax());
+        assertEquals(0, config.stuckPatterns().pingPongCycles());
+        assertEquals(2, config.stuckPatterns().monologueMax());
+        assertEquals(5, config.stuckPatterns().contextErrorMax());
+        config.validate();
+    }
+
+    @Test
+    void rejectsInvalidStuckPatternThresholds() {
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_STUCK_ERROR_REPEAT_MAX".equals(name)
+                ? "abc" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_STUCK_PINGPONG_CYCLES".equals(name)
+                ? "-1" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_STUCK_MONOLOGUE_MAX".equals(name)
+                ? "1001" : null));
+        HarnessConfig.StuckPatternConfig bad = new HarnessConfig.StuckPatternConfig(
+            3, 6, 3, -1);
+        assertThrows(IllegalStateException.class, bad::validate);
     }
 
     @Test
