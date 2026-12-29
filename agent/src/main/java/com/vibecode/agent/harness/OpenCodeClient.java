@@ -754,7 +754,7 @@ public final class OpenCodeClient implements HarnessClient {
                 }
                 return v2ToolEvent(
                     data.path("sessionID").asText(""), name, id,
-                    input, "running", now);
+                    input, "running", null, now);
             }
             case "session.tool.success":
             case "session.tool.failed": {
@@ -768,7 +768,7 @@ public final class OpenCodeClient implements HarnessClient {
                 return v2ToolEvent(
                     data.path("sessionID").asText(""), name, id, input,
                     type != null && type.endsWith("failed") ? "error" : "completed",
-                    now);
+                    data, now);
             }
             case "session.tool.input.delta":
             case "session.tool.input.ended":
@@ -797,6 +797,7 @@ public final class OpenCodeClient implements HarnessClient {
         String id,
         JsonNode input,
         String status,
+        JsonNode resultData,
         long now
     ) {
         com.fasterxml.jackson.databind.node.ObjectNode root = objectMapper.createObjectNode();
@@ -813,7 +814,34 @@ public final class OpenCodeClient implements HarnessClient {
         if (input != null && input.isObject()) {
             state.set("input", input);
         }
+        if (resultData != null && resultData.isObject()) {
+            // Preserve terminal tool output/error so downstream evidence and
+            // failure consumers see the same detail as legacy tool parts.
+            copyToolResult(state, "output", resultData.path("output"));
+            if (!state.has("output")) {
+                copyToolResult(state, "output", resultData.path("result"));
+            }
+            copyToolResult(state, "error", resultData.path("error"));
+            copyToolResult(state, "text", resultData.path("text"));
+        }
         return new HarnessEvent("tool", root, now);
+    }
+
+    private static void copyToolResult(
+        com.fasterxml.jackson.databind.node.ObjectNode state,
+        String target,
+        JsonNode value
+    ) {
+        if (value == null || value.isMissingNode() || value.isNull()) {
+            return;
+        }
+        if (value.isTextual()) {
+            state.put(target, value.asText());
+        } else if (value.isValueNode()) {
+            state.put(target, value.asText());
+        } else {
+            state.put(target, value.toString());
+        }
     }
 
     static String sessionIdOf(JsonNode payload) {

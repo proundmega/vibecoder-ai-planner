@@ -136,6 +136,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private volatile ModelRouter.RoutingDecision routingDecision;
     private volatile HarnessConfig activeHarnessConfig;
     private volatile HarnessClient activeHarness;
+    private volatile HarnessClient activeJudge;
     private volatile ScheduledExecutorService budgetExecutor;
     private volatile boolean budgetBreached;
     private volatile boolean terminalEventEmitted;
@@ -2030,6 +2031,10 @@ public final class HarnessTicketProcessor implements TicketWorker {
         if (harness != null) {
             closeQuietly(harness);
         }
+        HarnessClient judge = activeJudge;
+        if (judge != null) {
+            closeQuietly(judge);
+        }
         stopBudgetWatchdog();
     }
 
@@ -2609,6 +2614,18 @@ public final class HarnessTicketProcessor implements TicketWorker {
             failAndRelease(pickedUp.getId(), "Goal judge runner is unavailable");
             return false;
         }
+        HarnessBudgetTracker tracker = budgetTracker;
+        HarnessBudgetPolicy policy = budgetPolicy;
+        String workerModel = routingDecision != null && routingDecision.model() != null
+            ? routingDecision.model()
+            : currentConfig.modelOverride();
+        String judgeModel = judgeConfig.modelOverride() != null
+            ? judgeConfig.modelOverride()
+            : workerModel;
+        boolean repricing = judgeConfig.modelOverride() != null
+            && tracker != null && policy != null;
+        ModelPrice workerPrice = repricing ? policy.priceFor(workerModel) : null;
+        ModelPrice judgePrice = repricing ? policy.priceFor(judgeModel) : null;
         for (int round = 1; round <= judgeConfig.maxRounds(); round++) {
             ensureBudgetAllows("before goal judge");
             if (Instant.now().isAfter(deadline)) {
@@ -2617,8 +2634,20 @@ public final class HarnessTicketProcessor implements TicketWorker {
             currentStep = "goal-judge";
             GoalJudgePromptBuilder.Request request =
                 buildJudgeRequest(pickedUp, planningDocs, harness, sessionId);
-            GoalJudgeRunner.Outcome outcome = runner.evaluate(
-                currentConfig, request, this::observeJudgeEvent);
+            GoalJudgeRunner.Outcome outcome;
+            if (repricing) {
+                tracker.updatePrice(judgePrice);
+            }
+            try {
+                outcome = runner.evaluate(
+                    currentConfig, request, this::observeJudgeEvent,
+                    judge -> activeJudge = judge);
+            } finally {
+                activeJudge = null;
+                if (repricing) {
+                    tracker.updatePrice(workerPrice);
+                }
+            }
             reportUsage(true);
             ensureBudgetAllows("after goal judge");
             if (outcome.status() == GoalJudgeRunner.Status.FAILED) {

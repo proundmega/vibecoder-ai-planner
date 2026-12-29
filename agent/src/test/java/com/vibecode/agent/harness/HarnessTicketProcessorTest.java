@@ -34,6 +34,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -2921,6 +2923,9 @@ class HarnessTicketProcessorTest {
         IOException failure;
         boolean emitNothing;
         Long inputTokens;
+        boolean blockUntilClosed;
+        volatile boolean wasClosedWhileBlocked;
+        final CountDownLatch closeSignal = new CountDownLatch(1);
         boolean closed;
 
         @Override
@@ -2959,6 +2964,14 @@ class HarnessTicketProcessorTest {
                     listener.accept(new HarnessEvent("session.usage.updated", usage, 0));
                 }
             }
+            if (blockUntilClosed) {
+                try {
+                    wasClosedWhileBlocked = closeSignal.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                throw new IOException("OpenCode client closed");
+            }
             String response = responses.isEmpty()
                 ? "{\"complete\":true,\"score\":1.0,\"missing\":\"\"}"
                 : responses.removeFirst();
@@ -2995,6 +3008,7 @@ class HarnessTicketProcessorTest {
         @Override
         public void close() {
             closed = true;
+            closeSignal.countDown();
         }
     }
 
@@ -3242,6 +3256,99 @@ class HarnessTicketProcessorTest {
             goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
         ).processTicket(ticket());
 
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull());
+        verify(workspace, never()).stageFreshDiff();
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeModelOverrideIsPricedAtJudgeRateAndCanBreachCostBudget() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
+        when(apiService.startHarnessRun(any(), anyString(), any(), any(), any(), anyInt()))
+            .thenReturn(Map.of("id", "run-1", "project_id", 7L));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.getLastBudgetPolicy()).thenReturn(Map.of(
+            "limits", Map.of(
+                "maxDurationSeconds", 3600,
+                "maxInputTokens", 100000,
+                "maxOutputTokens", 100000,
+                "maxCostUsd", 0.01,
+                "maxToolCalls", 100,
+                "maxRetries", 2,
+                "warnRatio", 0.8),
+            "routing", Map.of(
+                "policy", "free_only",
+                "freeModel", "beam-free",
+                "complexityThreshold", 3),
+            "prices", Map.of(
+                "beam-free", Map.of(
+                    "inputPerMillion", 0, "outputPerMillion", 0, "cachedPerMillion", 0),
+                "paid-judge", Map.of(
+                    "inputPerMillion", 1_000_000, "outputPerMillion", 0,
+                    "cachedPerMillion", 0))));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull()))
+            .thenReturn("budget_exceeded");
+        when(apiService.releaseHarnessTicket("run-1")).thenReturn(true);
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.inputTokens = 10L;
+        judge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions),
+            new GoalJudgeConfig(true, 2, "opencode-go/paid-judge")
+        ).processTicket(ticket());
+
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), contains("cost budget exhausted"),
+            isNull(), isNull());
+        verify(workspace, never()).stageFreshDiff();
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeClientIsClosedWhenBudgetBreachHappensDuringJudgePrompt() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
+        when(apiService.startHarnessRun(any(), anyString(), any(), any(), any(), anyInt()))
+            .thenReturn(Map.of("id", "run-1", "project_id", 7L));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.getLastBudgetPolicy()).thenReturn(Map.of(
+            "limits", Map.of(
+                "maxDurationSeconds", 3600,
+                "maxInputTokens", 1,
+                "maxOutputTokens", 1000,
+                "maxCostUsd", 5,
+                "maxToolCalls", 100,
+                "maxRetries", 2,
+                "warnRatio", 0.8),
+            "routing", Map.of(
+                "policy", "free_only",
+                "freeModel", "beam-free",
+                "complexityThreshold", 3)));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull()))
+            .thenReturn("budget_exceeded");
+        when(apiService.releaseHarnessTicket("run-1")).thenReturn(true);
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.inputTokens = 100L;
+        judge.blockUntilClosed = true;
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+
+        long started = System.nanoTime();
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+
+        assertTrue(judge.closed);
+        assertTrue(judge.wasClosedWhileBlocked,
+            "judge client must be closed while its prompt is still blocked");
+        assertTrue(elapsedMs < 1_500, "budget breach waited for the judge timeout: "
+            + elapsedMs + "ms");
         verify(apiService).finishHarnessRun(
             eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull());
         verify(workspace, never()).stageFreshDiff();

@@ -207,23 +207,99 @@ class GoalJudgeRunnerTest {
         assertFalse(failed.error().contains("ghp_"));
     }
 
+    static final class BlockingHarness implements HarnessClient {
+        Duration maxDuration;
+        int prompts;
+        boolean closed;
+
+        @Override
+        public void start(Path workspace) {
+        }
+
+        @Override
+        public String createSession(String title) {
+            return "judge-session";
+        }
+
+        @Override
+        public void sendPrompt(String sessionId, String prompt) throws IOException {
+            prompts++;
+            // Simulate the real blocking transport: V2 sendPrompt waits for
+            // config.maxDuration() and legacy POST times out at that bound.
+            long waitMs = Math.min(
+                maxDuration == null ? 60_000L : maxDuration.toMillis(), 1_000L);
+            try {
+                Thread.sleep(waitMs);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted while waiting for OpenCode");
+            }
+            throw new IOException(
+                "OpenCode did not report a terminal event within " + maxDuration);
+        }
+
+        @Override
+        public void subscribe(String sessionId, Consumer<HarnessEvent> listener) {
+        }
+
+        @Override
+        public DiffSummary getDiff(String sessionId) {
+            return null;
+        }
+
+        @Override
+        public boolean isHealthy() {
+            return false;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
     @Test
-    void timeoutFailsClosed() {
-        ScriptedHarness silent = new ScriptedHarness();
-        silent.emitNothing = true;
+    void blockingPromptIsBoundedByJudgeTimeoutAndDisablesQuestionLoop() {
+        BlockingHarness blocking = new BlockingHarness();
+        HarnessConfig[] passed = new HarnessConfig[1];
         GoalJudgeRunner runner = new GoalJudgeRunner(
-            (tempDir, workspace, config) -> silent,
+            (tempDir, workspace, config) -> {
+                passed[0] = config;
+                blocking.maxDuration = config.maxDuration();
+                return blocking;
+            },
             new GoalJudgePromptBuilder(),
             new GoalVerdictParser(),
             SecretRedactor.patternsOnly(),
-            Duration.ofMillis(50)
+            Duration.ofMillis(120)
         );
+        HarnessConfig workerConfig = new HarnessConfig(
+            "opencode",
+            Duration.ofSeconds(30),
+            Duration.ofMinutes(45),
+            List.of(),
+            List.of(".env*"),
+            null,
+            "restart",
+            new HarnessConfig.QuestionLoopConfig(
+                true, Duration.ofMinutes(60), Duration.ofSeconds(5), 3, 3),
+            HarnessConfig.StuckPatternConfig.defaults(),
+            false,
+            new GoalJudgeConfig(true, 2, "opencode-go/judge-model"));
 
+        long started = System.nanoTime();
         GoalJudgeRunner.Outcome outcome = runner.evaluate(
-            config(new GoalJudgeConfig(true, 2, null)), request(), null);
+            workerConfig, request(), null);
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
 
         assertEquals(GoalJudgeRunner.Status.FAILED, outcome.status());
         assertTrue(outcome.error().contains("did not report a terminal event"));
+        assertTrue(blocking.closed);
+        assertEquals(1, blocking.prompts);
+        assertEquals(Duration.ofMillis(120), passed[0].maxDuration());
+        assertFalse(passed[0].questionLoop().enabled());
+        assertEquals("opencode-go/judge-model", passed[0].modelOverride());
+        assertTrue(elapsedMs < 900, "blocking judge prompt was not bounded: " + elapsedMs + "ms");
     }
 
     @Test

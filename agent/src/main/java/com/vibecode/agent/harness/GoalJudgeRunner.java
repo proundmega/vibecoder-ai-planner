@@ -90,6 +90,15 @@ public final class GoalJudgeRunner {
         GoalJudgePromptBuilder.Request request,
         Consumer<HarnessEvent> observer
     ) {
+        return evaluate(baseConfig, request, observer, null);
+    }
+
+    Outcome evaluate(
+        HarnessConfig baseConfig,
+        GoalJudgePromptBuilder.Request request,
+        Consumer<HarnessEvent> observer,
+        Consumer<HarnessClient> onOpened
+    ) {
         GoalJudgeConfig judgeConfig = baseConfig == null ? null : baseConfig.goalJudge();
         if (judgeConfig == null || !judgeConfig.enabled()) {
             return Outcome.failed("goal judge is not enabled");
@@ -99,11 +108,29 @@ public final class GoalJudgeRunner {
         try {
             tempDir = Files.createTempDirectory("opencode-goal-judge-");
             workspace = Files.createTempDirectory("opencode-goal-judge-work-");
-            HarnessConfig judgeHarnessConfig = judgeConfig.modelOverride() == null
-                ? baseConfig
-                : baseConfig.withModel(judgeConfig.modelOverride());
+            // The judge is a short, isolated turn: bound the blocking prompt
+            // call itself (V2 wait and legacy HTTP timeout use maxDuration) and
+            // never inherit the worker's question-loop wait. Otherwise a hung
+            // judge could block for the full worker budget (plus pause time).
+            HarnessConfig judgeHarnessConfig = new HarnessConfig(
+                baseConfig.binary(),
+                baseConfig.startupTimeout(),
+                terminalTimeout,
+                baseConfig.verificationCommands(),
+                baseConfig.protectedPaths(),
+                judgeConfig.modelOverride() == null
+                    ? baseConfig.modelOverride()
+                    : judgeConfig.modelOverride(),
+                baseConfig.resumeMode(),
+                HarnessConfig.QuestionLoopConfig.disabled(),
+                baseConfig.stuckPatterns(),
+                baseConfig.specConvergence(),
+                baseConfig.goalJudge());
             String prompt = promptBuilder.build(request);
             try (HarnessClient judge = sessions.open(tempDir, workspace, judgeHarnessConfig)) {
+                if (onOpened != null) {
+                    onOpened.accept(judge);
+                }
                 HarnessPromptRunner runner = new HarnessPromptRunner(
                     "goal-judge", "goal judge returned no verdict", terminalTimeout);
                 String raw = runner.run(judge, workspace, "goal-judge", prompt, observer);

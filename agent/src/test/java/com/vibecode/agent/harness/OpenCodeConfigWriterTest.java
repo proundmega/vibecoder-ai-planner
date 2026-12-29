@@ -188,22 +188,34 @@ class OpenCodeConfigWriterTest {
     }
 
     @Test
-    void judgeModeDeniesEveryTool() throws Exception {
+    void judgeModeDeniesEveryToolIncludingCatchAll() throws Exception {
         ProviderSettings provider = new ProviderSettings(
             "opencode-go", "oc_sk_secret", null, "beam-free", 4096);
         Path configFile = OpenCodeConfigWriter.write(
             tempDir, provider, config(null), false, OpenCodeConfigWriter.Mode.JUDGE);
-        JsonNode permission = mapper.readTree(configFile.toFile()).path("permission");
+        JsonNode root = mapper.readTree(configFile.toFile());
+        JsonNode permission = root.path("permission");
 
-        for (String tool : List.of(
-            "edit", "write", "multiedit", "patch", "apply_patch",
-            "sandbox_write", "sandbox_edit", "read", "grep", "lsp", "glob",
-            "todowrite", "sandbox_read", "sandbox_grep", "webfetch",
-            "websearch", "task", "question", "doom_loop", "external_directory",
-            "bash", "shell", "sandbox_bash"
-        )) {
-            assertEquals("deny", permission.path(tool).asText(), tool);
+        // Every legacy permission entry must deny, and a catch-all must cover
+        // tools that are not enumerated in the config.
+        assertEquals("deny", permission.path("*").asText());
+        var fields = permission.fields();
+        int permissionFields = 0;
+        while (fields.hasNext()) {
+            var entry = fields.next();
+            permissionFields++;
+            assertEquals("deny", entry.getValue().asText(), entry.getKey());
         }
+        assertTrue(permissionFields > 20);
+
+        // V2 uses ordered rules; its catch-all must deny every action/resource.
+        JsonNode rules = root.path("permissions");
+        assertTrue(rules.isArray());
+        assertEquals(1, rules.size());
+        JsonNode catchAll = rules.get(0);
+        assertEquals("*", catchAll.path("action").asText());
+        assertEquals("*", catchAll.path("resource").asText());
+        assertEquals("deny", catchAll.path("effect").asText());
     }
 
     @Test

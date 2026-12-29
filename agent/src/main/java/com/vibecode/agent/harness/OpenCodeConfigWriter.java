@@ -120,6 +120,13 @@ public final class OpenCodeConfigWriter {
                 && config.questionLoop() != null
                 && config.questionLoop().enabled(),
             effectiveMode));
+        if (effectiveMode == Mode.JUDGE) {
+            // V2 ignores the deprecated permission object for new actions;
+            // an explicit wildcard ruleset hard-denies every tool, including
+            // actions added after this list was written.
+            root.put("permissions", List.of(
+                Map.of("action", "*", "resource", "*", "effect", "deny")));
+        }
 
         Map<String, Object> providers = new LinkedHashMap<>();
         providers.put(mapping.providerId, providerEntry(mapping));
@@ -257,6 +264,9 @@ public final class OpenCodeConfigWriter {
     ) {
         if (mode == Mode.JUDGE) {
             Map<String, Object> denied = new LinkedHashMap<>();
+            // Catch-all for tools not enumerated below (including future or
+            // MCP-provided tools), then explicit denies as defense in depth.
+            denied.put("*", "deny");
             for (String tool : List.of(
                 "edit", "write", "multiedit", "patch", "apply_patch",
                 "sandbox_write", "sandbox_edit",
