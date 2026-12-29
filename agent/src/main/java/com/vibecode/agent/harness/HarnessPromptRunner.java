@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Runs one prompt turn on a started harness session (fg-32c2c3b3b).
@@ -47,6 +48,16 @@ final class HarnessPromptRunner {
      */
     String run(HarnessClient harness, Path workspace, String title, String prompt)
         throws IOException {
+        return run(harness, workspace, title, prompt, null);
+    }
+
+    String run(
+        HarnessClient harness,
+        Path workspace,
+        String title,
+        String prompt,
+        Consumer<HarnessEvent> observer
+    ) throws IOException {
         if (harness == null) {
             throw new IOException("harness client is required");
         }
@@ -63,6 +74,9 @@ final class HarnessPromptRunner {
         CountDownLatch terminal = new CountDownLatch(1);
         AtomicBoolean errored = new AtomicBoolean();
         harness.subscribe(sessionId, event -> {
+            if (observer != null) {
+                observer.accept(event);
+            }
             transcript.accept(event);
             if (event == null) {
                 return;

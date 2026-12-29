@@ -1,5 +1,6 @@
 package com.vibecode.agent.harness;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.model.TicketMessage;
@@ -26,6 +27,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -143,6 +145,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private volatile DoomLoopDetector doomLoopDetector;
     private volatile String questionFailure;
     private final Set<String> handledQuestions = ConcurrentHashMap.newKeySet();
+    private final GoalJudgePromptBuilder goalJudgePromptBuilder;
+    private GoalJudgeRunner judgeRunner;
+    private final Object judgeEvidenceLock = new Object();
+    private String judgeCompletionClaim = "";
+    private final List<String> judgeCommandOutcomes = new ArrayList<>();
+    private final List<String> judgeKeyToolResults = new ArrayList<>();
+    private final Set<String> judgeRecordedToolCalls = new LinkedHashSet<>();
 
     public HarnessTicketProcessor(
         AgentConfig config,
@@ -326,6 +335,18 @@ public final class HarnessTicketProcessor implements TicketWorker {
         this.redactor = new SecretRedactor(redactionSecrets(provider, githubToken));
         this.eventSink = new HttpHarnessEventSink(apiService);
         this.ciClient = null;
+        this.goalJudgePromptBuilder = new GoalJudgePromptBuilder(redactor);
+        this.judgeRunner = new GoalJudgeRunner(
+            (judgeTemp, judgeWorkspace, judgeConfig) -> new OpenCodeClient(
+                judgeConfig, provider, judgeTemp, OpenCodeConfigWriter.Mode.JUDGE),
+            goalJudgePromptBuilder,
+            new GoalVerdictParser(),
+            redactor);
+    }
+
+    /** Test seam for the completion judge; production wires the tool-less client above. */
+    void setGoalJudgeRunner(GoalJudgeRunner runner) {
+        this.judgeRunner = runner;
     }
 
     private String currentCiContext(Ticket ticket) {
@@ -919,6 +940,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
         doomLoopDetector = null;
         questionFailure = null;
         handledQuestions.clear();
+        resetJudgeEvidence();
         Instant deadline = Instant.now().plus(maxDuration());
 
         postMessage(pickedUp.getId(), "update", "Started working on: " + pickedUp.getTitle());
@@ -1191,6 +1213,9 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 reportUsage(true);
                 if (questionFailure != null) {
                     failAndRelease(pickedUp.getId(), questionFailure);
+                    return;
+                }
+                if (!runGoalJudgeLoop(pickedUp, planningDocs, harness, sessionId, deadline)) {
                     return;
                 }
             } finally {
@@ -1648,6 +1673,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
 
     private void subscribeHarnessEvents(HarnessClient harness, String sessionId) throws IOException {
         harness.subscribe(sessionId, event -> {
+            collectJudgeEvidence(event);
             if (event.isToolEvent()) {
                 currentStep = "implementing";
             }
@@ -2346,6 +2372,295 @@ public final class HarnessTicketProcessor implements TicketWorker {
         if (Instant.now().isAfter(deadline)) {
             throw new IOException("Ticket wall-clock budget exhausted; refusing to publish");
         }
+    }
+
+    private void resetJudgeEvidence() {
+        synchronized (judgeEvidenceLock) {
+            judgeCompletionClaim = "";
+            judgeCommandOutcomes.clear();
+            judgeKeyToolResults.clear();
+            judgeRecordedToolCalls.clear();
+        }
+    }
+
+    private void collectJudgeEvidence(HarnessEvent event) {
+        if (event == null || event.payload() == null) {
+            return;
+        }
+        OpenCodeUsage.ToolCall call = OpenCodeUsage.toolCall(event.payload());
+        if (call != null) {
+            String status = toolStatus(event.payload());
+            boolean terminal = call.failed()
+                || "completed".equalsIgnoreCase(status)
+                || "error".equalsIgnoreCase(status)
+                || "failed".equalsIgnoreCase(status);
+            if (!terminal) {
+                return;
+            }
+            synchronized (judgeEvidenceLock) {
+                String callId = call.callId();
+                if (callId != null && !callId.isBlank()) {
+                    if (!judgeRecordedToolCalls.add(callId)) {
+                        return;
+                    }
+                    if (judgeRecordedToolCalls.size() > 200) {
+                        var iterator = judgeRecordedToolCalls.iterator();
+                        if (iterator.hasNext()) {
+                            iterator.next();
+                            iterator.remove();
+                        }
+                    }
+                }
+                String summary = redactWithProvider(toolEvidenceSummary(call, event.payload()));
+                List<String> target = call.command() != null && !call.command().isBlank()
+                    ? judgeCommandOutcomes
+                    : judgeKeyToolResults;
+                target.add(truncateText(summary, 500));
+                while (target.size() > 20) {
+                    target.remove(0);
+                }
+            }
+            return;
+        }
+        String text = assistantEvidenceText(event);
+        if (text != null && !text.isBlank()) {
+            String redacted = redactWithProvider(text.trim());
+            synchronized (judgeEvidenceLock) {
+                judgeCompletionClaim = redacted.length() > 8_000
+                    ? redacted.substring(redacted.length() - 8_000)
+                    : redacted;
+            }
+        }
+    }
+
+    private static String toolStatus(JsonNode payload) {
+        if (payload == null) {
+            return null;
+        }
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        String status = firstEvidenceText(part.path("state"), "status");
+        if (status == null) status = firstEvidenceText(part, "status");
+        if (status == null) status = firstEvidenceText(payload.path("data"), "status");
+        if (status == null) status = firstEvidenceText(payload, "status");
+        return status;
+    }
+
+    private static String toolEvidenceSummary(
+        OpenCodeUsage.ToolCall call,
+        JsonNode payload
+    ) {
+        StringBuilder summary = new StringBuilder();
+        summary.append(call.tool() == null ? "tool" : call.tool())
+            .append(call.failed() ? " failed" : " completed");
+        if (call.command() != null && !call.command().isBlank()) {
+            summary.append(" command=").append(call.command());
+        }
+        if (call.filePath() != null && !call.filePath().isBlank()) {
+            summary.append(" path=").append(call.filePath());
+        }
+        String output = toolOutputSnippet(payload);
+        if (!output.isBlank()) {
+            summary.append(" result=").append(output);
+        }
+        return summary.toString();
+    }
+
+    private static String toolOutputSnippet(JsonNode payload) {
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        String text = firstEvidenceText(part.path("state"), "output", "error", "text");
+        if (text == null) text = firstEvidenceText(part, "output", "error", "text");
+        if (text == null) text = firstEvidenceText(payload.path("data"), "output", "error", "text");
+        if (text == null) return "";
+        String compact = text.replaceAll("\\s+", " ").trim();
+        return compact.length() > 400 ? compact.substring(0, 400) + " [truncated]" : compact;
+    }
+
+    private static String assistantEvidenceText(HarnessEvent event) {
+        JsonNode payload = event.payload();
+        if (payload == null) return null;
+        String role = firstEvidenceText(payload.path("properties").path("info"), "role");
+        if (role == null) role = firstEvidenceText(payload.path("info"), "role");
+        if (role != null && !"assistant".equalsIgnoreCase(role)) {
+            return null;
+        }
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        if (part.isObject()) {
+            String type = part.path("type").asText("");
+            if (!type.isBlank() && !"text".equalsIgnoreCase(type)) {
+                return null;
+            }
+            JsonNode text = part.path("text");
+            if (text.isTextual()) {
+                return text.asText();
+            }
+        }
+        String type = event.type();
+        if ("session.text.ended".equals(type)
+            || "session.text.ended".equals(payload.path("type").asText(""))) {
+            return payload.path("data").path("text").asText("");
+        }
+        return null;
+    }
+
+    private static String firstEvidenceText(JsonNode node, String... names) {
+        if (node == null) return null;
+        for (String name : names) {
+            String value = node.path(name).asText("");
+            if (!value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private GoalJudgePromptBuilder.Request buildJudgeRequest(
+        Ticket ticket,
+        List<String> planningDocs,
+        HarnessClient harness,
+        String sessionId
+    ) {
+        List<String> criteria = List.of();
+        try {
+            List<String> fetched = apiService.listAcceptanceCriteria(ticket.getId());
+            if (fetched != null) {
+                criteria = fetched;
+            }
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not fetch acceptance criteria for goal judge: {}",
+                redactWithProvider(String.valueOf(error.getMessage())));
+        }
+        String diffSummary = null;
+        try {
+            DiffSummary diff = harness.getDiff(sessionId);
+            if (diff != null) {
+                StringBuilder summary = new StringBuilder();
+                summary.append("files=").append(diff.changedFileCount())
+                    .append(" additions=").append(diff.additions())
+                    .append(" deletions=").append(diff.deletions());
+                if (diff.files() != null && !diff.files().isEmpty()) {
+                    summary.append(" changed=");
+                    int count = Math.min(20, diff.files().size());
+                    for (int i = 0; i < count; i++) {
+                        if (i > 0) summary.append(", ");
+                        DiffSummary.ChangedFile file = diff.files().get(i);
+                        summary.append(file.path());
+                        if (file.status() != null && !file.status().isBlank()) {
+                            summary.append(" (").append(file.status()).append(')');
+                        }
+                    }
+                    if (diff.files().size() > count) {
+                        summary.append(", +").append(diff.files().size() - count).append(" more");
+                    }
+                }
+                diffSummary = summary.toString();
+            }
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not capture diff summary for goal judge: {}",
+                redactWithProvider(String.valueOf(error.getMessage())));
+        }
+        String claim;
+        List<String> outcomes;
+        List<String> tools;
+        synchronized (judgeEvidenceLock) {
+            claim = judgeCompletionClaim;
+            outcomes = List.copyOf(judgeCommandOutcomes);
+            tools = List.copyOf(judgeKeyToolResults);
+        }
+        return new GoalJudgePromptBuilder.Request(
+            ticket, criteria, planningDocs, claim, outcomes, tools, diffSummary);
+    }
+
+    private void observeJudgeEvent(HarnessEvent event) {
+        HarnessBudgetTracker tracker = budgetTracker;
+        if (tracker != null) {
+            tracker.accept(event);
+        }
+    }
+
+    /**
+     * fg-161: run the opt-in completion judge while the worker harness and
+     * sandbox are still live. Complete -> proceed to close/verification/publish;
+     * incomplete -> one bounded follow-up per configured round; failures/caps
+     * fail the run without publishing.
+     */
+    private boolean runGoalJudgeLoop(
+        Ticket pickedUp,
+        List<String> planningDocs,
+        HarnessClient harness,
+        String sessionId,
+        Instant deadline
+    ) throws IOException {
+        HarnessConfig currentConfig = activeHarnessConfig();
+        GoalJudgeConfig judgeConfig = currentConfig == null ? null : currentConfig.goalJudge();
+        if (judgeConfig == null || !judgeConfig.enabled()) {
+            return true;
+        }
+        GoalJudgeRunner runner = judgeRunner;
+        if (runner == null) {
+            failAndRelease(pickedUp.getId(), "Goal judge runner is unavailable");
+            return false;
+        }
+        for (int round = 1; round <= judgeConfig.maxRounds(); round++) {
+            ensureBudgetAllows("before goal judge");
+            if (Instant.now().isAfter(deadline)) {
+                throw new IOException("Ticket wall-clock budget exhausted before goal judge");
+            }
+            currentStep = "goal-judge";
+            GoalJudgePromptBuilder.Request request =
+                buildJudgeRequest(pickedUp, planningDocs, harness, sessionId);
+            GoalJudgeRunner.Outcome outcome = runner.evaluate(
+                currentConfig, request, this::observeJudgeEvent);
+            reportUsage(true);
+            ensureBudgetAllows("after goal judge");
+            if (outcome.status() == GoalJudgeRunner.Status.FAILED) {
+                failAndRelease(pickedUp.getId(),
+                    "Goal judge failed: " + truncateText(redactSafe(outcome.error()), 1_000));
+                return false;
+            }
+            if (outcome.status() == GoalJudgeRunner.Status.COMPLETE) {
+                return true;
+            }
+            if (round >= judgeConfig.maxRounds()) {
+                failAndRelease(pickedUp.getId(),
+                    "Goal judge incomplete after " + judgeConfig.maxRounds()
+                        + " round(s): " + truncateText(redactSafe(outcome.missing()), 1_000));
+                return false;
+            }
+            String followUp = runner.followUpPrompt(
+                outcome.missing(), round, judgeConfig.maxRounds());
+            ensureBudgetAllows("before goal judge follow-up");
+            currentStep = "goal-judge-follow-up";
+            harness.sendPrompt(sessionId, followUp);
+            ensureBudgetAllows("after goal judge follow-up");
+            reportUsage(true);
+            if (questionFailure != null) {
+                failAndRelease(pickedUp.getId(), questionFailure);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static String truncateText(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() > max
+            ? value.substring(0, max) + " [truncated]"
+            : value;
+    }
+
+    private String redactSafe(String value) {
+        return redactWithProvider(value == null ? "" : value);
     }
 
     private void handleFailure(Long ticketId, Throwable failure) {

@@ -206,6 +206,9 @@ Stuck patterns (fg-160): `HARNESS_STUCK_ERROR_REPEAT_MAX` (3),
 Spec convergence (fg-158): `HARNESS_SPEC_CONVERGENCE` (default off) adds the
 reviewer gap-classification rubric; clarify questions ride
 `HARNESS_QUESTION_LOOP`.
+Completion judge (fg-161): `HARNESS_GOAL_JUDGE` (default off),
+`HARNESS_GOAL_JUDGE_MAX_ROUNDS` (2, bounds 1–5), `HARNESS_GOAL_JUDGE_MODEL`
+(optional model override).
 Storage lifecycle (fg-44/fg-58): `AGENT_IDLE_REFRESH_MS` (2h),
 `AGENT_MAX_LIFETIME_HOURS` (24), `AGENT_DISK_BUDGET_GB`,
 `HARNESS_WORKSPACE_RETENTION_HOURS` (24), `AGENT_STORAGE_CHECK_SECONDS` (60),
@@ -388,7 +391,11 @@ question loop off, a stuck pattern aborts the run immediately without asking a
 question. `HARNESS_SPEC_CONVERGENCE=true` adds an opt-in read-only convergence
 rubric to the reviewer prompt (gap types `missing`/`partial`/`contradicts`/
 `unrequested` with source refs) when numbered requirements exist; default off
-preserves the existing review prompt.
+preserves the existing review prompt. `HARNESS_GOAL_JUDGE=true` runs a separate
+tool-less judge session while the worker harness is live, before close and
+verification; an incomplete verdict re-prompts the same open session up to the
+round cap (any follow-up edits still pass normal supervisor verification), and
+judge failure/timeout/cap fails the run without publishing.
 See `planning/fg-30-autonomous-coding-harness/` and
 `planning/DONE/fg-55-human-question-loop/`.
 

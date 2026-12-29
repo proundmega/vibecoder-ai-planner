@@ -188,6 +188,25 @@ class OpenCodeConfigWriterTest {
     }
 
     @Test
+    void judgeModeDeniesEveryTool() throws Exception {
+        ProviderSettings provider = new ProviderSettings(
+            "opencode-go", "oc_sk_secret", null, "beam-free", 4096);
+        Path configFile = OpenCodeConfigWriter.write(
+            tempDir, provider, config(null), false, OpenCodeConfigWriter.Mode.JUDGE);
+        JsonNode permission = mapper.readTree(configFile.toFile()).path("permission");
+
+        for (String tool : List.of(
+            "edit", "write", "multiedit", "patch", "apply_patch",
+            "sandbox_write", "sandbox_edit", "read", "grep", "lsp", "glob",
+            "todowrite", "sandbox_read", "sandbox_grep", "webfetch",
+            "websearch", "task", "question", "doom_loop", "external_directory",
+            "bash", "shell", "sandbox_bash"
+        )) {
+            assertEquals("deny", permission.path(tool).asText(), tool);
+        }
+    }
+
+    @Test
     void writesGenericOpenAiCompatibleProvider() throws Exception {
         ProviderSettings provider = new ProviderSettings(
             "generic", "sk-local", "http://localhost:11434/v1", "qwen", 4096);

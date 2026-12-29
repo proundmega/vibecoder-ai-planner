@@ -26,11 +26,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -2906,6 +2910,342 @@ class HarnessTicketProcessorTest {
             .contains("Clarify before implementation"));
         assertTrue(enabledPrompt.getAllValues().get(1)
             .contains("at most 5 targeted questions"));
+    }
+
+    private static final class JudgeHarnessFake implements HarnessClient {
+        private static final ObjectMapper JSON = new ObjectMapper();
+        final Deque<String> responses = new ArrayDeque<>();
+        final List<String> prompts = new ArrayList<>();
+        List<String> sequence;
+        Consumer<HarnessEvent> listener;
+        IOException failure;
+        boolean emitNothing;
+        Long inputTokens;
+        boolean closed;
+
+        @Override
+        public void start(Path workspace) {
+        }
+
+        @Override
+        public String createSession(String title) {
+            return "judge-session";
+        }
+
+        @Override
+        public void sendPrompt(String sessionId, String prompt) throws IOException {
+            if (sequence != null) {
+                sequence.add("judge-prompt");
+            }
+            prompts.add(prompt);
+            if (failure != null) {
+                throw failure;
+            }
+            if (emitNothing) {
+                return;
+            }
+            if (inputTokens != null) {
+                com.fasterxml.jackson.databind.node.ObjectNode usage =
+                    JSON.createObjectNode();
+                usage.put("type", "session.usage.updated");
+                com.fasterxml.jackson.databind.node.ObjectNode data =
+                    usage.putObject("data");
+                data.put("sessionID", "judge-session");
+                com.fasterxml.jackson.databind.node.ObjectNode tokens =
+                    data.putObject("tokens");
+                tokens.put("input", inputTokens);
+                tokens.put("output", 0);
+                if (listener != null) {
+                    listener.accept(new HarnessEvent("session.usage.updated", usage, 0));
+                }
+            }
+            String response = responses.isEmpty()
+                ? "{\"complete\":true,\"score\":1.0,\"missing\":\"\"}"
+                : responses.removeFirst();
+            com.fasterxml.jackson.databind.node.ObjectNode payload =
+                JSON.createObjectNode();
+            payload.put("type", "message.part.updated");
+            com.fasterxml.jackson.databind.node.ObjectNode part =
+                payload.putObject("properties").putObject("part");
+            part.put("type", "text");
+            part.put("messageID", "judge-msg");
+            part.put("text", response);
+            if (listener != null) {
+                listener.accept(new HarnessEvent("message.part.updated", payload, 0));
+                listener.accept(new HarnessEvent(
+                    "session.idle", JSON.createObjectNode(), 0));
+            }
+        }
+
+        @Override
+        public void subscribe(String sessionId, Consumer<HarnessEvent> listener) {
+            this.listener = listener;
+        }
+
+        @Override
+        public DiffSummary getDiff(String sessionId) {
+            return null;
+        }
+
+        @Override
+        public boolean isHealthy() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    private HarnessTicketProcessor processorWithGoalJudge(
+        GoalJudgeRunner runner,
+        GoalJudgeConfig judgeConfig
+    ) {
+        HarnessConfig judgeHarnessConfig = new HarnessConfig(
+            "opencode", Duration.ofSeconds(30), Duration.ofMinutes(45),
+            List.of("npm test"),
+            List.of(".env*", ".github/workflows/**", "**/secrets/**"),
+            null, "restart",
+            HarnessConfig.QuestionLoopConfig.disabled(),
+            HarnessConfig.StuckPatternConfig.defaults(),
+            false,
+            judgeConfig);
+        HarnessTicketProcessor judgeProcessor = new HarnessTicketProcessor(
+            config, apiService, provider, gitHubService, "ghp_token",
+            judgeHarnessConfig,
+            repoName -> workspace,
+            (ignored, bridge, effectiveConfig) -> harness,
+            planningDocFetcher,
+            verificationRunner,
+            new PublishingGuard(judgeHarnessConfig.protectedPaths())
+        );
+        judgeProcessor.setGoalJudgeRunner(runner);
+        return judgeProcessor;
+    }
+
+    private GoalJudgeRunner goalJudgeRunner(Deque<HarnessClient> sessions) {
+        return new GoalJudgeRunner(
+            (tempDir, judgeWorkspace, config) -> {
+                if (sessions.isEmpty()) {
+                    throw new IOException("no scripted judge session");
+                }
+                return sessions.removeFirst();
+            },
+            new GoalJudgePromptBuilder(SecretRedactor.patternsOnly(), () -> "judge-nonce"),
+            new GoalVerdictParser(),
+            SecretRedactor.patternsOnly(),
+            Duration.ofSeconds(2));
+    }
+
+    @Test
+    void goalJudgeDisabledDoesNotOpenAJudgeSession() throws Exception {
+        AtomicInteger opens = new AtomicInteger();
+        GoalJudgeRunner runner = new GoalJudgeRunner(
+            (tempDir, judgeWorkspace, config) -> {
+                opens.incrementAndGet();
+                return new JudgeHarnessFake();
+            },
+            new GoalJudgePromptBuilder(),
+            new GoalVerdictParser(),
+            SecretRedactor.patternsOnly());
+        processorWithGoalJudge(runner, GoalJudgeConfig.disabled()).processTicket(ticket());
+
+        assertEquals(0, opens.get());
+        verify(workspace).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeCompleteRunsBeforeCloseVerificationAndPublish() throws Exception {
+        List<String> sequence = new ArrayList<>();
+        doAnswer(invocation -> {
+            sequence.add("worker-close");
+            return null;
+        }).when(harness).close();
+        doAnswer(invocation -> {
+            sequence.add("verify");
+            return List.of(new VerificationResult("npm test", 0, "ok", false));
+        }).when(verificationRunner).run(any(), anyList(), any());
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.sequence = sequence;
+        judge.responses.add("{\"complete\":true,\"score\":0.9,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>();
+        sessions.add(judge);
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        assertEquals(1, judge.prompts.size());
+        assertTrue(judge.prompts.get(0).contains("independent completion judge"));
+        assertTrue(judge.closed);
+        assertTrue(sequence.indexOf("judge-prompt") < sequence.indexOf("worker-close"),
+            sequence.toString());
+        assertTrue(sequence.indexOf("worker-close") < sequence.indexOf("verify"),
+            sequence.toString());
+        verify(workspace).commitAndPushStaged(anyString(), anyString());
+        verify(workspace).stageFreshDiff();
+    }
+
+    @Test
+    void goalJudgeIncompletePromptsSameLiveSessionThenReJudges() throws Exception {
+        JudgeHarnessFake first = new JudgeHarnessFake();
+        first.responses.add(
+            "{\"complete\":false,\"score\":0.4,\"missing\":\"FR1 tests were not run\"}");
+        JudgeHarnessFake second = new JudgeHarnessFake();
+        second.responses.add("{\"complete\":true,\"score\":0.95,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(first, second));
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        ArgumentCaptor<String> workerPrompts = ArgumentCaptor.forClass(String.class);
+        verify(harness, times(2)).sendPrompt(eq("ses_test"), workerPrompts.capture());
+        String followUp = workerPrompts.getAllValues().get(1);
+        assertTrue(followUp.contains("audit round 1 of 2"));
+        assertTrue(followUp.contains("FR1 tests were not run"));
+        assertEquals(1, first.prompts.size());
+        assertEquals(1, second.prompts.size());
+        verify(workspace).commitAndPushStaged(anyString(), anyString());
+        verify(workspace).stageFreshDiff();
+    }
+
+    @Test
+    void goalJudgeIncompleteAfterMaxRoundsFailsWithoutPublishing() throws Exception {
+        JudgeHarnessFake first = new JudgeHarnessFake();
+        first.responses.add("{\"complete\":false,\"score\":0.4,\"missing\":\"missing one\"}");
+        JudgeHarnessFake second = new JudgeHarnessFake();
+        second.responses.add("{\"complete\":false,\"score\":0.5,\"missing\":\"missing two\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(first, second));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("failed"), anyString(), isNull(), isNull()))
+            .thenReturn("failed");
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("failed"), contains("Goal judge incomplete after 2 round(s)"),
+            isNull(), isNull());
+        verify(harness, times(2)).sendPrompt(eq("ses_test"), anyString());
+        verify(workspace, never()).stageFreshDiff();
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeParseFailureFailsWithoutFollowUpOrPublishing() throws Exception {
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.responses.add("not json");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("failed"), anyString(), isNull(), isNull()))
+            .thenReturn("failed");
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 3, null)
+        ).processTicket(ticket());
+
+        verify(harness, times(1)).sendPrompt(eq("ses_test"), anyString());
+        assertEquals(1, judge.prompts.size());
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("failed"), contains("Goal judge failed"), isNull(), isNull());
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeSessionFailureFailsWithoutPublishing() throws Exception {
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.failure = new IOException("503 provider unavailable");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("failed"), anyString(), isNull(), isNull()))
+            .thenReturn("failed");
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("failed"), contains("Goal judge failed"), isNull(), isNull());
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeUsageIsTrackedAndBudgetBreachStopsPublish() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
+        when(apiService.startHarnessRun(any(), anyString(), any(), any(), any(), anyInt()))
+            .thenReturn(Map.of("id", "run-1", "project_id", 7L));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.getLastBudgetPolicy()).thenReturn(Map.of(
+            "limits", Map.of(
+                "maxDurationSeconds", 3600,
+                "maxInputTokens", 100000,
+                "maxOutputTokens", 100000,
+                "maxCostUsd", 5,
+                "maxToolCalls", 100,
+                "maxRetries", 2,
+                "warnRatio", 0.8),
+            "routing", Map.of(
+                "policy", "free_only",
+                "freeModel", "beam-free",
+                "complexityThreshold", 3)));
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.inputTokens = 1234L;
+        judge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        ArgumentCaptor<Map<String, Object>> usage =
+            ArgumentCaptor.forClass(Map.class);
+        verify(apiService, atLeastOnce()).recordHarnessUsage(eq("run-1"), usage.capture());
+        assertTrue(usage.getAllValues().stream()
+            .anyMatch(body -> ((Number) body.get("inputTokens")).longValue() >= 1234L));
+        verify(workspace).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    void goalJudgeBudgetBreachStopsRunWithoutPublishing() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
+        when(apiService.startHarnessRun(any(), anyString(), any(), any(), any(), anyInt()))
+            .thenReturn(Map.of("id", "run-1", "project_id", 7L));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.getLastBudgetPolicy()).thenReturn(Map.of(
+            "limits", Map.of(
+                "maxDurationSeconds", 3600,
+                "maxInputTokens", 1,
+                "maxOutputTokens", 1000,
+                "maxCostUsd", 5,
+                "maxToolCalls", 100,
+                "maxRetries", 2,
+                "warnRatio", 0.8),
+            "routing", Map.of(
+                "policy", "free_only",
+                "freeModel", "beam-free",
+                "complexityThreshold", 3)));
+        when(apiService.finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull()))
+            .thenReturn("budget_exceeded");
+        when(apiService.releaseHarnessTicket("run-1")).thenReturn(true);
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.inputTokens = 100L;
+        judge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        verify(apiService).finishHarnessRun(
+            eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull());
+        verify(workspace, never()).stageFreshDiff();
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
     }
 
 }
