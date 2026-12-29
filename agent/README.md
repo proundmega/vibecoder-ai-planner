@@ -339,7 +339,7 @@ with its explanation and default — lives in `agent/.env.example`.
 | `HARNESS_SPEC_CONVERGENCE` | Add the opt-in reviewer spec-convergence rubric when numbered requirements exist | `false` |
 | `HARNESS_GOAL_JUDGE` | Run the opt-in tool-less completion judge before close/verification | `false` |
 | `HARNESS_GOAL_JUDGE_MAX_ROUNDS` | Maximum judge audit rounds (bounds 1–5) | `2` |
-| `HARNESS_GOAL_JUDGE_MODEL` | Optional judge model override | _(same model)_ |
+| `HARNESS_GOAL_JUDGE_MODEL` | Optional judge model override (same configured provider only) | _(same model)_ |
 | `FIX_WORKER_ENABLED` | Let a worker runtime also drain the fix queue (requires `SANDBOX_MODE=docker`) | `false` |
 | `FIX_MAX_DURATION_MINUTES` | Fix-session budget; the fix lease is budget + 10 minutes | `30` |
 | `FIX_LEASE_SECONDS` | Optional shorter fix claim lease (60..budget + 10 min) so a crashed fixer recovers sooner; a heartbeat renews it for the whole attempt | derived |

@@ -15,7 +15,7 @@
 
 | File | Action | Change |
 |---|---|---|
-| `agent/src/main/java/com/vibecode/agent/harness/GoalJudgeConfig.java` | CREATE | Parse/validate opt-in flag, max rounds (1–5, default 2) and model override. |
+| `agent/src/main/java/com/vibecode/agent/harness/GoalJudgeConfig.java` | CREATE | Parse/validate opt-in flag, max rounds (1–5, default 2) and model override (same configured provider only; other providers rejected by config writer). |
 | `agent/src/main/java/com/vibecode/agent/harness/GoalJudgePromptBuilder.java` | CREATE | Bounded, delimited, redacted evidence prompt for the judge. |
 | `agent/src/main/java/com/vibecode/agent/harness/GoalVerdictParser.java` | CREATE | Strict JSON verdict schema; conservative incomplete on error. |
 | `agent/src/main/java/com/vibecode/agent/harness/GoalJudgeRunner.java` | CREATE | Tool-less judge session via existing harness client; bounded judge maxDuration/question-loop-free config, usage attribution/caps and close hook. |

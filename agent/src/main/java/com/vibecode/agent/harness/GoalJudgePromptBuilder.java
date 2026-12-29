@@ -56,10 +56,7 @@ public final class GoalJudgePromptBuilder {
         if (request == null || request.ticket() == null) {
             throw new IllegalArgumentException("judge request with ticket is required");
         }
-        String nonce = nonceSupplier.get();
-        if (nonce == null || nonce.isBlank()) {
-            throw new IllegalStateException("judge prompt nonce is required");
-        }
+        String nonce = requireNonce();
         Ticket ticket = request.ticket();
         StringBuilder prompt = new StringBuilder(8_192);
 
@@ -136,7 +133,7 @@ public final class GoalJudgePromptBuilder {
     }
 
     public String followUpPrompt(String missing, int round, int maxRounds) {
-        String nonce = nonceSupplier.get();
+        String nonce = requireNonce();
         StringBuilder prompt = new StringBuilder(2_048);
         prompt.append("Your previous completion was not accepted by the independent completion ");
         prompt.append("judge (audit round ").append(round).append(" of ").append(maxRounds)
@@ -244,6 +241,14 @@ public final class GoalJudgePromptBuilder {
             ? redacted.substring(0, maxChars) + marker
             : redacted;
         return escapeUntrusted(truncated);
+    }
+
+    private String requireNonce() {
+        String nonce = nonceSupplier.get();
+        if (nonce == null || nonce.isBlank()) {
+            throw new IllegalStateException("judge prompt nonce is required");
+        }
+        return nonce;
     }
 
     private static String openBlock(String nonce, String source) {

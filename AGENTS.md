@@ -208,7 +208,7 @@ reviewer gap-classification rubric; clarify questions ride
 `HARNESS_QUESTION_LOOP`.
 Completion judge (fg-161): `HARNESS_GOAL_JUDGE` (default off),
 `HARNESS_GOAL_JUDGE_MAX_ROUNDS` (2, bounds 1–5), `HARNESS_GOAL_JUDGE_MODEL`
-(optional model override).
+(optional model override, same configured provider only).
 Storage lifecycle (fg-44/fg-58): `AGENT_IDLE_REFRESH_MS` (2h),
 `AGENT_MAX_LIFETIME_HOURS` (24), `AGENT_DISK_BUDGET_GB`,
 `HARNESS_WORKSPACE_RETENTION_HOURS` (24), `AGENT_STORAGE_CHECK_SECONDS` (60),
