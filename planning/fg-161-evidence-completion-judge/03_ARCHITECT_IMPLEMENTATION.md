@@ -1,0 +1,47 @@
+# 03 — Implementation (fg-161)
+
+## Plan
+
+1. Add validated judge config (`HARNESS_GOAL_JUDGE`, max rounds, model override)
+   and bounded evidence prompt (redacted, delimited, size-capped) — verify: config/prompt tests.
+2. Add strict verdict parser and `OpenCodeConfigWriter` tool-less judge mode
+   denying every tool (read/grep/glob/todowrite/bash/sandbox/question/task/etc.)
+   plus judge runner — verify: parser/config-writer/runner tests.
+3. Integrate inside the live prompt phase before close/verify/publish: complete
+   -> normal verification + publish; incomplete -> bounded follow-up to the same
+   open session and re-verification; cap/closed-session fails without publish — verify: processor tests.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `agent/src/main/java/com/vibecode/agent/harness/GoalJudgeConfig.java` | CREATE | Parse/validate opt-in flag, max rounds (1–5, default 2) and model override. |
+| `agent/src/main/java/com/vibecode/agent/harness/GoalJudgePromptBuilder.java` | CREATE | Bounded, delimited, redacted evidence prompt for the judge. |
+| `agent/src/main/java/com/vibecode/agent/harness/GoalVerdictParser.java` | CREATE | Strict JSON verdict schema; conservative incomplete on error. |
+| `agent/src/main/java/com/vibecode/agent/harness/GoalJudgeRunner.java` | CREATE | Tool-less judge session via existing harness client; usage attribution/caps. |
+| `agent/src/main/java/com/vibecode/agent/harness/OpenCodeConfigWriter.java` | MODIFY | Explicit judge/no-tools config mode denying all tools (including read/grep/glob/todowrite/sandbox_bash); review mode untouched. |
+| `agent/src/main/java/com/vibecode/agent/harness/HarnessTicketProcessor.java` | MODIFY | Run judge before harness close/sandbox destroy; live-session follow-up loop; final supervisor verification; fail closed; usage. |
+| `agent/src/main/java/com/vibecode/agent/harness/HarnessConfig.java` | MODIFY | Wire judge config/env. |
+| `agent/src/test/java/com/vibecode/agent/harness/GoalJudgePromptBuilderTest.java`, `GoalVerdictParserTest.java`, `GoalJudgeRunnerTest.java` | CREATE | FR1/NFR1 prompt cap/redaction/schema/parse failure tests. |
+| `agent/src/test/java/com/vibecode/agent/harness/OpenCodeConfigWriterTest.java`, `HarnessTicketProcessorTest.java`, `HarnessConfigTest.java` | MODIFY | FR1/NFR1 all-tools-denied judge config; FR2 loop order/live session/re-verification/no-publish/caps/budget/disabled tests. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Agent unit | `agent/src/test/java/com/vibecode/agent/harness/GoalJudgePromptBuilderTest.java`, `GoalVerdictParserTest.java`, `OpenCodeConfigWriterTest.java`, `HarnessConfigTest.java` | Defaults/bounds/override; tool-less judge config denies all tools; caps/redaction/delimiters; strict verdict parse and conservative failure | `cd agent && mvn -q -Dtest=GoalJudgePromptBuilderTest,GoalVerdictParserTest,OpenCodeConfigWriterTest,HarnessConfigTest test` |
+| FR2 | Agent unit | `agent/src/test/java/com/vibecode/agent/harness/GoalJudgeRunnerTest.java`, `HarnessTicketProcessorTest.java` | Judge before close; complete -> verify/publish; incomplete live follow-up -> re-verify; max-round/closed-session/timeout fail without publish; budget/usage/disabled | `cd agent && mvn -q -Dtest=GoalJudgeRunnerTest,HarnessTicketProcessorTest test` |
+| NFR1 | Agent regression | `agent/src/test/java/com/vibecode/agent/harness/OpenCodeConfigWriterTest.java`, `HarnessTicketProcessorTest.java`, `HarnessPrivacyPipelineTest.java` | At-most-N judge calls, all tools denied, prompt size cap, no secret leak, disabled-path regression | `cd agent && mvn -q -Dtest=OpenCodeConfigWriterTest,HarnessTicketProcessorTest,HarnessPrivacyPipelineTest test` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | primary | pending | — | — |
+| 1 | planning review (PR #637) | 2 blocking: no-tools judge unsupported by `OpenCodeConfigWriter`; post-verification follow-up could target closed session and bypass verification | Added explicit all-tools-denied judge config mode/tests and moved judge loop before close/destroy with live-session follow-up and final supervisor verification | Re-review pending |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| — | — | Not run | — |
