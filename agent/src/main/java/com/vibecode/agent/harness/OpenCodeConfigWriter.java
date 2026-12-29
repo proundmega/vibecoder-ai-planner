@@ -27,6 +27,14 @@ public final class OpenCodeConfigWriter {
         "opencode", "opencode-go", "anthropic", "openai", "vibecode", "claude"
     );
 
+    /** Session policy mode for the generated OpenCode config. */
+    public enum Mode {
+        NORMAL,
+        REVIEW,
+        /** Tool-less completion-judge session: every tool is denied. */
+        JUDGE
+    }
+
     private OpenCodeConfigWriter() {
     }
 
@@ -72,7 +80,20 @@ public final class OpenCodeConfigWriter {
         boolean sandboxedBash,
         boolean reviewMode
     ) throws IOException {
+        return write(tempDir, provider, config, sandboxedBash,
+            reviewMode ? Mode.REVIEW : Mode.NORMAL);
+    }
+
+    /** Write an explicit session mode; JUDGE denies every tool. */
+    public static Path write(
+        Path tempDir,
+        ProviderSettings provider,
+        HarnessConfig config,
+        boolean sandboxedBash,
+        Mode mode
+    ) throws IOException {
         Files.createDirectories(tempDir);
+        Mode effectiveMode = mode == null ? Mode.NORMAL : mode;
 
         ModelSelection selection = selectModel(provider, config);
 
@@ -98,7 +119,14 @@ public final class OpenCodeConfigWriter {
             config != null
                 && config.questionLoop() != null
                 && config.questionLoop().enabled(),
-            reviewMode));
+            effectiveMode));
+        if (effectiveMode == Mode.JUDGE) {
+            // V2 ignores the deprecated permission object for new actions;
+            // an explicit wildcard ruleset hard-denies every tool, including
+            // actions added after this list was written.
+            root.put("permissions", List.of(
+                Map.of("action", "*", "resource", "*", "effect", "deny")));
+        }
 
         Map<String, Object> providers = new LinkedHashMap<>();
         providers.put(mapping.providerId, providerEntry(mapping));
@@ -232,8 +260,26 @@ public final class OpenCodeConfigWriter {
     private static Map<String, Object> permissions(
         boolean sandboxedBash,
         boolean questionLoopEnabled,
-        boolean reviewMode
+        Mode mode
     ) {
+        if (mode == Mode.JUDGE) {
+            Map<String, Object> denied = new LinkedHashMap<>();
+            // Catch-all for tools not enumerated below (including future or
+            // MCP-provided tools), then explicit denies as defense in depth.
+            denied.put("*", "deny");
+            for (String tool : List.of(
+                "edit", "write", "multiedit", "patch", "apply_patch",
+                "sandbox_write", "sandbox_edit",
+                "read", "grep", "lsp", "glob", "todowrite",
+                "sandbox_read", "sandbox_grep",
+                "webfetch", "websearch", "task", "question", "doom_loop",
+                "external_directory", "bash", "shell", "sandbox_bash"
+            )) {
+                denied.put(tool, "deny");
+            }
+            return denied;
+        }
+        boolean reviewMode = mode == Mode.REVIEW;
         Map<String, Object> permission = new LinkedHashMap<>();
         // Built-in edit/write tools only apply a lexical external-directory
         // deny, so a workspace symlink can redirect a write. Replace them with

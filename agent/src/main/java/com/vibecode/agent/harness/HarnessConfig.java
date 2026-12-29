@@ -20,7 +20,8 @@ public record HarnessConfig(
     String resumeMode,
     QuestionLoopConfig questionLoop,
     StuckPatternConfig stuckPatterns,
-    boolean specConvergence
+    boolean specConvergence,
+    GoalJudgeConfig goalJudge
 ) {
 
     public static final String DEFAULT_BINARY = "opencode";
@@ -44,7 +45,7 @@ public record HarnessConfig(
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, modelOverride, resumeMode, QuestionLoopConfig.disabled(),
-            StuckPatternConfig.defaults(), false);
+            StuckPatternConfig.defaults(), false, GoalJudgeConfig.disabled());
     }
 
     /**
@@ -63,7 +64,7 @@ public record HarnessConfig(
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, modelOverride, resumeMode, questionLoop,
-            StuckPatternConfig.defaults(), false);
+            StuckPatternConfig.defaults(), false, GoalJudgeConfig.disabled());
     }
 
     /**
@@ -82,7 +83,29 @@ public record HarnessConfig(
         StuckPatternConfig stuckPatterns
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
-            protectedPaths, modelOverride, resumeMode, questionLoop, stuckPatterns, false);
+            protectedPaths, modelOverride, resumeMode, questionLoop, stuckPatterns, false,
+            GoalJudgeConfig.disabled());
+    }
+
+    /**
+     * Backwards-compatible constructor before fg-161. The completion judge is
+     * disabled by default.
+     */
+    public HarnessConfig(
+        String binary,
+        Duration startupTimeout,
+        Duration maxDuration,
+        List<String> verificationCommands,
+        List<String> protectedPaths,
+        String modelOverride,
+        String resumeMode,
+        QuestionLoopConfig questionLoop,
+        StuckPatternConfig stuckPatterns,
+        boolean specConvergence
+    ) {
+        this(binary, startupTimeout, maxDuration, verificationCommands,
+            protectedPaths, modelOverride, resumeMode, questionLoop, stuckPatterns,
+            specConvergence, GoalJudgeConfig.disabled());
     }
 
     /** Return a copy with a shorter overall budget for one profile round. */
@@ -92,7 +115,7 @@ public record HarnessConfig(
         }
         return new HarnessConfig(binary, startupTimeout, budget,
             verificationCommands, protectedPaths, modelOverride, resumeMode, questionLoop,
-            stuckPatterns, specConvergence);
+            stuckPatterns, specConvergence, goalJudge);
     }
 
     public static HarnessConfig fromEnvironment() {
@@ -122,7 +145,8 @@ public record HarnessConfig(
             resumeMode,
             QuestionLoopConfig.from(env),
             StuckPatternConfig.from(env),
-            strictBoolean(env, "HARNESS_SPEC_CONVERGENCE", false)
+            strictBoolean(env, "HARNESS_SPEC_CONVERGENCE", false),
+            GoalJudgeConfig.from(env)
         );
     }
 
@@ -131,7 +155,7 @@ public record HarnessConfig(
         return new HarnessConfig(
             binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, model == null || model.isBlank() ? modelOverride : model.trim(),
-            resumeMode, questionLoop, stuckPatterns, specConvergence);
+            resumeMode, questionLoop, stuckPatterns, specConvergence, goalJudge);
     }
 
     public void validate() {
@@ -151,6 +175,10 @@ public record HarnessConfig(
             throw new IllegalStateException("stuck pattern configuration is required");
         }
         stuckPatterns.validate();
+        if (goalJudge == null) {
+            throw new IllegalStateException("goal judge configuration is required");
+        }
+        goalJudge.validate();
     }
 
     private static void requirePositive(Duration duration, String name) {

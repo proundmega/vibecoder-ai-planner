@@ -59,7 +59,7 @@ public final class OpenCodeClient implements HarnessClient {
     private final String externalBaseUrl;
     private final String externalPassword;
     private final SandboxBashBridge bridge;
-    private final boolean reviewMode;
+    private final OpenCodeConfigWriter.Mode mode;
     private final ApiMode apiMode;
     private final GuardMonitor guardMonitor;
     private volatile WorkspaceFileBridge workspaceBridge;
@@ -118,7 +118,40 @@ public final class OpenCodeClient implements HarnessClient {
         boolean reviewMode,
         GuardMonitor guardMonitor
     ) {
-        this(config, provider, tempDir, false, null, null, bridge, reviewMode,
+        this(config, provider, tempDir, bridge,
+            reviewMode ? OpenCodeConfigWriter.Mode.REVIEW : OpenCodeConfigWriter.Mode.NORMAL,
+            guardMonitor);
+    }
+
+    /** Tool-less completion-judge session (or other explicit config mode). */
+    public OpenCodeClient(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        OpenCodeConfigWriter.Mode mode
+    ) {
+        this(config, provider, tempDir, null, mode);
+    }
+
+    public OpenCodeClient(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        SandboxBashBridge bridge,
+        OpenCodeConfigWriter.Mode mode
+    ) {
+        this(config, provider, tempDir, bridge, mode, null);
+    }
+
+    OpenCodeClient(
+        HarnessConfig config,
+        ProviderSettings provider,
+        Path tempDir,
+        SandboxBashBridge bridge,
+        OpenCodeConfigWriter.Mode mode,
+        GuardMonitor guardMonitor
+    ) {
+        this(config, provider, tempDir, false, null, null, bridge, mode,
             ApiMode.fromEnv(), guardMonitor);
     }
 
@@ -126,11 +159,13 @@ public final class OpenCodeClient implements HarnessClient {
      * Test seam: talks to an already-running server without spawning a process.
      */
     OpenCodeClient(String baseUrl, String password, Path tempDir) {
-        this(null, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY, null);
+        this(null, null, tempDir, true, baseUrl, password, null,
+            OpenCodeConfigWriter.Mode.NORMAL, ApiMode.LEGACY, null);
     }
 
     OpenCodeClient(String baseUrl, String password, Path tempDir, HarnessConfig config) {
-        this(config, null, tempDir, true, baseUrl, password, null, false, ApiMode.LEGACY, null);
+        this(config, null, tempDir, true, baseUrl, password, null,
+            OpenCodeConfigWriter.Mode.NORMAL, ApiMode.LEGACY, null);
     }
 
     /** Process-backed client with an explicit API mode, for the start wiring. */
@@ -140,7 +175,8 @@ public final class OpenCodeClient implements HarnessClient {
         Path tempDir,
         ApiMode apiMode
     ) {
-        this(config, provider, tempDir, false, null, null, null, false, apiMode, null);
+        this(config, provider, tempDir, false, null, null, null,
+            OpenCodeConfigWriter.Mode.NORMAL, apiMode, null);
     }
 
     OpenCodeClient(
@@ -150,7 +186,8 @@ public final class OpenCodeClient implements HarnessClient {
         HarnessConfig config,
         ApiMode apiMode
     ) {
-        this(config, null, tempDir, true, baseUrl, password, null, false, apiMode, null);
+        this(config, null, tempDir, true, baseUrl, password, null,
+            OpenCodeConfigWriter.Mode.NORMAL, apiMode, null);
     }
 
     private OpenCodeClient(
@@ -161,7 +198,7 @@ public final class OpenCodeClient implements HarnessClient {
         String externalBaseUrl,
         String externalPassword,
         SandboxBashBridge bridge,
-        boolean reviewMode,
+        OpenCodeConfigWriter.Mode mode,
         ApiMode apiMode,
         GuardMonitor guardMonitor
     ) {
@@ -172,7 +209,7 @@ public final class OpenCodeClient implements HarnessClient {
         this.externalBaseUrl = externalBaseUrl;
         this.externalPassword = externalPassword == null ? "" : externalPassword;
         this.bridge = bridge;
-        this.reviewMode = reviewMode;
+        this.mode = mode == null ? OpenCodeConfigWriter.Mode.NORMAL : mode;
         this.apiMode = apiMode == null ? ApiMode.LEGACY : apiMode;
         this.guardMonitor = guardMonitor;
     }
@@ -216,7 +253,7 @@ public final class OpenCodeClient implements HarnessClient {
 
         Files.createDirectories(tempDir);
         Path configFile = OpenCodeConfigWriter.write(
-            tempDir, provider, config, bridge != null, reviewMode);
+            tempDir, provider, config, bridge != null, mode);
         Path home = Files.createDirectories(tempDir.resolve("home"));
         Files.createDirectories(home.resolve(".config"));
         Files.createDirectories(home.resolve(".local/share"));
@@ -230,9 +267,11 @@ public final class OpenCodeClient implements HarnessClient {
         createdBridge.start();
         this.workspaceBridge = createdBridge;
         try {
-            writeWorkspaceTools(home, apiMode == ApiMode.V2);
-            if (bridge != null) {
-                writeSandboxTool(home);
+            if (mode != OpenCodeConfigWriter.Mode.JUDGE) {
+                writeWorkspaceTools(home, apiMode == ApiMode.V2);
+                if (bridge != null) {
+                    writeSandboxTool(home);
+                }
             }
 
             IOException lastFailure = null;
@@ -715,7 +754,7 @@ public final class OpenCodeClient implements HarnessClient {
                 }
                 return v2ToolEvent(
                     data.path("sessionID").asText(""), name, id,
-                    input, "running", now);
+                    input, "running", null, now);
             }
             case "session.tool.success":
             case "session.tool.failed": {
@@ -729,7 +768,7 @@ public final class OpenCodeClient implements HarnessClient {
                 return v2ToolEvent(
                     data.path("sessionID").asText(""), name, id, input,
                     type != null && type.endsWith("failed") ? "error" : "completed",
-                    now);
+                    data, now);
             }
             case "session.tool.input.delta":
             case "session.tool.input.ended":
@@ -758,6 +797,7 @@ public final class OpenCodeClient implements HarnessClient {
         String id,
         JsonNode input,
         String status,
+        JsonNode resultData,
         long now
     ) {
         com.fasterxml.jackson.databind.node.ObjectNode root = objectMapper.createObjectNode();
@@ -774,7 +814,34 @@ public final class OpenCodeClient implements HarnessClient {
         if (input != null && input.isObject()) {
             state.set("input", input);
         }
+        if (resultData != null && resultData.isObject()) {
+            // Preserve terminal tool output/error so downstream evidence and
+            // failure consumers see the same detail as legacy tool parts.
+            copyToolResult(state, "output", resultData.path("output"));
+            if (!state.has("output")) {
+                copyToolResult(state, "output", resultData.path("result"));
+            }
+            copyToolResult(state, "error", resultData.path("error"));
+            copyToolResult(state, "text", resultData.path("text"));
+        }
         return new HarnessEvent("tool", root, now);
+    }
+
+    private static void copyToolResult(
+        com.fasterxml.jackson.databind.node.ObjectNode state,
+        String target,
+        JsonNode value
+    ) {
+        if (value == null || value.isMissingNode() || value.isNull()) {
+            return;
+        }
+        if (value.isTextual()) {
+            state.put(target, value.asText());
+        } else if (value.isValueNode()) {
+            state.put(target, value.asText());
+        } else {
+            state.put(target, value.toString());
+        }
     }
 
     static String sessionIdOf(JsonNode payload) {

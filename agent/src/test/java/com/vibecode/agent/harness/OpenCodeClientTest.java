@@ -803,6 +803,38 @@ class OpenCodeClientTest {
         assertEquals("hello.txt", done.filePath());
     }
 
+    @Test
+    void v2ToolTerminalEventsPreserveOutputAndErrorForEvidence() throws Exception {
+        OpenCodeClient client = new OpenCodeClient(
+            "http://127.0.0.1:1", "x", tempDir, null, OpenCodeClient.ApiMode.V2);
+
+        client.parseEvent(null,
+            "{\"type\":\"session.tool.input.started\",\"data\":{\"sessionID\":"
+                + "\"ses_test\",\"id\":\"call_ok\",\"name\":\"sandbox_bash\"}}");
+        client.parseEvent(null,
+            "{\"type\":\"session.tool.called\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_ok\",\"input\":{\"command\":\"npm test\"}}}");
+        HarnessEvent succeeded = client.parseEvent(null,
+            "{\"type\":\"session.tool.success\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_ok\",\"output\":\"all tests passed\"}}");
+        JsonNode succeedState = succeeded.payload().path("properties").path("part")
+            .path("state");
+        assertEquals("all tests passed", succeedState.path("output").asText());
+
+        client.parseEvent(null,
+            "{\"type\":\"session.tool.input.started\",\"data\":{\"sessionID\":"
+                + "\"ses_test\",\"id\":\"call_fail\",\"name\":\"sandbox_bash\"}}");
+        client.parseEvent(null,
+            "{\"type\":\"session.tool.called\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_fail\",\"input\":{\"command\":\"npm test\"}}}");
+        HarnessEvent failed = client.parseEvent(null,
+            "{\"type\":\"session.tool.failed\",\"data\":{\"sessionID\":\"ses_test\","
+                + "\"id\":\"call_fail\",\"error\":\"exit code 1\"}}");
+        JsonNode failState = failed.payload().path("properties").path("part")
+            .path("state");
+        assertEquals("exit code 1", failState.path("error").asText());
+    }
+
     private static boolean nodeAvailable() {
         try {
             Process process = new ProcessBuilder("node", "--version")

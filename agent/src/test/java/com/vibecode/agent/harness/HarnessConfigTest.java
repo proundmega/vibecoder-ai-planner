@@ -36,6 +36,9 @@ class HarnessConfigTest {
         assertEquals(3, config.stuckPatterns().monologueMax());
         assertEquals(3, config.stuckPatterns().contextErrorMax());
         assertFalse(config.specConvergence());
+        assertFalse(config.goalJudge().enabled());
+        assertEquals(2, config.goalJudge().maxRounds());
+        assertNull(config.goalJudge().modelOverride());
     }
 
     @Test
@@ -162,6 +165,37 @@ class HarnessConfigTest {
         assertThrows(IllegalStateException.class,
             () -> HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
                 ? "maybe" : null));
+    }
+
+    @Test
+    void parsesGoalJudgeFlagsAndRejectsInvalidValues() {
+        Map<String, String> env = Map.of(
+            "HARNESS_GOAL_JUDGE", "true",
+            "HARNESS_GOAL_JUDGE_MAX_ROUNDS", "4",
+            "HARNESS_GOAL_JUDGE_MODEL", "opencode-go/judge-model"
+        );
+        HarnessConfig config = HarnessConfig.from(env::get);
+        assertTrue(config.goalJudge().enabled());
+        assertEquals(4, config.goalJudge().maxRounds());
+        assertEquals("opencode-go/judge-model", config.goalJudge().modelOverride());
+
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE".equals(name) ? "maybe" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE_MAX_ROUNDS".equals(name)
+                ? "0" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE_MAX_ROUNDS".equals(name)
+                ? "6" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE_MAX_ROUNDS".equals(name)
+                ? "abc" : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE_MODEL".equals(name)
+                ? "x".repeat(201) : null));
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_GOAL_JUDGE_MODEL".equals(name)
+                ? "bad\nmodel" : null));
     }
 
 }
