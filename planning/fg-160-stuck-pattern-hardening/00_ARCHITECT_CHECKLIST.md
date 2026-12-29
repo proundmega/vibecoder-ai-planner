@@ -62,7 +62,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | PR #637 merged as `2f66e880` | ☑ |
 | Implementation completed | PR #640 (`91a79352`) | ☐ |
-| Verification results | `bash scripts/verify-local.sh` passed (agent 1645 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); `DoomLoopDetectorTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | ☑ |
+| Verification results | `bash scripts/verify-local.sh` passed (agent 1651 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); targeted `DoomLoopDetectorTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | ☑ |
 
 ## Deferred register (canonical)
 

@@ -36,10 +36,11 @@
 |---|---|---|---|---|
 | 0 | primary | pending | — | — |
 | 1 | planning review (PR #637) | No blocking findings; notes: detector lifecycle when question loop is disabled, wording for generic stuck patterns | Detector now created for every run; disabled loop aborts immediately without a question; keep `doom_loop` compatibility with pattern metadata | Re-review pending |
-| 2 | implementation review (PR #640) | pending | — | — |
+| 2 | implementation review (PR #640) | 2 blocking: ordinary text counted as context-window errors/missed provider phrases; continue-cap abort lost trigger metadata | Fixed in `fa825777`: inspect only error-bearing events/fields + provider phrases; preserve trigger diagnostics on cap abort; fallback suppression, README and operator-abort tests added | Re-review pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-29 | `91a79352` | `bash scripts/verify-local.sh` passed (agent 1645 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted `DoomLoopDetectorTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | PR #640 in review; tests passed |
+| 2026-12-29 | `fa825777` | Review fixes: `bash scripts/verify-local.sh` passed (agent 1651 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted context/abort/fallback tests passed | PR #640 updated; re-review pending |
