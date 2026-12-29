@@ -363,4 +363,54 @@ class DoomLoopDetectorTest {
             detector.observe(tool("bash", args, "call-4", "error")));
     }
 
+    @Test
+    void ordinaryTextMentioningContextLimitsIsNotAContextError() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 2));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-1", "we should watch the context length")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-2", "the context window limit matters")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-3", "context window")));
+    }
+
+    @Test
+    void providerPromptTooLongAndInputTokenCountErrorsAreRecognized() {
+        DoomLoopDetector tooLong = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 2));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            tooLong.observe(sessionError("prompt is too long: 201000 tokens > 200000 maximum")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            tooLong.observe(sessionError("prompt is too long: 201000 tokens > 200000 maximum")));
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR, tooLong.diagnostics().get("pattern"));
+
+        DoomLoopDetector tokenCount = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 2));
+        String error = "The input token count (150001) exceeds the maximum number of tokens allowed (128000)";
+        assertEquals(DoomLoopDetector.Decision.NONE, tokenCount.observe(sessionError(error)));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE, tokenCount.observe(sessionError(error)));
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR, tokenCount.diagnostics().get("pattern"));
+    }
+
+    @Test
+    void continueCapAbortKeepsTheTriggeringPatternMetadata() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 1, patterns(0, 1, 0, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-1", "completed")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-2", "completed")));
+        assertEquals(DoomLoopDetector.Decision.ABORT, detector.continueAfterHuman());
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_PINGPONG, diagnostics.get("pattern"));
+        assertEquals(1, diagnostics.get("repeats"));
+        assertEquals("bash", diagnostics.get("tool"));
+        assertEquals("call-2", diagnostics.get("callId"));
+        assertEquals(12, ((String) diagnostics.get("signature")).length());
+    }
+
 }

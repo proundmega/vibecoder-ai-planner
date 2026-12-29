@@ -2738,4 +2738,158 @@ class HarnessTicketProcessorTest {
         verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
     }
 
+    @Test
+    void continueCapAbortKeepsNonRepeatedPatternMetadata() throws Exception {
+        AtomicReference<Consumer<HarnessEvent>> listener = new AtomicReference<>();
+        ObjectMapper mapper = new ObjectMapper();
+        HarnessEvent first = toolEvent(mapper, "call-1", "first");
+        HarnessEvent second = toolEvent(mapper, "call-2", "second");
+        doAnswer(invocation -> {
+            listener.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(anyString(), any());
+        doAnswer(invocation -> {
+            listener.get().accept(first);
+            listener.get().accept(second);
+            return null;
+        }).when(harness).sendPrompt(anyString(), anyString());
+        when(apiService.createHarnessQuestion(
+            anyString(), anyString(), anyString(), anyString(), any(), any()))
+            .thenReturn(7L);
+        when(apiService.getHarnessQuestion("run-1", 7L))
+            .thenReturn(Map.of("status", "answered", "answer", "continue"));
+        when(apiService.finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null)).thenReturn("failed");
+
+        processorWithQuestionLoop(2000, 3, 1,
+            new HarnessConfig.StuckPatternConfig(0, 1, 0, 0)).processTicket(ticket());
+
+        verify(apiService).createHarnessQuestion(
+            eq("run-1"), anyString(), eq("doom_loop"),
+            contains("alternating_ping_pong"), isNull(), any());
+        verify(apiService).finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null);
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+
+        ArgumentCaptor<Map<String, Object>> emitted = ArgumentCaptor.forClass(Map.class);
+        verify(apiService, atLeastOnce()).emitHarnessEvent(emitted.capture());
+        Map<String, Object> aborted = emitted.getAllValues().stream()
+            .filter(event -> "doom_loop.escalated".equals(event.get("type")))
+            .map(event -> (Map<?, ?>) event.get("payload"))
+            .filter(payload -> Boolean.TRUE.equals(payload.get("aborted")))
+            .findFirst()
+            .map(payload -> {
+                Map<String, Object> copy = new LinkedHashMap<>();
+                payload.forEach((key, value) -> copy.put(String.valueOf(key), value));
+                return copy;
+            })
+            .orElseThrow();
+        assertEquals("alternating_ping_pong", aborted.get("pattern"));
+        assertEquals(1, aborted.get("repeats"));
+        assertEquals("bash", aborted.get("tool"));
+        assertEquals(12, ((String) aborted.get("signature")).length());
+    }
+
+    @Test
+    void operatorAbortFailsWithoutPublishingAndKeepsPatternMetadata() throws Exception {
+        AtomicReference<Consumer<HarnessEvent>> listener = new AtomicReference<>();
+        ObjectMapper mapper = new ObjectMapper();
+        HarnessEvent first = toolEvent(mapper, "call-1", "first");
+        HarnessEvent second = toolEvent(mapper, "call-2", "second");
+        doAnswer(invocation -> {
+            listener.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(anyString(), any());
+        doAnswer(invocation -> {
+            listener.get().accept(first);
+            listener.get().accept(second);
+            return null;
+        }).when(harness).sendPrompt(anyString(), anyString());
+        when(apiService.createHarnessQuestion(
+            anyString(), anyString(), anyString(), anyString(), any(), any()))
+            .thenReturn(7L);
+        when(apiService.getHarnessQuestion("run-1", 7L))
+            .thenReturn(Map.of("status", "answered", "answer", "abort"));
+        when(apiService.finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null)).thenReturn("failed");
+
+        processorWithQuestionLoop(2000, 3, 3,
+            new HarnessConfig.StuckPatternConfig(0, 1, 0, 0)).processTicket(ticket());
+
+        verify(apiService).createHarnessQuestion(
+            eq("run-1"), anyString(), eq("doom_loop"),
+            contains("alternating_ping_pong"), isNull(), any());
+        verify(apiService).finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null);
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+
+        ArgumentCaptor<Map<String, Object>> emitted = ArgumentCaptor.forClass(Map.class);
+        verify(apiService, atLeastOnce()).emitHarnessEvent(emitted.capture());
+        Map<?, ?> aborted = emitted.getAllValues().stream()
+            .filter(event -> "doom_loop.escalated".equals(event.get("type")))
+            .map(event -> (Map<?, ?>) event.get("payload"))
+            .filter(payload -> Boolean.TRUE.equals(payload.get("aborted")))
+            .findFirst()
+            .orElseThrow();
+        assertEquals("alternating_ping_pong", aborted.get("pattern"));
+        assertEquals(1, aborted.get("repeats"));
+    }
+
+    @Test
+    void stuckAbortDoesNotRetryFallbackAfterQuestionFailure() throws Exception {
+        when(config.getRuntimeId()).thenReturn("7");
+        when(apiService.startHarnessRun(any(), anyString(), any(), any(), any(), anyInt()))
+            .thenReturn(Map.of("id", "run-1", "project_id", 7L));
+        when(apiService.claimHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.renewHarnessLease(1L, "run-1", 600)).thenReturn(true);
+        when(apiService.getLastBudgetPolicy()).thenReturn(Map.of(
+            "limits", Map.of(
+                "maxDurationSeconds", 3600,
+                "maxInputTokens", 100000,
+                "maxOutputTokens", 100000,
+                "maxCostUsd", 5,
+                "maxToolCalls", 100,
+                "maxRetries", 2,
+                "warnRatio", 0.8),
+            "routing", Map.of(
+                "policy", "free_then_paid",
+                "freeModel", "beam-free",
+                "paidModel", "gpt-4o",
+                "complexityThreshold", 3),
+            "prices", Map.of(
+                "beam-free", Map.of(
+                    "inputPerMillion", 0, "outputPerMillion", 0, "cachedPerMillion", 0),
+                "gpt-4o", Map.of(
+                    "inputPerMillion", 2.5, "outputPerMillion", 10, "cachedPerMillion", 1.25))));
+        AtomicReference<Consumer<HarnessEvent>> listener = new AtomicReference<>();
+        ObjectMapper mapper = new ObjectMapper();
+        HarnessEvent first = toolEvent(mapper, "call-1", "first");
+        HarnessEvent second = toolEvent(mapper, "call-2", "second");
+        doAnswer(invocation -> {
+            listener.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(anyString(), any());
+        when(apiService.createHarnessQuestion(
+            anyString(), anyString(), anyString(), anyString(), any(), any()))
+            .thenReturn(7L);
+        when(apiService.getHarnessQuestion("run-1", 7L))
+            .thenReturn(Map.of("status", "answered", "answer", "continue"));
+        when(apiService.finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null)).thenReturn("failed");
+        doAnswer(invocation -> {
+            listener.get().accept(first);
+            listener.get().accept(second);
+            throw new IOException("stream closed after stuck abort");
+        }).when(harness).sendPrompt(anyString(), anyString());
+
+        processorWithQuestionLoop(2000, 3, 1,
+            new HarnessConfig.StuckPatternConfig(0, 1, 0, 0)).processTicket(ticket());
+
+        verify(harness, times(1)).sendPrompt(anyString(), anyString());
+        verify(harness, times(1)).createSession(anyString());
+        verify(apiService).finishHarnessRun(
+            "run-1", "failed", "doom_loop", null, null);
+        verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
 }

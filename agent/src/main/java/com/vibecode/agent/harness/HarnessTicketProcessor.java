@@ -1860,6 +1860,11 @@ public final class HarnessTicketProcessor implements TicketWorker {
         SandboxBashBridge bridge,
         HarnessClient primary
     ) throws IOException {
+        if (questionFailure != null) {
+            // A stuck-pattern/question failure already decided the run; do not
+            // start a second harness model turn for it.
+            throw failure;
+        }
         ModelRouter.RoutingDecision decision = routingDecision;
         String fallback = decision == null ? null : decision.fallbackModel();
         if (decision == null
@@ -1908,6 +1913,9 @@ public final class HarnessTicketProcessor implements TicketWorker {
             subscribeHarnessEvents(retry, sessionId);
             ensureBudgetAllows("before fallback prompt");
             retry.sendPrompt(sessionId, prompt);
+            if (questionFailure != null) {
+                throw failure;
+            }
             ensureBudgetAllows("after fallback prompt");
             providerHealth.recordSuccess(fallback);
             reportUsage(true);

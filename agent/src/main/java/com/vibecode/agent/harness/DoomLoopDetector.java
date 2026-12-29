@@ -388,6 +388,11 @@ public final class DoomLoopDetector {
     /** The human chose continue: reset every pattern window and enforce the cap. */
     public synchronized Decision continueAfterHuman() {
         continues++;
+        if (continues >= maxContinues) {
+            // Keep the last trigger diagnostics intact so the continue-cap
+            // abort event identifies the real pattern/tool/count.
+            return Decision.ABORT;
+        }
         lastSignature = null;
         lastTool = null;
         lastCallId = null;
@@ -405,9 +410,6 @@ public final class DoomLoopDetector {
         contextErrorCount = 0;
         lastPattern = "";
         lastReason = "";
-        if (continues >= maxContinues) {
-            return Decision.ABORT;
-        }
         return Decision.NONE;
     }
 
@@ -559,8 +561,30 @@ public final class DoomLoopDetector {
         }
         String type = (event.type() == null ? "" : event.type()).toLowerCase(Locale.ROOT);
         String payloadType = payload.path("type").asText("").toLowerCase(Locale.ROOT);
+        OpenCodeUsage.ToolCall call = OpenCodeUsage.toolCall(payload);
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        String errorStatus = firstText(part.path("state"), "status");
+        if (errorStatus == null) {
+            errorStatus = firstText(part, "status");
+        }
+        if (errorStatus == null) {
+            errorStatus = firstText(payload.path("data"), "status");
+        }
+        boolean statusFailed = errorStatus != null
+            && ("error".equalsIgnoreCase(errorStatus) || "failed".equalsIgnoreCase(errorStatus));
         boolean errorLike = event.isError() || type.contains("error") || type.contains("failed")
-            || payloadType.contains("error") || payloadType.contains("failed");
+            || payloadType.contains("error") || payloadType.contains("failed")
+            || statusFailed
+            || (call != null && call.failed())
+            || hasErrorField(payload);
+        // Ordinary assistant/user text can mention "context length" without
+        // being an error; only inspect error-bearing events/fields.
+        if (!errorLike) {
+            return false;
+        }
 
         List<String> candidates = new ArrayList<>();
         addStrings(candidates, payload.path("error"), 0);
@@ -570,21 +594,38 @@ public final class DoomLoopDetector {
         addStrings(candidates, payload.path("part").path("state").path("error"), 0);
         addStrings(candidates, payload.path("message"), 0);
         addStrings(candidates, payload.path("properties").path("message"), 0);
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
+        addStrings(candidates, payload.path("data").path("message"), 0);
         if (part.isObject()) {
             String partType = part.path("type").asText("");
             if (partType.isBlank() || "text".equalsIgnoreCase(partType)) {
                 addStrings(candidates, part.path("text"), 0);
             }
         }
-        if (errorLike && candidates.isEmpty()) {
+        if (candidates.isEmpty()) {
             addStrings(candidates, payload, 0);
         }
         for (String candidate : candidates) {
             if (looksLikeContextWindowError(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasErrorField(JsonNode payload) {
+        if (payload == null) {
+            return false;
+        }
+        for (JsonNode candidate : new JsonNode[] {
+            payload.path("error"),
+            payload.path("properties").path("error"),
+            payload.path("data").path("error"),
+            payload.path("properties").path("part").path("state").path("error"),
+            payload.path("part").path("state").path("error")
+        }) {
+            if (!candidate.isMissingNode() && !candidate.isNull()
+                && !(candidate.isTextual() && candidate.asText().isBlank())
+                && !(candidate.isObject() && candidate.isEmpty())) {
                 return true;
             }
         }
@@ -624,7 +665,18 @@ public final class DoomLoopDetector {
         if (lower.contains("context window") || lower.contains("context length")
             || lower.contains("context limit") || lower.contains("maximum context")
             || lower.contains("max context") || lower.contains("context_length_exceeded")
-            || lower.contains("too many tokens") || lower.contains("input is too long")) {
+            || lower.contains("too many tokens") || lower.contains("input is too long")
+            || lower.contains("prompt is too long")
+            || lower.contains("maximum number of tokens")) {
+            return true;
+        }
+        if (lower.contains("input token count")
+            && (lower.contains("exceed") || lower.contains("maximum")
+                || lower.contains("limit"))) {
+            return true;
+        }
+        if (lower.contains("tokens") && lower.contains("exceed")
+            && (lower.contains("maximum") || lower.contains("limit"))) {
             return true;
         }
         return lower.contains("context")
