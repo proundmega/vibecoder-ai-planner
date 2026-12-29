@@ -61,7 +61,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | PR #637 merged as `2f66e880` | ☑ |
 | Implementation completed | pending | ☐ |
 | Verification results | pending | ☐ |
 
@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Hosted critic-style success scoring with issue-category labels and UI trends | self | Observability | follow-up | open |
+| D1 | Hosted critic-style success scoring with issue-category labels (UI trends shared with fg-37/fg-46) | self | Observability | fg-37 / fg-46 | open |
 | D2 | Judge calibration against `fg-37` evaluation corpus and per-project threshold tuning | self | Testing | follow-up | open |
 | D3 | Cross-ticket/project-level goal judging and multi-agent continuation | self | Autonomy | fg-40 follow-up | open |
 

@@ -52,13 +52,13 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D1 | Email/Slack notification channels | fg-30 | UX | channel-adapter ticket | open |
 | D2 | Realtime push (SSE/WebSocket) instead of 30s polling | self | UX | after the polling MVP | open |
 | D3 | Durable suspend/resume across a supervisor restart while waiting | self | Reliability | durable-session follow-up | open |
-| D4 | Question templates, saved answers and auto-answer policies | self | UX | after real usage | open |
+| D4 | Saved answers and auto-answer policies; recommended-option clarify question formatting is covered by fg-158 | self | UX | after real usage | open |
 | D5 | Multi-agent handoff questions (planner → worker) | fg-40 | Product | fg-40 | open |
 | D6 | Per-project question policy, quiet hours and routing rules | self | Operations | after the global flag | open |
 | D7 | Localization of question and notification text | self | UX | none | open |
 | D8 | Attachments/screenshots in questions and answers | self | UX | none | open |
 | D9 | Notification digest and retention tuning | fg-42 | Operations | fg-42 follow-up | open |
-| D10 | Auto-continue on doom loop without asking (budget-only) | self | Autonomy | fg-52 policy | open |
+| D10 | Auto-continue on any stuck pattern (doom loop, repeated error, ping-pong, monologue) without asking (budget-only) | fg-160 | Autonomy | fg-160 / fg-52 policy | open |
 
 ## Decisions needed from the user
 

@@ -57,7 +57,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | PR #637 merged as `2f66e880` | ☑ |
 | Implementation completed | pending | ☐ |
 | Verification results | pending | ☐ |
 
@@ -67,7 +67,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|---|---|---|
 | D1 | Built-in browser/VNC/screenshot diff tooling inside the QA sandbox; v1 can run repo-provided E2E/browser commands when available | self | Testing | follow-up | open |
 | D2 | Visual regression baselines and cross-browser matrix | self | Testing | follow-up | open |
-| D3 | QA analytics/trend dashboards and per-project flakiness quarantine | self | Observability | follow-up | open |
+| D3 | Per-project QA flakiness quarantine/retry policy; QA trend dashboards fold into fg-46/fg-37 observability | self | Observability | follow-up | open |
 
 ## Decisions needed from the user
 
