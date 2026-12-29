@@ -48,3 +48,4 @@
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-29 | `4f48ae07` | `bash scripts/verify-local.sh` passed (agent 1687 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted prompt/verdict/runner/config-writer/processor tests passed | PR #642 in review; tests passed |
+| 2026-12-29 | `fefbd764` | `bash scripts/verify-local.sh` passed (agent 1690 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted judge/config-writer/client/processor tests passed including blocking-timeout, judge-model cost breach, budget-close during judge and catch-all config | PR #642 review fixes; tests passed |
