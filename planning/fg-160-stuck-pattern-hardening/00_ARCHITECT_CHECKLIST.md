@@ -60,7 +60,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | PR #637 merged as `2f66e880` | ☑ |
 | Implementation completed | pending | ☐ |
 | Verification results | pending | ☐ |
 
@@ -69,7 +69,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | LLM-based semantic stuck/quality critique beyond deterministic windows | self | Autonomy | follow-up | open |
-| D2 | Per-model/per-repo stuck threshold tuning and UI timeline markers | self | Observability | follow-up | open |
+| D2 | Per-model/per-repo stuck threshold tuning and UI timeline markers; absorbs the former fg-46 per-project stuck threshold note | self | Observability | follow-up | open |
 
 ## Decisions needed from the user
 

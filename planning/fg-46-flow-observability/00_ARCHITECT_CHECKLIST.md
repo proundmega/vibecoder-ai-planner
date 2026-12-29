@@ -55,7 +55,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 ## Known unknowns
 
 - Whether pickup/status should emit `ticket_phases` rows for exact history.
-- Per-project stuck thresholds.
+- Stuck/QA/goal-judge telemetry sources from fg-159/160/161; per-project stuck thresholds are owned by fg-160 D2.
 - Whether to instrument provider latency/errors in the agent or wait for fg-41.
 - Whether Phase 0 needs per-model cost.
 

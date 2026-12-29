@@ -66,7 +66,7 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | E2E report/trend dashboard UI | bp-99/frontend follow-up | UI | fg-37 follow-up | open — JSON/Markdown report and backend trend API shipped in #577; dashboard UI remains deferred |
-| D2 | Optional LLM judge for style/maintainability | self | Quality | fg-37 follow-up | open — objective hard checks shipped in slices 1–4; optional judge remains deferred |
+| D2 | Optional LLM judge for style/maintainability (share judge runner/calibration with fg-161; goal-completion judge is owned there) | self | Quality | fg-37 follow-up / fg-161 | open — objective hard checks shipped in slices 1–4; optional judge remains deferred |
 | D3 | Live nightly full-corpus execution with production provider credentials | self | CI / Operations | operator follow-up | open — runner, fast gate and deterministic fixtures shipped in slices 1–6; live nightly scheduling is an operator deployment step |
 | D4 | Per-task hidden test suites and per-line removed-test analysis for modified tests | self | Grading | fg-37 follow-up | open — initial corpus uses objective checks and explicit test-file integrity rules; hidden tests and deleted-test-line review stay deferred |
 | D5 | Wire the fast eval regression gate into Jenkinsfile/CI | self | CI / Security | operator/human follow-up | open — local `scripts/eval-gate.sh` shipped in PR #578; `Jenkinsfile` is a protected path for the agent, so CI wiring remains deferred |

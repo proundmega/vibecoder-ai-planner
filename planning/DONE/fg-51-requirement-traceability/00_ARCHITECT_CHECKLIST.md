@@ -63,7 +63,7 @@ fix and panel); `03` carries the dated Results rows.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Semantic code-to-requirement inference without annotations | self | Tooling | none | open |
+| D1 | Semantic code-to-requirement inference without annotations; superseded by fg-158 reviewer convergence findings while traceability stays annotation-based | self | Tooling | fg-158 | dropped |
 | D2 | Auto-generate missing tests from acceptance criteria | self | Agent / Testing | none | open |
 | D3 | Report adapters beyond JUnit XML, Jest/Vitest JSON and pytest JSON | self | Tooling | none | open |
 | D4 | Cross-ticket / cross-repository traceability | self | Tooling | none | open |
