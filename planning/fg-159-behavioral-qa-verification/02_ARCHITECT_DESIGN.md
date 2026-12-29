@@ -7,14 +7,14 @@
 | Repo profile config/editor | yes | `backend/src/services/RepoProfileService.js`, `frontend/src/components/RepoProfileEditor.vue` | No QA enable/required/exercise/timeout block or QA UI fields. |
 | Review/fix loop | yes | `agent/.../ReviewWorker.java`, `ReviewTicketProcessor.java`, `backend/src/api/review.js`, `FixDispatchService` | Reviewer is read-only without shell/app exercise; no behavioral QA pass/verdict. |
 | Sandboxed runner/job pattern | yes | `Qa`-less `MergeSmokeProcessor.java`, `ReviewWorker`, `SandboxConfig/runner`, `VerificationRunner` | No QA job claim/processor or disposable app-exercise session. |
-| Profile/sandbox wiring | yes | `RepoProfileSource`, `SandboxConfig.withRepoProfile`, `DockerSandboxRunner` | QA config not passed or used for app boot/exercise. |
+| Profile/sandbox wiring | yes | `RepoProfileSource`, `SandboxConfig.withRepoProfile`, `DockerSandboxRunner`, `agent/src/main/java/com/vibecode/agent/harness/RepoProfile.java` | QA config not passed/used; agent `RepoProfile` uses strict Jackson (`ignoreUnknown=false`), so adding `qa` requires updating its model/validation/tests or profile fetch fails. |
 | QA persistence/API/UI | no | checked `backend/src/api`, `backend/src/migrations` (max `096`), `frontend/src/views/TicketDetail.vue` | No table, routes, events, report panel or rerun control. |
 
 **Key insight:** extend both backend + agent + minimal frontend, reusing existing profile, sandbox, review/fix and provider paths.
 
 ## Design summary
 
-1. **Profile config.** Add `qa: { enabled, required, exercise, timeout_minutes }` to the versioned repo profile schema with defaults (`false`, `false`, `[]`, `20`). Existing `setup`, `services`, `env`, `image`, `timeouts` are reused. The profile editor exposes the fields; absent block means disabled.
+1. **Profile config.** Add `qa: { enabled, required, exercise, timeout_minutes }` (defaults `false`, `false`, `[]`, `20`) to the backend schema/validator and the agent's strict `RepoProfile` model, with matching bounds and `RepoProfileTest` deserialization coverage. Existing `setup`, `services`, `env`, `image`, `timeouts` are reused; the profile editor exposes the fields; absent block means disabled.
 2. **Queue/lifecycle.** New additive `qa_verifications` row per `(ticket_id, head_sha)` (re-run resets/reuses row). Backend enqueues when an enabled profile's ticket is in `review` with a known PR head SHA (publish/review/head-reconcile hooks); a newer SHA supersedes old rows, closed/archived/non-review tickets cancel queued work. Agent reviewer-grant routes claim one job atomically with a lease/heartbeat, complete/fail with strict bounded payloads. Reaper expires stale claims. Human routes read latest/list and request rerun (permission-scoped). New audit events: `qa.enqueued`, `qa.claimed`, `qa.completed`, `qa.failed` (add to known event types).
 3. **Agent QA pass.** Reviewer runtimes poll QA jobs (no new role). `QaWorker` clones the exact PR head into a disposable sandbox with no git write credentials, applies profile image/env/setup/services, and starts `QaTicketProcessor` with a `qaMode` OpenCode config: read/edit/write denied, sandbox read/grep/bash allowed under existing deny rules, no publish/commit/push. Prompt requires booting/exercising changed behavior via profile services + HTTP/CLI + configured `exercise`/E2E commands, recording outputs/exit/status codes, and for bug fixes reproducing on the base ref before verifying PR head (missing base -> `PARTIAL` + reason). Workspace changes are discarded; result parsed strictly, bounded and redacted.
 4. **Report/feedback/UI.** Backend stores bounded verdict/report JSON, publishes a sanitized PR report via the existing provider path and exposes latest/list routes. UI shows status/verdict/evidence/limitations and rerun. When `qa.required` is true, existing approval/merge eligibility consults the latest PASS for the approved SHA; `FAIL`/`PARTIAL` can invoke the existing request-changes handoff when configured, bounded by existing fix rounds. QA never approves, merges, deploys or pushes.
@@ -34,7 +34,7 @@ CREATE TABLE qa_verifications (
   verdict VARCHAR(16),                         -- pass|fail|partial|error
   summary TEXT,
   evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
-  claimed_by_runtime UUID,
+  claimed_by_runtime BIGINT REFERENCES agent_runtimes(id) ON DELETE SET NULL,
   lease_expires_at TIMESTAMPTZ,
   attempts INTEGER NOT NULL DEFAULT 0,
   error_code VARCHAR(64),

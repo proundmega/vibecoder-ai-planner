@@ -32,8 +32,9 @@ run the software, gather evidence, and report `PASS`/`FAIL`/`PARTIAL`.
 
 - **`fg-31`/`fg-32`:** review/fix loop stays authoritative; QA is an independent
   pass with its own verdict and can hand failures to the existing fix request path.
-- **`fg-39`/`fg-34`:** repo profile provides image/setup/services/env and sandbox
-  provides isolation; QA adds an optional `qa` config block and reuses them.
+- **`fg-39`/`fg-34`:** backend + agent `RepoProfile` (strict Jackson, unknown
+  fields fail) provide image/setup/services/env and sandbox isolation; QA adds
+  an optional `qa` block mirrored/validated in both models and reuses them.
 - **`fg-41`/`fg-42`/`fg-38`:** events, redaction/privacy and budgets apply to QA
   reports, transcripts and model usage; QA adds no separate execution boundary.
 - **`fg-36`/`fg-51`/`fg-139`:** merge/queue, traceability and autonomy gates remain
