@@ -579,7 +579,8 @@ public final class DoomLoopDetector {
             || payloadType.contains("error") || payloadType.contains("failed")
             || statusFailed
             || (call != null && call.failed())
-            || hasErrorField(payload);
+            || hasErrorField(payload)
+            || hasInfoError(payload);
         // Ordinary assistant/user text can mention "context length" without
         // being an error; only inspect error-bearing events/fields.
         if (!errorLike) {
@@ -589,6 +590,8 @@ public final class DoomLoopDetector {
         List<String> candidates = new ArrayList<>();
         addStrings(candidates, payload.path("error"), 0);
         addStrings(candidates, payload.path("properties").path("error"), 0);
+        addStrings(candidates, payload.path("properties").path("info").path("error"), 0);
+        addStrings(candidates, payload.path("info").path("error"), 0);
         addStrings(candidates, payload.path("data").path("error"), 0);
         addStrings(candidates, payload.path("properties").path("part").path("state").path("error"), 0);
         addStrings(candidates, payload.path("part").path("state").path("error"), 0);
@@ -616,20 +619,28 @@ public final class DoomLoopDetector {
         if (payload == null) {
             return false;
         }
-        for (JsonNode candidate : new JsonNode[] {
-            payload.path("error"),
-            payload.path("properties").path("error"),
-            payload.path("data").path("error"),
-            payload.path("properties").path("part").path("state").path("error"),
-            payload.path("part").path("state").path("error")
-        }) {
-            if (!candidate.isMissingNode() && !candidate.isNull()
-                && !(candidate.isTextual() && candidate.asText().isBlank())
-                && !(candidate.isObject() && candidate.isEmpty())) {
-                return true;
-            }
-        }
-        return false;
+        return hasNonEmpty(payload.path("error"))
+            || hasNonEmpty(payload.path("properties").path("error"))
+            || hasNonEmpty(payload.path("properties").path("info").path("error"))
+            || hasNonEmpty(payload.path("info").path("error"))
+            || hasNonEmpty(payload.path("data").path("error"))
+            || hasNonEmpty(payload.path("properties").path("part").path("state").path("error"))
+            || hasNonEmpty(payload.path("part").path("state").path("error"));
+    }
+
+    private static boolean hasInfoError(JsonNode payload) {
+        return payload != null
+            && (hasNonEmpty(payload.path("properties").path("info").path("error"))
+                || hasNonEmpty(payload.path("info").path("error")));
+    }
+
+    private static boolean hasNonEmpty(JsonNode candidate) {
+        return candidate != null
+            && !candidate.isMissingNode()
+            && !candidate.isNull()
+            && !(candidate.isTextual() && candidate.asText().isBlank())
+            && !(candidate.isObject() && candidate.isEmpty())
+            && !(candidate.isArray() && candidate.isEmpty());
     }
 
     private static void addStrings(List<String> out, JsonNode node, int depth) {
@@ -755,15 +766,17 @@ public final class DoomLoopDetector {
     public synchronized Map<String, Object> diagnostics() {
         Map<String, Object> result = new LinkedHashMap<>();
         String pattern = lastPattern.isBlank() ? PATTERN_REPEATED : lastPattern;
+        boolean toolPattern = PATTERN_REPEATED.equals(pattern)
+            || PATTERN_ERROR_REPEAT.equals(pattern) || PATTERN_PINGPONG.equals(pattern);
         int count = PATTERN_ERROR_REPEAT.equals(pattern) || PATTERN_PINGPONG.equals(pattern)
             || PATTERN_MONOLOGUE.equals(pattern) || PATTERN_CONTEXT_ERROR.equals(pattern)
             ? diagnosticCount() : repeats;
         result.put("pattern", pattern);
         result.put("reason", lastReason.isBlank() ? pattern : lastReason);
-        result.put("tool", lastTool == null ? "" : lastTool);
-        result.put("callId", lastCallId == null ? "" : lastCallId);
+        result.put("tool", toolPattern && lastTool != null ? lastTool : "");
+        result.put("callId", toolPattern && lastCallId != null ? lastCallId : "");
         result.put("repeats", count);
-        String signature = lastSignature == null ? "" : lastSignature;
+        String signature = toolPattern && lastSignature != null ? lastSignature : "";
         result.put("signature", signature.length() > 12 ? signature.substring(0, 12) : signature);
         return result;
     }

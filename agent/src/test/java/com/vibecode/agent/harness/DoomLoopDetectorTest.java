@@ -413,4 +413,73 @@ class DoomLoopDetectorTest {
         assertEquals(12, ((String) diagnostics.get("signature")).length());
     }
 
+    @Test
+    void nonToolPatternDiagnosticsDoNotCarryStaleToolMetadata() {
+        DoomLoopDetector monologue = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 1, 0));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            monologue.observe(tool("bash", "{\"command\":\"cat secret.txt\"}",
+                "call-1", "completed")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            monologue.observe(assistantText("msg-1", "thinking")));
+        Map<String, Object> monologueDiagnostics = monologue.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_MONOLOGUE, monologueDiagnostics.get("pattern"));
+        assertEquals("", monologueDiagnostics.get("tool"));
+        assertEquals("", monologueDiagnostics.get("callId"));
+        assertEquals("", monologueDiagnostics.get("signature"));
+        assertFalse(monologueDiagnostics.toString().contains("secret.txt"));
+
+        DoomLoopDetector context = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 1));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            context.observe(tool("bash", "{\"command\":\"secret-cmd\"}", "call-2", "completed")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            context.observe(sessionError("prompt is too long: 300000 tokens")));
+        Map<String, Object> contextDiagnostics = context.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR, contextDiagnostics.get("pattern"));
+        assertEquals("", contextDiagnostics.get("tool"));
+        assertEquals("", contextDiagnostics.get("callId"));
+        assertEquals("", contextDiagnostics.get("signature"));
+        assertFalse(contextDiagnostics.toString().contains("secret-cmd"));
+    }
+
+    private HarnessEvent messageUpdatedInfoError(String messageId, Object errorMessage) {
+        try {
+            String errorJson = errorMessage instanceof String
+                ? "\"" + errorMessage + "\""
+                : "{\"message\":\"" + errorMessage + "\"}";
+            return new HarnessEvent("message.updated", mapper.readTree(
+                "{\"type\":\"message.updated\",\"properties\":{\"info\":{"
+                    + "\"id\":\"" + messageId + "\",\"role\":\"assistant\","
+                    + "\"error\":" + errorJson + "}}}"),
+                System.currentTimeMillis());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void messageUpdatedProviderErrorsInInfoErrorAreRecognized() {
+        DoomLoopDetector objectError = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 2));
+        String tooLong = "prompt is too long: 201000 tokens > 200000 maximum";
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            objectError.observe(messageUpdatedInfoError("msg-1", tooLong)));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            objectError.observe(messageUpdatedInfoError("msg-2", tooLong)));
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR,
+            objectError.diagnostics().get("pattern"));
+        assertEquals("", objectError.diagnostics().get("tool"));
+
+        DoomLoopDetector stringError = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 2));
+        String tokens = "The input token count (150001) exceeds the maximum number of tokens allowed (128000)";
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            stringError.observe(messageUpdatedInfoError("msg-3", tokens)));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            stringError.observe(messageUpdatedInfoError("msg-4", tokens)));
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR,
+            stringError.diagnostics().get("pattern"));
+    }
+
 }

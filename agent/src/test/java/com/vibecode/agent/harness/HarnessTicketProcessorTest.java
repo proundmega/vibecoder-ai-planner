@@ -2879,7 +2879,7 @@ class HarnessTicketProcessorTest {
         doAnswer(invocation -> {
             listener.get().accept(first);
             listener.get().accept(second);
-            throw new IOException("stream closed after stuck abort");
+            throw new IOException("503 provider unavailable after stuck abort");
         }).when(harness).sendPrompt(anyString(), anyString());
 
         processorWithQuestionLoop(2000, 3, 1,
