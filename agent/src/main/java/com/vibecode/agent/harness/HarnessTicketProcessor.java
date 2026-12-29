@@ -1655,12 +1655,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 return;
             }
             DoomLoopDetector detector = doomLoopDetector;
-            if (detector != null && event.isToolEvent()) {
+            if (detector != null) {
                 DoomLoopDetector.Decision decision = detector.observe(event);
                 if (decision == DoomLoopDetector.Decision.ESCALATE) {
-                    handleDoomLoop(harness, sessionId, detector);
+                    handleStuckPattern(harness, sessionId, detector);
                 } else if (decision == DoomLoopDetector.Decision.ABORT) {
-                    abortForDoomLoop(harness, "doom-loop continue cap reached");
+                    abortForStuckPattern(harness, detector,
+                        "stuck-pattern continue cap reached");
                 }
             }
         });
@@ -1744,23 +1745,27 @@ public final class HarnessTicketProcessor implements TicketWorker {
     }
 
     /**
-     * A repeated tool signature escalates to a `doom_loop` question. A human
-     * "continue" resets the detector; the configured continue cap or "abort"
-     * fails the run without publishing.
+     * A stuck pattern escalates to a `doom_loop` question (the existing fg-55
+     * contract) with pattern metadata. A human "continue" resets every pattern
+     * window; the configured continue cap or "abort" fails the run without
+     * publishing. With the question loop disabled the same failure path aborts
+     * immediately without asking a question.
      */
-    private void handleDoomLoop(
+    private void handleStuckPattern(
         HarnessClient harness,
         String sessionId,
         DoomLoopDetector detector
     ) {
         QuestionBridge bridge = questionBridge;
         HarnessBudgetTracker tracker = budgetTracker;
+        Map<String, Object> diagnostics = detector.diagnostics();
+        String pattern = String.valueOf(diagnostics.getOrDefault("pattern", "stuck_pattern"));
         if (bridge == null) {
-            abortForDoomLoop(harness, "doom loop detected");
+            abortForStuckPattern(harness, detector, "stuck pattern detected: " + pattern);
             return;
         }
         String externalId = "doom-" + UUID.randomUUID();
-        log.warn("Doom loop detected: {}", detector.diagnostics());
+        log.warn("Stuck pattern detected: {}", diagnostics);
         if (tracker != null) {
             tracker.pause();
         }
@@ -1768,13 +1773,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
             QuestionBridge.PendingQuestion pending = bridge.ask(
                 "doom_loop",
                 externalId,
-                "The harness repeated the same tool call. Reply `continue` to allow "
-                    + "more attempts, or `abort` to stop the run.",
+                "The harness is stuck in a repeated pattern (" + pattern
+                    + "). Reply `continue` to allow more attempts, or `abort` to stop the run.",
                 null);
             Map<String, Object> escalated = new LinkedHashMap<>();
             escalated.put("questionId", String.valueOf(pending.id()));
             escalated.put("continues", detector.continues());
-            escalated.putAll(detector.diagnostics());
+            escalated.putAll(diagnostics);
             emitEvent("doom_loop.escalated", escalated);
 
             QuestionBridge.Answer answer = bridge.waitForAnswer(pending);
@@ -1788,12 +1793,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
             }
             String text = answer.text() == null ? "" : answer.text().trim().toLowerCase();
             if (text.startsWith("abort") || text.startsWith("stop") || text.startsWith("no")) {
-                abortForDoomLoop(harness, "operator aborted the doom loop");
+                abortForStuckPattern(harness, detector, "operator aborted the stuck pattern");
                 return;
             }
             DoomLoopDetector.Decision next = detector.continueAfterHuman();
             if (next == DoomLoopDetector.Decision.ABORT) {
-                abortForDoomLoop(harness, "doom-loop continue cap reached");
+                abortForStuckPattern(harness, detector,
+                    "stuck-pattern continue cap reached");
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -1801,7 +1807,8 @@ public final class HarnessTicketProcessor implements TicketWorker {
             closeQuietly(harness);
         } catch (IOException | RuntimeException failure) {
             questionFailure = "doom_loop";
-            log.warn("Doom-loop question failed: {}", redactWithProvider(failure.getMessage()));
+            log.warn("Stuck-pattern question failed: {}",
+                redactWithProvider(failure.getMessage()));
             closeQuietly(harness);
         } finally {
             if (tracker != null) {
@@ -1811,9 +1818,19 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
     }
 
-    private void abortForDoomLoop(HarnessClient harness, String reason) {
+    private void abortForStuckPattern(
+        HarnessClient harness,
+        DoomLoopDetector detector,
+        String reason
+    ) {
         questionFailure = "doom_loop";
-        emitEvent("doom_loop.escalated", Map.of("aborted", true, "reason", reason));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (detector != null) {
+            payload.putAll(detector.diagnostics());
+        }
+        payload.put("aborted", true);
+        payload.put("reason", reason);
+        emitEvent("doom_loop.escalated", payload);
         closeQuietly(harness);
     }
 
@@ -2478,12 +2495,23 @@ public final class HarnessTicketProcessor implements TicketWorker {
             : effectiveQuestionConfig.questionLoop();
         if (questionLoop != null && questionLoop.enabled()) {
             questionBridge = new QuestionBridge(apiService, currentRunId, questionLoop);
-            doomLoopDetector = new DoomLoopDetector(
-                questionLoop.doomLoopMax(), questionLoop.doomLoopContinues());
         } else {
             questionBridge = null;
-            doomLoopDetector = null;
         }
+        int doomLoopMax = questionLoop == null
+            ? HarnessConfig.QuestionLoopConfig.DEFAULT_DOOM_LOOP_MAX
+            : questionLoop.doomLoopMax();
+        int doomLoopContinues = questionLoop == null
+            ? HarnessConfig.QuestionLoopConfig.DEFAULT_DOOM_LOOP_CONTINUES
+            : questionLoop.doomLoopContinues();
+        HarnessConfig.StuckPatternConfig stuckPatterns =
+            effectiveQuestionConfig == null || effectiveQuestionConfig.stuckPatterns() == null
+                ? HarnessConfig.StuckPatternConfig.defaults()
+                : effectiveQuestionConfig.stuckPatterns();
+        // fg-160: stuck detection is deterministic and runs even when the
+        // human question loop is disabled; the no-bridge path aborts at once.
+        doomLoopDetector = new DoomLoopDetector(
+            doomLoopMax, doomLoopContinues, stuckPatterns);
         questionFailure = null;
         handledQuestions.clear();
 

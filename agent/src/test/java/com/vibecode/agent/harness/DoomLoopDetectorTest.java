@@ -9,6 +9,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Signature counting, continue/reset and cap (fg-55 FR5).
@@ -126,4 +127,240 @@ class DoomLoopDetectorTest {
         assertEquals(DoomLoopDetector.Decision.NONE,
             detector.observe(new HarnessEvent("message.updated", mapper.createObjectNode(), 0)));
     }
+    private HarnessConfig.StuckPatternConfig patterns(
+        int errorRepeatMax,
+        int pingPongCycles,
+        int monologueMax,
+        int contextErrorMax
+    ) {
+        return new HarnessConfig.StuckPatternConfig(
+            errorRepeatMax, pingPongCycles, monologueMax, contextErrorMax);
+    }
+
+    private HarnessEvent assistantText(String messageId, String text) {
+        try {
+            return new HarnessEvent("message.part.updated", mapper.readTree(
+                "{\"type\":\"message.part.updated\",\"properties\":{"
+                    + "\"info\":{\"role\":\"assistant\"},"
+                    + "\"part\":{\"type\":\"text\",\"messageID\":\"" + messageId
+                    + "\",\"text\":\"" + text + "\"}}}"),
+                System.currentTimeMillis());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HarnessEvent userText(String messageId, String text) {
+        try {
+            return new HarnessEvent("message.part.updated", mapper.readTree(
+                "{\"type\":\"message.part.updated\",\"properties\":{"
+                    + "\"info\":{\"role\":\"user\"},"
+                    + "\"part\":{\"type\":\"text\",\"messageID\":\"" + messageId
+                    + "\",\"text\":\"" + text + "\"}}}"),
+                System.currentTimeMillis());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HarnessEvent sessionError(String message) {
+        try {
+            return new HarnessEvent("session.error", mapper.readTree(
+                "{\"type\":\"session.error\",\"properties\":{"
+                    + "\"error\":{\"message\":\"" + message + "\"}}}"),
+                System.currentTimeMillis());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void repeatedActionErrorsEscalateWithTheErrorPattern() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            10, 3, patterns(3, 0, 0, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"npm test\"}", "call-1", "error")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"npm test\"}", "call-2", "error")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", "{\"command\":\"npm test\"}", "call-3", "error")));
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_ERROR_REPEAT, diagnostics.get("pattern"));
+        assertEquals(3, diagnostics.get("repeats"));
+        assertEquals("bash", diagnostics.get("tool"));
+        assertFalse(diagnostics.toString().contains("npm test"),
+            "tool arguments must not be exposed");
+    }
+
+    @Test
+    void runningToErrorLifecycleUpdatesCountOneFailedInvocation() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            10, 3, patterns(2, 0, 0, 0));
+        String args = "{\"command\":\"npm test\"}";
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-1", "running")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-1", "error")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-1", "error")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-2", "running")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", args, "call-2", "error")));
+    }
+
+    @Test
+    void successfulOutcomeResetsTheSameActionErrorStreak() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            10, 3, patterns(2, 0, 0, 0));
+        String args = "{\"command\":\"npm test\"}";
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-1", "error")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-2", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-3", "error")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", args, "call-4", "error")));
+    }
+
+    @Test
+    void alternatingPingPongEscalatesAtCycleThreshold() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 3, 0, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-1", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-2", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-3", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-4", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-5", "completed")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-6", "completed")));
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_PINGPONG, diagnostics.get("pattern"));
+        assertEquals(3, diagnostics.get("repeats"));
+        // Still alternating after the escalation stays latched until continue.
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-7", "completed")));
+    }
+
+    @Test
+    void variedToolSequencesDoNotEscalateAsPingPong() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 2, 0, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"a\"}", "call-1", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-2", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"c\"}", "call-3", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"b\"}", "call-4", "completed")));
+    }
+
+    @Test
+    void assistantMonologueCountsDistinctMessagesAndIgnoresStreamingUpdates() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 2, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-1", "thinking")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-1", "thinking more")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(assistantText("msg-2", "still thinking")));
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_MONOLOGUE, diagnostics.get("pattern"));
+        assertEquals(2, diagnostics.get("repeats"));
+        assertFalse(diagnostics.toString().contains("thinking"));
+    }
+
+    @Test
+    void toolProgressResetsMonologueAndUserMessagesAreIgnored() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 2, 0));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(userText("user-1", "please continue")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-1", "thinking")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", "{\"command\":\"ls\"}", "call-1", "completed")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(assistantText("msg-2", "thinking")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(assistantText("msg-3", "thinking")));
+    }
+
+    @Test
+    void repeatedContextWindowErrorsEscalateWithoutExposingTheErrortext() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 3));
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(sessionError("maximum context length exceeded secret-token")));
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(sessionError("maximum context length exceeded secret-token")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(sessionError("maximum context length exceeded secret-token")));
+
+        Map<String, Object> diagnostics = detector.diagnostics();
+        assertEquals(DoomLoopDetector.PATTERN_CONTEXT_ERROR, diagnostics.get("pattern"));
+        assertEquals(3, diagnostics.get("repeats"));
+        assertFalse(diagnostics.toString().contains("secret-token"));
+        assertFalse(diagnostics.toString().contains("context length"));
+    }
+
+    @Test
+    void zeroThresholdsDisableEveryPattern() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(0, 0, 0, 0));
+
+        for (int i = 0; i < 5; i++) {
+            assertEquals(DoomLoopDetector.Decision.NONE,
+                detector.observe(tool("bash", "{\"command\":\"npm test\"}",
+                    "fail-" + i, "error")));
+            assertEquals(DoomLoopDetector.Decision.NONE,
+                detector.observe(assistantText("msg-" + i, "thinking")));
+            assertEquals(DoomLoopDetector.Decision.NONE,
+                detector.observe(sessionError("context window exceeded")));
+        }
+        for (int i = 0; i < 8; i++) {
+            String command = i % 2 == 0 ? "a" : "b";
+            assertEquals(DoomLoopDetector.Decision.NONE,
+                detector.observe(tool("bash", "{\"command\":\"" + command + "\"}",
+                    "alt-" + i, "completed")));
+        }
+        assertTrue(detector.state().containsKey("repeats"));
+    }
+
+    @Test
+    void continueResetsAllPatternWindows() {
+        DoomLoopDetector detector = new DoomLoopDetector(
+            100, 3, patterns(2, 0, 0, 0));
+        String args = "{\"command\":\"npm test\"}";
+
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-1", "error")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", args, "call-2", "error")));
+        assertEquals(DoomLoopDetector.Decision.NONE, detector.continueAfterHuman());
+        assertEquals(DoomLoopDetector.Decision.NONE,
+            detector.observe(tool("bash", args, "call-3", "error")));
+        assertEquals(DoomLoopDetector.Decision.ESCALATE,
+            detector.observe(tool("bash", args, "call-4", "error")));
+    }
+
 }
