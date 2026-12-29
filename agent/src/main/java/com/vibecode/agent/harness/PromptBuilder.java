@@ -44,6 +44,19 @@ public final class PromptBuilder {
         boolean egressAllowlist,
         String ciContext
     ) {
+        return build(ticket, planningDocs, verificationCommands, sandboxedBash,
+            egressAllowlist, ciContext, false);
+    }
+
+    public String build(
+        Ticket ticket,
+        List<String> planningDocs,
+        List<String> verificationCommands,
+        boolean sandboxedBash,
+        boolean egressAllowlist,
+        String ciContext,
+        boolean clarifyEnabled
+    ) {
         StringBuilder prompt = new StringBuilder();
 
         prompt.append("You are an autonomous coding agent working in an isolated git workspace.\n");
@@ -117,8 +130,25 @@ public final class PromptBuilder {
         prompt.append("- Do not read .env files, secrets, or paths outside the workspace.\n");
         prompt.append("- Do NOT run git commit, git push, git merge, or create pull requests.\n");
         prompt.append("- Do NOT modify .github/workflows or files under secrets/.\n");
-        prompt.append("- If the environment lacks information, make a reasonable, documented assumption; ");
-        prompt.append("do not wait for a human in this phase.\n\n");
+        if (clarifyEnabled) {
+            prompt.append("- If a blocking ambiguity remains after reading the ticket and planning ");
+            prompt.append("documents, follow the Clarify step below before editing; otherwise make a ");
+            prompt.append("reasonable, documented assumption. Do not wait for a human outside that step.\n\n");
+            prompt.append("## Clarify before implementation\n\n");
+            prompt.append("Scan the ticket and planning documents for blocking ambiguities before editing.\n");
+            prompt.append("- Ask at most 5 targeted questions in total, only when an ambiguity would ");
+            prompt.append("change the implementation or acceptance outcome.\n");
+            prompt.append("- Use the existing `question` tool for each question.\n");
+            prompt.append("- For each question, give your recommended option or short answer first ");
+            prompt.append("and a one-line rationale explaining why it is the best choice.\n");
+            prompt.append("- Use the answers before editing; do not re-ask answered questions.\n");
+            prompt.append("- Do not ask questions when the ticket and planning documents are clear, ");
+            prompt.append("when the answer is already documented, or for non-blocking stylistic details; ");
+            prompt.append("skip this step and proceed with a documented assumption.\n\n");
+        } else {
+            prompt.append("- If the environment lacks information, make a reasonable, documented assumption; ");
+            prompt.append("do not wait for a human in this phase.\n\n");
+        }
 
         if (sandboxedBash) {
             prompt.append("## Sandboxed shell\n\n");

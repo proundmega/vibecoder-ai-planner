@@ -55,6 +55,7 @@ public final class ReviewWorker {
     private final SecondRunnerFactory secondRunnerFactory;
     private final String providerName;
     private final String model;
+    private final boolean specConvergence;
     private CiClient ciClient;
 
     /**
@@ -82,7 +83,8 @@ public final class ReviewWorker {
             new SecretRedactor(knownSecrets(config, provider, githubToken)),
             secondRunnerFactory(config, apiService, provider, harnessConfig, githubToken),
             provider == null ? null : provider.type(),
-            provider == null ? null : provider.model()
+            provider == null ? null : provider.model(),
+            harnessConfig != null && harnessConfig.specConvergence()
         );
         this.ciClient = new CiClient(apiService, config);
     }
@@ -121,6 +123,24 @@ public final class ReviewWorker {
         String providerName,
         String model
     ) {
+        this(apiService, gitService, planningDocs, runner, workspaces, publisher,
+            reconciler, redactor, secondRunnerFactory, providerName, model, false);
+    }
+
+    ReviewWorker(
+        ApiService apiService,
+        GitService gitService,
+        Function<Long, List<String>> planningDocs,
+        ReviewRunner runner,
+        WorkspaceProvider workspaces,
+        ReviewPublisher publisher,
+        ReviewPhaseReconciler reconciler,
+        SecretRedactor redactor,
+        SecondRunnerFactory secondRunnerFactory,
+        String providerName,
+        String model,
+        boolean specConvergence
+    ) {
         if (apiService == null) {
             throw new IllegalArgumentException("ApiService is required");
         }
@@ -138,6 +158,7 @@ public final class ReviewWorker {
         this.secondRunnerFactory = secondRunnerFactory;
         this.providerName = providerName;
         this.model = model;
+        this.specConvergence = specConvergence;
         this.ciClient = null;
     }
 
@@ -754,7 +775,8 @@ public final class ReviewWorker {
             previousFindings,
             pass,
             request.ciContext(),
-            request.traceability());
+            request.traceability(),
+            request.specConvergence());
     }
 
     /**
@@ -822,7 +844,8 @@ public final class ReviewWorker {
             List.of(),
             pass,
             ciContext,
-            traceability);
+            traceability,
+            specConvergence);
     }
 
     private static List<String> changedFiles(Map<String, Object> diff) {

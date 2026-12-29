@@ -203,6 +203,9 @@ Stuck patterns (fg-160): `HARNESS_STUCK_ERROR_REPEAT_MAX` (3),
 `HARNESS_STUCK_PINGPONG_CYCLES` (6), `HARNESS_STUCK_MONOLOGUE_MAX` (3),
 `HARNESS_STUCK_CONTEXT_ERROR_MAX` (3); `0` disables a pattern and bounds are
 0–1000.
+Spec convergence (fg-158): `HARNESS_SPEC_CONVERGENCE` (default off) adds the
+reviewer gap-classification rubric; clarify questions ride
+`HARNESS_QUESTION_LOOP`.
 Storage lifecycle (fg-44/fg-58): `AGENT_IDLE_REFRESH_MS` (2h),
 `AGENT_MAX_LIFETIME_HOURS` (24), `AGENT_DISK_BUDGET_GB`,
 `HARNESS_WORKSPACE_RETENTION_HOURS` (24), `AGENT_STORAGE_CHECK_SECONDS` (60),
@@ -375,11 +378,17 @@ prompt mode and denies the `doom_loop` tool. The fg-55 human loop is opt-in via
 `HARNESS_QUESTION_LOOP=true` (default off): it allows `question`, persists a
 ticket question, pauses the wall-clock budget, polls for a member answer and
 resumes the same OpenCode session. A timeout fails the run with
-`question_timeout`. `doom_loop` stays denied; the supervisor escalates repeated
-tool signatures and deterministic stuck patterns (repeated errors, alternating
-ping-pong, monologue, context-window errors) to a `doom_loop` question with
-pattern metadata and aborts at the continue cap. With the question loop off, a
-stuck pattern aborts the run immediately without asking a question.
+`question_timeout`. With the question loop enabled, the worker prompt also
+allows at most 5 targeted clarify questions with a recommended answer and
+rationale before editing. `doom_loop` stays denied; the supervisor escalates
+repeated tool signatures and deterministic stuck patterns (repeated errors,
+alternating ping-pong, monologue, context-window errors) to a `doom_loop`
+question with pattern metadata and aborts at the continue cap. With the
+question loop off, a stuck pattern aborts the run immediately without asking a
+question. `HARNESS_SPEC_CONVERGENCE=true` adds an opt-in read-only convergence
+rubric to the reviewer prompt (gap types `missing`/`partial`/`contradicts`/
+`unrequested` with source refs) when numbered requirements exist; default off
+preserves the existing review prompt.
 See `planning/fg-30-autonomous-coding-harness/` and
 `planning/DONE/fg-55-human-question-loop/`.
 

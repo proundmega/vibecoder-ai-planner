@@ -453,4 +453,65 @@ class ReviewPromptBuilderTest {
         }
         return count;
     }
+    private ReviewPromptBuilder.Request convergenceRequest(
+        List<String> planningDocs,
+        List<String> acceptanceCriteria
+    ) {
+        return new ReviewPromptBuilder.Request(
+            ticket(),
+            "review",
+            acceptanceCriteria,
+            planningDocs,
+            List.of(),
+            pullRequest(),
+            0,
+            List.of(),
+            "primary",
+            null,
+            null,
+            true
+        );
+    }
+
+    @Test
+    void addsTheSpecConvergenceRubricOnlyWhenEnabledAndRequirementsExist() {
+        String enabled = build(convergenceRequest(
+            List.of("=== 01_ARCHITECT_REQUIREMENT ===\nFR1: add filtering\nNFR1: keep API"),
+            List.of()));
+
+        assertTrue(enabled.contains("## Spec convergence check"));
+        assertTrue(enabled.contains("read-only assessment"));
+        assertTrue(enabled.contains("`missing`"));
+        assertTrue(enabled.contains("`partial`"));
+        assertTrue(enabled.contains("`contradicts`"));
+        assertTrue(enabled.contains("`unrequested`"));
+        assertTrue(enabled.contains("source requirement"));
+        assertTrue(enabled.contains("`severity`"));
+        assertTrue(enabled.contains("[spec:<gap-type>]"));
+        assertTrue(enabled.contains("gap_type"));
+        assertTrue(enabled.contains("source_ref"));
+        assertTrue(enabled.contains("add no convergence findings"));
+        assertTrue(enabled.contains("placeholder findings"));
+
+        String disabled = build(request());
+        assertFalse(disabled.contains("## Spec convergence check"));
+        assertFalse(disabled.contains("[spec:<gap-type>]"));
+
+        String withoutRequirements = build(convergenceRequest(
+            List.of("free-form notes with no numbered requirements"),
+            List.of("behavior works")));
+        assertFalse(withoutRequirements.contains("## Spec convergence check"));
+        assertFalse(withoutRequirements.contains("[spec:<gap-type>]"));
+    }
+
+    @Test
+    void convergenceCanActivateFromAcceptedRequirementIds() {
+        ReviewPromptBuilder.Request request = convergenceRequest(
+            List.of(),
+            List.of("FR2 must preserve the owner scope"));
+        String prompt = build(request);
+        assertTrue(prompt.contains("## Spec convergence check"));
+        assertTrue(prompt.contains("NFR1"));
+    }
+
 }
