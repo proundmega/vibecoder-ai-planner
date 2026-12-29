@@ -13,10 +13,11 @@ Tickets that have planning docs in `planning/` but have NOT been implemented yet
 > tickets were merged while their docs still said "planned" (bp-120, bp-121, bp-123, fg-14);
 > all four are reconciled below as of 2026-11-03.
 >
-> **Parked — not building:** PROV-1, the Pile 4 deferred improvements in
-> `FUTURE_IDEAS.txt`, and the unselected OpenHands/spec-kit ideas are documented
-> in `planning/PARKED.md`. They are not in this queue; do not start or promote
-> them without explicit user approval.
+> **Parked — not building:** PROV-1, the unowned Pile 4 deferred ideas in
+> `FUTURE_IDEAS.txt`, and the unowned unselected OpenHands/spec-kit ideas are
+> documented in `planning/PARKED.md`; do not start or promote them without
+> explicit user approval. Items already owned by an existing suite deferred
+> register keep that owner and are not duplicated in the parked register.
 
 ## Current delivery scope (as of 2026-12-18)
 
