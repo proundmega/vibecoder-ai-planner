@@ -39,9 +39,10 @@
 |---|---|---|---|---|
 | 0 | primary | pending | — | — |
 | 1 | planning review (PR #637) | 2 blocking: no-tools judge unsupported by `OpenCodeConfigWriter`; post-verification follow-up could target closed session and bypass verification | Added explicit all-tools-denied judge config mode/tests and moved judge loop before close/destroy with live-session follow-up and final supervisor verification | Re-review pending |
+| 2 | implementation review (PR #642) | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | Not run | — |
+| 2026-12-29 | `4f48ae07` | `bash scripts/verify-local.sh` passed (agent 1687 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning); targeted prompt/verdict/runner/config-writer/processor tests passed | PR #642 in review; tests passed |

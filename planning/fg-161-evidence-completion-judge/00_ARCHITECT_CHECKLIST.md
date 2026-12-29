@@ -1,7 +1,7 @@
 ---
 id: "fg-161"
 title: "Evidence-Based Completion Judge"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Agent"
@@ -9,8 +9,8 @@ template: light
 risk: "medium"
 created: "2026-12-29"
 updated: "2026-12-29"
-pr: null
-branch: null
+pr: 642
+branch: "feat/fg-161-evidence-completion-judge"
 depends_on: ["fg-31", "fg-37", "fg-38", "fg-41", "fg-51", "fg-55", "fg-158"]
 ---
 
@@ -49,11 +49,11 @@ Single-layer agent change: judge config, prompt/verdict parser, tool-less judge 
 
 ## Readiness gate (before implementation)
 
-- [ ] Scope is one layer and the root cause is understood.
-- [ ] Every requirement has a testable acceptance statement.
-- [ ] Assumptions are listed (or explicitly none) with a validation path.
-- [ ] The verification command/test is identified.
-- [ ] No API, database, auth, migration or agent-boundary change is involved.
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed (or explicitly none) with a validation path.
+- [x] The verification command/test is identified.
+- [x] No API, database, auth, migration or agent-boundary change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -62,8 +62,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #637 merged as `2f66e880` | ☑ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Implementation completed | PR #642 (`4f48ae07`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed (agent 1687 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); `GoalJudgePromptBuilderTest`, `GoalVerdictParserTest`, `GoalJudgeRunnerTest`, `OpenCodeConfigWriterTest`, `HarnessConfigTest`, `HarnessTicketProcessorTest` passed | ☑ |
 
 ## Deferred register (canonical)
 
