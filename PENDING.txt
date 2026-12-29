@@ -12,6 +12,11 @@ Tickets that have planning docs in `planning/` but have NOT been implemented yet
 > Before starting work, verify the claim with `git log --all --grep=<ticket-id>`. Several
 > tickets were merged while their docs still said "planned" (bp-120, bp-121, bp-123, fg-14);
 > all four are reconciled below as of 2026-11-03.
+>
+> **Parked — not building:** PROV-1, the Pile 4 deferred improvements in
+> `FUTURE_IDEAS.txt`, and the unselected OpenHands/spec-kit ideas are documented
+> in `planning/PARKED.md`. They are not in this queue; do not start or promote
+> them without explicit user approval.
 
 ## Current delivery scope (as of 2026-12-18)
 
