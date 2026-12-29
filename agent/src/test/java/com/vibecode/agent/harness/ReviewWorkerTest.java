@@ -107,7 +107,7 @@ class ReviewWorkerTest {
         return new ReviewWorker(
             api,
             GitService.branchOnly("github", "https://github.com/owner/repo.git", "repo"),
-            ticketId -> List.of("=== 01_ARCHITECT_REQUIREMENT.md ===\nFR1: filter tickets"),
+            ticketId -> List.of("=== 00_ARCHITECT_CHECKLIST.md ===\nscope"),
             completedRunner("approve"),
             (ticketId, headRef, headSha) -> ReviewWorker.session(workspace),
             publisher(),
@@ -844,15 +844,30 @@ class ReviewWorkerTest {
         }
     }
     @Test
-    void propagatesSpecConvergenceFlagIntoReviewPromptRequest() throws IOException {
+    void propagatesSpecConvergenceAndAcceptanceCriteriaIntoReviewPromptRequest()
+        throws IOException {
         stubReview();
+        when(api.listAcceptanceCriteria(42L)).thenReturn(List.of("FR1: filtering works"));
         ReviewWorker.CycleOutcome outcome = workerWithSpecConvergence(true)
             .processTicket(ticket());
         assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
         assertTrue(capturedJob.get().prompt().specConvergence());
+        assertEquals(List.of("FR1: filtering works"),
+            capturedJob.get().prompt().acceptanceCriteria());
         String prompt = new ReviewPromptBuilder(() -> "testnonce")
             .build(capturedJob.get().prompt());
+        assertTrue(prompt.contains("FR1: filtering works"));
         assertTrue(prompt.contains("## Spec convergence check"));
+    }
+
+    @Test
+    void acceptanceCriteriaFetchFailureDoesNotBlockReview() throws IOException {
+        stubReview();
+        when(api.listAcceptanceCriteria(42L)).thenThrow(new IOException("criteria down"));
+        ReviewWorker.CycleOutcome outcome = workerWithSpecConvergence(true)
+            .processTicket(ticket());
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertTrue(capturedJob.get().prompt().acceptanceCriteria().isEmpty());
     }
 
     @Test

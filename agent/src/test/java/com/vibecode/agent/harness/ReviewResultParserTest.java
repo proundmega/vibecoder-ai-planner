@@ -352,7 +352,36 @@ class ReviewResultParserTest {
     }
 
     @Test
+    void normalisesContradictsAndUnrequestedGapsAndKeepsExistingSpecTags() {
+        ReviewResultParser.Result result = parser.parse("""
+            {"verdict": "request_changes", "summary": "Gaps", "findings": [
+              {"severity": "warning", "file": "backend/src/filter.js", "line": 4,
+               "message": "The filter contradicts the requirement.",
+               "gap_type": "contradicts", "source_ref": "NFR2"},
+              {"severity": "info",
+               "message": "[SPEC:unrequested] FR3: Extra endpoint was added.",
+               "gap_type": "unrequested", "source_ref": "FR3"}
+            ]}
+            """, CHANGED_FILES);
+
+        assertEquals("[spec:contradicts] NFR2: The filter contradicts the requirement.",
+            result.findings().get(0).message());
+        assertEquals("[SPEC:unrequested] FR3: Extra endpoint was added.",
+            result.findings().get(1).message());
+    }
+
+    @Test
     void rejectsInvalidOrOversizedConvergenceMetadata() {
+        assertMessage("gap_type and source_ref must be provided together", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "gap_type": "missing"}
+            ]}
+            """, CHANGED_FILES));
+        assertMessage("gap_type and source_ref must be provided together", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "source_ref": "FR1"}
+            ]}
+            """, CHANGED_FILES));
         assertMessage("gap_type must be one of", () -> parser.parse("""
             {"verdict": "comment", "summary": "ok", "findings": [
               {"severity": "info", "message": "x", "gap_type": "invented"}

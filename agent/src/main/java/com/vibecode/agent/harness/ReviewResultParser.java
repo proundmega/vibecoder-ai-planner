@@ -162,7 +162,10 @@ public final class ReviewResultParser {
                 label + ".source_ref",
                 256
             );
-            if ((gapType != null || sourceRef != null) && !message.startsWith("[spec")) {
+            if ((gapType != null) != (sourceRef != null)) {
+                throw invalid(label + ".gap_type and source_ref must be provided together");
+            }
+            if (gapType != null && !startsWithSpecTag(message)) {
                 StringBuilder tag = new StringBuilder("[spec");
                 if (gapType != null) {
                     tag.append(':').append(gapType);
@@ -227,6 +230,11 @@ public final class ReviewResultParser {
             values.add(value);
         }
         return values;
+    }
+
+    private static boolean startsWithSpecTag(String message) {
+        return message != null && message.length() >= 5
+            && message.regionMatches(true, 0, "[spec", 0, 5);
     }
 
     private static JsonNode firstField(JsonNode node, String... names) {

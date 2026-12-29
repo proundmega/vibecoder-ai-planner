@@ -255,11 +255,6 @@ public final class ReviewPromptBuilder {
         prompt.append(closeBlock(nonce)).append("\n\n");
     }
 
-    /**
-     * fg-51 FR9: include the latest requirement traceability gap report in the
-     * review context. The report is untrusted data and bounded so a large or
-     * hostile snapshot cannot grow the prompt or break the delimiter.
-     */
     private static final Pattern REQUIREMENT_REF = Pattern.compile(
         "(?i)(?:^|[^A-Za-z0-9])(?:FR|NFR)\\s*[-_]?\\s*\\d+"
     );
@@ -316,6 +311,11 @@ public final class ReviewPromptBuilder {
         prompt.append("converged.\n\n");
     }
 
+    /**
+     * fg-51 FR9: include the latest requirement traceability gap report in the
+     * review context. The report is untrusted data and bounded so a large or
+     * hostile snapshot cannot grow the prompt or break the delimiter.
+     */
     private void appendTraceability(
         StringBuilder prompt,
         Map<String, Object> report,

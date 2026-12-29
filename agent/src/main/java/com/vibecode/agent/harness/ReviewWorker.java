@@ -836,7 +836,7 @@ public final class ReviewWorker {
         return new ReviewPromptBuilder.Request(
             ticket,
             "review",
-            List.of(),
+            acceptanceCriteria(ticket.getId()),
             planningDocs.apply(ticket.getId()),
             List.of(),
             pullRequest,
@@ -846,6 +846,17 @@ public final class ReviewWorker {
             ciContext,
             traceability,
             specConvergence);
+    }
+
+    private List<String> acceptanceCriteria(long ticketId) {
+        try {
+            List<String> criteria = apiService.listAcceptanceCriteria(ticketId);
+            return criteria == null ? List.of() : criteria;
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not fetch acceptance criteria for ticket {}: {}",
+                ticketId, safe(error));
+            return List.of();
+        }
     }
 
     private static List<String> changedFiles(Map<String, Object> diff) {
