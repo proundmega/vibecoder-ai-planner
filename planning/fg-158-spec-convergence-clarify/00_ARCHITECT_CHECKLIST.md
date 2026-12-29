@@ -1,7 +1,7 @@
 ---
 id: "fg-158"
 title: "Lightweight Spec Convergence and Clarify"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -9,8 +9,8 @@ template: light
 risk: "medium"
 created: "2026-12-29"
 updated: "2026-12-29"
-pr: null
-branch: null
+pr: 641
+branch: "feat/fg-158-spec-convergence-clarify"
 depends_on: ["fg-31", "fg-51", "fg-55"]
 ---
 
@@ -51,11 +51,11 @@ permission or template changes. Disabled behavior stays compatible.
 
 ## Readiness gate (before implementation)
 
-- [ ] Scope is one layer and the root cause is understood.
-- [ ] Every requirement has a testable acceptance statement.
-- [ ] Assumptions are listed (or explicitly none) with a validation path.
-- [ ] The verification command/test is identified.
-- [ ] No API, database, auth, migration or agent-boundary change is involved.
+- [x] Scope is one layer and the root cause is understood.
+- [x] Every requirement has a testable acceptance statement.
+- [x] Assumptions are listed (or explicitly none) with a validation path.
+- [x] The verification command/test is identified.
+- [x] No API, database, auth, migration or agent-boundary change is involved.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -64,8 +64,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #636 merged as `5f5a3582` | ☑ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Implementation completed | PR #641 (`ea7c66bf`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed (agent 1663 tests, 10 skipped; backend/frontend/lint/typecheck/build/planning checks); targeted prompt/review/config/worker tests passed | ☑ |
 
 ## Deferred register (canonical)
 
