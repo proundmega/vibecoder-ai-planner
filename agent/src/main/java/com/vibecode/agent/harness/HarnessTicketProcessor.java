@@ -1146,9 +1146,14 @@ public final class HarnessTicketProcessor implements TicketWorker {
             recordCheckpoint("session_ready", Map.of("sessionId", sessionId));
 
             currentStep = "implementing";
+            HarnessConfig effectivePromptConfig = activeHarnessConfig();
+            boolean clarifyEnabled = effectivePromptConfig != null
+                && effectivePromptConfig.questionLoop() != null
+                && effectivePromptConfig.questionLoop().enabled();
             String prompt = promptBuilder.build(
                 pickedUp, planningDocs, commands, bridge != null,
-                effectiveSandboxConfig.networkEnabled(), currentCiContext(pickedUp));
+                effectiveSandboxConfig.networkEnabled(), currentCiContext(pickedUp),
+                clarifyEnabled);
             HarnessPrivacyPolicy effectivePrivacy = privacyPolicy == null
                 ? HarnessPrivacyPolicy.defaults()
                 : privacyPolicy;

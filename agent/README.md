@@ -306,7 +306,7 @@ so fresh named volumes are writable; a host bind for `/repos` must be chowned
 
 ## Configuration
 
-The `HARNESS_QUESTION_*`, `HARNESS_DOOM_LOOP_*`, `HARNESS_STUCK_*` and `FIX_*` values below are
+The `HARNESS_QUESTION_*`, `HARNESS_DOOM_LOOP_*`, `HARNESS_STUCK_*`, `HARNESS_SPEC_CONVERGENCE` and `FIX_*` values below are
 forwarded by `agent/docker-compose.yml` for a standalone supervisor. PoolManager
 was removed in fg-54; any future pool implementation must forward the same
 settings.
@@ -336,6 +336,7 @@ with its explanation and default — lives in `agent/.env.example`.
 | `HARNESS_STUCK_PINGPONG_CYCLES` | Alternating A/B cycles before escalation (0 disables) | `6` |
 | `HARNESS_STUCK_MONOLOGUE_MAX` | Consecutive assistant messages without tool progress (0 disables) | `3` |
 | `HARNESS_STUCK_CONTEXT_ERROR_MAX` | Repeated context-window errors before escalation (0 disables) | `3` |
+| `HARNESS_SPEC_CONVERGENCE` | Add the opt-in reviewer spec-convergence rubric when numbered requirements exist | `false` |
 | `FIX_WORKER_ENABLED` | Let a worker runtime also drain the fix queue (requires `SANDBOX_MODE=docker`) | `false` |
 | `FIX_MAX_DURATION_MINUTES` | Fix-session budget; the fix lease is budget + 10 minutes | `30` |
 | `FIX_LEASE_SECONDS` | Optional shorter fix claim lease (60..budget + 10 min) so a crashed fixer recovers sooner; a heartbeat renews it for the whole attempt | derived |

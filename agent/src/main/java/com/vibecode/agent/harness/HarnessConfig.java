@@ -19,7 +19,8 @@ public record HarnessConfig(
     String modelOverride,
     String resumeMode,
     QuestionLoopConfig questionLoop,
-    StuckPatternConfig stuckPatterns
+    StuckPatternConfig stuckPatterns,
+    boolean specConvergence
 ) {
 
     public static final String DEFAULT_BINARY = "opencode";
@@ -43,7 +44,7 @@ public record HarnessConfig(
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, modelOverride, resumeMode, QuestionLoopConfig.disabled(),
-            StuckPatternConfig.defaults());
+            StuckPatternConfig.defaults(), false);
     }
 
     /**
@@ -62,7 +63,26 @@ public record HarnessConfig(
     ) {
         this(binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, modelOverride, resumeMode, questionLoop,
-            StuckPatternConfig.defaults());
+            StuckPatternConfig.defaults(), false);
+    }
+
+    /**
+     * Backwards-compatible constructor before fg-158. Spec convergence is off
+     * by default, preserving existing review prompts.
+     */
+    public HarnessConfig(
+        String binary,
+        Duration startupTimeout,
+        Duration maxDuration,
+        List<String> verificationCommands,
+        List<String> protectedPaths,
+        String modelOverride,
+        String resumeMode,
+        QuestionLoopConfig questionLoop,
+        StuckPatternConfig stuckPatterns
+    ) {
+        this(binary, startupTimeout, maxDuration, verificationCommands,
+            protectedPaths, modelOverride, resumeMode, questionLoop, stuckPatterns, false);
     }
 
     /** Return a copy with a shorter overall budget for one profile round. */
@@ -72,7 +92,7 @@ public record HarnessConfig(
         }
         return new HarnessConfig(binary, startupTimeout, budget,
             verificationCommands, protectedPaths, modelOverride, resumeMode, questionLoop,
-            stuckPatterns);
+            stuckPatterns, specConvergence);
     }
 
     public static HarnessConfig fromEnvironment() {
@@ -101,7 +121,8 @@ public record HarnessConfig(
             model.isBlank() ? null : model,
             resumeMode,
             QuestionLoopConfig.from(env),
-            StuckPatternConfig.from(env)
+            StuckPatternConfig.from(env),
+            strictBoolean(env, "HARNESS_SPEC_CONVERGENCE", false)
         );
     }
 
@@ -110,7 +131,7 @@ public record HarnessConfig(
         return new HarnessConfig(
             binary, startupTimeout, maxDuration, verificationCommands,
             protectedPaths, model == null || model.isBlank() ? modelOverride : model.trim(),
-            resumeMode, questionLoop, stuckPatterns);
+            resumeMode, questionLoop, stuckPatterns, specConvergence);
     }
 
     public void validate() {
@@ -141,6 +162,23 @@ public record HarnessConfig(
     private static String value(Function<String, String> env, String name, String fallback) {
         String value = env.apply(name);
         return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private static boolean strictBoolean(
+        Function<String, String> env,
+        String name,
+        boolean fallback
+    ) {
+        String raw = env.apply(name);
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String normalized = raw.trim().toLowerCase();
+        return switch (normalized) {
+            case "true", "1", "yes" -> true;
+            case "false", "0", "no" -> false;
+            default -> throw new IllegalStateException(name + " must be true or false");
+        };
     }
 
     private static long longValue(Function<String, String> env, String name, long fallback) {

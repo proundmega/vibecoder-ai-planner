@@ -103,6 +103,23 @@ class ReviewWorkerTest {
         };
     }
 
+    private ReviewWorker workerWithSpecConvergence(boolean specConvergence) {
+        return new ReviewWorker(
+            api,
+            GitService.branchOnly("github", "https://github.com/owner/repo.git", "repo"),
+            ticketId -> List.of("=== 00_ARCHITECT_CHECKLIST.md ===\nscope"),
+            completedRunner("approve"),
+            (ticketId, headRef, headSha) -> ReviewWorker.session(workspace),
+            publisher(),
+            reconciler,
+            SecretRedactor.patternsOnly(),
+            null,
+            "opencode-go",
+            "beam-free",
+            specConvergence
+        );
+    }
+
     private ReviewWorker workerWithSecond(
         ReviewWorker.ReviewRunner primary,
         ReviewWorker.ReviewRunner second
@@ -826,4 +843,44 @@ class ReviewWorkerTest {
             phase = "human_approval";
         }
     }
+    @Test
+    void propagatesSpecConvergenceAndAcceptanceCriteriaIntoReviewPromptRequest()
+        throws IOException {
+        stubReview();
+        when(api.listAcceptanceCriteria(42L)).thenReturn(List.of("FR1: filtering works"));
+        ReviewWorker.CycleOutcome outcome = workerWithSpecConvergence(true)
+            .processTicket(ticket());
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertTrue(capturedJob.get().prompt().specConvergence());
+        assertEquals(List.of("FR1: filtering works"),
+            capturedJob.get().prompt().acceptanceCriteria());
+        String prompt = new ReviewPromptBuilder(() -> "testnonce")
+            .build(capturedJob.get().prompt());
+        assertTrue(prompt.contains("FR1: filtering works"));
+        assertTrue(prompt.contains("## Spec convergence check"));
+    }
+
+    @Test
+    void acceptanceCriteriaFetchFailureDoesNotBlockReview() throws IOException {
+        stubReview();
+        when(api.listAcceptanceCriteria(42L)).thenThrow(new IOException("criteria down"));
+        ReviewWorker.CycleOutcome outcome = workerWithSpecConvergence(true)
+            .processTicket(ticket());
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertTrue(capturedJob.get().prompt().acceptanceCriteria().isEmpty());
+    }
+
+    @Test
+    void leavesSpecConvergenceOffByDefaultInReviewPromptRequest() throws IOException {
+        stubReview();
+        ReviewWorker.CycleOutcome defaults = worker(
+            completedRunner("approve"), publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+        assertEquals(ReviewWorker.Status.COMPLETED, defaults.status());
+        assertFalse(capturedJob.get().prompt().specConvergence());
+        String defaultPrompt = new ReviewPromptBuilder(() -> "testnonce")
+            .build(capturedJob.get().prompt());
+        assertFalse(defaultPrompt.contains("## Spec convergence check"));
+    }
+
 }

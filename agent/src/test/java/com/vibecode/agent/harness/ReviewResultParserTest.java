@@ -329,4 +329,83 @@ class ReviewResultParserTest {
     private static void assertRejected(Runnable action) {
         assertThrows(ReviewResultParser.InvalidReviewException.class, action::run);
     }
+    @Test
+    void normalisesStructuredSpecConvergenceFieldsIntoMessage() {
+        ReviewResultParser.Result result = parser.parse("""
+            {"verdict": "request_changes", "summary": "Gap", "findings": [
+              {"severity": "warning", "file": "backend/src/filter.js", "line": 4,
+               "message": "The status filter is not implemented.",
+               "suggestion": "Parse the status parameter.",
+               "gap_type": "missing", "source_ref": "FR2"},
+              {"severity": "info",
+               "message": "[spec:partial] NFR1: Partial coverage.",
+               "gap_type": "partial", "source_ref": "NFR1"}
+            ]}
+            """, CHANGED_FILES);
+
+        assertEquals(2, result.findings().size());
+        assertEquals(
+            "[spec:missing] FR2: The status filter is not implemented.",
+            result.findings().get(0).message());
+        assertEquals("Parse the status parameter.", result.findings().get(0).suggestion());
+        assertEquals("[spec:partial] NFR1: Partial coverage.", result.findings().get(1).message());
+    }
+
+    @Test
+    void normalisesContradictsAndUnrequestedGapsAndKeepsExistingSpecTags() {
+        ReviewResultParser.Result result = parser.parse("""
+            {"verdict": "request_changes", "summary": "Gaps", "findings": [
+              {"severity": "warning", "file": "backend/src/filter.js", "line": 4,
+               "message": "The filter contradicts the requirement.",
+               "gap_type": "contradicts", "source_ref": "NFR2"},
+              {"severity": "info",
+               "message": "[SPEC:unrequested] FR3: Extra endpoint was added.",
+               "gap_type": "unrequested", "source_ref": "FR3"}
+            ]}
+            """, CHANGED_FILES);
+
+        assertEquals("[spec:contradicts] NFR2: The filter contradicts the requirement.",
+            result.findings().get(0).message());
+        assertEquals("[SPEC:unrequested] FR3: Extra endpoint was added.",
+            result.findings().get(1).message());
+    }
+
+    @Test
+    void rejectsInvalidOrOversizedConvergenceMetadata() {
+        assertMessage("gap_type and source_ref must be provided together", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "gap_type": "missing"}
+            ]}
+            """, CHANGED_FILES));
+        assertMessage("gap_type and source_ref must be provided together", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "source_ref": "FR1"}
+            ]}
+            """, CHANGED_FILES));
+        assertMessage("gap_type must be one of", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "gap_type": "invented"}
+            ]}
+            """, CHANGED_FILES));
+        assertMessage("source_ref exceeds 256 characters", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "x", "source_ref": "%s"}
+            ]}
+            """.formatted("R".repeat(257)), CHANGED_FILES));
+        assertMessage("message exceeds 8000 characters", () -> parser.parse("""
+            {"verdict": "comment", "summary": "ok", "findings": [
+              {"severity": "info", "message": "%s", "gap_type": "missing", "source_ref": "FR1"}
+            ]}
+            """.formatted("x".repeat(7_990)), CHANGED_FILES));
+    }
+
+    @Test
+    void cleanConvergenceOutputHasZeroFindings() {
+        ReviewResultParser.Result result = parser.parse("""
+            {"verdict": "approve", "summary": "Converged", "findings": []}
+            """, CHANGED_FILES);
+        assertTrue(result.findings().isEmpty());
+        assertEquals("approve", result.verdict());
+    }
+
 }

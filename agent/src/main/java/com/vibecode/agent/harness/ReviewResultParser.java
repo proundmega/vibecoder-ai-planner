@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -26,6 +27,8 @@ public final class ReviewResultParser {
 
     static final Set<String> VERDICTS = Set.of("approve", "request_changes", "comment");
     static final Set<String> SEVERITIES = Set.of("critical", "warning", "info");
+    static final Set<String> GAP_TYPES = Set.of(
+        "missing", "partial", "contradicts", "unrequested");
     static final int MAX_TEXT_CHARS = 8_000;
     static final int MAX_LIST_ITEM_CHARS = 2_000;
     static final int MAX_LIST_ITEMS = 200;
@@ -142,6 +145,42 @@ public final class ReviewResultParser {
                 label + ".suggestion",
                 MAX_TEXT_CHARS
             );
+            String gapType = optionalText(
+                firstField(item, "gap_type", "gapType", "spec_gap"),
+                label + ".gap_type",
+                32
+            );
+            if (gapType != null) {
+                gapType = gapType.toLowerCase(Locale.ROOT);
+                if (!GAP_TYPES.contains(gapType)) {
+                    throw invalid(label + ".gap_type must be one of: missing, partial, "
+                        + "contradicts, unrequested");
+                }
+            }
+            String sourceRef = optionalText(
+                firstField(item, "source_ref", "sourceRef"),
+                label + ".source_ref",
+                256
+            );
+            if ((gapType != null) != (sourceRef != null)) {
+                throw invalid(label + ".gap_type and source_ref must be provided together");
+            }
+            if (gapType != null && !startsWithSpecTag(message)) {
+                StringBuilder tag = new StringBuilder("[spec");
+                if (gapType != null) {
+                    tag.append(':').append(gapType);
+                }
+                tag.append(']');
+                if (sourceRef != null) {
+                    tag.append(' ').append(sourceRef);
+                }
+                message = bounded(
+                    tag + ": " + message,
+                    label + ".message",
+                    MAX_TEXT_CHARS,
+                    true
+                );
+            }
 
             String matchedFile = rawFile == null ? null : matchedDiffPath(rawFile, diffFiles);
             if (!"info".equals(severity)) {
@@ -191,6 +230,24 @@ public final class ReviewResultParser {
             values.add(value);
         }
         return values;
+    }
+
+    private static boolean startsWithSpecTag(String message) {
+        return message != null && message.length() >= 5
+            && message.regionMatches(true, 0, "[spec", 0, 5);
+    }
+
+    private static JsonNode firstField(JsonNode node, String... names) {
+        if (node == null) {
+            return null;
+        }
+        for (String name : names) {
+            JsonNode value = node.get(name);
+            if (value != null && !value.isNull()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private static String requiredText(JsonNode node, String field, String label, int max) {

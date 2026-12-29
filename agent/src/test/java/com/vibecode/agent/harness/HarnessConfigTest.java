@@ -35,6 +35,7 @@ class HarnessConfigTest {
         assertEquals(6, config.stuckPatterns().pingPongCycles());
         assertEquals(3, config.stuckPatterns().monologueMax());
         assertEquals(3, config.stuckPatterns().contextErrorMax());
+        assertFalse(config.specConvergence());
     }
 
     @Test
@@ -146,4 +147,21 @@ class HarnessConfigTest {
             Duration.ofMinutes(1), List.of(), List.of(), null, "replay");
         assertThrows(IllegalStateException.class, badResume::validate);
     }
+    @Test
+    void parsesSpecConvergenceBooleanAndRejectsInvalidValues() {
+        assertTrue(HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+            ? "true" : null).specConvergence());
+        assertTrue(HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+            ? "1" : null).specConvergence());
+        assertTrue(HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+            ? "yes" : null).specConvergence());
+        assertFalse(HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+            ? "false" : null).specConvergence());
+        assertFalse(HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+            ? "no" : null).specConvergence());
+        assertThrows(IllegalStateException.class,
+            () -> HarnessConfig.from(name -> "HARNESS_SPEC_CONVERGENCE".equals(name)
+                ? "maybe" : null));
+    }
+
 }

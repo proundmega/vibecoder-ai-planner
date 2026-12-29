@@ -2892,4 +2892,20 @@ class HarnessTicketProcessorTest {
         verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
     }
 
+    @Test
+    void workerPromptClarifySectionFollowsTheQuestionLoopFlag() throws Exception {
+        ArgumentCaptor<String> disabledPrompt = ArgumentCaptor.forClass(String.class);
+        processor.processTicket(ticket());
+        verify(harness).sendPrompt(eq("ses_test"), disabledPrompt.capture());
+        assertFalse(disabledPrompt.getValue().contains("Clarify before implementation"));
+
+        ArgumentCaptor<String> enabledPrompt = ArgumentCaptor.forClass(String.class);
+        processorWithQuestionLoop(2000).processTicket(ticket());
+        verify(harness, times(2)).sendPrompt(eq("ses_test"), enabledPrompt.capture());
+        assertTrue(enabledPrompt.getAllValues().get(1)
+            .contains("Clarify before implementation"));
+        assertTrue(enabledPrompt.getAllValues().get(1)
+            .contains("at most 5 targeted questions"));
+    }
+
 }

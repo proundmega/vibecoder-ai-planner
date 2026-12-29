@@ -195,6 +195,10 @@ public final class ReviewPromptBuilder {
         prompt.append("- `approve` requires zero `critical` findings and passing supervisor ");
         prompt.append("verification; the supervisor makes the final approval decision.\n\n");
 
+        if (request.specConvergence() && hasRequirementRefs(request)) {
+            appendSpecConvergence(prompt);
+        }
+
         prompt.append("## Output schema\n\n");
         prompt.append("Return only one JSON object, with no markdown fences and no prose:\n\n");
         prompt.append("{\n");
@@ -249,6 +253,62 @@ public final class ReviewPromptBuilder {
             budget -= Math.min(length(criterion), perCriterion);
         }
         prompt.append(closeBlock(nonce)).append("\n\n");
+    }
+
+    private static final Pattern REQUIREMENT_REF = Pattern.compile(
+        "(?i)(?:^|[^A-Za-z0-9])(?:FR|NFR)\\s*[-_]?\\s*\\d+"
+    );
+
+    private static boolean hasRequirementRefs(Request request) {
+        if (request == null) {
+            return false;
+        }
+        for (String criterion : request.acceptanceCriteria()) {
+            if (criterion != null && REQUIREMENT_REF.matcher(criterion).find()) {
+                return true;
+            }
+        }
+        for (String doc : request.planningDocs()) {
+            if (doc != null && REQUIREMENT_REF.matcher(doc).find()) {
+                return true;
+            }
+        }
+        Map<String, Object> traceability = request.traceability();
+        if (traceability != null) {
+            Object rows = traceability.get("requirements");
+            if (rows instanceof List<?> list) {
+                for (Object item : list) {
+                    String id = item instanceof Map<?, ?> row && row.get("id") != null
+                        ? String.valueOf(row.get("id")) : "";
+                    if (REQUIREMENT_REF.matcher(id).find()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void appendSpecConvergence(StringBuilder prompt) {
+        prompt.append("## Spec convergence check\n\n");
+        prompt.append("Compare the implementation in the diff with the ticket's numbered requirements ");
+        prompt.append("and acceptance criteria (and the planning sections that define them). This is ");
+        prompt.append("a read-only assessment: do not edit code, docs or planning files.\n");
+        prompt.append("- Classify each spec gap as `missing`, `partial`, `contradicts` or ");
+        prompt.append("`unrequested`; cite the source requirement, acceptance criterion or planning ");
+        prompt.append("section (for example `FR2`, `NFR1` or `acceptance criterion 2`).\n");
+        prompt.append("- Use the normal finding `severity` levels (`critical`, `warning`, `info`). ");
+        prompt.append("Blocking findings still require a changed `file` and `line`; use `info` for a ");
+        prompt.append("general gap with no changed line.\n");
+        prompt.append("- Report convergence gaps as normal entries in `findings` with the tag and ");
+        prompt.append("source in `message` as `[spec:<gap-type>] <source-ref>: <description>`, and put ");
+        prompt.append("the concrete remediation or follow-up in `suggestion`. Optional `gap_type` ");
+        prompt.append("and `source_ref` fields are accepted and normalized into `message`.\n");
+        prompt.append("- Do not report `missing`, `partial`, `contradicts` or `unrequested` gaps unless ");
+        prompt.append("the diff and ticket/planning content support them; never invent requirements.\n");
+        prompt.append("- If the implementation satisfies the requirements and adds nothing ");
+        prompt.append("unrequested, add no convergence findings; do not emit placeholder findings when ");
+        prompt.append("converged.\n\n");
     }
 
     /**
@@ -447,8 +507,27 @@ public final class ReviewPromptBuilder {
         List<PreviousFinding> previousFindings,
         String reviewPass,
         String ciContext,
-        Map<String, Object> traceability
+        Map<String, Object> traceability,
+        boolean specConvergence
     ) {
+        /** Backwards-compatible constructor before fg-158: convergence off. */
+        public Request(
+            Ticket ticket,
+            String phase,
+            List<String> acceptanceCriteria,
+            List<String> planningDocs,
+            List<String> repositoryInstructions,
+            PullRequest pullRequest,
+            int round,
+            List<PreviousFinding> previousFindings,
+            String reviewPass,
+            String ciContext,
+            Map<String, Object> traceability
+        ) {
+            this(ticket, phase, acceptanceCriteria, planningDocs, repositoryInstructions,
+                pullRequest, round, previousFindings, reviewPass, ciContext, traceability, false);
+        }
+
         public Request(
             Ticket ticket,
             String phase,
