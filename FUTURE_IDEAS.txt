@@ -2,6 +2,16 @@
 
 High-value improvements that were identified during deferred improvement scans but are not currently planned. These are kept here so they don't get lost in the backlog.
 
+> **Parked — not building for now.** The unowned deferred-improvement items
+> below (`Infrastructure` through `Other`, a.k.a. **Pile 4**) are parked
+> alongside **PROV-1**. Already-done entries are marked done; items owned by an
+> existing suite deferred register (for example Project Agents Table Migration
+> → `fg-53` D11) keep that owner and are listed as references in
+> `planning/PARKED.md`. Parked items have no new planning suite in
+> `PENDING.txt` and should not be built without explicit user approval. The
+> ticket-lifecycle intake rows below are historical/closed unless their State
+> says otherwise.
+
 ## Ticket lifecycle, phase flow & defects (intake)
 
 Unplanned defects and flow changes found while testing (most recently on a
@@ -27,7 +37,7 @@ duplicating its scope.
 | UX-2 | The #168 delete guard is read-then-write with no row lock. A concurrent `backlog -> in_progress` can still delete an in-progress ticket. | `TicketService.delete`; PR #168 review | Make the soft delete conditional/`FOR UPDATE` if it must be a hard invariant | P2 | fixed in PR #620 (merged) |
 | UX-3 | `done` tickets are deletable; there is no archive lifecycle. | `TicketService.delete` (guard added in #168) blocks only `in_progress` | Define archive/restore, or allow purge only with an audited permission | P3 | fixed in PR #634 (in review) |
 | UX-4 | Unstyled classes. `.btn-primary` (`ErrorPage.vue`), `.btn-sm` (`TerminalView.vue`), `.ticket-content` (`TicketBoard.vue`), `.badge` base (`TicketDetail.vue`). | class/style scan; PR #168 review | Move to `VButton`/design tokens or add scoped rules | P3 | fixed in PR #624 (merged) |
-| PROV-1 | Provider types offered by the UI but not implemented: `azure`, `google`, `cohere`. `ProviderRouter.createProvider` throws "Unknown provider type" when testing them, and the Java agent's `default:` branch silently falls back to `ClaudeProvider` with a non-Anthropic key. | `Providers.vue` `providerTypes`; `ProviderRouter.js`; `AgentApp.createAiProvider` default | Add real adapters or hide the options; make unknown types fail closed | P2 | open (PR #170 adds OpenCode; still open; these remain) |
+| PROV-1 | Provider types offered by the UI but not implemented: `azure`, `google`, `cohere`. `ProviderRouter.createProvider` throws "Unknown provider type" when testing them, and the Java agent's `default:` branch silently falls back to `ClaudeProvider` with a non-Anthropic key. | `Providers.vue` `providerTypes`; `ProviderRouter.js`; `AgentApp.createAiProvider` default | Add real adapters or hide the options; make unknown types fail closed | P2 | parked — not building (manual deployments; see `planning/PARKED.md`) |
 | PROV-2 | `/providers/resolve` is under-documented: the 200 response has no schema and 400/500 are not documented, so the generated `postProvidersResolve` returns `any`. | `backend/src/api/providers.js`; `frontend/src/api/generated/services/ProvidersService.ts`; #188/#190 review | Document the 200 config schema plus 400/500, regenerate the spec/client, and type the frontend call | P3 | fixed in PR #623 (merged) |
 | GITHUB-1 | GitHub connect forms collect a "Default branch"/"Branch" value that is never sent. `connectRepo` omits it, `githubController.connectRepo` does not read `req.body.branch`, and `GitHubService.connectProject` always stores the repo's detected default branch. | `useGitHub.connect`; `GitHubConnections.vue`; `api/github.ts` `connectRepo`; `githubController.connectRepo`; `GitHubService.connectProject` | Pass the branch through, or remove the field | P3 | fixed in PR #631 (in review) |
 | AGENT-1 | Create Agent discards the one-time `generatedApiKey`. The UI has no way to view or rotate a key later, and `GET /agents/:id/key` returns a "preview" that is always "None" because only the hash is stored. A lost key forces a rotate-key API/Swagger call before a worker can be deployed. | `AgentList.handleCreate` ignores the response; `AgentDetail` only offers Revoke; `agents.js` `/:agentId/key` reads `agent.api_key` from a row that only has the hash | Show the key once after create with a copy action, add a Rotate button, never store plaintext | P1 | fixed in PR #172 (merged) |
@@ -109,6 +119,7 @@ before treating them as done.
 - **Source**: bp-07-structured-logging (archived/bp-07-structured-logging)
 - **Description**: Use winston-daily-rotate-file to rotate logs and prevent disk space exhaustion.
 - **Priority**: P3
+- **Status**: ✅ Done — bp-75 (moved to `planning/DONE/bp-75-log-rotation`)
 - **Why deferred**: Low urgency — disk space is rarely an issue in Docker containers
 
 ## Testing (Already Partially Planned)
@@ -157,7 +168,7 @@ before treating them as done.
 - **Source**: bp-09-migration-rollback (archived/bp-09-migration-rollback)
 - **Description**: Preview migrations before applying them. This is now bp-79 and has been created.
 - **Priority**: P2
-- **Status**: ✅ Already planned as bp-79
+- **Status**: ✅ Done — bp-79 (`planning/DONE/bp-79-migration-dry-run`)
 
 ### Environment Variable Documentation Generator
 - **Source**: bp-10-env-validation (archived/bp-10-env-validation)
@@ -201,19 +212,19 @@ before treating them as done.
 - **Source**: bp-69-agent-creation-ui, bp-70-agent-detail-actions
 - **Description**: Allow editing agent names. Mentioned in TWO separate tickets.
 - **Priority**: P2
-- **Status**: ✅ Already planned as bp-77
+- **Status**: ✅ Done — bp-77 (merged in bp-99)
 
 ### API Key Masking in List Response
 - **Source**: bp-69-agent-creation-ui
 - **Description**: Mask API keys in list responses (show only first 8 chars).
 - **Priority**: P2
-- **Status**: ✅ Partially done — key preview exists in GET /agents/:agentId/key but not in list endpoint
+- **Status**: ✅ Done — bp-102 masks list responses (`maskAgentList`)
 
 ### Project Agents Table Migration
 - **Source**: bp-69-agent-creation-ui
 - **Description**: Missing `project_agents` table migration. Agents are currently per-user, not per-project.
 - **Priority**: P2
-- **Status**: Partially planned in `fg-53` (PR #173) — enrolled agents get `agents.project_id`; manual/legacy agent project assignment and per-project agent lists remain deferred (`fg-53` D11)
+- **Status**: Deferred — owned by `fg-53` D11 (enrolled agents get `agents.project_id`; manual/legacy project assignment and per-project agent lists remain deferred there; not separately parked)
 - **Why deferred**: Requires schema change, affects agent authorization logic
 
 ---
@@ -230,6 +241,9 @@ When creating a new ticket or triaging a defect:
    sections and the deferred registers in `00_ARCHITECT_CHECKLIST.md`
 5. For ticket-lifecycle rows, check `planning/DONE/fg-45-ticket-quality-gates/` first —
    it is scoped to Definition of Ready and execution gating
+6. Do not promote parked items (`PROV-1`, Pile 4 below, or the unselected
+   OpenHands/spec-kit ideas in `planning/PARKED.md`) without explicit user
+   approval; resume triggers live in `planning/PARKED.md`.
 
 ## Priority Legend
 
