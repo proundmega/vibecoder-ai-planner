@@ -48,4 +48,4 @@
 ## Results
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | — | Planning refresh; implementation not started |
+| 2026-12-30 | `f0051c37` | Backend 287 suites/3814 tests, frontend 93 files/899 tests, Java 1705 tests (10 skipped integration), `verify-local.sh` (incl. coverage, generated API, planning), real-PG migration 098 apply/rollback/re-apply, real-PG `harnessRuns` integration (61 tests) | Implemented FR1–FR10/NFR1–NFR3 in PR #645; migration renumbered to `098_work_orchestration.sql` (095/096 occupied on master, 097 reserved by fg-159); default-off and taskless/review/merge/autonomy regressions green. Backend integration git/combined-verification drivers are pluggable (`WORK_INTEGRATION_DRIVER_MODULE`) and fail closed when unconfigured (see `05_RUNBOOK.md`). |
