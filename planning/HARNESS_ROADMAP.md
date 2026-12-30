@@ -16,7 +16,7 @@ Deliver **fg-31**, **fg-47**, **fg-52** and then the **fg-139** auto-merge miles
   selects it with `REVIEW_HARNESS_MODE` (default `legacy`). D3 real-PR dogfood
   and D4 legacy deprecation follow; D1/D2 are not required.
 - **fg-47** is merged: slice 1 #517, decision API #535, runner #536 and D8 #540;
-  D6/D7/D9 are promoted to fg-162 (in progress); D11 remains deferred.
+  D6/D7/D9 are promoted to fg-162 (in review #646); D11 remains deferred.
 - **fg-52** first delivery is merged: slice 1 #541 (`44302c3c`), slice 2
   (independent spec-review/estimator passes) #546 (`87bb837d`) and slice 3
   (ticket/project autonomy UI) #545 (`b84711df`). Slice 4 (D11 final-diff
@@ -81,7 +81,7 @@ deferred D-items outside fg-31/fg-47/fg-52/fg-139.
 | fg-159 | `fg-159-behavioral-qa-verification` | Plan merged (#637) | Behavioral QA verification pass: opt-in profile QA config, per-head QA job lifecycle, sandboxed agent pass that boots/exercises changed behavior (base-vs-PR for bug fixes), structured verdict/evidence report and UI/fix-loop integration | fg-31, fg-32, fg-34, fg-36, fg-39, fg-41, fg-42, fg-51 |
 | fg-160 | `fg-160-stuck-pattern-hardening` | In review (#640) | Deterministic stuck-pattern hardening: repeated error cycles, ping-pong, monologue and context-window patterns in the existing detector/escalation with zero added model calls | fg-38, fg-55 |
 | fg-161 | `fg-161-evidence-completion-judge` | In review (#642) | Opt-in evidence-based completion judge: bounded tool-less judge session before harness close/verification, strict verdict/feedback loop on the live worker session and max-round fail-closed, disabled by default | fg-31, fg-37, fg-38, fg-41, fg-51, fg-55, fg-158 |
-| fg-162 | `fg-162-independent-review-hardening` | In progress | Promote fg-47 D6/D7/D9: backend-owned cross-provider credentials and recorded fallback, per-pass token/time cap enforcement, security/cap escalation with both evidence sets | fg-47, fg-32, fg-41, fg-54 |
+| fg-162 | `fg-162-independent-review-hardening` | In review (#646) | Promote fg-47 D6/D7/D9: backend-owned cross-provider credentials and recorded fallback, per-pass token/time cap enforcement, security/cap escalation with both evidence sets | fg-47, fg-32, fg-41, fg-54 |
 | bp-137 | `DONE/bp-137-integration-test-sharding` | Merged (#548, `d178a551`) | Shard the Jenkins integration stage across four one-off test containers and databases | bp-110, bp-135, bp-136 |
 | fg-35 | `DONE/fg-35-github-app-credentials` | Merged (#143) | GitHub App installation tokens, least privilege | fg-30 Phase 1 |
 | fg-36 | `DONE/fg-36-merge-lifecycle` | Merged (#331; base branch, mergeability, update-branch, conflict handoff/fixer, merge gate, DB merge queue, fg-36d1 verification #326 and fg-36d2 rollback); D14 closed by fg-82 (#385); D6 closed by fg-85 (#391); D7 closed by fg-88 (#397); D2 closed by #416; D4 closed by fg-94 (#409); D3 closed by fg-102 (#428, `059f8699`); D8 closed by fg-109 (#444, `351aa510`); D1 closed by fg-137 (#523) and fg-138 (`8331217d`); D13 split; deploy preview done by fg-114 (#456, `09e711e1`), smoke command done by fg-115 (#460, `93cfe2f8`); D12 closed by fg-68 (#343), D15 by fg-69 (#349) and D16 by fg-67 (#338) | Base branch, conflicts, CI gate, merge queue, rollback | fg-31, fg-32 |

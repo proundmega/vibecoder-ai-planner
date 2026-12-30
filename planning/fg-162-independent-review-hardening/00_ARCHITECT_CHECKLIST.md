@@ -1,7 +1,7 @@
 ---
 id: "fg-162"
 title: "Independent Review Hardening: Cross-Provider Credentials, Cap Enforcement and Escalation"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 646
 branch: "feat/fg-162-independent-review-hardening"
 depends_on: ["fg-47", "fg-32", "fg-41", "fg-54"]
 ---
@@ -41,8 +41,8 @@ behavior or weakening review/merge gates. Relation: `planning/DONE/fg-47-indepen
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan + implementation in review | PR pending; branch `feat/fg-162-independent-review-hardening` | ☐ |
-| Verification results | pending final `verify-local.sh`, targeted backend/agent tests and planning checks | ☐ |
+| Plan + implementation in review | PR #646 | ☑ |
+| Verification results | `03_ARCHITECT_IMPLEMENTATION.md` | ☑ |
 
 ## Deferred register (canonical)
 

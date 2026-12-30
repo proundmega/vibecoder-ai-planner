@@ -44,7 +44,7 @@ async function cleanup(fixture, credentialId = null) {
   await global.db.query('DELETE FROM users WHERE id = $1', [fixture.userId]);
 }
 
-describe('fg-162 D6 second-pass provider resolution (real DB)', () => {
+describe('fg-162 FR1 second-pass provider resolution (real DB)', () => {
   test('resolves and decrypts a verified reviewer credential scoped to the ticket project', async () => {
     const fixture = await createTicketFixture();
     const other = await createTicketFixture();

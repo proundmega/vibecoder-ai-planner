@@ -141,7 +141,7 @@ describe('SecondReviewPolicy config', () => {
 });
 
 describe('SecondReviewPolicy decide', () => {
-  test('mode off and trigger off never run', () => {
+  test('fg-162 NFR1 mode off and trigger off never run', () => {
     withEnv({ SECOND_REVIEW_MODE: 'off' }, () => {
       expect(SecondReviewPolicy.decide({ files: ['backend/src/auth/a.js'] }))
         .toMatchObject({ run: false, reason: 'mode_off' });

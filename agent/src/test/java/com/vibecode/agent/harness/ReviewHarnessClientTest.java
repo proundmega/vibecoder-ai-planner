@@ -152,7 +152,7 @@ class ReviewHarnessClientTest {
     }
 
     @Test
-    void fg162D7LeavesUnreportedUsageNull() throws Exception {
+    void fg162NFR2LeavesUnreportedUsageNull() throws Exception {
         FakeHarness harness = new FakeHarness();
         harness.events.add(event(
             "{\"type\":\"message.part.updated\",\"properties\":"

@@ -399,6 +399,19 @@ describe('POST /tickets/:id/fix/escalate (fg-32d1)', () => {
     expect(FixEscalationService.escalate).not.toHaveBeenCalled();
   });
 
+  it('rejects oversized escalation details (fg-162 NFR2)', async () => {
+    mockReviewerRuntime();
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ reason: 'second_review_disagreement', details: { blob: 'x'.repeat(33000) } });
+
+    expect(response.statusCode).toBe(400);
+    expect(FixEscalationService.escalate).not.toHaveBeenCalled();
+  });
+
   it('escalates for a human member', async () => {
     FixEscalationService.escalate.mockResolvedValue({
       ticketId: 42,
