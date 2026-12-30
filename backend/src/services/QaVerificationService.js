@@ -229,7 +229,7 @@ class QaVerificationService {
          FROM harness_runs
         WHERE ticket_id = $1
           AND NULLIF(BTRIM(head_sha), '') IS NOT NULL
-        ORDER BY started_at DESC, created_at DESC
+        ORDER BY started_at DESC, id DESC
         LIMIT 1`,
       [ticketId]
     );
