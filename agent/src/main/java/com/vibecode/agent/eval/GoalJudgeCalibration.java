@@ -8,6 +8,7 @@ import com.vibecode.agent.harness.SecretRedactor;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -186,8 +187,15 @@ public final class GoalJudgeCalibration {
             throw new IllegalArgumentException("calibration sample path is required");
         }
         Path normalized = path.toAbsolutePath().normalize();
-        if (Files.isSymbolicLink(normalized)) {
-            throw new IOException("calibration sample file must not be a symlink: " + normalized);
+        Path current = normalized.getRoot();
+        if (current != null) {
+            for (Path part : normalized) {
+                current = current.resolve(part);
+                if (Files.isSymbolicLink(current)) {
+                    throw new IOException(
+                        "calibration sample file must not be a symlink or contain one: " + current);
+                }
+            }
         }
         if (!Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)
             || !Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS)) {
@@ -469,7 +477,7 @@ public final class GoalJudgeCalibration {
                 .append(sample.expectedComplete() == null ? "n/a" : sample.expectedComplete())
                 .append('\n');
             md.append("- Judge complete: ").append(sample.judgeComplete()).append('\n');
-            md.append("- Score: ").append(formatThreshold(sample.score())).append('\n');
+            md.append("- Score: ").append(formatScore(sample.score())).append('\n');
             md.append("- Missing: ").append(mdItems(sample.missing(), effective)).append('\n');
             md.append("- Expected missing: ")
                 .append(mdItems(sample.expectedMissing(), effective)).append('\n');
@@ -884,12 +892,12 @@ public final class GoalJudgeCalibration {
         if (value == null || value.isBlank()) {
             throw invalid(field + " is required");
         }
+        if (value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
+            throw invalid(field + " must not contain control characters");
+        }
         String trimmed = value.trim();
         if (trimmed.length() > max) {
             throw invalid(field + " exceeds " + max + " characters");
-        }
-        if (trimmed.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
-            throw invalid(field + " must not contain control characters");
         }
         return trimmed;
     }
@@ -948,6 +956,10 @@ public final class GoalJudgeCalibration {
 
     private static String formatThreshold(double value) {
         return String.format(Locale.ROOT, "%.1f", value);
+    }
+
+    private static String formatScore(double value) {
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     private static InvalidCalibrationException invalid(String message) {

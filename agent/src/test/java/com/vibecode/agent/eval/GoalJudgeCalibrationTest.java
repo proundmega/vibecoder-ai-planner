@@ -80,8 +80,11 @@ class GoalJudgeCalibrationTest {
             "",
             "{not json",
             "[] trailing",
+            "[{\"id\":\"dup-json\",\"id\":\"other\",\"complete\":true,\"score\":0.5,\"missing\":[]}]",
             "[{\"id\":\"dup\",\"judge\":{\"complete\":true,\"score\":1.0,\"missing\":[]}},"
                 + "{\"id\":\"dup\",\"judge\":{\"complete\":true,\"score\":1.0,\"missing\":[]}}]",
+            "[{\"id\":\"\u0001abc\u0007\",\"complete\":true,\"score\":0.5,\"missing\":[]}]",
+            "[{\"id\":\"line\nbreak\",\"complete\":true,\"score\":0.5,\"missing\":[]}]",
             "[{\"judge\":{\"complete\":true,\"score\":1.0,\"missing\":[]}}]",
             "[{\"id\":\"x\",\"complete\":\"yes\",\"score\":1.0,\"missing\":[]}]",
             "[{\"id\":\"x\",\"complete\":true,\"score\":1.5,\"missing\":[]}]",
@@ -139,6 +142,16 @@ class GoalJudgeCalibrationTest {
         Files.createSymbolicLink(link, real);
         IOException linked = assertThrows(IOException.class, () -> calibration.load(link));
         assertTrue(linked.getMessage().contains("symlink"), linked.getMessage());
+
+        Path realDir = tempDir.resolve("real-dir");
+        Files.createDirectories(realDir);
+        Path nested = realDir.resolve("nested.json");
+        Files.writeString(nested, "[]", StandardCharsets.UTF_8);
+        Path linkedDir = tempDir.resolve("linked-dir");
+        Files.createSymbolicLink(linkedDir, realDir);
+        IOException ancestor = assertThrows(IOException.class,
+            () -> calibration.load(linkedDir.resolve("nested.json")));
+        assertTrue(ancestor.getMessage().contains("symlink"), ancestor.getMessage());
     }
 
     @Test
@@ -375,6 +388,16 @@ class GoalJudgeCalibrationTest {
         assertTrue(markdown.contains("## Score Threshold Sweep"), markdown);
         assertTrue(markdown.contains("false_complete_rate"), markdown);
 
+        GoalJudgeCalibration.Result fixture = calibration.evaluate(
+            calibration.load(fixturePath("eval/judge-calibration/samples.json")));
+        String fixtureMarkdown = GoalJudgeCalibration.toMarkdown(fixture);
+        int sample3 = fixtureMarkdown.indexOf("### sample-003");
+        assertTrue(sample3 >= 0, fixtureMarkdown);
+        String sample3Section = fixtureMarkdown.substring(sample3,
+            fixtureMarkdown.indexOf("### sample-004", sample3));
+        assertTrue(sample3Section.contains("- Score: 0.85"), sample3Section);
+        assertFalse(sample3Section.contains("- Score: 0.9\n"), sample3Section);
+
         GoalJudgeCalibration.Result empty = calibration.evaluate(List.of());
         String emptyMd = GoalJudgeCalibration.toMarkdown(empty);
         String emptyJson = GoalJudgeCalibration.toJson(empty);
@@ -431,6 +454,17 @@ class GoalJudgeCalibrationTest {
         JsonNode stdoutJson = readTree(stdoutRun.out());
         assertEquals(0.9, stdoutJson.path("recommended_threshold").asDouble(), 1e-12);
         assertEquals(1, stdoutJson.path("confusion").path("false_positives").asInt());
+
+        Path markdownOnly = tempDir.resolve("reports/judge-only.md");
+        CliResult markdownOnlyRun = runCli(new String[]{
+            fixture, "--markdown", markdownOnly.toString()
+        });
+        assertEquals(0, markdownOnlyRun.code(), markdownOnlyRun.err());
+        JsonNode markdownOnlyJson = readTree(markdownOnlyRun.out());
+        assertEquals(0.9, markdownOnlyJson.path("recommended_threshold").asDouble(), 1e-12);
+        assertTrue(markdownOnlyRun.err().contains("Markdown report:"), markdownOnlyRun.err());
+        assertTrue(Files.readString(markdownOnly, StandardCharsets.UTF_8)
+            .contains("# Completion Judge Calibration Report"));
 
         Path jsonOut = tempDir.resolve("reports/judge.json");
         Path mdOut = tempDir.resolve("reports/judge.md");

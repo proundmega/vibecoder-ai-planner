@@ -86,7 +86,8 @@ public final class GoalJudgeCalibrationCli {
                     options.markdownOutput(),
                     GoalJudgeCalibration.toMarkdown(result, redactor)
                 );
-                out.println("Markdown report: " + options.markdownOutput());
+                PrintStream status = options.jsonOutput() == null ? err : out;
+                status.println("Markdown report: " + options.markdownOutput());
             }
         } catch (IOException | RuntimeException error) {
             err.println("Calibration report failed: " + redactor.redact(error.getMessage()));
