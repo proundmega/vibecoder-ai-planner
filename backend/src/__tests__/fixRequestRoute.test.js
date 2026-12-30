@@ -351,6 +351,67 @@ describe('POST /tickets/:id/fix/escalate (fg-32d1)', () => {
     });
   });
 
+  it('forwards bounded escalation details for second-pass evidence (fg-162 FR3)', async () => {
+    FixEscalationService.escalate.mockResolvedValue({
+      ticketId: 42,
+      escalated: true,
+      noOp: false,
+      reason: 'second_review_security_sensitive',
+    });
+    const details = {
+      reasons: ['security_sensitive'],
+      findings: [{
+        key: 'SEC1',
+        severity: 'critical',
+        evidence: [
+          { pass: 'primary', attemptId: 'p1', severity: 'warning' },
+          { pass: 'second', attemptId: 's1', severity: 'critical' },
+        ],
+      }],
+    };
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ reason: 'second_review_security_sensitive', details });
+
+    expect(response.statusCode).toBe(200);
+    expect(FixEscalationService.escalate).toHaveBeenCalledWith('42', {
+      reason: 'second_review_security_sensitive',
+      requestId: null,
+      actorType: 'agent',
+      actorId: 3,
+      details,
+    });
+  });
+
+  it('rejects a non-object escalation details payload', async () => {
+    mockReviewerRuntime();
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ reason: 'second_review_disagreement', details: ['not', 'object'] });
+
+    expect(response.statusCode).toBe(400);
+    expect(FixEscalationService.escalate).not.toHaveBeenCalled();
+  });
+
+  it('rejects oversized escalation details (fg-162 NFR2)', async () => {
+    mockReviewerRuntime();
+
+    const response = await request(app)
+      .post('/api/v1/tickets/42/fix/escalate')
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3')
+      .send({ reason: 'second_review_disagreement', details: { blob: 'x'.repeat(33000) } });
+
+    expect(response.statusCode).toBe(400);
+    expect(FixEscalationService.escalate).not.toHaveBeenCalled();
+  });
+
   it('escalates for a human member', async () => {
     FixEscalationService.escalate.mockResolvedValue({
       ticketId: 42,

@@ -3,6 +3,8 @@ package com.vibecode.agent.harness;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Runs one read-only review session (fg-31c, FR1/FR3).
@@ -21,6 +23,7 @@ public final class ReviewHarnessClient implements AutoCloseable {
     private final ReviewPromptBuilder promptBuilder;
     private final Duration terminalTimeout;
     private final HarnessPromptRunner runner;
+    private volatile Usage lastUsage = Usage.none();
 
     public ReviewHarnessClient(HarnessClient harness) {
         this(harness, new ReviewPromptBuilder(), DEFAULT_TERMINAL_TIMEOUT);
@@ -97,7 +100,20 @@ public final class ReviewHarnessClient implements AutoCloseable {
         if (prompt == null || prompt.isBlank()) {
             throw new IOException("review prompt is required");
         }
-        return runner.run(harness, workspace, title, prompt);
+        lastUsage = Usage.none();
+        TokenCollector collector = new TokenCollector();
+        String text = runner.run(harness, workspace, title, prompt, collector::accept);
+        lastUsage = collector.usage();
+        return text;
+    }
+
+    /**
+     * Token usage reported by the provider during the last review turn.
+     * Providers that do not report usage leave both counters null instead of
+     * pretending the pass was free (fg-162 D7).
+     */
+    public Usage usage() {
+        return lastUsage;
     }
 
     /** Same as {@link #review(Path, String, String)} with a raw event observer. */
@@ -123,5 +139,63 @@ public final class ReviewHarnessClient implements AutoCloseable {
     @Override
     public void close() {
         harness.close();
+    }
+
+    /** Token usage for one review turn; null when the provider did not report it. */
+    public record Usage(Long tokensIn, Long tokensOut) {
+        public Usage {
+            tokensIn = tokensIn == null || tokensIn < 0 ? null : tokensIn;
+            tokensOut = tokensOut == null || tokensOut < 0 ? null : tokensOut;
+        }
+
+        public static Usage none() {
+            return new Usage(null, null);
+        }
+
+        public boolean reported() {
+            return tokensIn != null || tokensOut != null;
+        }
+
+        public long totalTokens() {
+            return (tokensIn == null ? 0 : tokensIn) + (tokensOut == null ? 0 : tokensOut);
+        }
+    }
+
+    /**
+     * Accumulates cumulative token snapshots per source message/session. The
+     * same max-delta rule as HarnessBudgetTracker avoids double-counting a
+     * message that is emitted repeatedly as it grows.
+     */
+    private static final class TokenCollector {
+        private final Map<String, long[]> sources = new HashMap<>();
+        private long input;
+        private long output;
+        private boolean reported;
+
+        synchronized void accept(HarnessEvent event) {
+            OpenCodeUsage.TokenDelta delta = event == null
+                ? null
+                : OpenCodeUsage.tokens(event.payload());
+            if (delta == null) {
+                return;
+            }
+            reported = true;
+            long[] previous = sources.computeIfAbsent(
+                delta.sourceKey() == null ? "anon" : delta.sourceKey(),
+                ignored -> new long[]{0, 0});
+            long nextInput = Math.max(previous[0], delta.inputTokens());
+            long nextOutput = Math.max(previous[1], delta.outputTokens());
+            input += Math.max(0, nextInput - previous[0]);
+            output += Math.max(0, nextOutput - previous[1]);
+            previous[0] = nextInput;
+            previous[1] = nextOutput;
+        }
+
+        synchronized Usage usage() {
+            if (!reported) {
+                return Usage.none();
+            }
+            return new Usage(input, output);
+        }
     }
 }

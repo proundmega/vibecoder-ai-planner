@@ -48,13 +48,17 @@ const secondReviewDecisionSchema = Joi.object({
   disagreement: Joi.boolean().optional(),
 });
 
+const secondReviewProviderConfigSchema = Joi.object({
+  parentAttemptId: Joi.string().uuid().required(),
+});
+
 const passEventSchema = Joi.object({
   attemptId: Joi.string().uuid().optional().allow(null),
   parentAttemptId: Joi.string().uuid().optional().allow(null),
   reviewedSha: Joi.string().pattern(SHA).required(),
   reviewPass: Joi.string().valid('primary', 'second').optional(),
   event: Joi.string().valid(
-    'selected', 'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
+    'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
     'finalized'
   ).required(),
   reason: Joi.string().max(255).optional().allow(null, ''),
@@ -73,5 +77,6 @@ module.exports = {
   attemptCompleteSchema,
   attemptFailSchema,
   secondReviewDecisionSchema,
+  secondReviewProviderConfigSchema,
   passEventSchema,
 };

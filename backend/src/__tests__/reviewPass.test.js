@@ -141,7 +141,7 @@ describe('SecondReviewPolicy config', () => {
 });
 
 describe('SecondReviewPolicy decide', () => {
-  test('mode off and trigger off never run', () => {
+  test('fg-162 NFR1 mode off and trigger off never run', () => {
     withEnv({ SECOND_REVIEW_MODE: 'off' }, () => {
       expect(SecondReviewPolicy.decide({ files: ['backend/src/auth/a.js'] }))
         .toMatchObject({ run: false, reason: 'mode_off' });
@@ -230,6 +230,31 @@ describe('SecondReviewPolicy decide', () => {
 });
 
 describe('SecondReviewPolicy resolvePass and caps', () => {
+  test('reports whether the configured mode and trigger enable a pass', () => {
+    withEnv({ SECOND_REVIEW_MODE: 'off', SECOND_REVIEW_PROVIDER: 'p', SECOND_REVIEW_MODEL: 'm' }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: false, mode: 'off', independent: true });
+    });
+    withEnv({
+      SECOND_REVIEW_MODE: 'advisory',
+      SECOND_REVIEW_TRIGGER: 'off',
+      SECOND_REVIEW_PROVIDER: 'p',
+      SECOND_REVIEW_MODEL: 'm',
+    }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: false, trigger: 'off' });
+    });
+    withEnv({
+      SECOND_REVIEW_MODE: 'advisory',
+      SECOND_REVIEW_TRIGGER: 'high_risk',
+      SECOND_REVIEW_PROVIDER: 'p',
+      SECOND_REVIEW_MODEL: 'm',
+    }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: true, mode: 'advisory', trigger: 'high_risk' });
+    });
+  });
+
   test('records an independent pair only when provider/model differ from the primary', () => {
     withEnv({
       SECOND_REVIEW_PROVIDER: 'provider-b',
@@ -286,12 +311,19 @@ describe('ReviewAggregator', () => {
     });
     expect(result.findings[0].passes).toEqual(['primary', 'second']);
     expect(result.findings[0].evidence).toEqual([
-      { pass: 'primary', attemptId: 'p1', severity: 'warning', blocking: false },
-      { pass: 'second', attemptId: 's1', severity: 'critical', blocking: true },
+      {
+        pass: 'primary', attemptId: 'p1', severity: 'warning', blocking: false,
+        file: 'backend/src/a.js', line: 10, message: 'Fix this', suggestion: 'Do it',
+      },
+      {
+        pass: 'second', attemptId: 's1', severity: 'critical', blocking: true,
+        file: 'backend/src/a.js', line: 10, message: 'Fix this', suggestion: null,
+      },
     ]);
     expect(result.counts).toMatchObject({ total: 1, blocking: 1, advisory: 0 });
     expect(result.decision).toEqual({
       block: true, escalate: true, mode: 'blocking', primaryBlocking: false, secondBlocking: true,
+      escalationReasons: ['disagreement'], capReason: null, securitySensitive: false,
     });
   });
 
@@ -307,6 +339,7 @@ describe('ReviewAggregator', () => {
     expect(result.advisory).toHaveLength(2);
     expect(result.decision).toEqual({
       block: false, escalate: false, mode: 'blocking', primaryBlocking: false, secondBlocking: false,
+      escalationReasons: [], capReason: null, securitySensitive: false,
     });
     expect(result.disagreement).toBe(false);
   });
@@ -333,6 +366,7 @@ describe('ReviewAggregator', () => {
     expect(result.counts.blocking).toBe(1);
     expect(result.decision).toEqual({
       block: false, escalate: false, mode: 'advisory', primaryBlocking: false, secondBlocking: true,
+      escalationReasons: [], capReason: null, securitySensitive: false,
     });
   });
 
@@ -397,5 +431,65 @@ describe('ReviewAggregator', () => {
     expect(ReviewAggregator.isBlockingSeverity('high')).toBe(true);
     expect(ReviewAggregator.isBlockingSeverity('warning')).toBe(false);
     expect(ReviewAggregator.isBlockingSeverity('info')).toBe(false);
+  });
+
+  test('fg-162 FR3 escalates security-sensitive findings with both passes evidence', () => {
+    const result = ReviewAggregator.aggregate(
+      [finding({ finding_key: 'S1', severity: 'warning', message: 'Token leak in logs' })],
+      [finding({
+        finding_key: 'S1',
+        severity: 'critical',
+        file: 'backend/src/auth/session.js',
+        message: 'Auth bypass allows injection',
+      })],
+      { primaryAttemptId: 'p1', secondAttemptId: 's1', mode: 'advisory' }
+    );
+
+    expect(result.findings[0].securitySensitive).toBe(true);
+    expect(result.securityFindings).toHaveLength(1);
+    expect(result.findings[0].evidence).toEqual([
+      expect.objectContaining({
+        pass: 'primary', attemptId: 'p1', severity: 'warning',
+        message: 'Token leak in logs',
+      }),
+      expect.objectContaining({
+        pass: 'second', attemptId: 's1', severity: 'critical',
+        message: 'Auth bypass allows injection',
+      }),
+    ]);
+    expect(result.decision).toMatchObject({
+      escalate: true,
+      escalationReasons: expect.arrayContaining(['security_sensitive']),
+      securitySensitive: true,
+    });
+  });
+
+  test('fg-162 FR3 non-security blocking findings keep the fix-loop path', () => {
+    const result = ReviewAggregator.aggregate(
+      [finding({ finding_key: 'B1', severity: 'critical', message: 'Null pointer in parser' })],
+      [],
+      { primaryAttemptId: 'p1', mode: 'blocking' }
+    );
+
+    expect(result.findings[0].securitySensitive).toBe(false);
+    expect(result.decision).toMatchObject({
+      block: true,
+      escalate: false,
+      escalationReasons: [],
+    });
+  });
+
+  test('fg-162 FR3 cap exhaustion escalates with an explicit reason', () => {
+    const result = ReviewAggregator.aggregate(
+      [finding({ finding_key: 'C1', severity: 'warning' })],
+      [finding({ finding_key: 'C2', severity: 'info', message: 'Minor note' })],
+      { primaryAttemptId: 'p1', secondAttemptId: 's1', mode: 'advisory', capReason: 'token_cap' }
+    );
+
+    expect(result.decision).toMatchObject({
+      escalate: true,
+      escalationReasons: ['cost_capped'],
+      capReason: 'token_cap',
+    });
   });
 });

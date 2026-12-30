@@ -580,6 +580,54 @@ class ApiServiceHarnessTest {
     }
 
     @Test
+    void fg162D6SecondReviewProviderConfigPostsParentAttemptAndReturnsCredential() throws Exception {
+        respond("/api/v1/tickets/42/review/second-pass/provider-config", 200, ok(
+            "{\"provider\":\"openai\",\"model\":\"gpt-second\","
+                + "\"baseUrl\":\"https://api.openai.com\",\"maxTokens\":8192,"
+                + "\"effort\":\"high\",\"apiKey\":\"second-provider-secret\"}"));
+
+        Map<String, Object> config = api.getSecondReviewProviderConfig(
+            42L, "11111111-1111-4111-8111-111111111111");
+
+        RecordedRequest request = lastRequest();
+        assertEquals("POST", request.method());
+        assertEquals("/api/v1/tickets/42/review/second-pass/provider-config", request.path());
+        assertTrue(request.body().contains("11111111-1111-4111-8111-111111111111"));
+        assertEquals("second-provider-secret", config.get("apiKey"));
+    }
+
+    @Test
+    void fg162D6SecondReviewProviderConfigSurfacesTheBackendCode() {
+        respond("/api/v1/tickets/42/review/second-pass/provider-config", 404,
+            "{\"success\":false,\"error\":{\"code\":\"SECOND_PROVIDER_UNAVAILABLE\","
+                + "\"message\":\"no matching reviewer model\"}}");
+
+        ApiService.ProviderConfigUnavailableException error = assertThrows(
+            ApiService.ProviderConfigUnavailableException.class,
+            () -> api.getSecondReviewProviderConfig(
+                42L, "11111111-1111-4111-8111-111111111111"));
+
+        assertEquals("SECOND_PROVIDER_UNAVAILABLE", error.getCode());
+    }
+
+    @Test
+    void fg162D9EscalateFixPostsBoundedEvidenceDetails() throws Exception {
+        respond("/api/v1/tickets/42/fix/escalate", 200, ok("{\"escalated\":true}"));
+        Map<String, Object> details = Map.of(
+            "reasons", List.of("security_sensitive"),
+            "findings", List.of(Map.of("key", "SEC1", "severity", "critical")));
+
+        api.escalateFix(42L, "second_review_security_sensitive", details);
+
+        RecordedRequest request = lastRequest();
+        assertEquals("POST", request.method());
+        assertEquals("/api/v1/tickets/42/fix/escalate", request.path());
+        assertTrue(request.body().contains("second_review_security_sensitive"));
+        assertTrue(request.body().contains("\"reasons\":[\"security_sensitive\"]"));
+        assertTrue(request.body().contains("SEC1"));
+    }
+
+    @Test
     void planningTicketsUseThePhaseScopedList() throws Exception {
         respond("/api/v1/tickets/project/5", 200, ok("[]"));
 

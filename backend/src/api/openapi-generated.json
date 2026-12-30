@@ -3173,6 +3173,10 @@
                   "requestId": {
                     "type": "string",
                     "format": "uuid"
+                  },
+                  "details": {
+                    "type": "object",
+                    "description": "Optional bounded evidence sets (for example both review passes) recorded in phase history"
                   }
                 }
               }
@@ -3536,6 +3540,57 @@
           },
           "409": {
             "description": "The attempt is not a completed primary attempt"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/review/second-pass/provider-config": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Resolve the configured cross-provider second-pass credential",
+        "description": "Resolves the backend-owned provider credential and verified reviewer model configured for the second review pass, scoped to the ticket's project and the authenticated reviewer runtime. The response is no-store and the credential is never persisted or echoed in pass events. Returns 404 SECOND_PROVIDER_UNAVAILABLE when the configured provider/model/credential is unavailable.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "parentAttemptId"
+                ],
+                "properties": {
+                  "parentAttemptId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decrypted provider config for the second pass (no-store)"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "404": {
+            "description": "Ticket, attempt or second-pass provider credential not found"
+          },
+          "409": {
+            "description": "The pass is not configured as an independent second pass"
           }
         }
       }

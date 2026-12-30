@@ -810,6 +810,10 @@ export class TicketsService {
         requestBody?: {
             reason?: string;
             requestId?: string;
+            /**
+             * Optional bounded evidence sets (for example both review passes) recorded in phase history
+             */
+            details?: Record<string, any>;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
@@ -994,6 +998,36 @@ export class TicketsService {
                 400: `Validation error`,
                 404: `Ticket or attempt not found`,
                 409: `The attempt is not a completed primary attempt`,
+            },
+        });
+    }
+    /**
+     * Resolve the configured cross-provider second-pass credential
+     * Resolves the backend-owned provider credential and verified reviewer model configured for the second review pass, scoped to the ticket's project and the authenticated reviewer runtime. The response is no-store and the credential is never persisted or echoed in pass events. Returns 404 SECOND_PROVIDER_UNAVAILABLE when the configured provider/model/credential is unavailable.
+     *
+     * @param ticketId
+     * @param requestBody
+     * @returns any Decrypted provider config for the second pass (no-store)
+     * @throws ApiError
+     */
+    public static postTicketsReviewSecondPassProviderConfig(
+        ticketId: NumericId,
+        requestBody?: {
+            parentAttemptId: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/review/second-pass/provider-config',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                404: `Ticket, attempt or second-pass provider credential not found`,
+                409: `The pass is not configured as an independent second pass`,
             },
         });
     }

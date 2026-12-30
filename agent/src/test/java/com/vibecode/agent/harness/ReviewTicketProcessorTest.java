@@ -148,6 +148,47 @@ class ReviewTicketProcessorTest {
     }
 
     @Test
+    void fg162D7DurationCapSkipsTheProviderCallWhenVerificationExhaustsIt() {
+        AtomicBoolean opened = new AtomicBoolean();
+        ReviewTicketProcessor.Verification slowVerification = ignored -> {
+            try {
+                Thread.sleep(15);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            return passingVerification().run(workspace);
+        };
+        ReviewTicketProcessor processor = processor(
+            new FakeHarness(approveJson()), opened,
+            ReviewTicketProcessor.AttemptGate.none(), slowVerification);
+        ReviewTicketProcessor.Job capped = new ReviewTicketProcessor.Job(
+            reviewTicket(), promptRequest(), workspace, SHA, Duration.ofMillis(1));
+
+        ReviewTicketProcessor.Outcome outcome = processor.process(capped);
+
+        assertEquals(ReviewTicketProcessor.Status.FAILED, outcome.status());
+        assertTrue(outcome.reason().startsWith("cost_capped:duration_cap"));
+        assertFalse(opened.get());
+    }
+
+    @Test
+    void fg162D7CompletedOutcomeCarriesReportedTokens() {
+        FakeHarness harness = new FakeHarness(approveJson());
+        harness.tokensIn = 120L;
+        harness.tokensOut = 30L;
+        ReviewTicketProcessor processor = processor(
+            harness, new AtomicBoolean(), ReviewTicketProcessor.AttemptGate.none(),
+            passingVerification());
+
+        ReviewTicketProcessor.Outcome outcome = processor.process(job(reviewTicket(), SHA));
+
+        assertEquals(ReviewTicketProcessor.Status.COMPLETED, outcome.status());
+        assertEquals(120L, outcome.tokensIn());
+        assertEquals(30L, outcome.tokensOut());
+        assertEquals(150L, outcome.totalTokens());
+    }
+
+    @Test
     void hostVerificationKeepsInstallsSeparateAndSharesOneDeadline() throws Exception {
         Duration timeout = Duration.ofSeconds(10);
 
@@ -563,6 +604,8 @@ class ReviewTicketProcessorTest {
         private boolean failStart;
         private boolean healthy = true;
         private boolean closed;
+        private Long tokensIn;
+        private Long tokensOut;
 
         private FakeHarness(String text) {
             this.text = text;
@@ -582,6 +625,17 @@ class ReviewTicketProcessorTest {
 
         @Override
         public void sendPrompt(String sessionId, String prompt) {
+            if (tokensIn != null || tokensOut != null) {
+                ObjectNode usage = MAPPER.createObjectNode();
+                usage.put("type", "message.updated");
+                ObjectNode info = usage.putObject("properties").putObject("info");
+                info.put("id", "msg_1");
+                info.put("role", "assistant");
+                ObjectNode tokens = info.putObject("tokens");
+                tokens.put("input", tokensIn == null ? 0 : tokensIn);
+                tokens.put("output", tokensOut == null ? 0 : tokensOut);
+                listener.accept(HarnessEvent.of("message.updated", usage));
+            }
             ObjectNode payload = MAPPER.createObjectNode();
             payload.put("type", "message.part.updated");
             ObjectNode part = payload.putObject("properties").putObject("part");
