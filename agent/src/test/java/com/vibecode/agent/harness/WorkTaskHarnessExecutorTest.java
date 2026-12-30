@@ -138,6 +138,11 @@ class WorkTaskHarnessExecutorTest {
     static class FakeApi extends ApiService {
         final Map<String, Object> context;
         final List<String> calls = new ArrayList<>();
+        final List<String> heartbeats = new ArrayList<>();
+        final List<Map<String, Object>> usages = new ArrayList<>();
+        final List<Map<String, Object>> events = new ArrayList<>();
+        boolean quotaExceeded;
+        boolean leaseLost;
 
         FakeApi(AgentConfig config, Map<String, Object> context) {
             super(config);
@@ -149,12 +154,34 @@ class WorkTaskHarnessExecutorTest {
             calls.add(ticketId + ":" + taskId);
             return context;
         }
+
+        @Override
+        public Map<String, Object> heartbeatWorkTask(
+            long ticketId, String taskId, String runId, Integer ttlSeconds
+        ) throws IOException {
+            heartbeats.add(ticketId + ":" + taskId + ":" + runId);
+            if (leaseLost) throw new RunGoneException("task lease lost");
+            return Map.of("lease", Map.of("work_task_id", taskId));
+        }
+
+        @Override
+        public boolean recordHarnessUsage(String runId, Map<String, Object> usage)
+            throws IOException {
+            usages.add(new LinkedHashMap<>(usage));
+            return quotaExceeded;
+        }
+
+        @Override
+        public void emitHarnessEvent(Map<String, Object> event) throws IOException {
+            events.add(new LinkedHashMap<>(event));
+        }
     }
 
     static class FakeVerificationRunner extends VerificationRunner {
         final Map<String, VerificationResult> results = new LinkedHashMap<>();
         final List<String> commands = new ArrayList<>();
         final List<String> resolved = new ArrayList<>();
+        final List<String> sandboxCommands = new ArrayList<>();
 
         @Override
         public List<VerificationResult> run(Path workspace, List<String> commands, Duration timeout) {
@@ -164,6 +191,20 @@ class WorkTaskHarnessExecutorTest {
                 out.add(results.getOrDefault(command,
                     new VerificationResult(command, 1, "unexpected command", false)));
             }
+            return out;
+        }
+
+        @Override
+        public List<VerificationResult> run(
+            SandboxRunner sandbox, SandboxHandle handle, List<String> commands, Duration timeout
+        ) {
+            this.sandboxCommands.addAll(commands);
+            List<VerificationResult> out = new ArrayList<>();
+            for (String command : commands) {
+                out.add(results.getOrDefault(command,
+                    new VerificationResult(command, 1, "unexpected command", false)));
+            }
+            out.add(new VerificationResult("sandbox:" + handle.id(), 0, "ok", false));
             return out;
         }
 
@@ -219,7 +260,7 @@ class WorkTaskHarnessExecutorTest {
             provider(),
             new HarnessConfig("opencode", Duration.ofSeconds(10), Duration.ofMinutes(2),
                 List.of("npm test"), List.of(".env*"), null, "restart"),
-            (tempDir, harnessConfig, isReadOnly) -> {
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
                 readOnly.set(isReadOnly);
                 FakeHarness harness = new FakeHarness(workspace, "hello.txt", false);
                 prompt.set(null);
@@ -274,7 +315,7 @@ class WorkTaskHarnessExecutorTest {
         verifier.results.put("check-hello", new VerificationResult("check-hello", 2, "failed", false));
         WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
             api, provider(), HarnessConfig.fromEnvironment(),
-            (tempDir, harnessConfig, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
             verifier);
 
         WorkTaskProcessor.TaskExecution execution = executor.execute(
@@ -297,7 +338,7 @@ class WorkTaskHarnessExecutorTest {
             api, provider(),
             new HarnessConfig("opencode", Duration.ofSeconds(10), Duration.ofMinutes(2),
                 List.of(), List.of(".env*"), null, "restart"),
-            (tempDir, harnessConfig, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
             verifier);
 
         WorkTaskProcessor.TaskExecution execution = executor.execute(
@@ -325,7 +366,7 @@ class WorkTaskHarnessExecutorTest {
         AtomicReference<String> prompt = new AtomicReference<>();
         WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
             api, provider(), HarnessConfig.fromEnvironment(),
-            (tempDir, harnessConfig, isReadOnly) -> {
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
                 readOnly.set(isReadOnly);
                 FakeHarness harness = new FakeHarness(workspace, null, false);
                 return new HarnessClient() {
@@ -360,7 +401,7 @@ class WorkTaskHarnessExecutorTest {
         FakeApi emptyApi = new FakeApi(config, Map.of());
         WorkTaskHarnessExecutor noContext = new WorkTaskHarnessExecutor(
             emptyApi, provider(), HarnessConfig.fromEnvironment(),
-            (tempDir, harnessConfig, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
             new FakeVerificationRunner());
         assertThrows(IOException.class,
             () -> noContext.execute(context(config, workspace, "worker", "builder")));
@@ -369,7 +410,7 @@ class WorkTaskHarnessExecutorTest {
             List.of(Map.of("name", "check", "command", "check"))));
         WorkTaskHarnessExecutor noProvider = new WorkTaskHarnessExecutor(
             api, null, HarnessConfig.fromEnvironment(),
-            (tempDir, harnessConfig, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> new FakeHarness(workspace, "hello.txt", false),
             new FakeVerificationRunner());
         assertThrows(IOException.class,
             () -> noProvider.execute(context(config, workspace, "worker", "builder")));
@@ -395,6 +436,345 @@ class WorkTaskHarnessExecutorTest {
         assertTrue(workspace.pushed.isEmpty());
         assertTrue(backend.handoffs.isEmpty());
         assertEquals(List.of("failed:TASK_EXECUTION_FAILED"), backend.finished);
+    }
+
+    private static final String RUN_ID = "44444444-4444-4444-8444-444444444444";
+
+    static class ScriptedHarness implements HarnessClient {
+        final Path workspace;
+        final long sleepMs;
+        final List<String[]> preEvents;
+        Consumer<HarnessEvent> listener;
+        String prompt;
+        boolean closed;
+        boolean started;
+
+        ScriptedHarness(Path workspace, long sleepMs, List<String[]> preEvents) {
+            this.workspace = workspace;
+            this.sleepMs = sleepMs;
+            this.preEvents = preEvents == null ? List.of() : preEvents;
+        }
+
+        private void emit(String type, String json) {
+            if (listener == null) return;
+            try {
+                listener.accept(new HarnessEvent(
+                    type, MAPPER.readTree(json), System.currentTimeMillis()));
+            } catch (Exception error) {
+                throw new RuntimeException(error);
+            }
+        }
+
+        @Override
+        public void start(Path ws) throws IOException {
+            started = true;
+            if (!ws.equals(workspace)) throw new IOException("unexpected workspace");
+        }
+
+        @Override
+        public String createSession(String title) {
+            return "ses_task";
+        }
+
+        @Override
+        public void subscribe(String sessionId, Consumer<HarnessEvent> value) {
+            this.listener = value;
+        }
+
+        @Override
+        public void sendPrompt(String sessionId, String text) throws IOException {
+            this.prompt = text;
+            emit("run.started", "{\"properties\":{}}");
+            for (String[] event : preEvents) {
+                emit(event[0], event[1]);
+            }
+            if (sleepMs > 0) {
+                try {
+                    Thread.sleep(sleepMs);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", interrupted);
+                }
+            }
+            emit("message.part.updated",
+                "{\"properties\":{\"info\":{\"id\":\"m1\",\"role\":\"assistant\"},"
+                    + "\"part\":{\"id\":\"p1\",\"messageID\":\"m1\","
+                    + "\"type\":\"text\",\"text\":\"Implemented the task.\"}}}");
+            emit("session.idle",
+                "{\"properties\":{\"sessionID\":\"ses_task\"}}");
+        }
+
+        @Override
+        public DiffSummary getDiff(String sessionId) {
+            return DiffSummary.empty();
+        }
+
+        @Override
+        public boolean isHealthy() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    static class FakeSandboxRunner implements SandboxRunner {
+        Path createdWorkspace;
+        int destroyed;
+        String createdImage;
+
+        @Override
+        public SandboxHandle create(SandboxSpec spec) {
+            createdWorkspace = spec.workspace();
+            createdImage = spec.image();
+            return new SandboxHandle(
+                "sbx-1", spec.workspace(), false, java.time.Instant.now());
+        }
+
+        @Override
+        public ExecResult exec(SandboxHandle handle, ExecRequest request) {
+            return null;
+        }
+
+        @Override
+        public void putFile(SandboxHandle handle, Path local, String remote) {
+        }
+
+        @Override
+        public void getFile(SandboxHandle handle, String remote, Path local) {
+        }
+
+        @Override
+        public void stop(SandboxHandle handle) {
+        }
+
+        @Override
+        public void destroy(SandboxHandle handle) {
+            destroyed += 1;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static Map<String, Object> runData(int maxToolCalls) {
+        Map<String, Object> limits = new LinkedHashMap<>();
+        limits.put("maxDurationSeconds", 120);
+        limits.put("maxInputTokens", 100000);
+        limits.put("maxOutputTokens", 100000);
+        limits.put("maxCostUsd", 10.0);
+        limits.put("maxToolCalls", maxToolCalls);
+        limits.put("maxRetries", 2);
+        limits.put("warnRatio", 0.8);
+        Map<String, Object> quotas = new LinkedHashMap<>();
+        quotas.put("dailyCostUsd", 20.0);
+        quotas.put("projectMaxConcurrentRuns", 2);
+        quotas.put("agentMaxConcurrentRuns", 1);
+        Map<String, Object> routing = new LinkedHashMap<>();
+        routing.put("policy", "free_then_paid");
+        routing.put("freeModel", "beam-free");
+        routing.put("paidModel", "beam-free");
+        routing.put("complexityThreshold", 3);
+        Map<String, Object> policy = new LinkedHashMap<>();
+        policy.put("limits", limits);
+        policy.put("quotas", quotas);
+        policy.put("routing", routing);
+        policy.put("prices", Map.of());
+        policy.put("dailySpendUsd", 0);
+        Map<String, Object> privacy = new LinkedHashMap<>();
+        privacy.put("maxDataClass", "confidential");
+        privacy.put("allowedProviders", List.of());
+        privacy.put("blockOnSecret", false);
+        privacy.put("blockOnPii", false);
+        privacy.put("redactPii", true);
+        privacy.put("policyVersion", 1);
+        privacy.put("source", "backend");
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", RUN_ID);
+        data.put("budget_policy", policy);
+        data.put("privacy_policy", privacy);
+        return data;
+    }
+
+    private static WorkTaskProcessor.WorkTaskContext runContext(
+        TaskConfig config, Path workspaceRoot, String runtimeRole, String taskRole,
+        Map<String, Object> runData
+    ) {
+        Ticket ticket = new Ticket();
+        ticket.setId(42L);
+        ticket.setProjectId(10L);
+        ticket.setTitle("Add feature");
+        ticket.setDescription("Implement the feature safely");
+        return new WorkTaskProcessor.WorkTaskContext(
+            config, ticket, config.getWorkTaskId(), taskRole, runtimeRole,
+            config.getWorkTaskBranch(), workspaceRoot, RUN_ID, runData);
+    }
+
+    private static List<String[]> tokenAndToolEvents() {
+        return List.of(
+            new String[] {
+                "message.updated",
+                "{\"properties\":{\"info\":{\"id\":\"m1\",\"role\":\"assistant\","
+                    + "\"tokens\":{\"input\":100,\"output\":20,"
+                    + "\"cache\":{\"read\":5,\"write\":0}}}}}"
+            },
+            new String[] {
+                "message.part.updated",
+                "{\"properties\":{\"part\":{\"type\":\"tool\","
+                    + "\"tool\":\"sandbox_write\",\"callID\":\"call_1\","
+                    + "\"state\":{\"status\":\"completed\","
+                    + "\"input\":{\"filePath\":\"backend/src/a.js\"}}}}}"
+            }
+        );
+    }
+
+    @Test
+    void taskRunHeartbeatsRenewsLeaseReportsUsageAndEmitsEvents() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
+        List<HarnessConfig> ignored = new ArrayList<>();
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null,
+            api,
+            provider(),
+            new HarnessConfig("opencode", Duration.ofSeconds(10), Duration.ofMinutes(2),
+                List.of(), List.of(".env*"), null, "restart"),
+            (tempDir, harnessConfig, bridge, isReadOnly) ->
+                new ScriptedHarness(workspace, 140, tokenAndToolEvents()),
+            verifier,
+            SandboxConfig.defaults(),
+            new FakeSandboxRunner(),
+            null,
+            Duration.ofMillis(25),
+            Duration.ofMillis(25));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(10)));
+
+        assertTrue(execution.isSucceeded());
+        assertTrue(execution.verificationPassed());
+        assertTrue(api.heartbeats.size() >= 2, "heartbeats=" + api.heartbeats);
+        assertTrue(api.heartbeats.stream().allMatch(entry -> entry.contains(RUN_ID)));
+        assertFalse(api.usages.isEmpty());
+        Map<String, Object> usage = api.usages.get(api.usages.size() - 1);
+        assertEquals(100, ((Number) usage.get("inputTokens")).intValue());
+        assertEquals(20, ((Number) usage.get("outputTokens")).intValue());
+        assertEquals(5, ((Number) usage.get("cachedTokens")).intValue());
+        assertEquals(1, ((Number) usage.get("toolCalls")).intValue());
+        List<String> eventTypes = api.events.stream()
+            .map(event -> String.valueOf(event.get("type")))
+            .toList();
+        assertTrue(eventTypes.contains("prompt.sent"));
+        assertTrue(eventTypes.contains("privacy.decision"));
+        assertTrue(eventTypes.contains("tool.called"));
+        assertTrue(eventTypes.contains("usage.recorded"));
+        assertTrue(eventTypes.contains("verification.result"));
+    }
+
+    @Test
+    void taskRunStopsOnBudgetBreachAndNeverVerifies() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
+        List<String[]> twoTools = List.of(
+            new String[] {
+                "message.part.updated",
+                "{\"properties\":{\"part\":{\"type\":\"tool\",\"tool\":\"sandbox_write\","
+                    + "\"callID\":\"call_1\",\"state\":{\"status\":\"completed\","
+                    + "\"input\":{\"filePath\":\"backend/src/a.js\"}}}}}"
+            },
+            new String[] {
+                "message.part.updated",
+                "{\"properties\":{\"part\":{\"type\":\"tool\",\"tool\":\"sandbox_read\","
+                    + "\"callID\":\"call_2\",\"state\":{\"status\":\"completed\","
+                    + "\"input\":{\"filePath\":\"backend/src/b.js\"}}}}}"
+            }
+        );
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null, api, provider(), HarnessConfig.fromEnvironment(),
+            (tempDir, harnessConfig, bridge, isReadOnly) ->
+                new ScriptedHarness(workspace, 0, twoTools),
+            verifier, SandboxConfig.defaults(), new FakeSandboxRunner(), null,
+            Duration.ofSeconds(30), Duration.ofSeconds(30));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(1)));
+
+        assertFalse(execution.isSucceeded());
+        assertFalse(execution.verificationPassed());
+        assertEquals("BUDGET_EXCEEDED", execution.errorCode());
+        assertTrue(execution.checks().isEmpty());
+        assertTrue(verifier.commands.isEmpty(), "budget breach must skip verification");
+        List<String> eventTypes = api.events.stream()
+            .map(event -> String.valueOf(event.get("type")))
+            .toList();
+        assertTrue(eventTypes.contains("budget.breach"));
+    }
+
+    @Test
+    void taskRunStopsWhenTheTaskLeaseIsLost() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        api.leaseLost = true;
+        List<String> harnessCreated = new ArrayList<>();
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null, api, provider(), HarnessConfig.fromEnvironment(),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
+                harnessCreated.add("created");
+                return new ScriptedHarness(workspace, 0, List.of());
+            },
+            new FakeVerificationRunner(), SandboxConfig.defaults(),
+            new FakeSandboxRunner(), null,
+            Duration.ofSeconds(30), Duration.ofSeconds(30));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(10)));
+
+        assertFalse(execution.isSucceeded());
+        assertFalse(execution.verificationPassed());
+        assertEquals("TASK_LEASE_LOST", execution.errorCode());
+        assertTrue(harnessCreated.isEmpty());
+        assertTrue(api.heartbeats.size() >= 1);
+    }
+
+    @Test
+    void dockerSandboxRunsVerificationAndProvidesTheHarnessBridge() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
+        FakeSandboxRunner sandboxRunner = new FakeSandboxRunner();
+        SandboxConfig docker = SandboxConfig.from(key ->
+            "SANDBOX_MODE".equals(key) ? "docker" : null);
+        AtomicReference<SandboxBashBridge> capturedBridge = new AtomicReference<>();
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null, api, provider(), HarnessConfig.fromEnvironment(),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
+                capturedBridge.set(bridge);
+                return new ScriptedHarness(workspace, 0, List.of());
+            },
+            verifier, docker, sandboxRunner, null,
+            Duration.ofSeconds(30), Duration.ofSeconds(30));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(10)));
+
+        assertTrue(execution.verificationPassed());
+        assertNotNull(capturedBridge.get(), "docker task must pass the sandbox bash bridge");
+        assertEquals(workspace, sandboxRunner.createdWorkspace);
+        assertEquals(1, sandboxRunner.destroyed);
+        assertEquals(List.of("check-hello"), verifier.sandboxCommands);
+        assertTrue(verifier.commands.isEmpty(), "docker verification must not run on host");
     }
 
     private static void assertNull(Object value) {

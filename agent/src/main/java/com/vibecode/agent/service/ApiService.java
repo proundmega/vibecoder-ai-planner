@@ -1259,6 +1259,32 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
+    /**
+     * fg-40: renew a task-bound run lease and heartbeat the task run.
+     * A 404/409/lease-lost response throws {@link RunGoneException} so the
+     * executor can stop the model turn instead of continuing without a lease.
+     */
+    public Map<String, Object> heartbeatWorkTask(
+        long ticketId, String taskId, String runId, Integer ttlSeconds
+    ) throws IOException {
+        Map<String, Object> body = new HashMap<>();
+        body.put("runId", runId);
+        if (ttlSeconds != null) body.put("ttlSeconds", ttlSeconds);
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/heartbeat";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            if (isErrorCode(response, "TASK_LEASE_LOST")
+                || isErrorCode(response, "NOT_FOUND")
+                || isErrorCode(response, "CONFLICT")) {
+                throw new RunGoneException(
+                    "Work task lease/run is no longer active: " + response.getError());
+            }
+            throw new IOException("Failed to heartbeat work task: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
     /** fg-40: submit a validated task handoff to the backend. */
     public void submitWorkTaskHandoff(
         long ticketId, String taskId, Map<String, Object> payload) throws IOException {

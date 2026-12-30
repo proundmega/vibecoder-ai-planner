@@ -1358,6 +1358,9 @@ describe('HarnessRunService CI auto-trigger timing (fg-140 FR3)', () => {
     it('startTaskRun requires an approved plan and live fg-155 task lease', async () => {
       const client = {
         query: jest.fn(async (sql) => {
+          if (sql.includes('INSERT INTO harness_task_leases')) {
+            return { rows: [{ work_task_id: TASK_ID, run_id: RUN_ID }] };
+          }
           if (sql.includes('FROM work_tasks t')) {
             return {
               rows: [{
@@ -1399,6 +1402,13 @@ describe('HarnessRunService CI auto-trigger timing (fg-140 FR3)', () => {
       });
       expect(run.purpose).toBe('task');
       expect(run.work_task_id).toBe(TASK_ID);
+      expect(client.query.mock.calls.some(([sql]) =>
+        sql.includes('INSERT INTO harness_task_leases'))).toBe(true);
+      const leaseCallIndex = client.query.mock.calls.findIndex(([sql]) =>
+        sql.includes('INSERT INTO harness_task_leases'));
+      const commitCallIndex = client.query.mock.calls.findIndex(([sql]) =>
+        String(sql).trim() === 'COMMIT');
+      expect(leaseCallIndex).toBeLessThan(commitCallIndex);
       expect(HarnessBudgetService.assertCanStart).toHaveBeenCalledWith(expect.objectContaining({
         workTaskId: TASK_ID, runtimeId: 71, ticketId: 42, projectId: 5,
       }));
@@ -1428,6 +1438,53 @@ describe('HarnessRunService CI auto-trigger timing (fg-140 FR3)', () => {
       await expect(HarnessRunService.startTaskRun({
         taskId: TASK_ID, runtimeId: 71, branch: 'vibecode/ticket-42/1/t1',
       })).rejects.toThrow(/fg-155 task lease/);
+    });
+
+    it('startTaskRun rolls back when the task lease claim fails', async () => {
+      const client = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('INSERT INTO harness_task_leases')) return { rows: [] };
+          if (sql.includes('FROM work_tasks t')) {
+            return {
+              rows: [{
+                id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+                status: 'claiming', branch: 'vibecode/ticket-42/1/t1',
+                base_sha: 'abcdef1234567', base_branch: 'main', attempts: 1,
+                plan_status: 'approved', plan_version: 1, approved_by: 7,
+                approved_at: '2026-01-01T00:00:00Z', ticket_deleted_at: null,
+              }],
+            };
+          }
+          if (sql.includes('FROM pool_leases')) {
+            return {
+              rows: [{
+                id: LEASE_ID, project_id: 5, ticket_id: 42, work_task_id: TASK_ID,
+                runtime_id: 71, state: 'running', role: 'worker',
+              }],
+            };
+          }
+          if (sql.includes('INSERT INTO harness_runs')) {
+            return {
+              rows: [{
+                id: RUN_ID, ticket_id: 42, project_id: 5, runtime_id: 71,
+                purpose: 'task', work_task_id: TASK_ID,
+                branch: 'vibecode/ticket-42/1/t1', status: 'running',
+              }],
+            };
+          }
+          if (sql.includes('UPDATE work_tasks')) return { rows: [{ id: TASK_ID }] };
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      await expect(HarnessRunService.startTaskRun({
+        taskId: TASK_ID,
+        runtimeId: 71,
+        branch: 'vibecode/ticket-42/1/t1',
+      })).rejects.toThrow(/lease could not be claimed/);
+      expect(client.query.mock.calls.some(([sql]) =>
+        String(sql).trim() === 'ROLLBACK')).toBe(true);
     });
 
     it('task lease claim/renew/release operate on harness_task_leases', async () => {

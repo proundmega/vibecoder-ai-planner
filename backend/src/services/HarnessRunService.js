@@ -646,6 +646,18 @@ class HarnessRunService {
             AND status IN ('claiming', 'running')`,
         [normalisedTaskId, actor.runtimeId]
       );
+      // Every task run owns a live harness_task_leases row from the start so
+      // the worker heartbeat renews it and the orphan reaper cannot reap an
+      // actively executing task.
+      const taskLease = await this.claimTaskLease({
+        workTaskId: normalisedTaskId,
+        runId: run.id,
+        runtimeId: actor.runtimeId,
+        db: client,
+      });
+      if (!taskLease) {
+        throw new ConflictError('Task lease could not be claimed for the new run');
+      }
       await client.query('COMMIT');
       if (budget) run.budget_policy = budget;
       if (privacyPolicy) run.privacy_policy = privacyPolicy;
@@ -664,12 +676,18 @@ class HarnessRunService {
     }
   }
 
-  async claimTaskLease({ workTaskId, runId, runtimeId = null, ttlSeconds } = {}) {
+  async claimTaskLease({
+    workTaskId,
+    runId,
+    runtimeId = null,
+    ttlSeconds = null,
+    db = pool,
+  } = {}) {
     const normalisedTaskId = requiredUuid(workTaskId, 'workTaskId');
     const normalisedRunId = requiredUuid(runId, 'runId');
     const actor = normaliseActor({ runtimeId });
     const ttl = leaseSeconds(ttlSeconds);
-    const result = await pool.query(
+    const result = await db.query(
       `INSERT INTO harness_task_leases
          (work_task_id, run_id, project_id, ticket_id, runtime_id, model,
           expires_at, updated_at)

@@ -201,6 +201,92 @@ class WorkTaskModeTest {
     }
 
     @Test
+    void FR6_NFR1_publishingGuardBlocksProtectedPathBeforePush() throws Exception {
+        FakeConfig config = new FakeConfig(
+            "worker", "builder", "vibecode/ticket-42/1/t1", List.of("Jenkinsfile"));
+        RecordingWorkspace workspace = new RecordingWorkspace();
+        workspace.paths = List.of("Jenkinsfile");
+        RecordingBackend backend = new RecordingBackend();
+        WorkTaskProcessor.TaskExecutor executor = ctx -> WorkTaskProcessor.TaskExecution.of(
+            true, true, List.of(Map.of("name", "unit", "status", "passed")),
+            List.of(), List.of(), List.of(), List.of(), null);
+        WorkTaskProcessor processor = new WorkTaskProcessor(
+            config, null, executor, workspace, backend,
+            new PublishingGuard(List.of("Jenkinsfile")),
+            new SecretLeakGuard(List.of()),
+            new HarnessPrivacyPipeline());
+        Ticket ticket = ticket();
+
+        WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket);
+
+        assertFalse(result.isSuccess());
+        assertEquals("publish_blocked", result.getOutcome());
+        assertEquals("PUBLISH_BLOCKED", result.getErrorCode());
+        assertTrue(workspace.pushed.isEmpty());
+        assertTrue(backend.handoffs.isEmpty());
+        assertEquals(List.of("failed:PUBLISH_BLOCKED"), backend.finished);
+    }
+
+    @Test
+    void FR6_NFR1_secretLeakGuardBlocksSecretBeforePush() throws Exception {
+        FakeConfig config = new FakeConfig(
+            "worker", "builder", "vibecode/ticket-42/1/t1", List.of("backend/src/**"));
+        RecordingWorkspace workspace = new RecordingWorkspace() {
+            @Override
+            public List<com.vibecode.agent.service.WorkspaceManager.GuardedBlob>
+                    guardedChangedBlobs() {
+                return List.of(new com.vibecode.agent.service.WorkspaceManager.GuardedBlob(
+                    "backend/src/a.js",
+                    "const t = 'ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';".getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8),
+                    new byte[0],
+                    true));
+            }
+        };
+        workspace.paths = List.of("backend/src/a.js");
+        RecordingBackend backend = new RecordingBackend();
+        WorkTaskProcessor.TaskExecutor executor = ctx -> WorkTaskProcessor.TaskExecution.of(
+            true, true, List.of(Map.of("name", "unit", "status", "passed")),
+            List.of(), List.of(), List.of(), List.of(), null);
+        WorkTaskProcessor processor = new WorkTaskProcessor(
+            config, null, executor, workspace, backend,
+            new PublishingGuard(List.of()),
+            new SecretLeakGuard(List.of()),
+            new HarnessPrivacyPipeline());
+
+        WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket());
+
+        assertFalse(result.isSuccess());
+        assertEquals("publish_blocked", result.getOutcome());
+        assertEquals("PUBLISH_BLOCKED", result.getErrorCode());
+        assertTrue(workspace.pushed.isEmpty());
+        assertTrue(backend.handoffs.isEmpty());
+    }
+
+    @Test
+    void FR8_budgetExceededFailsRunWithoutPublishOrHandoff() throws Exception {
+        FakeConfig config = new FakeConfig(
+            "worker", "builder", "vibecode/ticket-42/1/t1", List.of("backend/src/**"));
+        RecordingWorkspace workspace = new RecordingWorkspace();
+        workspace.paths = List.of("backend/src/a.js");
+        RecordingBackend backend = new RecordingBackend();
+        WorkTaskProcessor.TaskExecutor executor = ctx -> WorkTaskProcessor.TaskExecution.of(
+            false, false, List.of(), List.of(), List.of(), List.of(), List.of(),
+            "BUDGET_EXCEEDED");
+        WorkTaskProcessor processor = new WorkTaskProcessor(
+            config, null, executor, workspace, backend);
+
+        WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket());
+
+        assertFalse(result.isSuccess());
+        assertEquals("budget_exceeded", result.getOutcome());
+        assertEquals("BUDGET_EXCEEDED", result.getErrorCode());
+        assertTrue(workspace.pushed.isEmpty());
+        assertTrue(backend.handoffs.isEmpty());
+        assertEquals(List.of("budget_exceeded:BUDGET_EXCEEDED"), backend.finished);
+    }
+
+    @Test
     void FR4_readOnlyPlannerCanHandoffFindingsWithoutPublishing() throws Exception {
         FakeConfig config = new FakeConfig(
             "planner", "architect", "vibecode/ticket-42/1/t1", List.of());

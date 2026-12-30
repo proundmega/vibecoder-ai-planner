@@ -51,6 +51,25 @@ public final class WorkTaskProcessor {
         default Path workspaceRoot() {
             return null;
         }
+
+        /** Runtime cache directory for repo-profile caches, when available. */
+        default Path cacheRoot() {
+            return null;
+        }
+
+        /** Guarded tree paths for PublishingGuard alias checks. */
+        default List<String> guardedTreePaths() throws IOException {
+            return List.of();
+        }
+
+        /** Changed blobs in the guarded tree for SecretLeakGuard. */
+        default List<WorkspaceManager.GuardedBlob> guardedChangedBlobs() throws IOException {
+            return List.of();
+        }
+
+        default void discardStaged() {
+            // Test workspaces may not maintain a staged index.
+        }
     }
 
     public interface TaskBackend {
@@ -127,15 +146,24 @@ public final class WorkTaskProcessor {
         private final String runtimeRole;
         private final String branch;
         private final Path workspaceRoot;
+        private final String runId;
+        private final Map<String, Object> runData;
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch) {
-            this(config, ticket, taskId, taskRole, runtimeRole, branch, null);
+            this(config, ticket, taskId, taskRole, runtimeRole, branch, null, null, Map.of());
         }
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch,
                         Path workspaceRoot) {
+            this(config, ticket, taskId, taskRole, runtimeRole, branch, workspaceRoot,
+                null, Map.of());
+        }
+
+        WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
+                        String taskRole, String runtimeRole, String branch,
+                        Path workspaceRoot, String runId, Map<String, Object> runData) {
             this.config = config;
             this.ticket = ticket;
             this.taskId = taskId;
@@ -143,6 +171,8 @@ public final class WorkTaskProcessor {
             this.runtimeRole = runtimeRole;
             this.branch = branch;
             this.workspaceRoot = workspaceRoot;
+            this.runId = runId;
+            this.runData = runData == null ? Map.of() : Map.copyOf(runData);
         }
 
         public AgentConfig getConfig() { return config; }
@@ -152,6 +182,8 @@ public final class WorkTaskProcessor {
         public String getRuntimeRole() { return runtimeRole; }
         public String getBranch() { return branch; }
         public Path getWorkspaceRoot() { return workspaceRoot; }
+        public String getRunId() { return runId; }
+        public Map<String, Object> getRunData() { return runData; }
         public List<String> getWriteScope() { return config.getWorkTaskWriteScope(); }
         public boolean isReadOnly() { return isReadOnlyRole(runtimeRole); }
     }
@@ -195,6 +227,10 @@ public final class WorkTaskProcessor {
     private final TaskExecutor executor;
     private final TaskWorkspace workspaceOverride;
     private final TaskBackend backend;
+    private final PublishingGuard publishingGuard;
+    private final SecretLeakGuard secretLeakGuard;
+    private final HarnessPrivacyPipeline privacyPipeline;
+    private volatile ProviderSettings providerSettings;
 
     public WorkTaskProcessor(AgentConfig config, ApiService apiService) {
         this(config, apiService, null, null, null);
@@ -207,6 +243,23 @@ public final class WorkTaskProcessor {
         TaskWorkspace workspace,
         TaskBackend backend
     ) {
+        this(config, apiService, executor, workspace, backend,
+            new PublishingGuard(config != null && config.getHarnessConfig() != null
+                ? config.getHarnessConfig().protectedPaths() : List.of()),
+            new SecretLeakGuard(List.of()),
+            new HarnessPrivacyPipeline());
+    }
+
+    public WorkTaskProcessor(
+        AgentConfig config,
+        ApiService apiService,
+        TaskExecutor executor,
+        TaskWorkspace workspace,
+        TaskBackend backend,
+        PublishingGuard publishingGuard,
+        SecretLeakGuard secretLeakGuard,
+        HarnessPrivacyPipeline privacyPipeline
+    ) {
         this.config = config;
         this.apiService = apiService;
         this.executor = executor == null
@@ -216,6 +269,17 @@ public final class WorkTaskProcessor {
             : executor;
         this.workspaceOverride = workspace;
         this.backend = backend == null && apiService != null ? defaultBackend(apiService) : backend;
+        this.publishingGuard = publishingGuard == null
+            ? new PublishingGuard(List.of()) : publishingGuard;
+        this.secretLeakGuard = secretLeakGuard == null
+            ? new SecretLeakGuard(List.of()) : secretLeakGuard;
+        this.privacyPipeline = privacyPipeline == null
+            ? new HarnessPrivacyPipeline() : privacyPipeline;
+    }
+
+    /** Provider attribution for the task run start (budget/model/privacy). */
+    public void setProviderSettings(ProviderSettings value) {
+        this.providerSettings = value;
     }
 
     private static TaskBackend defaultBackend(ApiService apiService) {
@@ -408,7 +472,33 @@ public final class WorkTaskProcessor {
             public Path workspaceRoot() {
                 return manager.getRepoDir();
             }
+
+            @Override
+            public Path cacheRoot() {
+                return manager.getCacheDir();
+            }
+
+            @Override
+            public List<String> guardedTreePaths() throws IOException {
+                return manager.guardedTreePaths();
+            }
+
+            @Override
+            public List<WorkspaceManager.GuardedBlob> guardedChangedBlobs() throws IOException {
+                return manager.guardedChangedBlobs();
+            }
+
+            @Override
+            public void discardStaged() {
+                manager.discardStaged();
+            }
         };
+    }
+
+    private static final class PublishBlockedException extends IOException {
+        PublishBlockedException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -479,15 +569,33 @@ public final class WorkTaskProcessor {
         WorkTaskContext context = new WorkTaskContext(
             config, ticket, taskId, taskRole.toLowerCase(), runtimeRole, branch);
         String runId = null;
+        Map<String, Object> runData = Map.of();
         if (backend != null) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("branch", branch);
             if (config.getWorkTaskBaseSha() != null) {
                 body.put("baseSha", config.getWorkTaskBaseSha());
             }
+            ProviderSettings provider = providerSettings;
+            if (provider != null) {
+                if (provider.type() != null && !provider.type().isBlank()) {
+                    body.put("provider", provider.normalizedType());
+                }
+                if (provider.model() != null && !provider.model().isBlank()) {
+                    body.put("model", provider.model());
+                }
+                if (provider.baseUrl() != null && !provider.baseUrl().isBlank()) {
+                    body.put("providerBaseUrl", provider.baseUrl());
+                }
+            }
             Map<String, Object> run = backend.startTaskRun(ticket.getId(), taskId, body);
-            if (run != null && run.get("id") != null) runId = String.valueOf(run.get("id"));
+            if (run != null) {
+                runData = new LinkedHashMap<>(run);
+                if (run.get("id") != null) runId = String.valueOf(run.get("id"));
+            }
         }
+        Map<String, Object> privacyPolicyRaw = mapValue(runData.get("privacy_policy"));
+        HarnessPrivacyPolicy privacyPolicy = HarnessPrivacyPolicy.from(privacyPolicyRaw);
 
         List<String> changed = List.of();
         String headSha = config.getWorkTaskBaseSha() != null
@@ -497,26 +605,46 @@ public final class WorkTaskProcessor {
         String failureCode = null;
         String status = "failed";
         WorkTaskHandoff handoff = null;
+        TaskWorkspace workspace = null;
         try {
-            TaskWorkspace workspace = workspaceFor(context, repoUrl);
+            workspace = workspaceFor(context, repoUrl);
             workspace.cloneTaskBranch(
                 repoUrl, branch, config.getWorkTaskBaseBranch(), CLONE_TIMEOUT);
             WorkTaskContext executionContext = new WorkTaskContext(
                 config, ticket, taskId, taskRole.toLowerCase(), runtimeRole, branch,
-                workspace.workspaceRoot());
-            execution = executor.execute(executionContext);
+                workspace.workspaceRoot(), runId, runData);
+            HarnessPrivacyGuard.configure(privacyPolicy);
+            try {
+                execution = executor.execute(executionContext);
+            } finally {
+                HarnessPrivacyGuard.configure(null);
+            }
             if (execution == null) {
                 throw new IOException("Work task executor returned no execution result");
             }
             DiffSummary diff = workspace.stageFreshDiff();
             changed = changedPaths(diff);
             validateChangedPaths(changed, runtimeRole, scope);
+            boolean budgetExceeded = "BUDGET_EXCEEDED".equals(execution.errorCode());
+            boolean leaseLost = "TASK_LEASE_LOST".equals(execution.errorCode());
             boolean success = execution.isSucceeded() && execution.verificationPassed();
             if (success) {
                 if (isReadOnlyRole(runtimeRole)) {
                     status = "succeeded";
                 } else {
+                    try {
+                        publishingGuard.assertPublishable(
+                            diff, workspace.guardedTreePaths());
+                        secretLeakGuard.assertClean(workspace.guardedChangedBlobs());
+                    } catch (IllegalStateException blocked) {
+                        throw new PublishBlockedException(blocked.getMessage(), blocked);
+                    }
                     String message = "task(" + taskId + "): " + taskRole + " work";
+                    try {
+                        message = privacyPipeline.postflight(message, privacyPolicy).text();
+                    } catch (HarnessPrivacyPipeline.PrivacyViolationException blocked) {
+                        throw new PublishBlockedException(blocked.getMessage(), blocked);
+                    }
                     headSha = workspace.commitAndPushStaged(message, branch);
                     status = "succeeded";
                 }
@@ -525,23 +653,47 @@ public final class WorkTaskProcessor {
                     ? execution.errorCode()
                     : (execution.verificationPassed() ? "TASK_FAILED" : "TASK_VERIFICATION_FAILED");
             }
-            handoff = buildHandoff(
-                taskId, runtimeRole, status, branch, headSha, changed, execution, context);
-            if (backend != null) {
-                backend.submitHandoff(ticket.getId(), taskId, handoff.toMap());
+            if (!budgetExceeded && !leaseLost) {
+                handoff = buildHandoff(
+                    taskId, runtimeRole, status, branch, headSha, changed, execution, context);
+                if (backend != null) {
+                    backend.submitHandoff(ticket.getId(), taskId, handoff.toMap());
+                }
             }
             if (runId != null && backend != null) {
-                backend.finishRun(runId, "succeeded".equals(status) ? "succeeded" : "failed",
-                    failureCode);
+                String finishStatus = "succeeded".equals(status)
+                    ? "succeeded"
+                    : (budgetExceeded ? "budget_exceeded" : "failed");
+                backend.finishRun(runId, finishStatus, failureCode);
             }
             return new WorkTaskResult(
                 taskId, branch, headSha, status,
-                "succeeded".equals(status) ? "succeeded" : "failed",
+                "succeeded".equals(status) ? "succeeded"
+                    : (budgetExceeded ? "budget_exceeded" : "failed"),
                 failureCode, runId, handoff);
         } catch (ScopeViolationException scopeError) {
             failureCode = "SCOPE_DENIED";
+            if (runId != null && backend != null) {
+                try {
+                    backend.finishRun(runId, "failed", failureCode);
+                } catch (IOException ignored) {
+                    // Best effort; backend reaper recovers the task run.
+                }
+            }
             return new WorkTaskResult(
                 taskId, branch, headSha, "failed", "scope_denied",
+                failureCode, runId, null);
+        } catch (PublishBlockedException blocked) {
+            failureCode = "PUBLISH_BLOCKED";
+            if (runId != null && backend != null) {
+                try {
+                    backend.finishRun(runId, "failed", failureCode);
+                } catch (IOException ignored) {
+                    // Best effort; backend reaper recovers the task run.
+                }
+            }
+            return new WorkTaskResult(
+                taskId, branch, headSha, "failed", "publish_blocked",
                 failureCode, runId, null);
         } catch (IOException | RuntimeException error) {
             failureCode = "TASK_EXECUTION_FAILED";
@@ -555,7 +707,22 @@ public final class WorkTaskProcessor {
             return new WorkTaskResult(
                 taskId, branch, headSha, "failed", "failed",
                 failureCode, runId, null);
+        } finally {
+            if (workspace != null) {
+                workspace.discardStaged();
+            }
         }
+    }
+
+    private static Map<String, Object> mapValue(Object value) {
+        if (!(value instanceof Map<?, ?> map)) return Map.of();
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (entry.getKey() != null) {
+                result.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return result;
     }
 
     private WorkTaskHandoff buildHandoff(

@@ -5,7 +5,10 @@ import com.vibecode.agent.config.RepoCoordinates;
 import com.vibecode.agent.harness.AutoMergeClient;
 import com.vibecode.agent.harness.FixWorker;
 import com.vibecode.agent.harness.HarnessConfig;
+import com.vibecode.agent.harness.HarnessPrivacyPipeline;
+import com.vibecode.agent.harness.PublishingGuard;
 import com.vibecode.agent.harness.RedactionRegistry;
+import com.vibecode.agent.harness.SecretLeakGuard;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.WorkTaskHarnessExecutor;
 import com.vibecode.agent.harness.WorkTaskProcessor;
@@ -933,7 +936,24 @@ public class AgentApp {
         if (processor == null) {
             WorkTaskProcessor.TaskExecutor executor = new WorkTaskHarnessExecutor(
                 config, apiService, providerSettings, config.getHarnessConfig());
-            processor = new WorkTaskProcessor(config, apiService, executor, null, null);
+            List<String> secrets = new java.util.ArrayList<>();
+            for (String secret : new String[] {
+                providerSettings == null ? null : providerSettings.apiKey(),
+                githubAccessToken,
+                System.getenv("GITHUB_TOKEN"),
+                config.getEnrollmentToken(),
+                config.getPoolLeaseToken(),
+                config.getAiApiKey()
+            }) {
+                if (secret != null && !secret.isBlank()) secrets.add(secret);
+            }
+            HarnessConfig harnessConfig = config.getHarnessConfig();
+            PublishingGuard publishingGuard = new PublishingGuard(
+                harnessConfig == null ? List.of() : harnessConfig.protectedPaths());
+            processor = new WorkTaskProcessor(
+                config, apiService, executor, null, null,
+                publishingGuard, new SecretLeakGuard(secrets), new HarnessPrivacyPipeline());
+            processor.setProviderSettings(providerSettings);
             workTaskProcessor = processor;
         }
         return processor;
