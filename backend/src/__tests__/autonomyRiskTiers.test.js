@@ -267,6 +267,72 @@ describe('fg-156 AutonomyRiskService', () => {
     });
   });
 
+  test('FR2 NFR1 requireTests=false allows missing tests but not deleted tests', () => {
+    const allowed = AutonomyRiskService.classify(lowRiskContext({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        additionalDenyPaths: [],
+        policyTemplate: 'high_throughput',
+        templateEnabled: true,
+        requireTests: false,
+      },
+      diff: {
+        paths: ['backend/src/services/Foo.js'],
+        changedFiles: 1,
+        changedLines: 20,
+        testsChanged: false,
+        testsDeleted: false,
+        newDependencies: 0,
+      },
+    }));
+    expect(allowed).toMatchObject({
+      tier: 'low', eligible: true, allowedAction: 'auto_merge_low_risk',
+    });
+
+    const snakeAllowed = AutonomyRiskService.classify(lowRiskContext({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        additionalDenyPaths: [],
+        policyTemplate: 'high_throughput',
+        templateEnabled: true,
+        require_tests: false,
+      },
+      diff: {
+        paths: ['backend/src/services/Foo.js'],
+        changedFiles: 1,
+        changedLines: 20,
+        testsChanged: false,
+        testsDeleted: false,
+        newDependencies: 0,
+      },
+    }));
+    expect(snakeAllowed).toMatchObject({
+      tier: 'low', eligible: true, allowedAction: 'auto_merge_low_risk',
+    });
+
+    const deleted = AutonomyRiskService.classify(lowRiskContext({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        additionalDenyPaths: [],
+        policyTemplate: 'high_throughput',
+        templateEnabled: true,
+        requireTests: false,
+      },
+      diff: {
+        paths: ['backend/src/services/Foo.js', 'backend/src/__tests__/foo.test.js'],
+        changedFiles: 2,
+        changedLines: 20,
+        testsChanged: false,
+        testsDeleted: true,
+        newDependencies: 0,
+      },
+    }));
+    expect(deleted.eligible).toBe(false);
+    expect(deleted.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'tests_deleted' }),
+    ]));
+  });
+
   test('FR1/NFR1 template maxRisk is enforced even when policy maxRisk is higher', () => {
     const result = AutonomyRiskService.classify(lowRiskContext({
       policy: {

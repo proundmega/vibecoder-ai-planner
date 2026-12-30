@@ -79,16 +79,20 @@ async function collectEvidence(ticket, reviewedSha = null) {
   const providerState = checks?.state || null;
   let ciState = providerState;
   let checksList = checks?.checks || [];
-  if (jenkins && jenkins.required) {
+  if (jenkins && jenkins.check) {
+    // Keep optional Jenkins checks discoverable by named project required
+    // gates, but only let required checks affect the aggregate CI state.
     checksList = [...checksList, jenkins.check];
-    if (providerState === 'failure' || jenkins.check.state === 'failure') {
-      ciState = 'failure';
-    } else if (providerState === 'pending' || jenkins.check.state === 'pending') {
-      ciState = 'pending';
-    } else if (providerState === 'success' && jenkins.check.state === 'success') {
-      ciState = 'success';
-    } else {
-      ciState = providerState || jenkins.check.state || 'none';
+    if (jenkins.required) {
+      if (providerState === 'failure' || jenkins.check.state === 'failure') {
+        ciState = 'failure';
+      } else if (providerState === 'pending' || jenkins.check.state === 'pending') {
+        ciState = 'pending';
+      } else if (providerState === 'success' && jenkins.check.state === 'success') {
+        ciState = 'success';
+      } else {
+        ciState = providerState || jenkins.check.state || 'none';
+      }
     }
   }
   const testFiles = files.filter((file) => testFile(file.filename || file.path));
@@ -316,11 +320,48 @@ async function decide(ticketId, input = {}, {
         message: 'The diff deletes a test file',
       });
     }
-    if (!evidence.testsChanged) {
+    if ((policy.requireTests ?? policy.require_tests) !== false
+        && !evidence.testsChanged) {
       reasons.push({
         code: 'tests_missing',
         message: 'The diff adds or modifies no test files',
       });
+    }
+    const requiredGates = Array.isArray(policy.additionalRequiredGates)
+      ? policy.additionalRequiredGates
+      : [];
+    if (requiredGates.length > 0) {
+      const checksByName = new Map();
+      for (const check of Array.isArray(evidence.checks) ? evidence.checks : []) {
+        const name = String(check?.name || check?.context || '').trim().toLowerCase();
+        if (!name) continue;
+        const list = checksByName.get(name) || [];
+        list.push(check);
+        checksByName.set(name, list);
+      }
+      for (const gateName of requiredGates) {
+        const normalized = String(gateName || '').trim().toLowerCase();
+        if (!normalized) continue;
+        const matches = checksByName.get(normalized) || [];
+        if (matches.length === 0) {
+          reasons.push({
+            code: 'required_gate_missing',
+            message: `Required project gate '${gateName}' was not reported`,
+            gate: gateName,
+          });
+          continue;
+        }
+        const failed = matches.find((check) => (
+          String(check.state || '').trim().toLowerCase() !== 'success'
+        ));
+        if (failed) {
+          reasons.push({
+            code: 'required_gate_failed',
+            message: `Required project gate '${gateName}' is ${failed.state || 'not successful'}`,
+            gate: gateName,
+          });
+        }
+      }
     }
   }
 

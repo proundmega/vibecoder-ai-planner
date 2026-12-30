@@ -147,14 +147,61 @@ describe('ProjectAutonomyPanel', () => {
 
   it('shows a save error from the API', async () => {
     api.updateProjectAutonomyPolicy.mockRejectedValueOnce(
-      new Error('maxEffort is deferred to D10'))
+      new Error('maxEffort must be an integer between 0 and 100'))
     const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
     await flushPromises()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('maxEffort is deferred to D10')
+    expect(wrapper.text()).toContain('maxEffort must be an integer between 0 and 100')
     expect(wrapper.find('form').exists()).toBe(true)
+  })
+
+  it('FR3 NFR1 loads and saves per-project threshold, gate and quota overrides', async () => {
+    api.fetchProjectAutonomyPolicy.mockResolvedValueOnce(policy({
+      maxEffort: 25,
+      maxRisk: 15,
+      minConfidence: 0.85,
+      maxReviewRounds: 2,
+      maxAutoMergesPerDay: 4,
+      requireTests: true,
+      maxFiles: 8,
+      maxChangedLines: 300,
+      additionalRequiredGates: ['lint'],
+    }))
+    const wrapper = mount(ProjectAutonomyPanel, { props: { projectId: '1' } })
+    await flushPromises()
+
+    const maxEffort = wrapper.find('[data-testid="autonomy-max-effort"]')
+    const gates = wrapper.find('[data-testid="autonomy-required-gates"]')
+    expect((maxEffort.element as HTMLInputElement).value).toBe('25')
+    expect((gates.element as HTMLTextAreaElement).value).toBe('lint')
+
+    await maxEffort.setValue(40)
+    await wrapper.find('[data-testid="autonomy-max-risk"]').setValue(18)
+    await wrapper.find('[data-testid="autonomy-min-confidence"]').setValue(0.9)
+    await wrapper.find('[data-testid="autonomy-max-files"]').setValue(12)
+    await wrapper.find('[data-testid="autonomy-max-changed-lines"]').setValue(500)
+    await wrapper.find('[data-testid="autonomy-max-review-rounds"]').setValue(3)
+    await wrapper.find('[data-testid="autonomy-max-auto-merges"]').setValue(6)
+    await wrapper.find('[data-testid="autonomy-require-tests"]').setValue(false)
+    await gates.setValue('unit\nlint')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.updateProjectAutonomyPolicy).toHaveBeenCalledWith('1', {
+      killSwitch: false,
+      additionalDenyPaths: [],
+      additionalRequiredGates: ['unit', 'lint'],
+      maxEffort: 40,
+      maxRisk: 18,
+      minConfidence: 0.9,
+      maxFiles: 12,
+      maxChangedLines: 500,
+      maxReviewRounds: 3,
+      maxAutoMergesPerDay: 6,
+      requireTests: false,
+    })
   })
 
   it('shows the global control for super_admin and toggles it', async () => {

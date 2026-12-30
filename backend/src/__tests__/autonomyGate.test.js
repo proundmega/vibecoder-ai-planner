@@ -216,6 +216,132 @@ describe('AutonomyGateService', () => {
       expect.arrayContaining([expect.objectContaining({ code: 'tests_deleted' })]));
   });
 
+  test('FR2 requireTests=false allows missing test changes but still blocks deleted tests', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ requireTests: false }));
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [{ filename: 'backend/src/services/AutonomyGateService.js', status: 'modified', changes: 3 }],
+    });
+    const allowed = await Gate.decide(TICKET_ID, {});
+    expect(allowed.decision).toBe('would_merge');
+    expect(allowed.reasons).toEqual([]);
+
+    pool.query.mockReset();
+    mockPool();
+    GitProjectService.getReviewDiff.mockResolvedValue({
+      files: [
+        { filename: 'backend/src/__tests__/autonomyGate.test.js', status: 'removed', changes: 4 },
+        { filename: 'backend/src/services/AutonomyGateService.js', status: 'modified', changes: 3 },
+      ],
+    });
+    const blocked = await Gate.decide(TICKET_ID, {});
+    expect(blocked.decision).toBe('downgraded');
+    expect(blocked.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'tests_deleted' }),
+    ]));
+  });
+
+  test('FR2 additional project gates require named successful checks', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ additionalRequiredGates: ['lint', 'unit'] }));
+    GitProjectService.getReviewChecks.mockResolvedValue({
+      state: 'success',
+      headSha: REVIEWED_SHA,
+      checks: [
+        { name: 'lint', state: 'success' },
+        { name: 'unit', state: 'success' },
+      ],
+    });
+    const allowed = await Gate.decide(TICKET_ID, {});
+    expect(allowed.decision).toBe('would_merge');
+    expect(allowed.reasons).toEqual([]);
+
+    pool.query.mockReset();
+    mockPool();
+    GitProjectService.getReviewChecks.mockResolvedValue({
+      state: 'success',
+      headSha: REVIEWED_SHA,
+      checks: [
+        { name: 'lint', state: 'pending' },
+        { context: 'LINT', state: 'success' },
+      ],
+    });
+    const failed = await Gate.decide(TICKET_ID, {});
+    expect(failed.decision).toBe('downgraded');
+    expect(failed.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'required_gate_failed', gate: 'lint' }),
+      expect.objectContaining({ code: 'required_gate_missing', gate: 'unit' }),
+    ]));
+  });
+
+  test('NFR1 FR2 project overrides cannot relax an enabled risk template', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_merge_low_risk',
+      policyTemplate: 'conservative',
+      templateEnabled: true,
+      maxEffort: 100,
+      maxRisk: 100,
+      minConfidence: 0.5,
+      maxFiles: 100,
+      maxChangedLines: 10000,
+    }));
+    AssessmentService.latestAssessment.mockResolvedValue(assessment({
+      effort: 15, risk: 10, confidence: 0.95, band: 'low',
+    }));
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.risk).toMatchObject({ tier: 'high', eligible: false, allowedAction: 'off' });
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'effort_exceeded' }),
+    ]));
+  });
+
+  test('NFR1 FR2 project required gates remain enforced with a template enabled', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      mode: 'auto_approve',
+      policyTemplate: 'standard',
+      templateEnabled: true,
+      additionalRequiredGates: ['lint'],
+    }));
+    GitProjectService.getReviewChecks.mockResolvedValue({
+      state: 'success',
+      headSha: REVIEWED_SHA,
+      checks: [{ name: 'lint', state: 'failure' }],
+    });
+    jest.spyOn(ReviewGateService, 'evaluate').mockResolvedValue({
+      state: 'approved', approved: true, reviewedSha: REVIEWED_SHA,
+    });
+
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'required_gate_failed', gate: 'lint' }),
+    ]));
+  });
+
+  test('FR2 project threshold overrides are enforced by the gate', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(policy({
+      maxEffort: 5,
+      maxRisk: 5,
+      minConfidence: 0.99,
+      maxFiles: 1,
+      maxChangedLines: 2,
+    }));
+    const result = await Gate.decide(TICKET_ID, {});
+    expect(result.decision).toBe('downgraded');
+    expect(result.reasons).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'low_confidence' }),
+      expect.objectContaining({ code: 'effort_above_limit' }),
+      expect.objectContaining({ code: 'risk_above_limit' }),
+      expect.objectContaining({ code: 'too_many_files' }),
+      expect.objectContaining({ code: 'too_many_lines' }),
+    ]));
+  });
+
   test('a capped traceability snapshot downgrades the decision', async () => {
     RequirementTraceService.getLatest.mockResolvedValue({
       evidenceSha: REVIEWED_SHA,
@@ -460,6 +586,47 @@ describe('AutonomyGateService', () => {
       expect(spy).toHaveBeenCalledWith(5, TICKET_ID, expect.objectContaining({
         headSha: REVIEWED_SHA,
       }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('FR2 NFR1 optional Jenkins checks satisfy additional required gates', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ additionalRequiredGates: ['jenkins'] }));
+    const spy = jest.spyOn(CiIntegrationService, 'getCheckEvidence').mockResolvedValue({
+      configured: true,
+      enabled: true,
+      checkName: 'jenkins',
+      requiredCheck: false,
+      required: false,
+      check: { name: 'jenkins', state: 'success', missing: false },
+    });
+    try {
+      const green = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+      expect(green.decision).toBe('would_merge');
+      expect(green.reasons).toEqual([]);
+
+      for (const state of ['failure', 'pending']) {
+        pool.query.mockReset();
+        mockPool();
+        spy.mockResolvedValue({
+          configured: true,
+          enabled: true,
+          checkName: 'jenkins',
+          requiredCheck: false,
+          required: false,
+          check: { name: 'jenkins', state, missing: false },
+        });
+        const result = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+        expect(result.decision).toBe('downgraded');
+        expect(result.reasons).toEqual(expect.arrayContaining([
+          expect.objectContaining({ code: 'required_gate_failed', gate: 'jenkins' }),
+        ]));
+        expect(result.reasons).not.toEqual(expect.arrayContaining([
+          expect.objectContaining({ code: 'ci_not_green' }),
+        ]));
+      }
     } finally {
       spy.mockRestore();
     }

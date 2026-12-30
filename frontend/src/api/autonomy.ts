@@ -344,8 +344,17 @@ export function fetchProjectAutonomyPolicy(projectId: string): Promise<AutonomyP
 
 export interface AutonomyPolicyUpdate {
   mode?: AutonomyMode
+  maxEffort?: number
+  maxRisk?: number
+  minConfidence?: number
   killSwitch?: boolean
   additionalDenyPaths?: string[]
+  additionalRequiredGates?: string[]
+  maxReviewRounds?: number
+  maxAutoMergesPerDay?: number
+  requireTests?: boolean
+  maxFiles?: number
+  maxChangedLines?: number
   policyTemplate?: AutonomyPolicyTemplateName
   templateEnabled?: boolean
   sampleRate?: number | null
