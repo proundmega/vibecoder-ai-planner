@@ -47,9 +47,11 @@ task-bound backend endpoints.
      executor or executable check fails closed). The task run owns a
      `harness_task_leases` row from start, the agent heartbeats/renews it,
      reports `harness_usage`/events, stops on a live budget breach or lease
-     loss, uses the configured sandbox/repo-profile verification and passes
-     `PublishingGuard`/`SecretLeakGuard`/privacy postflight before pushing
-     its task branch;
+     loss (including revoked/expired pool-lease tokens), uses the configured
+     sandbox/repo-profile verification and passes
+     `PublishingGuard`/`SecretLeakGuard`/privacy postflight plus a final
+     task-lease assertion before pushing its task branch; all task roles
+     (worker/reviewer/planner) report usage through the run usage route;
    - task/combined verification evidence and a `work_plans.graph.integration`
      record after `POST .../plans/:planId/integrate`; integration updates the
      ticket `branch_name`, `integration_head_sha` and `pr_url` (when the
