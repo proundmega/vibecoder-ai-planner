@@ -568,11 +568,14 @@ class PoolSchedulerService {
       const baseProjectCap = config.projectMaxWorkers > 0
         ? Math.min(config.projectMaxWorkers, Number.isFinite(projectCapPolicy) ? projectCapPolicy : config.projectMaxWorkers)
         : (Number.isFinite(projectCapPolicy) ? projectCapPolicy : 1);
-      const projectCap = Math.max(1, Math.min(baseProjectCap, Number(config.taskMaxParallelPerProject || baseProjectCap)));
-      if (projectCap <= 0) {
+      if (baseProjectCap <= 0) {
         await dbh.query('ROLLBACK');
         return null;
       }
+      const taskConcurrencyCap = Math.max(
+        1,
+        Number(config.taskMaxParallelPerProject || baseProjectCap)
+      );
       const activeGlobal = await dbh.query(
         `SELECT COUNT(*)::int AS count FROM pool_leases
           WHERE state IN ('queued', 'spawning', 'running')`
@@ -581,14 +584,27 @@ class PoolSchedulerService {
         await dbh.query('ROLLBACK');
         return null;
       }
+      // The per-project pool cap covers every active lease (taskless and
+      // task) in the project; the task concurrency cap is an additional limit
+      // on active task leases only.
       const activeProject = await dbh.query(
+        `SELECT COUNT(*)::int AS count FROM pool_leases
+          WHERE project_id = $1
+            AND state IN ('queued', 'spawning', 'running')`,
+        [Number(rawTask.project_id)]
+      );
+      if (Number(activeProject.rows?.[0]?.count || 0) >= baseProjectCap) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const activeProjectTasks = await dbh.query(
         `SELECT COUNT(*)::int AS count FROM pool_leases
           WHERE project_id = $1
             AND work_task_id IS NOT NULL
             AND state IN ('queued', 'spawning', 'running')`,
         [Number(rawTask.project_id)]
       );
-      if (Number(activeProject.rows?.[0]?.count || 0) >= projectCap) {
+      if (Number(activeProjectTasks.rows?.[0]?.count || 0) >= taskConcurrencyCap) {
         await dbh.query('ROLLBACK');
         return null;
       }

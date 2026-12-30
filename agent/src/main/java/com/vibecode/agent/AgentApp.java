@@ -7,6 +7,7 @@ import com.vibecode.agent.harness.FixWorker;
 import com.vibecode.agent.harness.HarnessConfig;
 import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
+import com.vibecode.agent.harness.WorkTaskHarnessExecutor;
 import com.vibecode.agent.harness.WorkTaskProcessor;
 import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
@@ -922,6 +923,22 @@ public class AgentApp {
         };
     }
 
+    /**
+     * fg-40: production task-mode processor wired to the OpenCode harness and
+     * acceptance-check verification. Package-visible so wiring tests can
+     * assert the real executor is present.
+     */
+    WorkTaskProcessor workTaskProcessor() {
+        WorkTaskProcessor processor = workTaskProcessor;
+        if (processor == null) {
+            WorkTaskProcessor.TaskExecutor executor = new WorkTaskHarnessExecutor(
+                config, apiService, providerSettings, config.getHarnessConfig());
+            processor = new WorkTaskProcessor(config, apiService, executor, null, null);
+            workTaskProcessor = processor;
+        }
+        return processor;
+    }
+
     boolean processPoolLeaseTicket(Map<String, Object> context) throws IOException {
         lastPoolLeaseErrorCode = "LEASE_SCOPE_DENIED";
         if (!applyPoolLeaseContext(context)) return false;
@@ -952,11 +969,7 @@ public class AgentApp {
         }
         if (config.isWorkTaskMode()) {
             try {
-                WorkTaskProcessor processor = workTaskProcessor;
-                if (processor == null) {
-                    processor = new WorkTaskProcessor(config, apiService);
-                    workTaskProcessor = processor;
-                }
+                WorkTaskProcessor processor = workTaskProcessor();
                 WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket, context);
                 if (result.isSuccess()) {
                     lastPoolLeaseErrorCode = null;

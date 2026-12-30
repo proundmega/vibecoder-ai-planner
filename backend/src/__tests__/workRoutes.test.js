@@ -257,6 +257,21 @@ describe('fg-40 work orchestration routes', () => {
     }));
   });
 
+  test('FR9 declared-scope task approval before claim omits the attempt instead of sending 0', async () => {
+    WorkPlanService.getTask.mockResolvedValue(taskRow({ status: 'pending', attempts: 0 }));
+    WorkPlanService.approveTaskHead.mockResolvedValue({
+      id: 10, scope_type: 'task', decision: 'approve', attempt: null,
+    });
+    const res = await request(app)
+      .post(`/api/v1/tickets/42/work/tasks/${TASK_ID}/approvals`)
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ decision: 'approve', scopeType: 'task' });
+    expect(res.statusCode).toBe(201);
+    expect(WorkPlanService.approveTaskHead).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: TASK_ID, scopeType: 'task', headSha: null, attempt: null, decision: 'approve',
+    }));
+  });
+
   test('FR2/NFR3 disabled orchestration write fails closed with bounded error code', async () => {
     const disabled = new ConflictError('Work orchestration is disabled');
     disabled.code = 'WORK_ORCHESTRATION_DISABLED';

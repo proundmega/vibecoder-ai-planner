@@ -821,30 +821,114 @@ class WorkPlanService {
     if (actorType !== 'human' || actorId == null) {
       throw new ForbiddenError('Only a human project member can cancel a work plan');
     }
-    const result = await db.query(
-      `UPDATE work_plans
-          SET status = 'cancelled',
-              cancelled_by = $2,
-              cancelled_at = NOW(),
-              updated_at = NOW()
-        WHERE id = $1
-          AND ($3::bigint IS NULL OR ticket_id = $3)
-          AND ($4::bigint IS NULL OR project_id = $4)
-          AND status = ANY($5::text[])
-        RETURNING *`,
-      [String(planId), actorId, ticketId == null ? null : Number(ticketId),
-        projectId == null ? null : Number(projectId), NON_TERMINAL_PLAN_STATUSES]
-    );
-    if (!result.rows?.[0]) {
-      const plan = await this.getPlan(planId, { db }).catch(() => null);
-      if (!plan) throw new NotFoundError('Work plan not found');
-      throw new ConflictError(`Work plan is ${plan.status} and cannot be cancelled`);
-    }
-    const plan = normalizePlanRow(result.rows[0]);
+    let cancelledTasks = 0;
+    let cancelledLeases = 0;
+    let failedRuns = 0;
+    const plan = await withClient(db, async (client) => {
+      const result = await client.query(
+        `UPDATE work_plans
+            SET status = 'cancelled',
+                cancelled_by = $2,
+                cancelled_at = NOW(),
+                updated_at = NOW()
+          WHERE id = $1
+            AND ($3::bigint IS NULL OR ticket_id = $3)
+            AND ($4::bigint IS NULL OR project_id = $4)
+            AND status = ANY($5::text[])
+          RETURNING *`,
+        [String(planId), actorId, ticketId == null ? null : Number(ticketId),
+          projectId == null ? null : Number(projectId), NON_TERMINAL_PLAN_STATUSES]
+      );
+      const row = result.rows?.[0];
+      if (!row) {
+        const existing = await client.query(
+          'SELECT * FROM work_plans WHERE id = $1', [String(planId)]
+        );
+        const found = existing.rows?.[0];
+        if (!found) throw new NotFoundError('Work plan not found');
+        throw new ConflictError(`Work plan is ${found.status} and cannot be cancelled`);
+      }
+
+      // Cancel every non-terminal task and stop its active task run/lease so a
+      // cancelled plan cannot leave a task running or let the ticket be picked
+      // up taskless while task work is still active.
+      const openTasks = await client.query(
+        `SELECT id FROM work_tasks
+          WHERE plan_id = $1
+            AND status NOT IN ('completed', 'failed', 'cancelled', 'dead_letter')`,
+        [row.id]
+      );
+      const taskIds = (openTasks.rows || []).map((task) => task.id);
+      if (taskIds.length > 0) {
+        const taskUpdate = await client.query(
+          `UPDATE work_tasks
+              SET status = 'cancelled',
+                  error_code = 'PLAN_CANCELLED',
+                  claim_lease_id = NULL,
+                  claimed_runtime_id = NULL,
+                  finished_at = COALESCE(finished_at, NOW()),
+                  updated_at = NOW()
+            WHERE plan_id = $1
+              AND status NOT IN ('completed', 'failed', 'cancelled', 'dead_letter')`,
+          [row.id]
+        );
+        cancelledTasks = (taskUpdate.rows || []).length || taskIds.length;
+
+        const cancelled = await client.query(
+          `UPDATE pool_leases
+              SET state = 'cleanup',
+                  token_hash = NULL,
+                  token_expires_at = NULL,
+                  error_code = COALESCE(error_code, 'PLAN_CANCELLED'),
+                  metadata = COALESCE(metadata, '{}'::jsonb)
+                    || jsonb_build_object('terminal_state', 'cancelled')
+            WHERE work_task_id = ANY($1::uuid[])
+              AND state IN ('queued', 'spawning', 'running')
+            RETURNING id, project_id, ticket_id`,
+          [taskIds]
+        );
+        cancelledLeases = (cancelled.rows || []).length;
+        for (const lease of cancelled.rows || []) {
+          await client.query(
+            `INSERT INTO pool_lease_events
+               (lease_id, project_id, ticket_id, event_type, metadata)
+             VALUES ($1, $2, $3, 'lease.cancelled', $4::jsonb)`,
+            [lease.id, lease.project_id, lease.ticket_id,
+              JSON.stringify({ reason: 'plan_cancelled', planId: row.id })]
+          );
+        }
+
+        const runs = await client.query(
+          `UPDATE harness_runs
+              SET status = 'failed',
+                  error = 'work plan cancelled',
+                  budget_reserved_usd = 0,
+                  finished_at = COALESCE(finished_at, NOW()),
+                  waiting_since = NULL
+            WHERE work_task_id = ANY($1::uuid[])
+              AND purpose = 'task'
+              AND status = 'running'
+            RETURNING id`,
+          [taskIds]
+        );
+        failedRuns = (runs.rows || []).length;
+        await client.query(
+          'DELETE FROM harness_task_leases WHERE work_task_id = ANY($1::uuid[])',
+          [taskIds]
+        );
+      }
+      return normalizePlanRow(row);
+    });
     await emitAudit('work.plan_cancelled', {
       projectId: plan.project_id,
       ticketId: plan.ticket_id,
-      payload: { planId: plan.id, version: plan.version },
+      payload: {
+        planId: plan.id,
+        version: plan.version,
+        cancelledTasks,
+        cancelledLeases,
+        failedRuns,
+      },
     });
     return plan;
   }

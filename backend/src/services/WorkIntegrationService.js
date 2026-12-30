@@ -61,6 +61,45 @@ function unavailableDriverError() {
   return error;
 }
 
+function integrationError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function extractDiffPaths(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => typeof item === 'string' && item.trim() !== '')
+      .map((item) => item.trim());
+  }
+  if (!value || typeof value !== 'object') return null;
+  if (Array.isArray(value.diffPaths)) return extractDiffPaths(value.diffPaths);
+  if (Array.isArray(value.paths)) return extractDiffPaths(value.paths);
+  if (Array.isArray(value.files)) {
+    return value.files
+      .map((file) => (typeof file === 'string' ? file : file && file.path))
+      .filter((item) => typeof item === 'string' && item.trim() !== '')
+      .map((item) => item.trim());
+  }
+  return null;
+}
+
+function uniquePaths(paths) {
+  return Array.from(new Set((Array.isArray(paths) ? paths : []).map(String)));
+}
+
+function safeReviewUrl(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadConfiguredDriver() {
   const modulePath = process.env.WORK_INTEGRATION_DRIVER_MODULE;
   if (!modulePath) return null;
@@ -77,6 +116,9 @@ class WorkIntegrationService {
     orchestrator = WorkOrchestratorService,
     gitDriver = null,
     verificationDriver = null,
+    // undefined = lazily create the provider review request via
+    // GitProjectService; null = skip; function = test/deployment seam.
+    reviewHandoff = undefined,
   } = {}) {
     this.db = db;
     this.planService = planService;
@@ -86,6 +128,7 @@ class WorkIntegrationService {
     this.orchestrator = orchestrator;
     this._gitDriver = gitDriver;
     this._verificationDriver = verificationDriver;
+    this._reviewHandoff = reviewHandoff;
   }
 
   getGitDriver() {
@@ -109,10 +152,9 @@ class WorkIntegrationService {
   }
 
   /**
-   * Validate one completed task handoff independently (FR7/FR6/FR9).
+   * Structural handoff validation shared by the verify/integrate paths.
    */
-  async verifyTaskHandoff({ task, plan, handoff, db = this.db } = {}) {
-    const payload = handoffPayload(handoff);
+  handoffBasics(task, payload) {
     if (!payload) {
       return { ok: false, reason: 'HANDOFF_MISSING' };
     }
@@ -136,7 +178,91 @@ class WorkIntegrationService {
     if (failedCheck) {
       return { ok: false, reason: 'TASK_VERIFICATION_FAILED', failedCheck: failedCheck.name };
     }
-    const paths = changedPathsOf(payload);
+    return { ok: true };
+  }
+
+  /**
+   * Ask the integration driver for the actual git diff of one task branch and
+   * verify the checked-out head matches the handoff SHA.
+   */
+  async _actualTaskDiff(driver, { plan, task, payload }) {
+    if (!driver || typeof driver.diffTask !== 'function') {
+      throw integrationError(
+        'INTEGRATOR_UNAVAILABLE',
+        'Work integration driver must expose diffTask to verify actual task diffs'
+      );
+    }
+    let result;
+    try {
+      result = await driver.diffTask({
+        projectId: plan.project_id,
+        ticketId: plan.ticket_id,
+        planId: plan.id,
+        planVersion: plan.version,
+        taskId: task.id,
+        taskKey: task.task_key,
+        role: task.role,
+        branch: payload.branch,
+        baseBranch: task.base_branch || plan.graph?.baseBranch || plan.base_branch,
+        baseSha: task.base_sha || null,
+        headSha: payload.headSha,
+      });
+    } catch (error) {
+      throw integrationError(
+        'INTEGRATION_DIFF_FAILED',
+        `could not inspect task ${task.task_key} diff: ${error?.message || error}`
+      );
+    }
+    const paths = extractDiffPaths(result);
+    if (paths == null) {
+      throw integrationError(
+        'INTEGRATION_DIFF_UNAVAILABLE',
+        `driver diffTask did not return changed paths for task ${task.task_key}`
+      );
+    }
+    const actualHead = result && !Array.isArray(result)
+      ? (result.headSha || result.head_sha || null)
+      : null;
+    if (!actualHead) {
+      throw integrationError(
+        'INTEGRATION_DIFF_UNAVAILABLE',
+        `driver diffTask did not return the actual head SHA for task ${task.task_key}`
+      );
+    }
+    if (String(actualHead).toLowerCase() !== String(payload.headSha || '').toLowerCase()) {
+      throw integrationError(
+        'HEAD_MISMATCH',
+        `task ${task.task_key} actual head does not match the approved handoff head`
+      );
+    }
+    return { headSha: String(actualHead).toLowerCase(), paths: uniquePaths(paths) };
+  }
+
+  /**
+   * Validate one completed task handoff independently (FR7/FR6/FR9) using the
+   * actual git diff and verified head SHA supplied by the integration driver.
+   * Handoff-reported paths are never trusted for scope/overlap/approval gates.
+   */
+  async verifyTaskHandoff({
+    task,
+    plan,
+    handoff,
+    actualPaths = null,
+    actualHeadSha = null,
+    db = this.db,
+  } = {}) {
+    const payload = handoffPayload(handoff);
+    const basics = this.handoffBasics(task, payload);
+    if (!basics.ok) return basics;
+    if (!Array.isArray(actualPaths)) {
+      return { ok: false, reason: 'DIFF_UNVERIFIED' };
+    }
+    const headSha = String(actualHeadSha || '').toLowerCase();
+    if (!/^[0-9a-f]{7,64}$/.test(headSha)
+        || headSha !== String(payload.headSha || '').toLowerCase()) {
+      return { ok: false, reason: 'HEAD_MISMATCH' };
+    }
+    const paths = uniquePaths(actualPaths);
     const runtimeRole = task.runtime_role || WorkPlanService.mapTaskRole(task.role);
     if (runtimeRole !== 'worker' && paths.length > 0) {
       return { ok: false, reason: 'READ_ONLY_ROLE_WROTE_FILES' };
@@ -156,7 +282,7 @@ class WorkIntegrationService {
     if (risk.requiresApproval) {
       const approved = await this.planService.hasApproval({
         taskId: task.id,
-        headSha: payload.headSha,
+        headSha,
         attempt: Number(payload.attempt),
         planVersion: plan.version,
         scopeType: 'task',
@@ -168,11 +294,11 @@ class WorkIntegrationService {
           reason: 'HEAD_APPROVAL_REQUIRED',
           requiresApproval: true,
           hits: risk.hits,
-          headSha: payload.headSha,
+          headSha,
         };
       }
     }
-    return { ok: true, payload, paths, risk };
+    return { ok: true, payload, paths, risk, headSha };
   }
 
   async markTaskNeedsApproval({ task, errorCode = 'APPROVAL_REQUIRED', db = this.db } = {}) {
@@ -268,6 +394,21 @@ class WorkIntegrationService {
       };
     }
 
+    const driver = gitDriver || this.getGitDriver();
+    if (!driver || typeof driver.integrate !== 'function') {
+      const error = unavailableDriverError();
+      await this._failPlan({ plan, errorCode: error.code, errorMessage: error.message, db });
+      throw error;
+    }
+    if (typeof driver.diffTask !== 'function') {
+      const error = integrationError(
+        'INTEGRATOR_UNAVAILABLE',
+        'Work integration driver must expose diffTask to verify actual task diffs'
+      );
+      await this._failPlan({ plan, errorCode: error.code, errorMessage: error.message, db });
+      throw error;
+    }
+
     const taskById = new Map(tasks.map((task) => [String(task.id), task]));
     const handoffs = await this.handoffService.latestForTasks(tasks.map((task) => task.id), { db });
     const handoffByTaskId = new Map(handoffs.map((row) => [String(row.task_id), row]));
@@ -278,7 +419,48 @@ class WorkIntegrationService {
     for (const orderedTask of ordered) {
       const task = taskById.get(String(orderedTask.id)) || tasks.find((t) => t.task_key === orderedTask.taskKey);
       const handoff = handoffByTaskId.get(String(task.id));
-      const verification = await this.verifyTaskHandoff({ task, plan, handoff, db });
+      const rawPayload = handoffPayload(handoff);
+      const basics = this.handoffBasics(task, rawPayload);
+      let verification;
+      if (!basics.ok) {
+        verification = basics;
+      } else {
+        let actualDiff;
+        try {
+          actualDiff = await this._actualTaskDiff(driver, {
+            plan,
+            task,
+            payload: rawPayload,
+          });
+        } catch (error) {
+          const code = error?.code || 'INTEGRATION_DIFF_FAILED';
+          await this.orchestrator.failTask({
+            taskId: task.id,
+            errorCode: code,
+            db,
+          }).catch(() => {});
+          await emitAudit('work.integration_failed', {
+            projectId: plan.project_id,
+            ticketId: plan.ticket_id,
+            payload: { planId: plan.id, taskId: task.id, reason: code },
+          });
+          return {
+            integrated: false,
+            reason: code,
+            taskId: task.id,
+            taskKey: task.task_key,
+            escalated: false,
+          };
+        }
+        verification = await this.verifyTaskHandoff({
+          task,
+          plan,
+          handoff,
+          db,
+          actualPaths: actualDiff.paths,
+          actualHeadSha: actualDiff.headSha,
+        });
+      }
       if (!verification.ok) {
         if (verification.requiresApproval) {
           await this.markTaskNeedsApproval({ task, errorCode: 'APPROVAL_REQUIRED', db });
@@ -318,7 +500,12 @@ class WorkIntegrationService {
           escalated: false,
         };
       }
-      verifiedPayloads.set(String(task.id), { task, payload: verification.payload, paths: verification.paths });
+      verifiedPayloads.set(String(task.id), {
+        task,
+        payload: verification.payload,
+        paths: verification.paths,
+        headSha: verification.headSha,
+      });
       allPaths.push(...verification.paths);
     }
 
@@ -372,13 +559,6 @@ class WorkIntegrationService {
       }
     }
 
-    const driver = gitDriver || this.getGitDriver();
-    if (!driver || typeof driver.integrate !== 'function') {
-      const error = unavailableDriverError();
-      await this._failPlan({ plan, errorCode: error.code, errorMessage: error.message, db });
-      throw error;
-    }
-
     let integrationResult;
     try {
       integrationResult = await driver.integrate({
@@ -395,7 +575,7 @@ class WorkIntegrationService {
             id: task.id,
             taskKey: task.task_key,
             branch: verified.payload.branch,
-            headSha: verified.payload.headSha,
+            headSha: verified.headSha,
             baseBranch: task.base_branch,
             baseSha: task.base_sha,
             role: task.role,
@@ -464,9 +644,81 @@ class WorkIntegrationService {
       return { integrated: false, reason: 'INTEGRATION_FAILED', escalated: false };
     }
     integrationHeadPrecomputed = integrationHeadSha;
-    const integrationPaths = Array.isArray(integrationResult.diffPaths)
-      ? integrationResult.diffPaths
-      : allPaths;
+    // The merged diff must come from the driver, not from handoff claims, and
+    // must be re-checked against the verified task scopes and actual task
+    // diffs before combined verification or review handoff.
+    if (!Array.isArray(integrationResult.diffPaths)) {
+      await this._failPlan({
+        plan,
+        errorCode: 'INTEGRATION_DIFF_UNAVAILABLE',
+        errorMessage: 'git driver did not return the actual merged diff paths',
+        db,
+      });
+      await emitAudit('work.integration_failed', {
+        projectId: plan.project_id,
+        ticketId: plan.ticket_id,
+        payload: { planId: plan.id, reason: 'INTEGRATION_DIFF_UNAVAILABLE', headSha: integrationHeadPrecomputed },
+      });
+      return {
+        integrated: false,
+        reason: 'INTEGRATION_DIFF_UNAVAILABLE',
+        headSha: integrationHeadPrecomputed,
+        escalated: false,
+      };
+    }
+    const integrationPaths = uniquePaths(integrationResult.diffPaths);
+    const verifiedUnion = new Set(allPaths);
+    const unexpected = integrationPaths.filter((path) => !verifiedUnion.has(path));
+    if (unexpected.length > 0) {
+      await this._failPlan({
+        plan,
+        errorCode: 'INTEGRATION_DIFF_MISMATCH',
+        errorMessage: 'merged diff contains paths not present in verified task diffs',
+        db,
+      });
+      await emitAudit('work.integration_failed', {
+        projectId: plan.project_id,
+        ticketId: plan.ticket_id,
+        payload: {
+          planId: plan.id,
+          reason: 'INTEGRATION_DIFF_MISMATCH',
+          paths: unexpected.slice(0, 50),
+        },
+      });
+      return {
+        integrated: false,
+        reason: 'INTEGRATION_DIFF_MISMATCH',
+        paths: unexpected,
+        escalated: false,
+      };
+    }
+    const workerScopes = tasks
+      .filter((task) => (task.runtime_role || WorkPlanService.mapTaskRole(task.role)) === 'worker')
+      .flatMap((task) => task.write_scope || []);
+    const mergedScopeCheck = this.conflict.validateDiffWithinScope(integrationPaths, workerScopes);
+    if (!mergedScopeCheck.ok) {
+      await this._failPlan({
+        plan,
+        errorCode: 'DIFF_OUTSIDE_SCOPE',
+        errorMessage: 'merged diff contains paths outside the declared task scopes',
+        db,
+      });
+      await emitAudit('work.integration_failed', {
+        projectId: plan.project_id,
+        ticketId: plan.ticket_id,
+        payload: {
+          planId: plan.id,
+          reason: 'DIFF_OUTSIDE_SCOPE',
+          paths: (mergedScopeCheck.outside || []).slice(0, 50),
+        },
+      });
+      return {
+        integrated: false,
+        reason: 'DIFF_OUTSIDE_SCOPE',
+        paths: mergedScopeCheck.outside || [],
+        escalated: false,
+      };
+    }
     const integrationRisk = await this.planService.requiresRiskyApproval({
       projectId: plan.project_id,
       paths: integrationPaths,
@@ -573,9 +825,55 @@ class WorkIntegrationService {
       || plan.graph?.integrationBranch
       || plan.integration_branch
       || `vibecode/ticket-${plan.ticket_id}/integration`;
+    const baseBranch = plan.graph?.baseBranch || plan.base_branch || null;
+    let prUrl = safeReviewUrl(
+      integrationResult.prUrl
+        || integrationResult.pr_url
+        || integrationResult.pullRequestUrl
+        || integrationResult.reviewUrl
+    );
+    let reviewRequestError = null;
+    if (!prUrl) {
+      const handler = this._reviewHandoff === undefined
+        ? async (args) => {
+          const GitProjectService = require('./GitProjectService');
+          return GitProjectService.createReviewRequest(
+            args.projectId,
+            args.ticketId,
+            args.description,
+            { headBranch: args.headBranch, baseBranch: args.baseBranch }
+          );
+        }
+        : this._reviewHandoff;
+      if (typeof handler === 'function') {
+        try {
+          const review = await handler({
+            projectId: plan.project_id,
+            ticketId: plan.ticket_id,
+            planId: plan.id,
+            description: null,
+            headBranch: integrationBranch,
+            baseBranch,
+            headSha: integrationHeadPrecomputed,
+          });
+          prUrl = safeReviewUrl(
+            review && (review.url || review.prUrl || review.pr_url)
+          );
+        } catch (error) {
+          reviewRequestError = String(error?.message || error).slice(0, 300);
+          await emitAudit('work.review_handoff_failed', {
+            projectId: plan.project_id,
+            ticketId: plan.ticket_id,
+            payload: { planId: plan.id, reason: reviewRequestError },
+          });
+        }
+      }
+    }
     const integrationEvidence = {
       headSha: integrationHeadPrecomputed,
       branch: integrationBranch,
+      prUrl: prUrl || null,
+      ...(reviewRequestError ? { reviewRequestError } : {}),
       diffPaths: integrationPaths.slice(0, 200),
       verification: {
         passed: true,
@@ -605,7 +903,8 @@ class WorkIntegrationService {
     );
     await db.query(
       `UPDATE tickets
-          SET branch_name = COALESCE(NULLIF(BTRIM(branch_name), ''), $2),
+          SET branch_name = $2,
+              integration_head_sha = $3,
               status = CASE
                 WHEN status IN ('backlog', 'in_progress') THEN 'review'
                 ELSE status
@@ -616,8 +915,18 @@ class WorkIntegrationService {
               END,
               updated_at = NOW()
         WHERE id = $1 AND status <> 'done'`,
-      [plan.ticket_id, integrationBranch]
+      [plan.ticket_id, integrationBranch, integrationHeadPrecomputed]
     );
+    if (prUrl) {
+      await db.query(
+        `UPDATE tickets
+            SET pr_url = $2,
+                pr_state = COALESCE(NULLIF(BTRIM(pr_state), ''), 'open'),
+                updated_at = NOW()
+          WHERE id = $1`,
+        [plan.ticket_id, prUrl]
+      );
+    }
     await emitAudit('work.integration_completed', {
       projectId: plan.project_id,
       ticketId: plan.ticket_id,
@@ -625,6 +934,8 @@ class WorkIntegrationService {
         planId: plan.id,
         headSha: integrationHeadPrecomputed,
         branch: integrationBranch,
+        prUrl: prUrl || null,
+        reviewReady: Boolean(prUrl),
         taskCount: tasks.length,
       },
     });

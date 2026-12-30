@@ -761,6 +761,126 @@ describe('fg-155 pool scheduler', () => {
       expect(taskQueries.some(({ sql }) => sql.includes("SET status = 'running'"))).toBe(true);
     });
 
+    test('claimTaskLease respects the per-project cap across taskless and task leases', async () => {
+      const TASK_ID = '22222222-2222-4222-8222-222222222222';
+      const { service } = makeService({
+        config: { workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 },
+      });
+      const taskRow = {
+        id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+        task_key: 't1', role: 'builder', runtime_role: 'worker',
+        depends_on: '[]', write_scope: '["backend/src/**"]',
+        acceptance_checks: '[]', base_branch: 'main', base_sha: 'abcdef1234567',
+        branch: 'vibecode/ticket-42/1/t1', status: 'pending', attempts: 0,
+        max_retries: 1, plan_status: 'approved', plan_version: 1,
+        plan_checksum: 'a'.repeat(64), integration_branch: 'vibecode/ticket-42/integration',
+      };
+      const claim = async ({ totalActive, taskActive }) => {
+        const client = {
+          query: jest.fn(async (sql) => {
+            if (sql.includes('FROM work_tasks t')) return { rows: [taskRow] };
+            if (sql.includes('FROM work_tasks WHERE plan_id')) return { rows: [taskRow] };
+            if (sql.includes('FROM harness_runs')) return { rows: [] };
+            if (sql.includes('FROM pool_leases') && sql.includes('work_task_id IS NULL OR work_task_id')) {
+              return { rows: [] };
+            }
+            if (sql.includes('FROM project_autonomy_policies')) return { rows: [] };
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+                && sql.includes('work_task_id IS NOT NULL')) {
+              return { rows: [{ count: taskActive }] };
+            }
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+                && sql.includes('project_id = $1')) {
+              return { rows: [{ count: totalActive }] };
+            }
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')) {
+              return { rows: [{ count: 0 }] };
+            }
+            if (sql.includes('provider_credentials')) {
+              return {
+                rows: [{
+                  project_owner_id: 7, model_id: 9, model: 'sonnet',
+                  provider_type: 'claude', base_url: null, credential_name: 'acme',
+                }],
+              };
+            }
+            if (sql.includes('INSERT INTO pool_leases')) {
+              return { rows: [{ id: 'lease-1', project_id: 5, ticket_id: 42, work_task_id: TASK_ID, state: 'queued' }] };
+            }
+            if (sql.includes('UPDATE work_tasks') && sql.includes('claim_lease_id')) {
+              return { rows: [{ id: TASK_ID }] };
+            }
+            return { rows: [] };
+          }),
+          release: jest.fn(),
+        };
+        pool.connect.mockResolvedValueOnce(client);
+        return service.claimTaskLease({
+          taskId: TASK_ID, planId: 'plan-1', ticketId: 42, projectId: 5,
+          runtimeRole: 'worker',
+          config: config({
+            workOrchestrationEnabled: true, enabled: true, maxWorkers: 4,
+            projectMaxWorkers: 1, taskMaxParallelPerProject: 2,
+          }),
+          env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+        });
+      };
+
+      // One taskless lease already occupies the project's only slot: the task
+      // must be denied even though no task lease is active yet.
+      const deniedByProjectCap = await claim({ totalActive: 1, taskActive: 0 });
+      expect(deniedByProjectCap).toBeNull();
+
+      // Total capacity free but the task-only concurrency cap is reached.
+      const { service: capped } = makeService({
+        config: { workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 },
+      });
+      service.claimTaskLease = capped.claimTaskLease.bind(capped);
+      const client = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('FROM work_tasks t')) return { rows: [taskRow] };
+          if (sql.includes('FROM work_tasks WHERE plan_id')) return { rows: [taskRow] };
+          if (sql.includes('FROM harness_runs')) return { rows: [] };
+          if (sql.includes('FROM pool_leases') && sql.includes('work_task_id IS NULL OR work_task_id')) {
+            return { rows: [] };
+          }
+          if (sql.includes('FROM project_autonomy_policies')) return { rows: [] };
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+              && sql.includes('work_task_id IS NOT NULL')) {
+            return { rows: [{ count: 2 }] };
+          }
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+              && sql.includes('project_id = $1')) {
+            return { rows: [{ count: 2 }] };
+          }
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')) {
+            return { rows: [{ count: 0 }] };
+          }
+          if (sql.includes('provider_credentials')) {
+            return {
+              rows: [{
+                project_owner_id: 7, model_id: 9, model: 'sonnet',
+                provider_type: 'claude', base_url: null, credential_name: 'acme',
+              }],
+            };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      const deniedByTaskCap = await capped.claimTaskLease({
+        taskId: TASK_ID, planId: 'plan-1', ticketId: 42, projectId: 5,
+        runtimeRole: 'worker',
+        config: config({
+          workOrchestrationEnabled: true, enabled: true, maxWorkers: 4,
+          projectMaxWorkers: 4, taskMaxParallelPerProject: 2,
+        }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(deniedByTaskCap).toBeNull();
+    });
+
     test('claimTaskLease denies baseline/risky scope without human task approval and blocks overlapping active tasks', async () => {
       const TASK_ID = '22222222-2222-4222-8222-222222222222';
       const { service } = makeService({ config: { workOrchestrationEnabled: true } });

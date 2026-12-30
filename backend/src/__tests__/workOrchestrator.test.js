@@ -168,6 +168,21 @@ describe('fg-40 WorkOrchestratorService', () => {
     expect(scheduler.claimTaskLease).not.toHaveBeenCalled();
   });
 
+  test('FR10/NFR2 tick runs crash recovery before selecting ready tasks', async () => {
+    const { service, db } = makeService({
+      plans: [{ id: 'plan-1', project_id: 10, ticket_id: 42, version: 1, status: 'approved' }],
+      tasksByPlan: { 'plan-1': [] },
+    });
+    const recoverSpy = jest.spyOn(service, 'recover').mockResolvedValue({
+      requeued: 1, deadLettered: 0, blocked: 0,
+    });
+
+    const result = await service.tick({ env: { WORK_ORCHESTRATION_ENABLED: 'true' } });
+
+    expect(result.recovery).toEqual({ requeued: 1, deadLettered: 0, blocked: 0 });
+    expect(recoverSpy).toHaveBeenCalledWith({ db });
+  });
+
   test('FR10/NFR2 recovery requeues or dead-letters crashed tasks and blocks dependents', async () => {
     const queries = [];
     const db = {

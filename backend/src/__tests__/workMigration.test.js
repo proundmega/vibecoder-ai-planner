@@ -46,6 +46,7 @@ describe('fg-40 migration 098_work_orchestration', () => {
     expect(sql).toContain('work_task_id UUID PRIMARY KEY REFERENCES work_tasks(id)');
     expect(sql).toContain('run_id UUID NOT NULL UNIQUE REFERENCES harness_runs(id)');
     expect(sql).toContain('ADD COLUMN IF NOT EXISTS work_task_id UUID');
+    expect(sql).toContain('ADD COLUMN IF NOT EXISTS integration_head_sha');
     expect(sql).toContain("purpose IN ('build', 'fix', 'task')");
     expect(sql).toContain("(purpose = 'task' AND fix_request_id IS NULL AND work_task_id IS NOT NULL)");
     expect(sql).toContain('DROP INDEX IF EXISTS uq_pool_leases_active_ticket');
@@ -68,8 +69,16 @@ describe('fg-40 migration 098_work_orchestration', () => {
     expect(rollback).toContain('DROP FUNCTION IF EXISTS work_evidence_append_only()');
     expect(rollback).toContain("CHECK (purpose IN ('build', 'fix'))");
     expect(rollback).toContain('DROP COLUMN IF EXISTS work_task_id');
+    expect(rollback).toContain('DROP COLUMN IF EXISTS integration_head_sha');
     expect(rollback).toContain('CREATE UNIQUE INDEX IF NOT EXISTS uq_harness_runs_active_ticket');
     expect(rollback).toContain('CREATE UNIQUE INDEX IF NOT EXISTS uq_pool_leases_active_ticket');
+    // Multiple active task leases for one ticket must be terminated before the
+    // unfiltered unique active-ticket index is recreated.
+    expect(rollback).toContain('UPDATE pool_leases');
+    expect(rollback).toContain("SET state = 'cancelled'");
+    expect(rollback).toContain('ORCHESTRATION_ROLLBACK');
+    expect(rollback.indexOf('UPDATE pool_leases'))
+      .toBeLessThan(rollback.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS uq_pool_leases_active_ticket'));
     for (const forbidden of [
       'DROP TABLE IF EXISTS tickets',
       'DROP TABLE IF EXISTS projects',

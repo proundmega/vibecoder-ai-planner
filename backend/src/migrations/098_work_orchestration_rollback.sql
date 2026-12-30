@@ -4,6 +4,18 @@
 
 DELETE FROM harness_runs WHERE purpose = 'task';
 
+-- Parallel task leases may share one ticket. Terminate active task leases
+-- before restoring the old unfiltered unique active-ticket index, otherwise
+-- recreating the index fails on duplicate ticket_id keys.
+UPDATE pool_leases
+   SET state = 'cancelled',
+       token_hash = NULL,
+       token_expires_at = NULL,
+       error_code = COALESCE(error_code, 'ORCHESTRATION_ROLLBACK'),
+       finished_at = COALESCE(finished_at, NOW())
+ WHERE work_task_id IS NOT NULL
+   AND state IN ('queued', 'spawning', 'running');
+
 DROP INDEX IF EXISTS uq_harness_runs_active_task;
 DROP INDEX IF EXISTS uq_harness_runs_active_ticket;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_harness_runs_active_ticket
@@ -35,6 +47,7 @@ DROP INDEX IF EXISTS idx_pool_leases_work_task;
 ALTER TABLE harness_usage DROP COLUMN IF EXISTS work_task_id;
 ALTER TABLE harness_runs DROP COLUMN IF EXISTS work_task_id;
 ALTER TABLE pool_leases DROP COLUMN IF EXISTS work_task_id;
+ALTER TABLE tickets DROP COLUMN IF EXISTS integration_head_sha;
 
 DROP TABLE IF EXISTS harness_task_leases;
 

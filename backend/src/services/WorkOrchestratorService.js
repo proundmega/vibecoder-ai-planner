@@ -78,6 +78,14 @@ class WorkOrchestratorService {
     if (resolvedConfig && resolvedConfig.workOrchestrationEnabled === false) {
       return { skipped: 'disabled', plans: 0, claimed: 0, tasks: [] };
     }
+    let recovery = null;
+    try {
+      // Requeue/dead-letter tasks whose lease and run vanished (for example
+      // after a crash or expired lease) before selecting new work.
+      recovery = await this.recover({ db });
+    } catch (error) {
+      recovery = { error: true, message: String(error?.message || error).slice(0, 200) };
+    }
     const plans = await this.planService.listActivePlans({ db, limit: maxPlans });
     const claimed = [];
     const skipped = [];
@@ -172,7 +180,14 @@ class WorkOrchestratorService {
         }
       }
     }
-    return { skipped: null, plans: plans.length, claimed: claimed.length, tasks: claimed, skippedTasks: skipped };
+    return {
+      skipped: null,
+      recovery,
+      plans: plans.length,
+      claimed: claimed.length,
+      tasks: claimed,
+      skippedTasks: skipped,
+    };
   }
 
   /**

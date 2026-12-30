@@ -46,6 +46,11 @@ public final class WorkTaskProcessor {
             throws IOException;
         DiffSummary stageFreshDiff() throws IOException;
         String commitAndPushStaged(String message, String branch) throws IOException;
+
+        /** Root directory of the cloned task workspace, once available. */
+        default Path workspaceRoot() {
+            return null;
+        }
     }
 
     public interface TaskBackend {
@@ -86,10 +91,6 @@ public final class WorkTaskProcessor {
             this.errorCode = errorCode;
         }
 
-        public static TaskExecution success() {
-            return new TaskExecution(true, true, List.of(), List.of(), List.of(), List.of(), List.of(), null);
-        }
-
         public static TaskExecution failed(String errorCode) {
             return new TaskExecution(false, false, List.of(), List.of(), List.of(), List.of(), List.of(), errorCode);
         }
@@ -125,15 +126,23 @@ public final class WorkTaskProcessor {
         private final String taskRole;
         private final String runtimeRole;
         private final String branch;
+        private final Path workspaceRoot;
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch) {
+            this(config, ticket, taskId, taskRole, runtimeRole, branch, null);
+        }
+
+        WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
+                        String taskRole, String runtimeRole, String branch,
+                        Path workspaceRoot) {
             this.config = config;
             this.ticket = ticket;
             this.taskId = taskId;
             this.taskRole = taskRole;
             this.runtimeRole = runtimeRole;
             this.branch = branch;
+            this.workspaceRoot = workspaceRoot;
         }
 
         public AgentConfig getConfig() { return config; }
@@ -142,6 +151,7 @@ public final class WorkTaskProcessor {
         public String getTaskRole() { return taskRole; }
         public String getRuntimeRole() { return runtimeRole; }
         public String getBranch() { return branch; }
+        public Path getWorkspaceRoot() { return workspaceRoot; }
         public List<String> getWriteScope() { return config.getWorkTaskWriteScope(); }
         public boolean isReadOnly() { return isReadOnlyRole(runtimeRole); }
     }
@@ -199,7 +209,11 @@ public final class WorkTaskProcessor {
     ) {
         this.config = config;
         this.apiService = apiService;
-        this.executor = executor == null ? context -> TaskExecution.success() : executor;
+        this.executor = executor == null
+            ? context -> {
+                throw new IOException("No work task executor is configured");
+            }
+            : executor;
         this.workspaceOverride = workspace;
         this.backend = backend == null && apiService != null ? defaultBackend(apiService) : backend;
     }
@@ -389,6 +403,11 @@ public final class WorkTaskProcessor {
             public String commitAndPushStaged(String message, String branch) throws IOException {
                 return manager.commitAndPushStaged(message, branch);
             }
+
+            @Override
+            public Path workspaceRoot() {
+                return manager.getRepoDir();
+            }
         };
     }
 
@@ -474,7 +493,7 @@ public final class WorkTaskProcessor {
         String headSha = config.getWorkTaskBaseSha() != null
             && config.getWorkTaskBaseSha().matches("^[0-9a-fA-F]{7,64}$")
             ? config.getWorkTaskBaseSha() : "0000000";
-        TaskExecution execution = TaskExecution.success();
+        TaskExecution execution = null;
         String failureCode = null;
         String status = "failed";
         WorkTaskHandoff handoff = null;
@@ -482,7 +501,13 @@ public final class WorkTaskProcessor {
             TaskWorkspace workspace = workspaceFor(context, repoUrl);
             workspace.cloneTaskBranch(
                 repoUrl, branch, config.getWorkTaskBaseBranch(), CLONE_TIMEOUT);
-            execution = executor.execute(context);
+            WorkTaskContext executionContext = new WorkTaskContext(
+                config, ticket, taskId, taskRole.toLowerCase(), runtimeRole, branch,
+                workspace.workspaceRoot());
+            execution = executor.execute(executionContext);
+            if (execution == null) {
+                throw new IOException("Work task executor returned no execution result");
+            }
             DiffSummary diff = workspace.stageFreshDiff();
             changed = changedPaths(diff);
             validateChangedPaths(changed, runtimeRole, scope);

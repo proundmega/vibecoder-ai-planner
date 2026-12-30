@@ -130,6 +130,37 @@ class AgentAppPoolLeaseTest {
         return app;
     }
 
+    static class WorkTaskLeaseConfig extends LeaseConfig {
+        @Override public boolean isWorkTaskMode() { return true; }
+        @Override public String getWorkTaskId() {
+            return "22222222-2222-4222-8222-222222222222";
+        }
+        @Override public String getWorkTaskRole() { return "builder"; }
+        @Override public String getWorkTaskBranch() { return "vibecode/ticket-42/1/t1"; }
+        @Override public String getWorkTaskBaseBranch() { return "main"; }
+        @Override public String getWorkTaskBaseSha() { return "abcdef1234567"; }
+        @Override public List<String> getWorkTaskWriteScope() { return List.of("backend/src/**"); }
+        @Override public String getWorkTaskPlanId() {
+            return "33333333-3333-4333-8333-333333333333";
+        }
+        @Override public String getWorkTaskAttempt() { return "1"; }
+    }
+
+    @Test
+    void fg40ProductionWorkTaskProcessorWiresTheRealHarnessExecutor() throws Exception {
+        WorkTaskLeaseConfig config = new WorkTaskLeaseConfig();
+        LeaseApi api = new LeaseApi(config);
+        AgentApp app = new AgentApp(config, null, api);
+
+        com.vibecode.agent.harness.WorkTaskProcessor processor = app.workTaskProcessor();
+        assertTrue(processor != null);
+        Field executorField = processor.getClass().getDeclaredField("executor");
+        executorField.setAccessible(true);
+        Object executor = executorField.get(processor);
+        assertTrue(executor instanceof com.vibecode.agent.harness.WorkTaskHarnessExecutor,
+            "production task processor must use the real harness executor");
+    }
+
     @Test
     void defaultConfigKeepsFixedRuntimeBehaviorWhenPoolModeIsOff() {
         AgentConfig config = new AgentConfig();

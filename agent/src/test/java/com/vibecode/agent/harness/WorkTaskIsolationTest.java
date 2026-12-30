@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,7 +57,12 @@ class WorkTaskIsolationTest {
         OutOfScopeWorkspace workspace = new OutOfScopeWorkspace();
         WorkTaskModeTest.RecordingBackend backend = new WorkTaskModeTest.RecordingBackend();
         WorkTaskProcessor processor = new WorkTaskProcessor(
-            config, null, ctx -> WorkTaskProcessor.TaskExecution.success(), workspace, backend);
+            config, null,
+            ctx -> WorkTaskProcessor.TaskExecution.of(
+                true, true,
+                List.of(Map.of("name", "unit", "status", "passed")),
+                List.of(), List.of(), List.of(), List.of(), null),
+            workspace, backend);
         Ticket ticket = new Ticket();
         ticket.setId(42L);
         ticket.setProjectId(10L);

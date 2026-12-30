@@ -187,6 +187,10 @@ ALTER TABLE harness_runs
 ALTER TABLE harness_usage
   ADD COLUMN IF NOT EXISTS work_task_id UUID REFERENCES work_tasks(id) ON DELETE SET NULL;
 
+-- Integration handoff evidence persisted on the ticket for the review path.
+ALTER TABLE tickets
+  ADD COLUMN IF NOT EXISTS integration_head_sha VARCHAR(80);
+
 CREATE INDEX IF NOT EXISTS idx_pool_leases_work_task
   ON pool_leases(work_task_id) WHERE work_task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_harness_runs_work_task

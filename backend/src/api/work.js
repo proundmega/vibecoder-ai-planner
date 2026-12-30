@@ -799,12 +799,15 @@ router.post(
       await assertHumanProject(req, projectId);
       const task = await WorkPlanService.getTask(req.params.taskId);
       await assertTaskBelongsToTicket(task, req.params.ticketId);
+      // A declared-scope approval accepted before the first claim has no
+      // attempt yet (attempts = 0); send null instead of an invalid 0.
+      const taskAttempts = Number(task.attempts || 0);
       const approval = await WorkPlanService.approveTaskHead({
         ticketId: Number(req.params.ticketId),
         taskId: task.id,
         scopeType: req.body?.scopeType || 'task',
         headSha: req.body?.headSha || null,
-        attempt: req.body?.attempt ?? task.attempts,
+        attempt: req.body?.attempt ?? (taskAttempts > 0 ? taskAttempts : null),
         decision: req.body.decision,
         actorId: actorIdOf(req),
         actorType: 'human',

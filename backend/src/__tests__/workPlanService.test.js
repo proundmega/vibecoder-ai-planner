@@ -191,6 +191,48 @@ describe('fg-40 WorkPlanService', () => {
     })).rejects.toThrow(/checksum/);
   });
 
+  test('FR10 cancelPlan stops active task runs, leases and tasks atomically', async () => {
+    const queries = [];
+    const planRow = {
+      id: 'plan-1', project_id: 10, ticket_id: 42, version: 1,
+      status: 'cancelled', graph: { tasks: [] },
+    };
+    const db = {
+      query: jest.fn(async (sql, params) => {
+        queries.push({ sql, params });
+        if (sql.includes('UPDATE work_plans')) return { rows: [planRow] };
+        if (sql.includes('SELECT id FROM work_tasks')) return { rows: [{ id: 'task-1' }] };
+        if (sql.includes('UPDATE work_tasks')) return { rows: [{ id: 'task-1' }] };
+        if (sql.includes('UPDATE pool_leases')) {
+          return { rows: [{ id: 'lease-1', project_id: 10, ticket_id: 42 }] };
+        }
+        if (sql.includes('UPDATE harness_runs')) return { rows: [{ id: 'run-1' }] };
+        return { rows: [] };
+      }),
+    };
+
+    const cancelled = await WorkPlanService.cancelPlan({
+      planId: 'plan-1', actorId: 7, actorType: 'human',
+      ticketId: 42, projectId: 10, db,
+      env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+    });
+
+    expect(cancelled.status).toBe('cancelled');
+    const sqls = queries.map((item) => item.sql);
+    expect(sqls.some((sql) => sql.includes("SET status = 'cancelled'")
+      && sql.includes('PLAN_CANCELLED'))).toBe(true);
+    const leaseUpdate = queries.find((item) => item.sql.includes('UPDATE pool_leases'));
+    expect(leaseUpdate.sql).toContain("state = 'cleanup'");
+    expect(leaseUpdate.sql).toContain("'terminal_state', 'cancelled'");
+    expect(leaseUpdate.params[0]).toEqual(['task-1']);
+    expect(queries.some((item) => item.sql.includes('INSERT INTO pool_lease_events')
+      && item.sql.includes("'lease.cancelled'"))).toBe(true);
+    const runUpdate = queries.find((item) => item.sql.includes('UPDATE harness_runs'));
+    expect(runUpdate.sql).toContain("status = 'failed'");
+    expect(runUpdate.sql).toContain("purpose = 'task'");
+    expect(queries.some((item) => item.sql.includes('DELETE FROM harness_task_leases'))).toBe(true);
+  });
+
   test('FR2 revisions create a new version without mutating approved graph history', async () => {
     const existingGraph = { tasks: [task({ taskKey: 'old' })], baseBranch: 'main' };
     const service = new WorkPlanService.WorkPlanService();

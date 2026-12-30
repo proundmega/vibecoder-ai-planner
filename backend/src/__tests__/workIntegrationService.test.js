@@ -69,6 +69,7 @@ function setup({
   driver = null,
   verifier = null,
   planStatus = 'approved',
+  reviewHandoff = null,
 } = {}) {
   const plan = {
     id: 'plan-1',
@@ -94,18 +95,31 @@ function setup({
     }),
     hasApproval: jest.fn().mockResolvedValue(approved),
   };
+  const resolvedHandoffs = handoffs || tasks.map((task) => handoff(task));
   const handoffService = {
-    latestForTasks: jest.fn().mockResolvedValue(handoffs || tasks.map((task) => handoff(task))),
+    latestForTasks: jest.fn().mockResolvedValue(resolvedHandoffs),
   };
   const orchestrator = { failTask: jest.fn().mockResolvedValue(null) };
   const db = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+  const defaultDiffTask = jest.fn(async ({ taskId, headSha }) => {
+    const row = resolvedHandoffs.find((item) => String(item.task_id) === String(taskId));
+    const payload = row ? row.payload : null;
+    const files = payload?.diffSummary?.files || [];
+    const paths = Array.isArray(payload?.diffSummary?.paths)
+      ? payload.diffSummary.paths
+      : files.map((file) => file.path);
+    return { headSha: payload?.headSha || headSha, diffPaths: paths };
+  });
   const gitDriver = driver === null ? {
+    diffTask: defaultDiffTask,
     integrate: jest.fn().mockResolvedValue({
       headSha: 'fedcba9876543',
       diffPaths: ['backend/src/a.js'],
       integrationBranch: 'vibecode/ticket-42/integration',
     }),
-  } : driver;
+  } : (typeof driver.diffTask === 'function'
+    ? driver
+    : { ...driver, diffTask: defaultDiffTask });
   const verificationDriver = verifier === null ? {
     verify: jest.fn().mockResolvedValue({
       passed: true,
@@ -119,8 +133,12 @@ function setup({
     orchestrator,
     gitDriver,
     verificationDriver,
+    reviewHandoff,
   });
-  return { service, db, plan, tasks, planService, handoffService, orchestrator, gitDriver, verificationDriver };
+  return {
+    service, db, plan, tasks, planService, handoffService, orchestrator,
+    gitDriver, verificationDriver, resolvedHandoffs, defaultDiffTask,
+  };
 }
 
 const ENV = { WORK_ORCHESTRATION_ENABLED: 'true' };
@@ -144,8 +162,172 @@ describe('fg-40 WorkIntegrationService', () => {
     const planUpdate = db.query.mock.calls.find(([sql]) => sql.includes("SET status = 'completed'"));
     expect(planUpdate).toBeTruthy();
     expect(planUpdate[1][1]).toContain('"integration"');
-    const ticketUpdate = db.query.mock.calls.find(([sql]) => sql.includes('UPDATE tickets'));
-    expect(ticketUpdate[1]).toEqual([42, 'vibecode/ticket-42/integration']);
+    const ticketUpdate = db.query.mock.calls.find(([sql]) => sql.includes('integration_head_sha'));
+    expect(ticketUpdate[1]).toEqual([
+      42, 'vibecode/ticket-42/integration', 'fedcba9876543',
+    ]);
+    expect(ticketUpdate[0]).toContain('branch_name = $2');
+  });
+
+  test('FR6/FR7/NFR1 actual git diff controls scope, overlap and head checks', async () => {
+    const tasks = [
+      makeTask('t1', 'a', { write_scope: ['backend/**'] }),
+      makeTask('t2', 'b', { write_scope: ['backend/**'] }),
+    ];
+    // Both handoffs claim disjoint, in-scope paths; the actual diff is
+    // out-of-scope and overlaps.
+    const handoffs = tasks.map((task, index) => handoff(task, {
+      diffSummary: { files: [{ path: `backend/src/claimed-${index}.js` }] },
+    }));
+    const driver = {
+      diffTask: jest.fn(async ({ taskKey }) => ({
+        headSha: 'abcdef1234567',
+        diffPaths: taskKey === 'a'
+          ? ['backend/src/shared.js']
+          : ['backend/src/shared.js', 'frontend/escape.js'],
+      })),
+      integrate: jest.fn(),
+    };
+    const { service, planService } = setup({ tasks, handoffs, driver });
+    planService.requiresRiskyApproval.mockResolvedValue({ requiresApproval: false, hits: [] });
+
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+
+    expect(result.integrated).toBe(false);
+    expect(result.reason).toBe('DIFF_OUTSIDE_SCOPE');
+    expect(driver.integrate).not.toHaveBeenCalled();
+    expect(planService.requiresRiskyApproval).toHaveBeenCalledWith(expect.objectContaining({
+      paths: ['backend/src/shared.js'],
+    }));
+  });
+
+  test('FR6/NFR1 actual diff hidden by the handoff still triggers overlap escalation', async () => {
+    const tasks = [
+      makeTask('t1', 'a', { write_scope: ['backend/**'] }),
+      makeTask('t2', 'b', { write_scope: ['backend/**'] }),
+    ];
+    const handoffs = tasks.map((task, index) => handoff(task, {
+      diffSummary: { files: [{ path: `backend/src/claimed-${index}.js` }] },
+    }));
+    const driver = {
+      diffTask: jest.fn(async () => ({
+        headSha: 'abcdef1234567',
+        diffPaths: ['backend/src/shared.js'],
+      })),
+      integrate: jest.fn(),
+    };
+    const { service, db } = setup({ tasks, handoffs, driver });
+
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+
+    expect(result.integrated).toBe(false);
+    expect(result.reason).toBe('CONFLICT_OVERLAP');
+    expect(driver.integrate).not.toHaveBeenCalled();
+    expect(db.query.mock.calls.some(([sql, params]) =>
+      sql.includes('UPDATE work_plans') && params?.[1] === 'CONFLICT_OVERLAP')).toBe(true);
+  });
+
+  test('FR7/NFR1 driver head mismatch or missing actual diff fails closed', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const headMismatch = {
+      diffTask: jest.fn(async () => ({
+        headSha: '9999999999999',
+        diffPaths: ['backend/src/a.js'],
+      })),
+      integrate: jest.fn(),
+    };
+    const first = setup({ tasks, driver: headMismatch }).service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    await expect(first).resolves.toMatchObject({
+      integrated: false,
+      reason: 'HEAD_MISMATCH',
+    });
+    expect(headMismatch.integrate).not.toHaveBeenCalled();
+
+    const noDiffPaths = {
+      diffTask: jest.fn(async () => ({ headSha: 'abcdef1234567' })),
+      integrate: jest.fn(),
+    };
+    const second = await setup({ tasks, driver: noDiffPaths }).service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(second).toMatchObject({
+      integrated: false,
+      reason: 'INTEGRATION_DIFF_UNAVAILABLE',
+    });
+    expect(noDiffPaths.integrate).not.toHaveBeenCalled();
+  });
+
+  test('FR7/NFR1 merged diff with an unverified or out-of-scope path blocks handoff', async () => {
+    const tasks = [makeTask('t1', 'a', { write_scope: ['backend/**'] })];
+    const extraPath = {
+      diffTask: jest.fn(async () => ({
+        headSha: 'abcdef1234567',
+        diffPaths: ['backend/src/a.js'],
+      })),
+      integrate: jest.fn().mockResolvedValue({
+        headSha: 'fedcba9876543',
+        diffPaths: ['backend/src/a.js', 'frontend/escape.js'],
+        integrationBranch: 'vibecode/ticket-42/integration',
+      }),
+    };
+    const { service, db, verificationDriver } = setup({ tasks, driver: extraPath });
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(result).toMatchObject({
+      integrated: false,
+      reason: 'INTEGRATION_DIFF_MISMATCH',
+    });
+    expect(verificationDriver.verify).not.toHaveBeenCalled();
+    expect(db.query.mock.calls.some(([sql]) => sql.includes('UPDATE tickets'))).toBe(false);
+
+    const missingMerged = {
+      diffTask: jest.fn(async () => ({
+        headSha: 'abcdef1234567',
+        diffPaths: ['backend/src/a.js'],
+      })),
+      integrate: jest.fn().mockResolvedValue({
+        headSha: 'fedcba9876543',
+        integrationBranch: 'vibecode/ticket-42/integration',
+      }),
+    };
+    const second = await setup({ tasks, driver: missingMerged }).service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(second).toMatchObject({
+      integrated: false,
+      reason: 'INTEGRATION_DIFF_UNAVAILABLE',
+    });
+  });
+
+  test('FR7 integration persists head SHA and PR evidence on the ticket for review', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const reviewHandoff = jest.fn().mockResolvedValue({
+      url: 'https://github.com/owner/repo/pull/9',
+      state: 'open',
+    });
+    const { service, db } = setup({ tasks, reviewHandoff });
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(result.integrated).toBe(true);
+    expect(reviewHandoff).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: 10,
+      ticketId: 42,
+      headBranch: 'vibecode/ticket-42/integration',
+      headSha: 'fedcba9876543',
+    }));
+    const prUpdate = db.query.mock.calls.find(([sql]) => sql.includes('SET pr_url = $2'));
+    expect(prUpdate[1]).toEqual([42, 'https://github.com/owner/repo/pull/9']);
+    expect(result.evidence.prUrl).toBe('https://github.com/owner/repo/pull/9');
+    expect(db.query.mock.calls.some(([sql]) =>
+      sql.includes('integration_head_sha') && sql.includes('branch_name = $2'))).toBe(true);
   });
 
   test('FR7 task verification failure blocks integration and never merges', async () => {
