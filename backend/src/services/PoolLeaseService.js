@@ -92,6 +92,8 @@ function normalizeLease(row) {
     ticket_id: Number(row.ticket_id),
     runtime_id: row.runtime_id != null ? Number(row.runtime_id) : null,
     model_id: row.model_id != null ? Number(row.model_id) : null,
+    work_task_id: row.work_task_id || null,
+    workTaskId: row.work_task_id || null,
     cleanup_attempts: Number(row.cleanup_attempts || 0),
     metadata: parseMetadataObject(row.metadata),
   };
@@ -319,6 +321,7 @@ class PoolLeaseService {
     const lease = normalizedLease;
     lease.projectId = lease.project_id;
     lease.ticketId = lease.ticket_id;
+    lease.workTaskId = lease.work_task_id || null;
     const runtime = {
       id: Number(row.runtime_id),
       node_id: Number(row.runtime_node_id),
@@ -474,25 +477,74 @@ class PoolLeaseService {
    */
   async releaseRuntimeResources(client, lease, reason) {
     if (!lease || !lease.runtime_id) return;
+    const safeReason = String(reason || 'pool lease ended').slice(0, 200);
+    if (lease.work_task_id) {
+      // Task lease: only task runs are reconciled here; ticket assignment and
+      // ticket-level harness_leases/harness_runs stay untouched.
+      await client.query(
+        `UPDATE harness_runs
+            SET status = 'failed',
+                budget_reserved_usd = 0,
+                finished_at = COALESCE(finished_at, NOW()),
+                error = COALESCE(error, $2)
+          WHERE runtime_id = $1
+            AND status = 'running'
+            AND purpose = 'task'
+            AND work_task_id = $3`,
+        [lease.runtime_id, safeReason, lease.work_task_id]
+      );
+      await client.query(
+        `DELETE FROM harness_task_leases
+          WHERE work_task_id = $1
+             OR run_id IN (
+               SELECT id FROM harness_runs
+                WHERE runtime_id = $2 AND purpose = 'task'
+             )`,
+        [lease.work_task_id, lease.runtime_id]
+      );
+      await client.query(
+        `UPDATE work_tasks
+            SET status = CASE
+                  WHEN status IN ('claiming', 'running') THEN 'failed'
+                  ELSE status
+                END,
+                error_code = COALESCE(error_code, 'LEASE_ENDED'),
+                claim_lease_id = NULL,
+                claimed_runtime_id = NULL,
+                finished_at = CASE
+                  WHEN status IN ('claiming', 'running') THEN NOW()
+                  ELSE finished_at
+                END,
+                updated_at = NOW()
+          WHERE id = $1
+            AND status IN ('claiming', 'running')`,
+        [lease.work_task_id]
+      );
+    } else {
+      await client.query(
+        `UPDATE harness_runs
+            SET status = CASE
+                  WHEN NULLIF(BTRIM(pr_url), '') IS NOT NULL THEN 'succeeded'
+                  WHEN NULLIF(BTRIM(head_sha), '') IS NOT NULL THEN 'succeeded'
+                  ELSE 'failed'
+                END,
+                budget_reserved_usd = 0,
+                finished_at = COALESCE(finished_at, NOW()),
+                error = CASE
+                  WHEN NULLIF(BTRIM(pr_url), '') IS NOT NULL THEN error
+                  WHEN NULLIF(BTRIM(head_sha), '') IS NOT NULL THEN error
+                  ELSE COALESCE(error, $2)
+                END
+          WHERE runtime_id = $1 AND status = 'running' AND purpose <> 'task'`,
+        [lease.runtime_id, safeReason]
+      );
+    }
     await client.query(
-      `UPDATE harness_runs
-          SET status = CASE
-                WHEN NULLIF(BTRIM(pr_url), '') IS NOT NULL THEN 'succeeded'
-                WHEN NULLIF(BTRIM(head_sha), '') IS NOT NULL THEN 'succeeded'
-                ELSE 'failed'
-              END,
-              budget_reserved_usd = 0,
-              finished_at = COALESCE(finished_at, NOW()),
-              error = CASE
-                WHEN NULLIF(BTRIM(pr_url), '') IS NOT NULL THEN error
-                WHEN NULLIF(BTRIM(head_sha), '') IS NOT NULL THEN error
-                ELSE COALESCE(error, $2)
-              END
-        WHERE runtime_id = $1 AND status = 'running'`,
-      [lease.runtime_id, String(reason || 'pool lease ended').slice(0, 200)]
+      `DELETE FROM harness_leases WHERE runtime_id = $1
+          AND run_id IN (SELECT id FROM harness_runs WHERE purpose <> 'task')`,
+      [lease.runtime_id]
     );
-    await client.query('DELETE FROM harness_leases WHERE runtime_id = $1', [lease.runtime_id]);
-    await client.query(
+    if (!lease.work_task_id) await client.query(
       `UPDATE tickets t
           SET assigned_runtime_id = NULL,
               locked_at = NULL,

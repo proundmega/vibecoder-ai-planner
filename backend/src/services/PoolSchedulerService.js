@@ -274,6 +274,13 @@ class PoolSchedulerService {
           AND t.status = 'backlog'
           AND t.assigned_runtime_id IS NULL
           AND (t.pr_url IS NULL OR BTRIM(t.pr_url) = '')
+          AND NOT EXISTS (
+            SELECT 1 FROM work_plans wp
+             WHERE wp.ticket_id = t.id
+               AND wp.status IN (
+                 'pending_approval', 'approved', 'running', 'integrating'
+               )
+          )
         ORDER BY t.project_id
         LIMIT $1`,
       [limit]
@@ -302,9 +309,23 @@ class PoolSchedulerService {
         await db.query('ROLLBACK');
         return null;
       }
+      const workPlan = await db.query(
+        `SELECT 1 FROM work_plans
+          WHERE ticket_id = $1
+            AND status IN (
+              'pending_approval', 'approved', 'running', 'integrating'
+            )
+          LIMIT 1`,
+        [ticketId]
+      );
+      if (workPlan.rows?.length) {
+        await db.query('ROLLBACK');
+        return null;
+      }
       const active = await db.query(
         `SELECT 1 FROM pool_leases
           WHERE ticket_id = $1
+            AND work_task_id IS NULL
             AND state IN ('queued', 'spawning', 'running')
           LIMIT 1`,
         [ticketId]
@@ -315,7 +336,9 @@ class PoolSchedulerService {
       }
       const running = await db.query(
         `SELECT 1 FROM harness_runs
-          WHERE ticket_id = $1 AND status = 'running'
+          WHERE ticket_id = $1
+            AND status = 'running'
+            AND purpose <> 'task'
           LIMIT 1`,
         [ticketId]
       );
@@ -369,6 +392,330 @@ class PoolSchedulerService {
       throw error;
     } finally {
       db.release();
+    }
+  }
+
+  /**
+   * fg-40: claim one approved work task through the same fg-155 admission
+   * rules (pool flag, caps, kill switch, model resolution, privacy). Creates
+   * one fresh queued lease bound to the task; provisioning/spawn reuse the
+   * regular fg-155 path.
+   */
+  async claimTaskLease({
+    taskId,
+    planId = null,
+    ticketId = null,
+    projectId = null,
+    runtimeRole = null,
+    config = this.getConfig(),
+    env = process.env,
+    db = pool,
+  } = {}) {
+    if (!taskId) throw new ConflictError('taskId is required');
+    const WorkPlanService = require('./WorkPlanService');
+    if (!config.workOrchestrationEnabled || !WorkPlanService.isEnabled(env)) {
+      const error = new ConflictError('Work orchestration is disabled');
+      error.code = 'WORK_ORCHESTRATION_DISABLED';
+      throw error;
+    }
+    if (!config.enabled) return null;
+    const WorkConflictService = require('./WorkConflictService');
+    const dbh = await db.connect();
+    let committed = false;
+    try {
+      await dbh.query('BEGIN');
+      const taskResult = await dbh.query(
+        `SELECT t.*, p.status AS plan_status, p.version AS plan_version,
+                p.checksum AS plan_checksum, p.project_id AS plan_project_id,
+                p.ticket_id AS plan_ticket_id, p.integration_branch
+           FROM work_tasks t
+           JOIN work_plans p ON p.id = t.plan_id
+          WHERE t.id = $1
+          FOR UPDATE OF t, p`,
+        [String(taskId)]
+      );
+      const rawTask = taskResult.rows?.[0];
+      if (!rawTask) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (planId != null && String(rawTask.plan_id) !== String(planId)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (ticketId != null && String(rawTask.ticket_id) !== String(ticketId)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (projectId != null && String(rawTask.project_id) !== String(projectId)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (!['approved', 'running'].includes(rawTask.plan_status)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (!['pending', 'ready'].includes(rawTask.status)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (Number(rawTask.attempts || 0) > Number(rawTask.max_retries || 0)) {
+        await dbh.query(
+          `UPDATE work_tasks
+              SET status = 'dead_letter',
+                  error_code = 'RETRY_LIMIT',
+                  finished_at = COALESCE(finished_at, NOW()),
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [rawTask.id]
+        );
+        await dbh.query('COMMIT');
+        committed = true;
+        return null;
+      }
+      const parseJson = (value, fallback) => {
+        if (value == null) return fallback;
+        if (typeof value === 'object') return value;
+        try { return JSON.parse(value); } catch { return fallback; }
+      };
+      const dependsOn = parseJson(rawTask.depends_on, []);
+      const writeScope = parseJson(rawTask.write_scope, []);
+      const allTasksResult = await dbh.query(
+        `SELECT * FROM work_tasks WHERE plan_id = $1 FOR UPDATE`,
+        [rawTask.plan_id]
+      );
+      const allTasks = allTasksResult.rows || [];
+      const byKey = new Map(allTasks.map((row) => [row.task_key, row]));
+      for (const dep of dependsOn) {
+        if (byKey.get(dep)?.status !== 'completed') {
+          await dbh.query('ROLLBACK');
+          return null;
+        }
+      }
+      const activeTasks = allTasks.filter((row) => (
+        String(row.id) !== String(rawTask.id)
+        && ['claiming', 'running', 'awaiting_approval'].includes(row.status)
+      ));
+      for (const activeTask of activeTasks) {
+        const activeScope = parseJson(activeTask.write_scope, []);
+        if (WorkConflictService.taskScopesOverlap(
+          { write_scope: writeScope },
+          { write_scope: activeScope }
+        )) {
+          await dbh.query('ROLLBACK');
+          return null;
+        }
+      }
+      const conflictingRun = await dbh.query(
+        `SELECT 1 FROM harness_runs
+          WHERE ticket_id = $1
+            AND status = 'running'
+            AND (work_task_id IS NULL OR work_task_id = $2)
+          LIMIT 1`,
+        [rawTask.ticket_id, rawTask.id]
+      );
+      if (conflictingRun.rows?.length) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const conflictingLease = await dbh.query(
+        `SELECT 1 FROM pool_leases
+          WHERE ticket_id = $1
+            AND state IN ('queued', 'spawning', 'running')
+            AND (work_task_id IS NULL OR work_task_id = $2)
+          LIMIT 1`,
+        [rawTask.ticket_id, rawTask.id]
+      );
+      if (conflictingLease.rows?.length) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+
+      // Declared baseline/risky scopes require a human task approval before
+      // the task can be claimed.
+      const denyResult = await dbh.query(
+        'SELECT additional_deny_paths FROM project_autonomy_policies WHERE project_id = $1 LIMIT 1',
+        [Number(rawTask.project_id)]
+      );
+      const denyPaths = denyResult.rows?.[0]?.additional_deny_paths || [];
+      const risk = WorkConflictService.classifyScopes(writeScope, denyPaths);
+      if (risk.requiresApproval) {
+        const approval = await dbh.query(
+          `SELECT decision FROM work_task_approvals
+            WHERE task_id = $1
+              AND scope_type = 'task'
+              AND head_sha IS NULL
+              AND plan_version = $2
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1`,
+          [rawTask.id, rawTask.plan_version != null ? Number(rawTask.plan_version) : null]
+        );
+        if (approval.rows?.[0]?.decision !== 'approve') {
+          await dbh.query('ROLLBACK');
+          return null;
+        }
+      }
+
+      const policy = await this.budgetService.getPolicy(
+        Number(rawTask.project_id),
+        { ticketId: Number(rawTask.ticket_id), client: dbh }
+      ).catch(() => null);
+      if (!policy || policy.killSwitch) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const projectCapPolicy = Number(policy?.quotas?.projectMaxConcurrentRuns);
+      const baseProjectCap = config.projectMaxWorkers > 0
+        ? Math.min(config.projectMaxWorkers, Number.isFinite(projectCapPolicy) ? projectCapPolicy : config.projectMaxWorkers)
+        : (Number.isFinite(projectCapPolicy) ? projectCapPolicy : 1);
+      const projectCap = Math.max(1, Math.min(baseProjectCap, Number(config.taskMaxParallelPerProject || baseProjectCap)));
+      if (projectCap <= 0) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const activeGlobal = await dbh.query(
+        `SELECT COUNT(*)::int AS count FROM pool_leases
+          WHERE state IN ('queued', 'spawning', 'running')`
+      );
+      if (Number(activeGlobal.rows?.[0]?.count || 0) >= Number(config.maxWorkers)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const activeProject = await dbh.query(
+        `SELECT COUNT(*)::int AS count FROM pool_leases
+          WHERE project_id = $1
+            AND work_task_id IS NOT NULL
+            AND state IN ('queued', 'spawning', 'running')`,
+        [Number(rawTask.project_id)]
+      );
+      if (Number(activeProject.rows?.[0]?.count || 0) >= projectCap) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      if (Number(rawTask.attempts || 0) > Number(policy?.limits?.maxRetries ?? 2) + 1) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+
+      let model;
+      try {
+        model = await this.resolveModel(Number(rawTask.project_id), dbh);
+      } catch {
+        model = null;
+      }
+      if (!model) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      try {
+        await this.privacyService.assertProviderAllowed({
+          projectId: Number(rawTask.project_id),
+          provider: model.providerType,
+          providerBaseUrl: model.baseUrl,
+          providerRegion: env.AI_REGION || process.env.AI_REGION || null,
+          client: dbh,
+        });
+      } catch {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+
+      const resolvedRuntimeRole = runtimeRole || rawTask.runtime_role || 'worker';
+      if (!['planner', 'worker', 'reviewer'].includes(resolvedRuntimeRole)
+          || String(resolvedRuntimeRole) !== String(rawTask.runtime_role)) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const leaseId = crypto.randomUUID();
+      const attempt = Number(rawTask.attempts || 0) + 1;
+      const leaseMetadata = {
+        source: 'work-orchestrator',
+        work_task_id: rawTask.id,
+        plan_id: rawTask.plan_id,
+        plan_version: rawTask.plan_version != null ? Number(rawTask.plan_version) : null,
+        task_key: rawTask.task_key,
+        task_role: rawTask.role,
+        runtime_role: resolvedRuntimeRole,
+        task_branch: rawTask.branch,
+        base_branch: rawTask.base_branch || null,
+        base_sha: rawTask.base_sha || null,
+        write_scope: writeScope,
+        acceptance_checks: parseJson(rawTask.acceptance_checks, []),
+        handoff_path: `/work-handoffs/${rawTask.id}/${attempt}.json`,
+        attempt,
+        model_ref: model.modelRef,
+        provider_base_url: model.baseUrl || null,
+        project_owner_id: model.projectOwnerId,
+        queued_at: new Date().toISOString(),
+      };
+      const inserted = await dbh.query(
+        `INSERT INTO pool_leases
+           (id, project_id, ticket_id, work_task_id, role, state,
+            model_id, provider, model, metadata)
+         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9::jsonb)
+         ON CONFLICT DO NOTHING
+         RETURNING *`,
+        [
+          leaseId,
+          Number(rawTask.project_id),
+          Number(rawTask.ticket_id),
+          rawTask.id,
+          resolvedRuntimeRole,
+          model.modelId,
+          model.providerType,
+          model.model,
+          JSON.stringify(leaseMetadata),
+        ]
+      );
+      const lease = inserted.rows?.[0];
+      if (!lease) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      const updatedTask = await dbh.query(
+        `UPDATE work_tasks
+            SET status = 'claiming',
+                attempts = attempts + 1,
+                claim_lease_id = $2,
+                claimed_runtime_id = NULL,
+                error_code = NULL,
+                updated_at = NOW()
+          WHERE id = $1
+            AND status IN ('pending', 'ready')
+          RETURNING id`,
+        [rawTask.id, leaseId]
+      );
+      if (!updatedTask.rows?.length) {
+        await dbh.query('ROLLBACK');
+        return null;
+      }
+      await dbh.query(
+        `UPDATE work_plans
+            SET status = 'running', updated_at = NOW()
+          WHERE id = $1 AND status = 'approved'`,
+        [rawTask.plan_id]
+      );
+      await dbh.query('COMMIT');
+      committed = true;
+      const normalized = PoolLeaseService.normalizeLease(lease);
+      await this.leaseService.recordEvent(dbh, {
+        leaseId: normalized.id,
+        projectId: normalized.project_id,
+        ticketId: normalized.ticket_id,
+        eventType: 'lease.queued',
+        metadata: {
+          model_id: normalized.model_id,
+          provider: normalized.provider,
+          work_task_id: rawTask.id,
+          task_key: rawTask.task_key,
+        },
+      });
+      return normalized;
+    } catch (error) {
+      if (!committed) await dbh.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      dbh.release();
     }
   }
 
@@ -682,11 +1029,13 @@ class PoolSchedulerService {
     const metadata = parseMetadata(lease.metadata);
 
     try {
+      const taskId = lease.work_task_id || lease.workTaskId || null;
       await this.budgetService.assertCanStart({
         projectId: lease.project_id,
         ticketId: lease.ticket_id,
         runtimeId: provisioned.runtime.id,
         model: lease.model,
+        ...(taskId ? { workTaskId: taskId } : {}),
       });
     } catch (error) {
       const code = classifyAdmissionError(error);
@@ -798,11 +1147,25 @@ class PoolSchedulerService {
       logger.error(`Pool reaper tick failed: ${error.message}`);
       reaperSummary = { error: true };
     }
+    let tasksClaimed = 0;
+    if (config.workOrchestrationEnabled) {
+      try {
+        const WorkOrchestratorService = require('./WorkOrchestratorService');
+        const taskTick = await WorkOrchestratorService.tick({
+          poolScheduler: this,
+          config,
+        });
+        tasksClaimed = Number(taskTick?.claimed || 0);
+      } catch (error) {
+        logger.warn(`Work orchestrator tick failed: ${error.message}`);
+      }
+    }
     const claimed = await this.claimEligibleLeases({ config });
     const spawned = await this.spawnQueuedLeases({ drive, config });
     return {
       skipped: null,
       claimed: claimed.length,
+      tasksClaimed,
       spawned: spawned.spawned,
       failed: spawned.failed,
       reaper: reaperSummary,

@@ -21,7 +21,20 @@ function isNodeRequest(req) {
 }
 
 function leaseOf(req) {
-  return req.agent && req.agent._poolLease ? req.agent._poolLease : null;
+  if (req.agent && req.agent._poolLease) return req.agent._poolLease;
+  return req.poolLease || null;
+}
+
+function leaseTaskId(req) {
+  const lease = leaseOf(req);
+  if (!lease) return null;
+  return lease.workTaskId || lease.work_task_id || null;
+}
+
+function leaseTaskAllowed(req, taskId) {
+  const task = leaseTaskId(req);
+  if (!task) return true;
+  return taskId != null && String(taskId) === String(task);
 }
 
 function leaseTicketAllowed(req, ticketId) {
@@ -261,7 +274,7 @@ function requireBodyGrant(...roles) {
       if (projectId == null && body.runId != null) {
         if (!validId(res, body.runId, 'runId', UUIDISH)) return;
         const run = await pool.query(
-          'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
+          'SELECT project_id, ticket_id, work_task_id FROM harness_runs WHERE id = $1',
           [body.runId]
         );
         if (run.rows.length === 0) {
@@ -273,9 +286,22 @@ function requireBodyGrant(...roles) {
           });
           return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
         }
+        if (!leaseTaskAllowed(req, run.rows[0].work_task_id)) {
+          await auditDenial(req, 'auth.task_lease_denied', {
+            metadata: { resource: 'body-run', runId: body.runId },
+          });
+          return deny(res, 403, 'FORBIDDEN', 'Task lease is not authorized for this run');
+        }
         projectId = run.rows[0].project_id;
       }
 
+      if (leaseTaskId(req) && body.workTaskId != null
+          && !leaseTaskAllowed(req, body.workTaskId)) {
+        await auditDenial(req, 'auth.task_lease_denied', {
+          metadata: { resource: 'body-task', workTaskId: body.workTaskId },
+        });
+        return deny(res, 403, 'FORBIDDEN', 'Task lease is not authorized for another task');
+      }
       if (projectId == null) {
         await auditDenial(req, 'auth.grant_denied', {
           metadata: { role: req.runtime.role, resource: 'body', reason: 'project_required' },
@@ -351,7 +377,7 @@ function requireRunGrant(...roles) {
 
     try {
       const run = await pool.query(
-        'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
+        'SELECT project_id, ticket_id, work_task_id FROM harness_runs WHERE id = $1',
         [req.params.runId]
       );
       if (run.rows.length === 0) {
@@ -362,6 +388,12 @@ function requireRunGrant(...roles) {
           metadata: { resource: 'run', runId: req.params.runId },
         });
         return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
+      }
+      if (!leaseTaskAllowed(req, run.rows[0].work_task_id)) {
+        await auditDenial(req, 'auth.task_lease_denied', {
+          metadata: { resource: 'run', runId: req.params.runId },
+        });
+        return deny(res, 403, 'FORBIDDEN', 'Task lease is not authorized for this run');
       }
       const projectId = run.rows[0].project_id;
       if (projectId == null) {
@@ -430,6 +462,9 @@ function requireReviewEventGrant() {
 
 module.exports = {
   auditDenial,
+  leaseOf,
+  leaseTaskId,
+  leaseTaskAllowed,
   requireRuntime,
   requireRole,
   requireTicketGrant,

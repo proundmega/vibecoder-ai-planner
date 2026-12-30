@@ -61,8 +61,15 @@ function loadPoolConfig(env = process.env) {
 
   return {
     enabled: boolEnv(env.POOL_SCHEDULER_ENABLED, false),
+    workOrchestrationEnabled: boolEnv(env.WORK_ORCHESTRATION_ENABLED, false),
     maxWorkers,
     projectMaxWorkers: intEnv(env.POOL_PROJECT_MAX_WORKERS, 0, { min: 0, max: 500 }),
+    taskMaxParallelPerProject: intEnv(
+      env.WORK_TASK_MAX_PARALLEL_PER_PROJECT,
+      2,
+      { min: 1, max: 100 }
+    ),
+    handoffDir: env.WORK_HANDOFF_DIR || '/tmp/work-handoffs',
     maxQueued,
     maxReapPerTick: intEnv(env.POOL_MAX_REAP_PER_TICK, 20, { min: 1, max: 500 }),
     maxCleanupAttempts: intEnv(env.POOL_MAX_CLEANUP_ATTEMPTS, 5, { min: 1, max: 50 }),

@@ -704,6 +704,475 @@
     }
   ],
   "paths": {
+    "/tickets/{ticketId}/work/status": {
+      "get": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Read work orchestration status for a ticket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work plan/tasks status"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans": {
+      "get": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "List versioned work plans for a ticket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work plans"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Create a new pending work plan version (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Work plan created"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans/{planId}/approve": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Approve a pending work plan (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "planId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work plan approved"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans/{planId}/reject": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Reject a pending or approved work plan (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reject a pending or approved work plan (human project member)"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans/{planId}/cancel": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Cancel a non-terminal work plan (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancel a non-terminal work plan (human project member)"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans/{planId}/revise": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Create a new work plan version without mutating approved history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Create a new work plan version without mutating approved history"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks": {
+      "get": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "List work tasks for a ticket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work tasks"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/handoff": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Record a validated append-only task handoff artifact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Handoff recorded"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/run": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Start a durable task run on the claimed task's fresh lease",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Task harness run created"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/heartbeat": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Renew a task-bound run lease and heartbeat (task runtime)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Renew a task-bound run lease and heartbeat (task runtime)"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/claim": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Claim a ready task through fg-155 admission (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Claim a ready task through fg-155 admission (human project member)"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/plans/{planId}/integrate": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Run deterministic backend task integration and combined verification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Run deterministic backend task integration and combined verification"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/approvals": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Record a human task head-SHA approval or rejection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Record a human task head-SHA approval or rejection"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/integration/approvals": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Record a human integration head-SHA approval or rejection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Record a human integration head-SHA approval or rejection"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/work/tasks/{taskId}/retry": {
+      "post": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Retry a failed/blocked work task (human project member)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retry a failed/blocked work task (human project member)"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/work/plans": {
+      "get": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "List work plans for a project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List work plans for a project"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/work/status": {
+      "get": {
+        "tags": [
+          "Work"
+        ],
+        "summary": "Read work orchestration status for a project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read work orchestration status for a project"
+          }
+        }
+      }
+    },
     "/users": {
       "get": {
         "tags": [

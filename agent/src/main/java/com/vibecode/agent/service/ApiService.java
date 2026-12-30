@@ -1235,6 +1235,41 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
+    /** fg-40: read the task-bound context/handoff dependencies for a task. */
+    public Map<String, Object> getWorkTaskContext(long ticketId, String taskId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/context";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to get work task context: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-40: start the durable task run for a claimed task lease. */
+    public Map<String, Object> startWorkTaskRun(
+        long ticketId, String taskId, Map<String, Object> body) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/run";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body == null ? new HashMap<>() : body,
+            new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to start work task run: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-40: submit a validated task handoff to the backend. */
+    public void submitWorkTaskHandoff(
+        long ticketId, String taskId, Map<String, Object> payload) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/handoff";
+        ApiResponse<Object> response = executePost(
+            url, payload, new TypeReference<ApiResponse<Object>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to submit work task handoff: " + response.getError());
+        }
+    }
+
     /** Fetch the one assigned ticket; lease mode never lists backlog. */
     public Ticket getTicket(Long ticketId) throws IOException {
         if (ticketId == null) throw new IOException("ticketId is required");

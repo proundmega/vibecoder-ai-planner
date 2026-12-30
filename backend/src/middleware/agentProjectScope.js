@@ -115,10 +115,26 @@ async function projectForTicket(ticketId) {
 
 async function runFor(runId) {
   const result = await pool.query(
-    'SELECT project_id, ticket_id FROM harness_runs WHERE id = $1',
+    'SELECT project_id, ticket_id, work_task_id FROM harness_runs WHERE id = $1',
     [runId]
   );
   return result.rows[0] || null;
+}
+
+/** An ephemeral task lease may only touch its assigned work task. */
+function assertLeaseTask(req, taskId, res) {
+  const lease = poolLeaseOf(req);
+  if (!lease) return true;
+  const leaseTask = lease.workTaskId || lease.work_task_id || null;
+  if (!leaseTask) return true;
+  if (taskId == null || String(taskId) !== String(leaseTask)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'TASK_LEASE_SCOPE_DENIED', message: 'Lease is not authorized for this task' },
+    });
+    return false;
+  }
+  return true;
 }
 
 function forBodyTicket(field = 'ticketId') {
@@ -168,6 +184,7 @@ function forRunParam(param = 'runId') {
       if (run) {
         if (!assertAgentProject(req, run.project_id)) return deny(res);
         if (!assertLeaseTicket(req, run.ticket_id, res)) return;
+        if (!assertLeaseTask(req, run.work_task_id, res)) return;
       }
       next();
     } catch (error) {
@@ -187,6 +204,8 @@ function forHarnessEventBody() {
     try {
       const body = req.body || {};
       if (body.projectId != null && !assertAgentProject(req, body.projectId)) return deny(res);
+      if (body.workTaskId != null && !assertLeaseTask(req, body.workTaskId, res)) return;
+      if (body.taskId != null && !assertLeaseTask(req, body.taskId, res)) return;
       if (body.ticketId != null) {
         if (!/^\d+$/.test(String(body.ticketId))) return next();
         if (!assertLeaseTicket(req, body.ticketId, res)) return;
@@ -199,6 +218,7 @@ function forHarnessEventBody() {
         if (run) {
           if (!assertAgentProject(req, run.project_id)) return deny(res);
           if (!assertLeaseTicket(req, run.ticket_id, res)) return;
+          if (!assertLeaseTask(req, run.work_task_id, res)) return;
         }
       }
       next();
@@ -225,6 +245,7 @@ module.exports = {
   assertAgentProject,
   assertLeaseTicket,
   poolLeaseOf,
+  assertLeaseTask,
   forbidPoolLease,
   isNodeToken,
   forProjectParam,

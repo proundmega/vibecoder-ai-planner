@@ -7,6 +7,7 @@ import com.vibecode.agent.harness.FixWorker;
 import com.vibecode.agent.harness.HarnessConfig;
 import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
+import com.vibecode.agent.harness.WorkTaskProcessor;
 import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
 import com.vibecode.agent.harness.QaWorker;
@@ -90,6 +91,8 @@ public class AgentApp {
     private final java.util.concurrent.atomic.AtomicBoolean runtimeStatusReported =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile String lastPoolLeaseErrorCode;
+    /** fg-40: task-mode worker, null outside a WORK_TASK_ID lease. */
+    private volatile WorkTaskProcessor workTaskProcessor;
 
     public AgentApp(AgentConfig config) {
         this(config, null);
@@ -878,6 +881,14 @@ public class AgentApp {
                 config.getRole(), contextRole);
             return false;
         }
+        if (config.isWorkTaskMode()) {
+            Object contextTask = context.get("workTaskId");
+            if (contextTask == null || !String.valueOf(contextTask).equals(config.getWorkTaskId())) {
+                log.warn("Pool lease work task mismatch: expected {}, context {}",
+                    config.getWorkTaskId(), contextTask);
+                return false;
+            }
+        }
         config.setProjectId(String.valueOf(projectId));
         Object runtimeValue = context.get("runtimeId");
         if (runtimeValue != null && !String.valueOf(runtimeValue).isBlank()) {
@@ -905,6 +916,8 @@ public class AgentApp {
             case "invalid_ticket" -> "INVALID_TICKET";
             case "budget_exceeded" -> "BUDGET_EXCEEDED";
             case "dead_letter" -> "DEAD_LETTER";
+            case "scope_denied" -> "SCOPE_DENIED";
+            case "task_failed" -> "TASK_FAILED";
             default -> "WORKER_FAILED";
         };
     }
@@ -936,6 +949,30 @@ public class AgentApp {
             log.warn("Pool lease worker refused ticket {} from another project",
                 ticketId);
             return false;
+        }
+        if (config.isWorkTaskMode()) {
+            try {
+                WorkTaskProcessor processor = workTaskProcessor;
+                if (processor == null) {
+                    processor = new WorkTaskProcessor(config, apiService);
+                    workTaskProcessor = processor;
+                }
+                WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket, context);
+                if (result.isSuccess()) {
+                    lastPoolLeaseErrorCode = null;
+                    return true;
+                }
+                lastPoolLeaseErrorCode = "SCOPE_DENIED".equals(result.getErrorCode())
+                    ? "SCOPE_DENIED" : "TASK_FAILED";
+                log.warn("Pool lease task worker failed task {}: {}",
+                    config.getWorkTaskId(), result.getOutcome());
+                return false;
+            } catch (Exception error) {
+                lastPoolLeaseErrorCode = "TASK_FAILED";
+                log.warn("Pool lease task worker failed: {}",
+                    RedactionRegistry.redact(String.valueOf(error.getMessage())));
+                return false;
+            }
         }
         if (ticketWorker == null) {
             lastPoolLeaseErrorCode = "WORKER_UNAVAILABLE";

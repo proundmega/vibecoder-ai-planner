@@ -54,3 +54,4 @@ export { SystemService } from './services/SystemService';
 export { TicketsService } from './services/TicketsService';
 export { UsageService } from './services/UsageService';
 export { UsersService } from './services/UsersService';
+export { WorkService } from './services/WorkService';

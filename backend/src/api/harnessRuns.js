@@ -358,9 +358,13 @@ router.post('/runs/:runId/dead-letter', verifyTokenOrAgent, requireRuntime('runn
     const run = await HarnessRunService.getRun(req.params.runId);
     await assertOperatorCanAccess(req, run);
 
-    const dead = await HarnessRunService.deadLetterRun(req.params.runId, {
-      error: req.body?.error,
-    });
+    const dead = run.purpose === 'task'
+      ? await HarnessRunService.deadLetterTaskRun(req.params.runId, {
+        error: req.body?.error,
+      })
+      : await HarnessRunService.deadLetterRun(req.params.runId, {
+        error: req.body?.error,
+      });
     res.json({ success: true, data: dead });
   } catch (error) {
     logger.error('POST /harness/runs/:runId/dead-letter failed:', error);
@@ -420,11 +424,14 @@ router.get('/runs/:runId/checkpoints', verifyTokenOrAgent, requireRuntime('runni
   }
 });
 
-router.post('/runs/:runId/checkpoints', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker'), async (req, res, next) => {
+router.post('/runs/:runId/checkpoints', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker', 'reviewer', 'planner'), async (req, res, next) => {
   try {
     actorOf(req);
     const run = await HarnessRunService.getRun(req.params.runId);
     await assertCanWriteRun(req, run);
+    if (run.purpose !== 'task' && req.runtime && req.runtime.role !== 'worker') {
+      throw new ForbiddenError('Runtime role cannot write this run');
+    }
 
     const checkpoint = await HarnessRunService.recordCheckpoint(
       req.params.runId,
@@ -439,8 +446,14 @@ router.post('/runs/:runId/checkpoints', verifyTokenOrAgent, requireRuntime('runn
   }
 });
 
-router.post('/runs/:runId/heartbeat', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker'), async (req, res, next) => {
+router.post('/runs/:runId/heartbeat', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker', 'reviewer', 'planner'), async (req, res, next) => {
   try {
+    if (req.runtime && req.runtime.role !== 'worker') {
+      const current = await HarnessRunService.getRun(req.params.runId);
+      if (current.purpose !== 'task') {
+        throw new ForbiddenError('Runtime role cannot heartbeat this run');
+      }
+    }
     const run = await HarnessRunService.heartbeat(
       req.params.runId,
       runActorArg(req),
@@ -453,11 +466,40 @@ router.post('/runs/:runId/heartbeat', verifyTokenOrAgent, requireRuntime('runnin
   }
 });
 
-router.post('/runs/:runId/finish', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker'), async (req, res, next) => {
+router.post('/runs/:runId/finish', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker', 'reviewer', 'planner'), async (req, res, next) => {
   try {
     actorOf(req);
     const run = await HarnessRunService.getRun(req.params.runId);
     await assertCanWriteRun(req, run);
+    if (run.purpose === 'task') {
+      if (req.body?.headSha || req.body?.prUrl) {
+        throw new ConflictError('Task runs cannot publish headSha/prUrl');
+      }
+      const finishedTask = await HarnessRunService.finishTaskRun(req.params.runId, {
+        status: req.body?.status,
+        error: req.body?.error,
+      });
+      try {
+        await HarnessEventService.ensureTerminalEvent({
+          runId: finishedTask.id,
+          status: finishedTask.status,
+          error: finishedTask.error,
+          headSha: null,
+          prUrl: null,
+        });
+      } catch (eventError) {
+        logger.warn(`Harness task terminal event failed for run ${finishedTask.id}: ${eventError.message}`);
+      }
+      try {
+        await HarnessUsageService.flushRunToUsageLogs(finishedTask.id);
+      } catch (usageError) {
+        logger.warn(`Harness task usage flush failed for run ${finishedTask.id}: ${usageError.message}`);
+      }
+      return res.json({ success: true, data: finishedTask });
+    }
+    if (req.runtime && req.runtime.role !== 'worker') {
+      throw new ForbiddenError('Runtime role cannot finish this run');
+    }
 
     const finished = await HarnessRunService.finishRun(req.params.runId, {
       status: req.body?.status,

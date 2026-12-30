@@ -75,13 +75,24 @@ function resourceNames(leaseId) {
 }
 
 function resourceLabels(lease) {
-  return {
+  const labels = {
     [`${LABEL_PREFIX}`]: 'true',
     [`${LABEL_PREFIX}.lease_id`]: String(lease.id),
     [`${LABEL_PREFIX}.project_id`]: String(lease.project_id),
     [`${LABEL_PREFIX}.ticket_id`]: String(lease.ticket_id),
     [`${LABEL_PREFIX}.owner`]: 'pool-manager',
   };
+  if (lease.work_task_id || lease.workTaskId) {
+    labels[`${LABEL_PREFIX}.work_task_id`] = String(lease.work_task_id || lease.workTaskId);
+  }
+  return labels;
+}
+
+function safeEnvValue(value, max = 300) {
+  if (value === undefined || value === null) return '';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  if (/[\r\n\u0000]/.test(text)) return '';
+  return text.slice(0, max);
 }
 
 /**
@@ -110,6 +121,21 @@ function buildWorkerEnv(lease, spec, config) {
     HARNESS_OPENCODE_API: process.env.HARNESS_OPENCODE_API || 'v2',
   };
   if (spec.modelRef) env.AGENT_LLM_MODEL = String(spec.modelRef);
+  const taskId = lease.work_task_id || lease.workTaskId || null;
+  if (taskId) {
+    const metadata = lease.metadata && typeof lease.metadata === 'object'
+      ? lease.metadata
+      : {};
+    env.WORK_TASK_ID = safeEnvValue(taskId, 80);
+    env.WORK_TASK_ROLE = safeEnvValue(metadata.task_role || lease.role || '', 40);
+    env.WORK_TASK_PLAN_ID = safeEnvValue(metadata.plan_id || '', 80);
+    env.WORK_TASK_BRANCH = safeEnvValue(metadata.task_branch || '', 240);
+    env.WORK_TASK_BASE_BRANCH = safeEnvValue(metadata.base_branch || '', 200);
+    env.WORK_TASK_BASE_SHA = safeEnvValue(metadata.base_sha || '', 80);
+    env.WORK_TASK_WRITE_SCOPE = safeEnvValue(metadata.write_scope || [], 2048);
+    env.WORK_TASK_HANDOFF_PATH = safeEnvValue(metadata.handoff_path || '', 500);
+    env.WORK_TASK_ATTEMPT = safeEnvValue(metadata.attempt || '', 10);
+  }
   // Drop empty optional entries so the container config stays minimal.
   return Object.entries(env)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')

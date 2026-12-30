@@ -147,15 +147,39 @@ class TicketService {
     // only fetches a small batch and stops at the first rejection. Exclude
     // unready tickets here so a ready ticket later in the list is still
     // reached. warn/off keep the previous behaviour (the gate allows them).
-    if (TicketReadinessService.gateMode() !== 'enforce') return dependencyReady;
-
-    const ready = [];
-    for (const ticket of dependencyReady) {
-      if (await TicketReadinessService.isReadyForExecution(ticket.id)) {
-        ready.push(ticket);
+    if (TicketReadinessService.gateMode() === 'enforce') {
+      const ready = [];
+      for (const ticket of dependencyReady) {
+        if (await TicketReadinessService.isReadyForExecution(ticket.id)) {
+          ready.push(ticket);
+        }
       }
+      return this.excludeWorkPlannedTickets(ready);
     }
-    return ready;
+    return this.excludeWorkPlannedTickets(dependencyReady);
+  }
+
+  /**
+   * fg-40: fixed-runtime backlog pickup must not race an active orchestrated
+   * work plan on the same ticket. Taskless tickets without a plan are returned
+   * unchanged; terminal/cancelled plans release the ticket again.
+   */
+  async excludeWorkPlannedTickets(tickets) {
+    if (!Array.isArray(tickets) || tickets.length === 0) return tickets;
+    const ids = tickets.map((ticket) => ticket && ticket.id).filter(Boolean);
+    if (ids.length === 0) return tickets;
+    const result = await pool.query(
+      `SELECT DISTINCT ticket_id
+         FROM work_plans
+        WHERE ticket_id = ANY($1::bigint[])
+          AND status IN (
+            'pending_approval', 'approved', 'running', 'integrating'
+          )`,
+      [ids]
+    );
+    const blocked = new Set((result?.rows || []).map((row) => String(row.ticket_id)));
+    if (blocked.size === 0) return tickets;
+    return tickets.filter((ticket) => !blocked.has(String(ticket.id)));
   }
 
   async getOne(id, userId) {
@@ -705,14 +729,29 @@ class TicketService {
       // before its worker container exists. A fixed runtime must not steal it;
       // only the lease's own ephemeral runtime may pick it up.
       const poolReservation = await client.query(
-        `SELECT runtime_id
-           FROM pool_leases
-          WHERE ticket_id = $1
-            AND state IN ('queued', 'spawning', 'running')
-          LIMIT 1`,
+        `SELECT pool.runtime_id,
+                EXISTS (
+                  SELECT 1 FROM work_plans wp
+                   WHERE wp.ticket_id = $1
+                     AND wp.status IN (
+                       'pending_approval', 'approved', 'running', 'integrating'
+                     )
+                ) AS has_active_work_plan
+           FROM (SELECT 1) AS one
+           LEFT JOIN LATERAL (
+             SELECT runtime_id FROM pool_leases
+              WHERE ticket_id = $1
+                AND state IN ('queued', 'spawning', 'running')
+              LIMIT 1
+           ) AS pool ON TRUE`,
         [ticketId]
       );
       if (poolReservation.rows.length > 0
+          && poolReservation.rows[0].has_active_work_plan) {
+        throw new ConflictError('Ticket is managed by an active work plan');
+      }
+      if (poolReservation.rows.length > 0
+          && poolReservation.rows[0].runtime_id != null
           && String(poolReservation.rows[0].runtime_id) !== String(runtimeId)) {
         throw new ConflictError('Ticket is reserved by an active pool lease');
       }
