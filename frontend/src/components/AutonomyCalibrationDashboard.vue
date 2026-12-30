@@ -84,8 +84,9 @@ function buildParams(source: FilterState): {
   }
   const fromIso = fromText ? `${fromText}T00:00:00.000Z` : null
   const toIso = toText ? `${toText}T23:59:59.999Z` : null
-  if (fromIso && toIso) {
-    const diff = Date.parse(toIso) - Date.parse(fromIso)
+  if (fromIso) {
+    const effectiveTo = toIso ? Date.parse(toIso) : Date.now()
+    const diff = effectiveTo - Date.parse(fromIso)
     if (diff < 0) {
       return { params: {}, validationError: 'from must not be after to' }
     }
@@ -256,9 +257,15 @@ function breakdownEntries(record: Record<string, number> | undefined): Array<{
   label: string
   count: number
 }> {
-  return Object.entries(record || {})
-    .map(([label, count]) => ({ label: safeLabel(label), count: Number(count) || 0 }))
-    .filter(entry => entry.count > 0)
+  const merged = new Map<string, number>()
+  for (const [rawLabel, rawCount] of Object.entries(record || {})) {
+    const count = Number(rawCount) || 0
+    if (count <= 0) continue
+    const label = safeLabel(rawLabel)
+    merged.set(label, (merged.get(label) || 0) + count)
+  }
+  return Array.from(merged.entries())
+    .map(([label, count]) => ({ label, count }))
     .sort((left, right) => (
       right.count - left.count || left.label.localeCompare(right.label)
     ))
@@ -387,8 +394,8 @@ watch(() => props.projectId, () => {
       verification and merged-ticket outcomes in the selected range.
     </p>
 
-    <p v-if="loading" class="muted" data-testid="metrics-loading">Loading metrics…</p>
-    <p v-else-if="error" class="error" data-testid="metrics-error">{{ error }}</p>
+    <p v-if="loading" class="muted" role="status" data-testid="metrics-loading">Loading metrics…</p>
+    <p v-else-if="error" class="error" role="alert" data-testid="metrics-error">{{ error }}</p>
     <p v-else-if="!metrics" class="muted">No metrics loaded.</p>
     <template v-else>
       <p v-if="decisionTotal === 0" class="muted" data-testid="metrics-empty">

@@ -151,7 +151,10 @@ async function loadTemplate() {
 }
 
 async function load() {
-  if (!props.projectId) return
+  if (!props.projectId) {
+    loading.value = false
+    return
+  }
   loading.value = true
   error.value = null
   saveError.value = null
