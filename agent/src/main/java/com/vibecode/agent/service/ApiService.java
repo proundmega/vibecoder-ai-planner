@@ -560,6 +560,10 @@ public class ApiService implements QuestionBridge.Transport {
             new TypeReference<ApiResponse<Map<String, Object>>>() {}
         );
         if (response.hasError()) {
+            if (isRunOrLeaseGone(response)) {
+                throw new RunGoneException(
+                    "Harness run/lease is no longer active for usage: " + response.getError());
+            }
             throw new IOException("Failed to record harness usage: " + response.getError());
         }
         Object exceeded = response.getData() == null
@@ -1004,6 +1008,28 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getError() != null && code.equals(response.getError().getCode());
     }
 
+    /**
+     * True when an error means the run or its pool/task lease is gone or
+     * revoked, so the agent must stop instead of treating it as transient.
+     */
+    static boolean isRunOrLeaseGone(ApiResponse<?> response) {
+        if (response == null || response.getError() == null) return false;
+        String code = response.getError().getCode();
+        if (code == null) return false;
+        String normalised = code.toUpperCase(java.util.Locale.ROOT);
+        return normalised.startsWith("LEASE_")
+            || "TASK_LEASE_LOST".equals(normalised)
+            || "NOT_FOUND".equals(normalised)
+            || "CONFLICT".equals(normalised)
+            || "KILL_SWITCH_ACTIVE".equals(normalised)
+            || "BUDGET_EXHAUSTED".equals(normalised)
+            || "PRIVACY_DENIED".equals(normalised)
+            || "RUNTIME_INACTIVE".equals(normalised)
+            || "RUNTIME_REVOKED".equals(normalised)
+            || "FORBIDDEN".equals(normalised)
+            || "UNAUTHORIZED".equals(normalised);
+    }
+
     /** A backend decision (401/403/409/400) that must stop the run immediately. */
     static boolean isFatalRunError(ApiResponse<?> response) {
         if (response == null) {
@@ -1233,6 +1259,65 @@ public class ApiService implements QuestionBridge.Transport {
             throw new IOException("Failed to read pool lease context: " + response.getError());
         }
         return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-40: read the task-bound context/handoff dependencies for a task. */
+    public Map<String, Object> getWorkTaskContext(long ticketId, String taskId) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/context";
+        ApiResponse<Map<String, Object>> response = executeGet(
+            url, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to get work task context: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-40: start the durable task run for a claimed task lease. */
+    public Map<String, Object> startWorkTaskRun(
+        long ticketId, String taskId, Map<String, Object> body) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/run";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body == null ? new HashMap<>() : body,
+            new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to start work task run: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
+     * fg-40: renew a task-bound run lease and heartbeat the task run.
+     * A 404/409/lease-lost response throws {@link RunGoneException} so the
+     * executor can stop the model turn instead of continuing without a lease.
+     */
+    public Map<String, Object> heartbeatWorkTask(
+        long ticketId, String taskId, String runId, Integer ttlSeconds
+    ) throws IOException {
+        Map<String, Object> body = new HashMap<>();
+        body.put("runId", runId);
+        if (ttlSeconds != null) body.put("ttlSeconds", ttlSeconds);
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/heartbeat";
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            if (isRunOrLeaseGone(response)) {
+                throw new RunGoneException(
+                    "Work task lease/run is no longer active: " + response.getError());
+            }
+            throw new IOException("Failed to heartbeat work task: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** fg-40: submit a validated task handoff to the backend. */
+    public void submitWorkTaskHandoff(
+        long ticketId, String taskId, Map<String, Object> payload) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/work/tasks/" + taskId + "/handoff";
+        ApiResponse<Object> response = executePost(
+            url, payload, new TypeReference<ApiResponse<Object>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to submit work task handoff: " + response.getError());
+        }
     }
 
     /** Fetch the one assigned ticket; lease mode never lists backlog. */

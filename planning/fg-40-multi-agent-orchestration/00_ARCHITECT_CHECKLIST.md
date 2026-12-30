@@ -1,16 +1,16 @@
 ---
 id: "fg-40"
 title: "Multi-Agent Orchestration"
-status: planned
+status: in_review
 priority: "P2"
 effort: "Large"
 scope: "Backend"
 template: full
 risk: "high"
 created: "2026-10-31"
-updated: "2026-12-18"
-pr: null
-branch: null
+updated: "2026-12-30"
+pr: 645
+branch: feat/fg-40-multi-agent-orchestration
 depends_on: ["fg-30", "fg-32", "fg-33", "fg-34", "fg-36", "fg-38", "fg-41", "fg-42", "fg-45", "fg-51", "fg-52", "fg-54", "fg-139", "fg-155", "fg-156"]
 ---
 
@@ -51,8 +51,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Implementation completed | PR #645 (`f0051c37`): migration `098`, services/routes/validators, agent task mode, generated API/validator, `05_RUNBOOK.md` | ☑ |
+| Verification results | `bash scripts/verify-local.sh` passed; real PostgreSQL 098 apply/rollback/re-apply passed; `harnessRuns` real-PG integration 61 tests passed; review fixes `fb366c76`: work/pool/run suites 185 tests, agent 1712 tests, real-PG rollback with active task leases passed; rebased/final fixes `4d302dcb`: backend 291 suites/3881 tests, agent 1750 tests, real-PG rollback passed; round 4 `0e773a86`: revoked-lease/publish-check/usage-role/race/cache fixes with targeted regressions | ☑ |
 
 ## Deferred register (canonical)
 

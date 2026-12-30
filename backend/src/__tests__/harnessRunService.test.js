@@ -1327,4 +1327,239 @@ describe('HarnessRunService CI auto-trigger timing (fg-140 FR3)', () => {
       triggerSpy.mockRestore();
     }
   });
+  describe('fg-40 task-run path and ticket isolation', () => {
+    const TASK_ID = '22222222-2222-4222-8222-222222222222';
+    const LEASE_ID = '33333333-3333-4333-8333-333333333333';
+
+    it('startRun excludes tickets with a non-terminal work plan', async () => {
+      const client = {
+        query: jest.fn()
+          .mockResolvedValueOnce({}) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ status: 'in_progress', assigned_runtime_id: '7', project_id: 5, has_active_work_plan: true }] })
+          .mockResolvedValueOnce({}), // ROLLBACK
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      await expect(HarnessRunService.startRun({
+        ticketId: 42, runtimeId: 7, branch: 'feat/work-plan-active',
+      })).rejects.toThrow(/active work plan/);
+      const sql = client.query.mock.calls[1][0];
+      expect(sql).toContain('has_active_work_plan');
+      expect(sql).toContain('FROM work_plans');
+      expect(HarnessBudgetService.assertCanStart).not.toHaveBeenCalled();
+    });
+
+    it('startRun rejects purpose=task and keeps build/fix validation unchanged', async () => {
+      await expect(HarnessRunService.startRun({
+        ticketId: 42, runtimeId: 7, branch: 'feat/x', purpose: 'task', workTaskId: TASK_ID,
+      })).rejects.toThrow(/startTaskRun/);
+    });
+
+    it('startTaskRun requires an approved plan and live fg-155 task lease', async () => {
+      const client = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('INSERT INTO harness_task_leases')) {
+            return { rows: [{ work_task_id: TASK_ID, run_id: RUN_ID }] };
+          }
+          if (sql.includes('FROM work_tasks t')) {
+            return {
+              rows: [{
+                id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+                status: 'claiming', branch: 'vibecode/ticket-42/1/t1',
+                base_sha: 'abcdef1234567', base_branch: 'main', attempts: 1,
+                plan_status: 'approved', plan_version: 1, approved_by: 7,
+                approved_at: '2026-01-01T00:00:00Z', ticket_deleted_at: null,
+              }],
+            };
+          }
+          if (sql.includes('FROM pool_leases')) {
+            return {
+              rows: [{
+                id: LEASE_ID, project_id: 5, ticket_id: 42, work_task_id: TASK_ID,
+                runtime_id: 71, state: 'running', role: 'worker',
+              }],
+            };
+          }
+          if (sql.includes('INSERT INTO harness_runs')) {
+            return {
+              rows: [{
+                id: RUN_ID, ticket_id: 42, project_id: 5, runtime_id: 71,
+                purpose: 'task', work_task_id: TASK_ID,
+                branch: 'vibecode/ticket-42/1/t1', status: 'running',
+              }],
+            };
+          }
+          if (sql.includes('UPDATE work_tasks')) return { rows: [{ id: TASK_ID }] };
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      const run = await HarnessRunService.startTaskRun({
+        taskId: TASK_ID,
+        runtimeId: 71,
+        branch: 'vibecode/ticket-42/1/t1',
+      });
+      expect(run.purpose).toBe('task');
+      expect(run.work_task_id).toBe(TASK_ID);
+      expect(client.query.mock.calls.some(([sql]) =>
+        sql.includes('INSERT INTO harness_task_leases'))).toBe(true);
+      const leaseCallIndex = client.query.mock.calls.findIndex(([sql]) =>
+        sql.includes('INSERT INTO harness_task_leases'));
+      const commitCallIndex = client.query.mock.calls.findIndex(([sql]) =>
+        String(sql).trim() === 'COMMIT');
+      expect(leaseCallIndex).toBeLessThan(commitCallIndex);
+      expect(HarnessBudgetService.assertCanStart).toHaveBeenCalledWith(expect.objectContaining({
+        workTaskId: TASK_ID, runtimeId: 71, ticketId: 42, projectId: 5,
+      }));
+      const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO harness_runs'));
+      expect(insertCall[0]).toContain("'task'");
+      expect(insertCall[0]).toContain('work_task_id');
+      expect(insertCall[0]).not.toContain('t.assigned_runtime_id');
+      expect(insertCall[0]).not.toContain('existing.head_sha');
+
+      const noLeaseClient = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('FROM work_tasks t')) {
+            return {
+              rows: [{
+                id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+                status: 'claiming', branch: 'vibecode/ticket-42/1/t1',
+                attempts: 1, plan_status: 'approved', approved_by: 7,
+                approved_at: '2026-01-01T00:00:00Z', ticket_deleted_at: null,
+              }],
+            };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(noLeaseClient);
+      await expect(HarnessRunService.startTaskRun({
+        taskId: TASK_ID, runtimeId: 71, branch: 'vibecode/ticket-42/1/t1',
+      })).rejects.toThrow(/fg-155 task lease/);
+    });
+
+    it('startTaskRun rolls back when the task lease claim fails', async () => {
+      const client = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('INSERT INTO harness_task_leases')) return { rows: [] };
+          if (sql.includes('FROM work_tasks t')) {
+            return {
+              rows: [{
+                id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+                status: 'claiming', branch: 'vibecode/ticket-42/1/t1',
+                base_sha: 'abcdef1234567', base_branch: 'main', attempts: 1,
+                plan_status: 'approved', plan_version: 1, approved_by: 7,
+                approved_at: '2026-01-01T00:00:00Z', ticket_deleted_at: null,
+              }],
+            };
+          }
+          if (sql.includes('FROM pool_leases')) {
+            return {
+              rows: [{
+                id: LEASE_ID, project_id: 5, ticket_id: 42, work_task_id: TASK_ID,
+                runtime_id: 71, state: 'running', role: 'worker',
+              }],
+            };
+          }
+          if (sql.includes('INSERT INTO harness_runs')) {
+            return {
+              rows: [{
+                id: RUN_ID, ticket_id: 42, project_id: 5, runtime_id: 71,
+                purpose: 'task', work_task_id: TASK_ID,
+                branch: 'vibecode/ticket-42/1/t1', status: 'running',
+              }],
+            };
+          }
+          if (sql.includes('UPDATE work_tasks')) return { rows: [{ id: TASK_ID }] };
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      await expect(HarnessRunService.startTaskRun({
+        taskId: TASK_ID,
+        runtimeId: 71,
+        branch: 'vibecode/ticket-42/1/t1',
+      })).rejects.toThrow(/lease could not be claimed/);
+      expect(client.query.mock.calls.some(([sql]) =>
+        String(sql).trim() === 'ROLLBACK')).toBe(true);
+    });
+
+    it('task lease claim/renew/release operate on harness_task_leases', async () => {
+      pool.query
+        .mockResolvedValueOnce({ rows: [{ work_task_id: TASK_ID, run_id: RUN_ID, expires_at: new Date(Date.now() + 60000) }] })
+        .mockResolvedValueOnce({ rows: [{ work_task_id: TASK_ID, run_id: RUN_ID }] })
+        .mockResolvedValueOnce({ rows: [{ work_task_id: TASK_ID }] });
+      const claimed = await HarnessRunService.claimTaskLease({
+        workTaskId: TASK_ID, runId: RUN_ID, runtimeId: 71, ttlSeconds: 300,
+      });
+      expect(claimed.work_task_id).toBe(TASK_ID);
+      expect(pool.query.mock.calls[0][0]).toContain('INSERT INTO harness_task_leases');
+      expect(pool.query.mock.calls[0][0]).toContain("purpose = 'task'");
+
+      const renewed = await HarnessRunService.renewTaskLease({
+        workTaskId: TASK_ID, runId: RUN_ID, runtimeId: 71, ttlSeconds: 300,
+      });
+      expect(renewed.work_task_id).toBe(TASK_ID);
+      expect(pool.query.mock.calls[1][0]).toContain('UPDATE harness_task_leases');
+
+      expect(await HarnessRunService.releaseTaskLease(TASK_ID, RUN_ID)).toBe(true);
+      expect(pool.query.mock.calls[2][0]).toContain('DELETE FROM harness_task_leases');
+    });
+
+    it('ticket-level finish/dead-letter/reconcile/release filter out purpose=task', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await expect(HarnessRunService.finishRun(RUN_ID, { status: 'succeeded' }))
+        .rejects.toThrow();
+      expect(pool.query.mock.calls[0][0]).toContain("AND purpose <> 'task'");
+
+      pool.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: RUN_ID, purpose: 'task', status: 'succeeded' }] });
+      await expect(HarnessRunService.finishRun(RUN_ID, { status: 'succeeded' }))
+        .rejects.toThrow(/finishTaskRun/);
+
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      const reconciled = await HarnessRunService.reconcileRun(RUN_ID);
+      expect(reconciled).toBeNull();
+      expect(pool.query.mock.calls[pool.query.mock.calls.length - 1][0]).toContain("r.purpose <> 'task'");
+
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await HarnessRunService.listTerminalRunsForReconcile(10);
+      expect(pool.query.mock.calls[pool.query.mock.calls.length - 1][0]).toContain("purpose <> 'task'");
+
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await HarnessRunService.releaseTicketForRun(RUN_ID, { runtimeId: 71 });
+      expect(pool.query.mock.calls[pool.query.mock.calls.length - 1][0]).toContain("r.purpose <> 'task'");
+    });
+
+    it('reaper isolates task leases and never orphans live task runs', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await HarnessRunService.reapExpiredLeases(10, 60);
+      const sql = pool.query.mock.calls[pool.query.mock.calls.length - 1][0];
+      expect(sql).toContain('FROM harness_task_leases');
+      expect(sql).toContain('DELETE FROM harness_task_leases');
+      expect(sql).toContain('UPDATE work_tasks');
+      expect(sql).toContain("r.purpose = 'task'");
+      expect(sql).toContain('NOT EXISTS (SELECT 1 FROM harness_task_leases tl');
+      expect(sql).toContain("AND r.purpose <> 'task'");
+    });
+
+    it('recordCheckpoint ignores publish evidence for task runs and recordPublish is task-excluded', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [{ id: RUN_ID, step: 'publishing' }] });
+      await HarnessRunService.recordCheckpoint(RUN_ID, 'publishing', { headSha: 'abc', prUrl: 'https://x' });
+      const checkpointSql = pool.query.mock.calls[0][0];
+      expect(checkpointSql).toContain("WHEN purpose = 'task' THEN NULL");
+      expect(checkpointSql).toContain('head_sha = COALESCE');
+      expect(checkpointSql).toContain('pr_url = COALESCE');
+
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await expect(HarnessRunService.recordPublish(RUN_ID, { runtimeId: 71 }, { headSha: 'abc1234' }))
+        .rejects.toThrow(/Active harness run not found/);
+      expect(pool.query.mock.calls[1][0]).toContain("AND purpose <> 'task'");
+    });
+  });
+
 });

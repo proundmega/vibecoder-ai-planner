@@ -43,6 +43,7 @@ const mergeSmokeRouter = require('../mergeSmoke');
 const evalRouter = require('../eval');
 const intakeRouter = require('../intake');
 const poolRouter = require('../pool');
+const workRouter = require('../work');
 const ciRouter = require('../ci');
 const qaRouter = require('../qa');
 const computeNodesRouter = require('../compute-nodes');
@@ -198,6 +199,9 @@ router.get('/tickets/:ticketId/planning/:fileKey', verifyTokenOrAgent, requireRu
 router.put('/tickets/:ticketId/planning/:fileKey', verifyTokenOrAgent, requireRuntime('running'), forTicketParam(), requireTicketGrant('planner'), (req, res, next) => ticketPlanningController.upsert(req, res, next).catch(next));
 router.post('/tickets/:ticketId/planning/apply-template', verifyTokenOrAgent, requireRuntime('running'), forTicketParam(), requireTicketGrant('planner'), (req, res, next) => ticketPlanningController.applyTemplate(req, res, next).catch(next));
 router.patch('/tickets/:ticketId/planning/status', verifyTokenOrAgent, requireRuntime('running'), forTicketParam(), requireTicketGrant('planner'), requireAnyPermission('TICKET_UPDATE'), (req, res, next) => ticketPlanningController.updateStatus(req, res, next).catch(next));
+
+// fg-40 work orchestration routes must be mounted before the generic /projects and /tickets routers.
+router.use('/', workRouter);
 
 // CI routes must be mounted before the generic /projects and /tickets routers.
 router.use('/', ciRouter);

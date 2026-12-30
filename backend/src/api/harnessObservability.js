@@ -231,7 +231,7 @@ router.post('/events', verifyTokenOrAgent, requireRuntime('running'), forHarness
  *       201:
  *         description: Usage stored (greatest value wins on retries)
  */
-router.post('/runs/:runId/usage', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker'), async (req, res, next) => {
+router.post('/runs/:runId/usage', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker', 'reviewer', 'planner'), async (req, res, next) => {
   try {
     const body = req.body || {};
     await assertRunAccess(req.params.runId, req, 'TICKET_READ', { write: true });

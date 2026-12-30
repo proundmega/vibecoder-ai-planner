@@ -668,4 +668,335 @@ describe('fg-155 pool scheduler', () => {
       )).rejects.toThrow(/state changed/);
     });
   });
+  describe('fg-40 task-aware pool admission', () => {
+    test('claimTaskLease is disabled by default and fails closed with pool disabled', async () => {
+      const { service } = makeService({ config: { workOrchestrationEnabled: false } });
+      await expect(service.claimTaskLease({
+        taskId: 'task-1', config: config(), env: {},
+      })).rejects.toMatchObject({ code: 'WORK_ORCHESTRATION_DISABLED' });
+      const { service: service2 } = makeService();
+      const result = await service2.claimTaskLease({
+        taskId: 'task-1', config: config({ workOrchestrationEnabled: true, enabled: false }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(result).toBeNull();
+    });
+
+    test('claimTaskLease inserts a task-bound fresh lease through admission checks', async () => {
+      const TASK_ID = '22222222-2222-4222-8222-222222222222';
+      const { service, privacyService, leaseService } = makeService({
+        config: { workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 },
+      });
+      const taskRow = {
+        id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+        task_key: 't1', role: 'builder', runtime_role: 'worker',
+        depends_on: '[]', write_scope: '["backend/src/**"]',
+        acceptance_checks: '[]', base_branch: 'main', base_sha: 'abcdef1234567',
+        branch: 'vibecode/ticket-42/1/t1', status: 'pending', attempts: 0,
+        max_retries: 1, plan_status: 'approved', plan_version: 1,
+        plan_checksum: 'a'.repeat(64), integration_branch: 'vibecode/ticket-42/integration',
+      };
+      const taskQueries = [];
+      const client = {
+        query: jest.fn(async (sql, params) => {
+          taskQueries.push({ sql, params });
+          if (sql.includes('FROM work_tasks t')) return { rows: [taskRow] };
+          if (sql.includes('FROM work_tasks WHERE plan_id')) return { rows: [taskRow] };
+          if (sql.includes('FROM harness_runs')) return { rows: [] };
+          if (sql.includes('FROM pool_leases') && sql.includes('work_task_id IS NULL OR work_task_id')) return { rows: [] };
+          if (sql.includes('FROM project_autonomy_policies')) return { rows: [] };
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')) return { rows: [{ count: 0 }] };
+          if (sql.includes('provider_credentials')) {
+            return {
+              rows: [{
+                project_owner_id: 7, model_id: 9, model: 'sonnet',
+                provider_type: 'claude', base_url: null, credential_name: 'acme',
+              }],
+            };
+          }
+          if (sql.includes('INSERT INTO pool_leases')) {
+            return {
+              rows: [{
+                id: params[0],
+                project_id: 5, ticket_id: 42, work_task_id: TASK_ID,
+                role: 'worker', state: 'queued', model_id: 9,
+                provider: 'claude', model: 'sonnet', metadata: params[8],
+              }],
+            };
+          }
+          if (sql.includes('UPDATE work_tasks') && sql.includes('claim_lease_id')) {
+            return { rows: [{ id: TASK_ID }] };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      const lease = await service.claimTaskLease({
+        taskId: TASK_ID, planId: 'plan-1', ticketId: 42, projectId: 5,
+        runtimeRole: 'worker',
+        config: config({ workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(lease).toMatchObject({ work_task_id: TASK_ID, state: 'queued', role: 'worker' });
+      const insert = taskQueries.find(({ sql }) => sql.includes('INSERT INTO pool_leases'));
+      expect(insert.sql).toContain('work_task_id');
+      expect(insert.params[3]).toBe(TASK_ID);
+      const metadata = JSON.parse(insert.params[8]);
+      expect(metadata).toMatchObject({
+        source: 'work-orchestrator',
+        work_task_id: TASK_ID,
+        task_branch: 'vibecode/ticket-42/1/t1',
+        runtime_role: 'worker',
+        write_scope: ['backend/src/**'],
+      });
+      expect(privacyService.assertProviderAllowed).toHaveBeenCalledWith(expect.objectContaining({
+        projectId: 5, provider: 'claude',
+      }));
+      expect(leaseService.recordEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        eventType: 'lease.queued',
+      }));
+      const claimUpdate = taskQueries.find(({ sql }) => sql.includes('UPDATE work_tasks'));
+      expect(claimUpdate.params).toEqual([TASK_ID, lease.id]);
+      expect(taskQueries.some(({ sql }) => sql.includes("SET status = 'running'"))).toBe(true);
+    });
+
+    test('claimTaskLease respects the per-project cap across taskless and task leases', async () => {
+      const TASK_ID = '22222222-2222-4222-8222-222222222222';
+      const { service } = makeService({
+        config: { workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 },
+      });
+      const taskRow = {
+        id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+        task_key: 't1', role: 'builder', runtime_role: 'worker',
+        depends_on: '[]', write_scope: '["backend/src/**"]',
+        acceptance_checks: '[]', base_branch: 'main', base_sha: 'abcdef1234567',
+        branch: 'vibecode/ticket-42/1/t1', status: 'pending', attempts: 0,
+        max_retries: 1, plan_status: 'approved', plan_version: 1,
+        plan_checksum: 'a'.repeat(64), integration_branch: 'vibecode/ticket-42/integration',
+      };
+      const claim = async ({ totalActive, taskActive }) => {
+        const client = {
+          query: jest.fn(async (sql) => {
+            if (sql.includes('FROM work_tasks t')) return { rows: [taskRow] };
+            if (sql.includes('FROM work_tasks WHERE plan_id')) return { rows: [taskRow] };
+            if (sql.includes('FROM harness_runs')) return { rows: [] };
+            if (sql.includes('FROM pool_leases') && sql.includes('work_task_id IS NULL OR work_task_id')) {
+              return { rows: [] };
+            }
+            if (sql.includes('FROM project_autonomy_policies')) return { rows: [] };
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+                && sql.includes('work_task_id IS NOT NULL')) {
+              return { rows: [{ count: taskActive }] };
+            }
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+                && sql.includes('project_id = $1')) {
+              return { rows: [{ count: totalActive }] };
+            }
+            if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')) {
+              return { rows: [{ count: 0 }] };
+            }
+            if (sql.includes('provider_credentials')) {
+              return {
+                rows: [{
+                  project_owner_id: 7, model_id: 9, model: 'sonnet',
+                  provider_type: 'claude', base_url: null, credential_name: 'acme',
+                }],
+              };
+            }
+            if (sql.includes('INSERT INTO pool_leases')) {
+              return { rows: [{ id: 'lease-1', project_id: 5, ticket_id: 42, work_task_id: TASK_ID, state: 'queued' }] };
+            }
+            if (sql.includes('UPDATE work_tasks') && sql.includes('claim_lease_id')) {
+              return { rows: [{ id: TASK_ID }] };
+            }
+            return { rows: [] };
+          }),
+          release: jest.fn(),
+        };
+        pool.connect.mockResolvedValueOnce(client);
+        return service.claimTaskLease({
+          taskId: TASK_ID, planId: 'plan-1', ticketId: 42, projectId: 5,
+          runtimeRole: 'worker',
+          config: config({
+            workOrchestrationEnabled: true, enabled: true, maxWorkers: 4,
+            projectMaxWorkers: 1, taskMaxParallelPerProject: 2,
+          }),
+          env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+        });
+      };
+
+      // One taskless lease already occupies the project's only slot: the task
+      // must be denied even though no task lease is active yet.
+      const deniedByProjectCap = await claim({ totalActive: 1, taskActive: 0 });
+      expect(deniedByProjectCap).toBeNull();
+
+      // Total capacity free but the task-only concurrency cap is reached.
+      const { service: capped } = makeService({
+        config: { workOrchestrationEnabled: true, enabled: true, maxWorkers: 4, taskMaxParallelPerProject: 2 },
+      });
+      service.claimTaskLease = capped.claimTaskLease.bind(capped);
+      const client = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('FROM work_tasks t')) return { rows: [taskRow] };
+          if (sql.includes('FROM work_tasks WHERE plan_id')) return { rows: [taskRow] };
+          if (sql.includes('FROM harness_runs')) return { rows: [] };
+          if (sql.includes('FROM pool_leases') && sql.includes('work_task_id IS NULL OR work_task_id')) {
+            return { rows: [] };
+          }
+          if (sql.includes('FROM project_autonomy_policies')) return { rows: [] };
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+              && sql.includes('work_task_id IS NOT NULL')) {
+            return { rows: [{ count: 2 }] };
+          }
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')
+              && sql.includes('project_id = $1')) {
+            return { rows: [{ count: 2 }] };
+          }
+          if (sql.includes('SELECT COUNT(*)') && sql.includes('pool_leases')) {
+            return { rows: [{ count: 0 }] };
+          }
+          if (sql.includes('provider_credentials')) {
+            return {
+              rows: [{
+                project_owner_id: 7, model_id: 9, model: 'sonnet',
+                provider_type: 'claude', base_url: null, credential_name: 'acme',
+              }],
+            };
+          }
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      const deniedByTaskCap = await capped.claimTaskLease({
+        taskId: TASK_ID, planId: 'plan-1', ticketId: 42, projectId: 5,
+        runtimeRole: 'worker',
+        config: config({
+          workOrchestrationEnabled: true, enabled: true, maxWorkers: 4,
+          projectMaxWorkers: 4, taskMaxParallelPerProject: 2,
+        }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(deniedByTaskCap).toBeNull();
+    });
+
+    test('claimTaskLease denies baseline/risky scope without human task approval and blocks overlapping active tasks', async () => {
+      const TASK_ID = '22222222-2222-4222-8222-222222222222';
+      const { service } = makeService({ config: { workOrchestrationEnabled: true } });
+      const baseTask = {
+        id: TASK_ID, plan_id: 'plan-1', project_id: 5, ticket_id: 42,
+        task_key: 't1', role: 'builder', runtime_role: 'worker',
+        depends_on: '[]', write_scope: '["backend/src/migrations/**"]',
+        status: 'pending', attempts: 0, max_retries: 1,
+        plan_status: 'approved', plan_version: 1,
+      };
+      let extraTask = null;
+      const makeClient = (approvalRows = []) => ({
+        query: jest.fn(async (sql) => {
+          if (sql.includes('FROM work_tasks t')) return { rows: [baseTask] };
+          if (sql.includes('FROM work_tasks WHERE plan_id')) {
+            return { rows: [baseTask, ...(extraTask ? [extraTask] : [])] };
+          }
+          if (sql.includes('FROM project_autonomy_policies')) {
+            return { rows: [{ additional_deny_paths: [] }] };
+          }
+          if (sql.includes('FROM work_task_approvals')) return { rows: approvalRows };
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      });
+      pool.connect.mockResolvedValueOnce(makeClient([]));
+      const denied = await service.claimTaskLease({
+        taskId: TASK_ID, config: config({ workOrchestrationEnabled: true }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(denied).toBeNull();
+
+      pool.connect.mockResolvedValueOnce(makeClient([{ decision: 'approve' }]));
+      extraTask = {
+        ...baseTask, id: 'other', task_key: 't2', status: 'running',
+        write_scope: '["backend/src/migrations/099.sql"]',
+      };
+      const overlap = await service.claimTaskLease({
+        taskId: TASK_ID, config: config({ workOrchestrationEnabled: true }),
+        env: { WORK_ORCHESTRATION_ENABLED: 'true' },
+      });
+      expect(overlap).toBeNull();
+    });
+
+    test('taskless claimEligible and claimLease exclude tickets with non-terminal work plans', async () => {
+      const { service } = makeService();
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await service.listBacklogProjects(10);
+      const backlogSql = pool.query.mock.calls[pool.query.mock.calls.length - 1][0];
+      expect(backlogSql).toContain('FROM work_plans');
+      expect(backlogSql).toContain("'pending_approval', 'approved', 'running', 'integrating'");
+
+      const tx = {
+        query: jest.fn(async (sql) => {
+          if (sql.includes('FROM tickets')) {
+            return { rows: [{ id: 42, project_id: 5, status: 'backlog', assigned_runtime_id: null, pr_url: null }] };
+          }
+          if (sql.includes('FROM work_plans')) return { rows: [{ '?column?': 1 }] };
+          return { rows: [] };
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(tx);
+      const lease = await service.claimLease({
+        ticketId: 42, projectId: 5,
+        model: { modelId: 9, providerType: 'claude', model: 'sonnet', baseUrl: null, projectOwnerId: 7, modelRef: 'acme/sonnet' },
+      });
+      expect(lease).toBeNull();
+      expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('FROM work_plans'), [42]);
+    });
+
+    test('spawnLease propagates workTaskId to task budget admission and task leases keep env allowlist', async () => {
+      const { service, budgetService } = makeService({
+        config: { workOrchestrationEnabled: true },
+      });
+      const TASK_ID = '22222222-2222-4222-8222-222222222222';
+      const rawLease = {
+        id: '44444444-4444-4444-8444-444444444444',
+        project_id: 5, ticket_id: 42, work_task_id: TASK_ID,
+        role: 'worker', state: 'queued', model_id: 9,
+        provider: 'claude', model: 'sonnet',
+        metadata: JSON.stringify({
+          model_ref: 'acme/sonnet', project_owner_id: 7,
+          task_role: 'builder', task_branch: 'vibecode/ticket-42/1/t1',
+          write_scope: ['backend/src/**'], handoff_path: '/work-handoffs/1/1.json',
+        }),
+      };
+      const provisioningLease = { ...rawLease, state: 'spawning', runtime_id: 71, workspace_key: `lease-${rawLease.id}` };
+      jest.spyOn(service, 'provisionLeaseRuntime').mockResolvedValue({
+        lease: provisioningLease,
+        runtime: { id: 71, node_id: 51 },
+        node: { id: 51 },
+        token: RAW_TOKEN,
+      });
+      pool.query.mockResolvedValue({ rows: [{ ...provisioningLease, state: 'running' }] });
+      const driver = {
+        spawn: jest.fn().mockResolvedValue({ containerId: 'c1', containerName: 'n1', volumeName: 'v1' }),
+      };
+      const result = await service.spawnLease(rawLease, driver, config({ workOrchestrationEnabled: true }));
+      expect(result.spawned).toBe(true);
+      expect(budgetService.assertCanStart).toHaveBeenCalledWith(expect.objectContaining({
+        workTaskId: TASK_ID,
+      }));
+
+      const { buildWorkerEnv } = require('../services/DockerPoolDriver');
+      const env = buildWorkerEnv(
+        { ...provisioningLease, metadata: JSON.parse(provisioningLease.metadata) },
+        { token: RAW_TOKEN, runtimeId: 71, nodeId: 51, modelRef: 'acme/sonnet' },
+        config()
+      );
+      expect(env).toContain('WORK_TASK_ID=' + TASK_ID);
+      expect(env).toContain('WORK_TASK_BRANCH=vibecode/ticket-42/1/t1');
+      expect(env).toContain('WORK_TASK_HANDOFF_PATH=/work-handoffs/1/1.json');
+      expect(env.join('\n')).not.toContain('PROMPT');
+      expect(env.join('\n')).not.toContain('GITHUB_TOKEN');
+    });
+  });
+
 });

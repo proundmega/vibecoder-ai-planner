@@ -119,8 +119,8 @@ class HarnessUsageService {
          (run_id, ticket_id, project_id, runtime_id, model,
           prompt_version, config_hash, routing_reason, input_tokens,
           output_tokens, cached_tokens, cost_usd, tool_calls, duration_ms,
-          updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+          work_task_id, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
        ON CONFLICT (run_id, model) WHERE run_id IS NOT NULL DO UPDATE
        SET input_tokens = GREATEST(harness_usage.input_tokens, EXCLUDED.input_tokens),
            output_tokens = GREATEST(harness_usage.output_tokens, EXCLUDED.output_tokens),
@@ -131,6 +131,7 @@ class HarnessUsageService {
            prompt_version = COALESCE(EXCLUDED.prompt_version, harness_usage.prompt_version),
            config_hash = COALESCE(EXCLUDED.config_hash, harness_usage.config_hash),
            routing_reason = COALESCE(EXCLUDED.routing_reason, harness_usage.routing_reason),
+           work_task_id = COALESCE(EXCLUDED.work_task_id, harness_usage.work_task_id),
            updated_at = NOW()
        RETURNING *`,
       [
@@ -148,6 +149,7 @@ class HarnessUsageService {
         costUsd,
         tools,
         duration,
+        run.work_task_id || null,
       ]
     );
 
@@ -164,6 +166,19 @@ class HarnessUsageService {
     const quotaExceeded = reservedUsd > 0
       && costUsd > reservedUsd + 0.000001;
     return { ...result.rows[0], quotaExceeded };
+  }
+
+  async listForTask(workTaskId, { limit = 100 } = {}) {
+    if (!workTaskId) throw new ValidationError('workTaskId is required');
+    const boundedLimit = Math.min(500, Math.max(1, Number(limit) || 100));
+    const result = await pool.query(
+      `SELECT * FROM harness_usage
+       WHERE work_task_id = $1
+       ORDER BY created_at ASC, id ASC
+       LIMIT $2`,
+      [String(workTaskId), boundedLimit]
+    );
+    return result.rows;
   }
 
   async listForRun(runId) {

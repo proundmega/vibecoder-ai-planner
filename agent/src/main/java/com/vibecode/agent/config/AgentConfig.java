@@ -90,6 +90,15 @@ public class AgentConfig {
     private final String poolLeaseToken;
     private final String poolLeaseId;
     private final String poolLeaseTicketId;
+    private final String workTaskId;
+    private final String workTaskRole;
+    private final String workTaskPlanId;
+    private final String workTaskBranch;
+    private final String workTaskBaseBranch;
+    private final String workTaskBaseSha;
+    private final java.util.List<String> workTaskWriteScope;
+    private final String workTaskHandoffPath;
+    private final String workTaskAttempt;
     private final HarnessConfig harnessConfig;
     private final SandboxConfig sandboxConfig;
 
@@ -100,6 +109,15 @@ public class AgentConfig {
         this.poolLeaseToken = getEnv("POOL_LEASE_TOKEN", null);
         this.poolLeaseId = getEnv("POOL_LEASE_ID", null);
         this.poolLeaseTicketId = getEnv("POOL_LEASE_TICKET_ID", null);
+        this.workTaskId = trimmedOrNull(getEnv("WORK_TASK_ID", null));
+        this.workTaskRole = trimmedOrNull(getEnv("WORK_TASK_ROLE", null));
+        this.workTaskPlanId = trimmedOrNull(getEnv("WORK_TASK_PLAN_ID", null));
+        this.workTaskBranch = trimmedOrNull(getEnv("WORK_TASK_BRANCH", null));
+        this.workTaskBaseBranch = trimmedOrNull(getEnv("WORK_TASK_BASE_BRANCH", null));
+        this.workTaskBaseSha = trimmedOrNull(getEnv("WORK_TASK_BASE_SHA", null));
+        this.workTaskWriteScope = parseScopeEnv(getEnv("WORK_TASK_WRITE_SCOPE", null));
+        this.workTaskHandoffPath = trimmedOrNull(getEnv("WORK_TASK_HANDOFF_PATH", null));
+        this.workTaskAttempt = trimmedOrNull(getEnv("WORK_TASK_ATTEMPT", null));
         this.enrollmentToken = getEnv("ENROLLMENT_TOKEN", null);
         this.enrollmentUrl = getEnv("ENROLLMENT_URL", null);
         this.credentialsFile = getEnv("AGENT_CREDENTIALS_FILE", null);
@@ -112,7 +130,15 @@ public class AgentConfig {
                 throw new IllegalStateException(
                     "POOL_LEASE_MODE requires POOL_LEASE_TICKET_ID for the single assigned ticket");
             }
+            if (this.workTaskId != null && (this.workTaskBranch == null || this.workTaskRole == null)) {
+                throw new IllegalStateException(
+                    "WORK_TASK_ID requires WORK_TASK_BRANCH and WORK_TASK_ROLE");
+            }
         } else {
+            if (this.workTaskId != null) {
+                throw new IllegalStateException(
+                    "WORK_TASK_ID requires POOL_LEASE_MODE (one fresh fg-155 lease per task)");
+            }
             if (!hasEnrollmentSource()) {
                 throw new IllegalStateException(
                     "No node credentials: set ENROLLMENT_TOKEN on first boot and mount "
@@ -291,6 +317,57 @@ public class AgentConfig {
 
     /** The one assigned ticket; the worker refuses any other ticket/project. */
     public String getPoolLeaseTicketId() { return poolLeaseTicketId; }
+
+    /** fg-40: optional task-mode context injected by the fg-155 task lease. */
+    public boolean isWorkTaskMode() { return workTaskId != null && !workTaskId.isBlank(); }
+    public String getWorkTaskId() { return workTaskId; }
+    public String getWorkTaskRole() { return workTaskRole; }
+    public String getWorkTaskPlanId() { return workTaskPlanId; }
+    public String getWorkTaskBranch() { return workTaskBranch; }
+    public String getWorkTaskBaseBranch() { return workTaskBaseBranch; }
+    public String getWorkTaskBaseSha() { return workTaskBaseSha; }
+    public java.util.List<String> getWorkTaskWriteScope() { return workTaskWriteScope; }
+    public String getWorkTaskHandoffPath() { return workTaskHandoffPath; }
+    public String getWorkTaskAttempt() { return workTaskAttempt; }
+
+    private static String trimmedOrNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static java.util.List<String> parseScopeEnv(String raw) {
+        if (raw == null || raw.isBlank()) return java.util.List.of();
+        String text = raw.trim();
+        java.util.List<String> values = new java.util.ArrayList<>();
+        try {
+            if (text.startsWith("[")) {
+                com.fasterxml.jackson.databind.ObjectMapper mapper =
+                    new com.fasterxml.jackson.databind.ObjectMapper();
+                java.util.List<?> parsed = mapper.readValue(text, java.util.List.class);
+                for (Object item : parsed) {
+                    if (item == null) continue;
+                    values.add(String.valueOf(item));
+                }
+            } else {
+                for (String part : text.split(",")) {
+                    if (!part.isBlank()) values.add(part.trim());
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("WORK_TASK_WRITE_SCOPE must be a JSON string array");
+        }
+        if (values.size() > 64) {
+            throw new IllegalStateException("WORK_TASK_WRITE_SCOPE exceeds 64 entries");
+        }
+        for (String value : values) {
+            if (value.isBlank() || value.startsWith("/") || value.contains("..")
+                || value.indexOf('\u0000') >= 0 || value.length() > 512) {
+                throw new IllegalStateException("WORK_TASK_WRITE_SCOPE contains an invalid path");
+            }
+        }
+        return java.util.List.copyOf(values);
+    }
 
     public String getEnrollmentUrl() {
         if (enrollmentUrl != null && !enrollmentUrl.isBlank()) return enrollmentUrl;

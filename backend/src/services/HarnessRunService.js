@@ -74,7 +74,7 @@ function actorOwnerId(actor) {
   return actor.runtimeId;
 }
 
-const RUN_PURPOSES = new Set(['build', 'fix']);
+const RUN_PURPOSES = new Set(['build', 'fix', 'task']);
 
 function normalisePurpose(value) {
   if (value == null) return 'build';
@@ -89,7 +89,7 @@ function normalisePurpose(value) {
 }
 
 function normaliseFixRequestId(value, purpose) {
-  if (purpose === 'build') {
+  if (purpose === 'build' || purpose === 'task') {
     if (value != null) {
       throw new ValidationError('fixRequestId is only valid with purpose=fix');
     }
@@ -165,6 +165,9 @@ class HarnessRunService {
     const normalisedBranch = requiredString(branch, 'branch');
     const normalisedAttempt = positiveInteger(attempt, 'attempt');
     const normalisedPurpose = normalisePurpose(purpose);
+    if (normalisedPurpose === 'task') {
+      throw new ValidationError('Task runs must use startTaskRun with a claimed workTaskId');
+    }
     const normalisedFixRequestId = normaliseFixRequestId(fixRequestId, normalisedPurpose);
     const normalisedBaseSha = baseSha == null ? null : String(baseSha).trim();
     if (normalisedPurpose === 'fix' && !normalisedBaseSha) {
@@ -223,13 +226,25 @@ class HarnessRunService {
       }
 
       const ownership = await client.query(
-        `SELECT status, assigned_runtime_id, project_id
+        `SELECT status, assigned_runtime_id, project_id,
+                EXISTS (
+                  SELECT 1 FROM work_plans wp
+                   WHERE wp.ticket_id = tickets.id
+                     AND wp.status IN (
+                       'pending_approval', 'approved', 'running', 'integrating'
+                     )
+                ) AS has_active_work_plan
          FROM tickets
          WHERE id = $1 AND deleted_at IS NULL
          FOR UPDATE`,
         [normalisedTicketId]
       );
       const ownedTicket = ownership.rows[0];
+      if (ownedTicket && ownedTicket.has_active_work_plan) {
+        const error = new ConflictError('Ticket is managed by an active work plan');
+        error.code = 'WORK_PLAN_ACTIVE';
+        throw error;
+      }
       let reservedCostUsd = 0;
       let startPolicy = null;
       let privacyPolicy = null;
@@ -343,6 +358,13 @@ class HarnessRunService {
          WHERE t.id = $1
            AND t.status = 'in_progress'
            AND t.assigned_runtime_id = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM work_plans wp
+              WHERE wp.ticket_id = t.id
+                AND wp.status IN (
+                  'pending_approval', 'approved', 'running', 'integrating'
+                )
+           )
            ${publishEvidenceGuard}
          RETURNING *`,
         [
@@ -432,6 +454,431 @@ class HarnessRunService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * fg-40: start a durable task run. Authorization comes from an approved
+   * plan, a claimed task and a live fg-155 task lease, never from
+   * tickets.assigned_runtime_id. Task runs carry purpose='task' and
+   * work_task_id and never write ticket publish evidence.
+   */
+  async startTaskRun({
+    taskId,
+    runtimeId = null,
+    branch = null,
+    baseSha = null,
+    workspacePath = null,
+    sessionId = null,
+    provider = null,
+    model = null,
+    providerBaseUrl = null,
+    providerRegion = null,
+    repoProfileId = null,
+    repoProfileVersion = null,
+  } = {}) {
+    const normalisedTaskId = requiredUuid(taskId, 'taskId');
+    const actor = normaliseActor({ runtimeId });
+    if ((repoProfileId == null) !== (repoProfileVersion == null)) {
+      throw new ValidationError(
+        'repoProfileId and repoProfileVersion must be provided together');
+    }
+    const normalisedProfileId = repoProfileId == null
+      ? null
+      : requiredUuid(repoProfileId, 'repoProfileId');
+    const normalisedProfileVersion = repoProfileVersion == null
+      ? null
+      : positiveInteger(repoProfileVersion, 'repoProfileVersion');
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const taskResult = await client.query(
+        `SELECT t.*, p.status AS plan_status, p.version AS plan_version,
+                p.project_id AS plan_project_id, p.ticket_id AS plan_ticket_id,
+                p.approved_by, p.approved_at, tk.status AS ticket_status,
+                tk.deleted_at AS ticket_deleted_at
+           FROM work_tasks t
+           JOIN work_plans p ON p.id = t.plan_id
+           JOIN tickets tk ON tk.id = t.ticket_id
+          WHERE t.id = $1
+          FOR UPDATE OF t, p`,
+        [normalisedTaskId]
+      );
+      const task = taskResult.rows?.[0];
+      if (!task) throw new NotFoundError('Work task not found');
+      if (task.plan_status === 'pending_approval' || !task.approved_by || !task.approved_at) {
+        throw new ForbiddenError('Work plan is not approved');
+      }
+      if (!['approved', 'running'].includes(task.plan_status)) {
+        throw new ConflictError(`Work plan is ${task.plan_status} and cannot start tasks`);
+      }
+      if (!['claiming', 'running'].includes(task.status)) {
+        throw new ConflictError(`Work task is ${task.status} and has not been claimed`);
+      }
+      if (task.ticket_deleted_at) throw new ForbiddenError('Ticket is deleted');
+      const leaseResult = await client.query(
+        `SELECT * FROM pool_leases
+          WHERE work_task_id = $1
+            AND runtime_id = $2
+            AND state IN ('spawning', 'running')
+          LIMIT 1
+          FOR UPDATE`,
+        [normalisedTaskId, actor.runtimeId]
+      );
+      const lease = leaseResult.rows?.[0];
+      if (!lease) {
+        throw new ForbiddenError('A live fg-155 task lease is required to start a task run');
+      }
+      const normalisedBranch = branch == null || branch === ''
+        ? requiredString(task.branch, 'branch')
+        : requiredString(branch, 'branch');
+      if (normalisedBranch !== String(task.branch)) {
+        throw new ConflictError('Task run branch must match the claimed task branch');
+      }
+      const normalisedBaseSha = baseSha == null
+        ? (task.base_sha || null)
+        : String(baseSha).trim();
+      const normalisedAttempt = Math.max(1, Number(task.attempts) || 1);
+
+      const budget = await HarnessBudgetService.assertCanStart({
+        projectId: task.project_id,
+        ticketId: task.ticket_id,
+        runtimeId: actor.runtimeId,
+        attempt: normalisedAttempt,
+        model,
+        client,
+        lock: true,
+        workTaskId: normalisedTaskId,
+      });
+      const reservedCostUsd = Number(budget?.reservedCostUsd) || 0;
+
+      const HarnessPrivacyService = require('./HarnessPrivacyService');
+      let privacyPolicy;
+      try {
+        privacyPolicy = await HarnessPrivacyService.assertProviderAllowed({
+          projectId: task.project_id,
+          provider,
+          providerBaseUrl,
+          providerRegion,
+          client,
+        });
+      } catch (error) {
+        try {
+          const HarnessAuditService = require('./HarnessAuditService');
+          await HarnessAuditService.recordPrivacy({
+            projectId: task.project_id,
+            ticketId: task.ticket_id,
+            runtimeId: actor.runtimeId,
+            actorId: actorOwnerId(actor),
+            action: 'task_start_blocked',
+            reason: redactText(String(error.message || error)),
+            actorType: 'runtime',
+            dedupeKey: `privacy:task_start_blocked:${normalisedTaskId}:${provider || 'none'}`,
+            payload: { provider: provider || null, workTaskId: normalisedTaskId },
+          });
+        } catch (auditError) {
+          logger.warn(`Privacy task start-block audit failed: ${auditError.message}`);
+        }
+        throw error;
+      }
+
+      if (normalisedProfileId) {
+        const profile = await client.query(
+          `SELECT rp.id, rp.version
+           FROM repo_profiles rp
+           JOIN tickets t ON t.project_id = rp.project_id
+           WHERE rp.id = $1 AND t.id = $2
+             AND rp.status = 'active'
+             AND EXISTS (
+               SELECT 1 FROM repo_profile_validations v
+               WHERE v.profile_id = rp.id
+                 AND v.status = 'succeeded'
+                 AND v.profile_hash = rp.profile_hash
+             )`,
+          [normalisedProfileId, task.ticket_id]
+        );
+        if (profile.rows.length === 0
+            || Number(profile.rows[0].version) !== normalisedProfileVersion) {
+          throw new ValidationError(
+            "repo profile does not belong to the ticket's project or version does not match");
+        }
+      }
+
+      const result = await client.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, project_id, branch, base_sha,
+            workspace_path, session_id, provider, model, attempt,
+            repo_profile_id, repo_profile_version, budget_reserved_usd,
+            provider_base_url, provider_region, purpose, fix_request_id,
+            work_task_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 $11, $12, $13, $14, $15, 'task', NULL, $16)
+         RETURNING *`,
+        [
+          task.ticket_id,
+          actor.runtimeId,
+          task.project_id,
+          normalisedBranch,
+          normalisedBaseSha,
+          workspacePath,
+          sessionId,
+          provider,
+          model,
+          normalisedAttempt,
+          normalisedProfileId,
+          normalisedProfileVersion,
+          reservedCostUsd,
+          privacyPolicy?.resolvedProviderBaseUrl ?? providerBaseUrl ?? null,
+          privacyPolicy?.resolvedProviderRegion ?? providerRegion ?? null,
+          normalisedTaskId,
+        ]
+      );
+      const run = result.rows?.[0];
+      if (!run) throw new ConflictError('Task run could not be started');
+      await client.query(
+        `UPDATE work_tasks
+            SET status = 'running',
+                claimed_runtime_id = $2,
+                started_at = COALESCE(started_at, NOW()),
+                error_code = NULL,
+                updated_at = NOW()
+          WHERE id = $1
+            AND status IN ('claiming', 'running')`,
+        [normalisedTaskId, actor.runtimeId]
+      );
+      // Every task run owns a live harness_task_leases row from the start so
+      // the worker heartbeat renews it and the orphan reaper cannot reap an
+      // actively executing task.
+      const taskLease = await this.claimTaskLease({
+        workTaskId: normalisedTaskId,
+        runId: run.id,
+        runtimeId: actor.runtimeId,
+        db: client,
+      });
+      if (!taskLease) {
+        throw new ConflictError('Task lease could not be claimed for the new run');
+      }
+      await client.query('COMMIT');
+      if (budget) run.budget_policy = budget;
+      if (privacyPolicy) run.privacy_policy = privacyPolicy;
+      return run;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.code === '23505') {
+        throw new ConflictError('Task already has an active harness run');
+      }
+      if (error.code === '40P01') {
+        throw new ConflictError('Concurrent task run start; retry');
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async claimTaskLease({
+    workTaskId,
+    runId,
+    runtimeId = null,
+    ttlSeconds = null,
+    db = pool,
+  } = {}) {
+    const normalisedTaskId = requiredUuid(workTaskId, 'workTaskId');
+    const normalisedRunId = requiredUuid(runId, 'runId');
+    const actor = normaliseActor({ runtimeId });
+    const ttl = leaseSeconds(ttlSeconds);
+    const result = await db.query(
+      `INSERT INTO harness_task_leases
+         (work_task_id, run_id, project_id, ticket_id, runtime_id, model,
+          expires_at, updated_at)
+       SELECT t.id, r.id, t.project_id, t.ticket_id, r.runtime_id, r.model,
+              NOW() + ($4::int * INTERVAL '1 second'), NOW()
+         FROM work_tasks t
+         JOIN harness_runs r
+           ON r.id = $2
+          AND r.work_task_id = t.id
+          AND r.runtime_id = $3
+          AND r.purpose = 'task'
+          AND r.status = 'running'
+        WHERE t.id = $1
+          AND t.status IN ('claiming', 'running')
+          AND NOT EXISTS (
+            SELECT 1 FROM harness_kill_switches k
+             WHERE k.enabled = TRUE
+               AND (k.scope = 'global'
+                    OR (k.scope = 'project' AND k.project_id = t.project_id))
+          )
+       ON CONFLICT (work_task_id) DO UPDATE
+       SET run_id = EXCLUDED.run_id,
+           runtime_id = EXCLUDED.runtime_id,
+           model = EXCLUDED.model,
+           expires_at = EXCLUDED.expires_at,
+           updated_at = NOW()
+       WHERE harness_task_leases.expires_at < NOW()
+          OR harness_task_leases.run_id = EXCLUDED.run_id
+       RETURNING *`,
+      [normalisedTaskId, normalisedRunId, actor.runtimeId, ttl]
+    );
+    return result.rows[0] || null;
+  }
+
+  async renewTaskLease({ workTaskId, runId, runtimeId = null, ttlSeconds } = {}) {
+    const normalisedTaskId = requiredUuid(workTaskId, 'workTaskId');
+    const normalisedRunId = requiredUuid(runId, 'runId');
+    const actor = normaliseActor({ runtimeId });
+    const ttl = leaseSeconds(ttlSeconds);
+    const result = await pool.query(
+      `UPDATE harness_task_leases l
+       SET expires_at = NOW() + ($4::int * INTERVAL '1 second'),
+           updated_at = NOW()
+       FROM harness_runs r
+       JOIN work_tasks t ON t.id = r.work_task_id
+       WHERE l.work_task_id = $1
+         AND l.run_id = $2
+         AND l.runtime_id = $3
+         AND l.run_id = r.id
+         AND l.runtime_id = r.runtime_id
+         AND l.work_task_id = r.work_task_id
+         AND l.expires_at > NOW()
+         AND r.status = 'running'
+         AND r.purpose = 'task'
+         AND t.status IN ('claiming', 'running')
+         AND NOT EXISTS (
+           SELECT 1 FROM harness_kill_switches k
+            WHERE k.enabled = TRUE
+              AND (k.scope = 'global'
+                   OR (k.scope = 'project' AND k.project_id = t.project_id))
+         )
+       RETURNING l.*`,
+      [normalisedTaskId, normalisedRunId, actor.runtimeId, ttl]
+    );
+    return result.rows[0] || null;
+  }
+
+  async releaseTaskLease(workTaskId, runId) {
+    const normalisedTaskId = requiredUuid(workTaskId, 'workTaskId');
+    const normalisedRunId = requiredUuid(runId, 'runId');
+    const result = await pool.query(
+      `DELETE FROM harness_task_leases
+       WHERE work_task_id = $1 AND run_id = $2
+       RETURNING *`,
+      [normalisedTaskId, normalisedRunId]
+    );
+    return result.rows.length > 0;
+  }
+
+  async finishTaskRun(runId, { status, error = null, db = pool } = {}) {
+    const id = requiredUuid(runId, 'runId');
+    if (!TERMINAL_RUN_STATUSES.includes(status)) {
+      throw new ValidationError(
+        `status must be one of: ${TERMINAL_RUN_STATUSES.join(', ')}`
+      );
+    }
+    const result = await db.query(
+      `WITH finished AS (
+         UPDATE harness_runs
+         SET status = $2,
+             error = $3,
+             budget_reserved_usd = 0,
+             heartbeat_at = NOW(),
+             finished_at = NOW(),
+             waiting_since = NULL,
+             waited_ms = waited_ms
+               + CASE
+                   WHEN waiting_since IS NULL THEN 0
+                   ELSE GREATEST(0,
+                     ROUND(EXTRACT(EPOCH FROM (NOW() - waiting_since)) * 1000))::bigint
+                 END
+         WHERE id = $1 AND status = 'running' AND purpose = 'task'
+         RETURNING *
+       ),
+       released AS (
+         DELETE FROM harness_task_leases WHERE run_id = $1
+       ),
+       task_updated AS (
+         UPDATE work_tasks t
+         SET status = CASE
+               WHEN f.status = 'succeeded' THEN 'completed'
+               WHEN f.status = 'dead_letter' THEN 'dead_letter'
+               ELSE 'failed'
+             END,
+             error_code = CASE
+               WHEN f.status = 'succeeded' THEN NULL
+               WHEN f.status = 'budget_exceeded' THEN 'BUDGET_EXCEEDED'
+               WHEN f.status = 'dead_letter' THEN 'DEAD_LETTER'
+               ELSE 'TASK_RUN_FAILED'
+             END,
+             claim_lease_id = NULL,
+             claimed_runtime_id = NULL,
+             finished_at = NOW(),
+             updated_at = NOW()
+         FROM finished f
+         WHERE t.id = f.work_task_id
+         RETURNING t.id
+       )
+       SELECT * FROM finished`,
+      [id, status, error == null ? null : redactText(String(error))]
+    );
+    if (result.rows.length > 0) {
+      const run = result.rows[0];
+      await this.recordTerminalEvent(run);
+      await this.recordPrivacyBlock(run);
+      return run;
+    }
+    const existing = await this.getRun(id);
+    if (existing.purpose !== 'task') {
+      throw new ConflictError('Run is not a task run');
+    }
+    if (TERMINAL_RUN_STATUSES.includes(existing.status)) {
+      await db.query('DELETE FROM harness_task_leases WHERE run_id = $1', [id]);
+      return existing;
+    }
+    throw new ConflictError('Task harness run is not active');
+  }
+
+  async deadLetterTaskRun(runId, { error = null, db = pool } = {}) {
+    const id = requiredUuid(runId, 'runId');
+    const reason = error === null || error === undefined
+      ? 'task dead-lettered by operator'
+      : redactText(requiredString(error, 'error'));
+    const result = await db.query(
+      `WITH updated AS (
+         UPDATE harness_runs
+         SET status = 'dead_letter',
+             error = $2,
+             budget_reserved_usd = 0,
+             finished_at = COALESCE(finished_at, NOW()),
+             reconciled_at = NULL
+         WHERE id = $1
+           AND purpose = 'task'
+           AND status <> 'succeeded'
+         RETURNING *
+       ),
+       deleted AS (
+         DELETE FROM harness_task_leases WHERE run_id = $1
+       ),
+       task_updated AS (
+         UPDATE work_tasks t
+         SET status = 'dead_letter',
+             error_code = 'DEAD_LETTER',
+             claim_lease_id = NULL,
+             claimed_runtime_id = NULL,
+             finished_at = COALESCE(finished_at, NOW()),
+             updated_at = NOW()
+         FROM updated u
+         WHERE t.id = u.work_task_id
+         RETURNING t.id
+       )
+       SELECT * FROM updated`,
+      [id, reason]
+    );
+    if (result.rows.length > 0) return result.rows[0];
+    const existing = await this.getRun(id);
+    if (existing.purpose !== 'task') throw new ConflictError('Run is not a task run');
+    if (existing.status === 'succeeded') {
+      throw new ConflictError('Cannot dead-letter a succeeded task run');
+    }
+    return existing;
   }
 
   async getRun(runId) {
@@ -556,9 +1003,13 @@ class HarnessRunService {
              session_id = COALESCE(($3::jsonb)->>'sessionId', session_id),
              base_sha = COALESCE(($3::jsonb)->>'baseSha', base_sha),
              head_sha = COALESCE(
-               NULLIF(BTRIM(($3::jsonb)->>'headSha'), ''), head_sha),
+               NULLIF(BTRIM(CASE WHEN purpose = 'task' THEN NULL
+                                 ELSE ($3::jsonb)->>'headSha' END), ''),
+               head_sha),
              pr_url = COALESCE(
-               NULLIF(BTRIM(($3::jsonb)->>'prUrl'), ''), pr_url)
+               NULLIF(BTRIM(CASE WHEN purpose = 'task' THEN NULL
+                                 ELSE ($3::jsonb)->>'prUrl' END), ''),
+               pr_url)
          WHERE id = $1
            AND status = 'running'
            AND COALESCE(array_position($4::text[], step), 0)
@@ -712,7 +1163,7 @@ class HarnessRunService {
                    ELSE GREATEST(0,
                      ROUND(EXTRACT(EPOCH FROM (NOW() - waiting_since)) * 1000))::bigint
                  END
-         WHERE id = $1 AND status = 'running'
+         WHERE id = $1 AND status = 'running' AND purpose <> 'task'
          RETURNING *
        ),
        released AS (
@@ -789,6 +1240,9 @@ class HarnessRunService {
     }
 
     const existing = await this.getRun(id);
+    if (existing.purpose === 'task') {
+      throw new ConflictError('Task runs must use finishTaskRun');
+    }
     if (TERMINAL_RUN_STATUSES.includes(existing.status)) {
       await this.recordTerminalEvent(existing);
       await this.recordPrivacyBlock(existing);
@@ -895,6 +1349,7 @@ class HarnessRunService {
        WHERE id = $1
          AND runtime_id = $2
          AND status = 'running'
+         AND purpose <> 'task'
        RETURNING *`,
       [id, actor.runtimeId, normalisedHeadSha, normalisedPrUrl]
     );
@@ -931,6 +1386,7 @@ class HarnessRunService {
          SELECT r.id, r.ticket_id, r.runtime_id
          FROM harness_runs r
          WHERE r.id = $1
+           AND r.purpose <> 'task'
            AND ${statusPredicate}
            AND NULLIF(BTRIM(r.pr_url), '') IS NULL
            AND NULLIF(BTRIM(r.head_sha), '') IS NULL
@@ -1021,7 +1477,7 @@ class HarnessRunService {
                 ) AS is_latest
          FROM harness_runs r
          JOIN tickets t ON t.id = r.ticket_id
-         WHERE r.id = $1 AND r.status <> 'running'
+         WHERE r.id = $1 AND r.status <> 'running' AND r.purpose <> 'task'
        ),
        marked AS (
          UPDATE harness_runs
@@ -1259,10 +1715,18 @@ class HarnessRunService {
     const incomplete = await pool.query(
       `SELECT 1
        FROM harness_runs r
-       LEFT JOIN harness_leases l
-         ON l.run_id = r.id AND l.expires_at > NOW()
        WHERE ${ownerClause}
-         AND (r.status = 'running' OR l.run_id IS NOT NULL)
+         AND (
+           r.status = 'running'
+           OR EXISTS (
+             SELECT 1 FROM harness_leases l
+              WHERE l.run_id = r.id AND l.expires_at > NOW()
+           )
+           OR EXISTS (
+             SELECT 1 FROM harness_task_leases tl
+              WHERE tl.run_id = r.id AND tl.expires_at > NOW()
+           )
+         )
          AND NULLIF(BTRIM(r.workspace_path), '') IS NULL
        LIMIT 1`,
       [actor.runtimeId]
@@ -1275,11 +1739,19 @@ class HarnessRunService {
     const result = await pool.query(
       `SELECT DISTINCT r.workspace_path
        FROM harness_runs r
-       LEFT JOIN harness_leases l
-         ON l.run_id = r.id AND l.expires_at > NOW()
        WHERE ${ownerClause}
          AND NULLIF(BTRIM(r.workspace_path), '') IS NOT NULL
-         AND (r.status = 'running' OR l.run_id IS NOT NULL)
+         AND (
+           r.status = 'running'
+           OR EXISTS (
+             SELECT 1 FROM harness_leases l
+              WHERE l.run_id = r.id AND l.expires_at > NOW()
+           )
+           OR EXISTS (
+             SELECT 1 FROM harness_task_leases tl
+              WHERE tl.run_id = r.id AND tl.expires_at > NOW()
+           )
+         )
        ORDER BY r.workspace_path`,
       [actor.runtimeId]
     );
@@ -1303,6 +1775,7 @@ class HarnessRunService {
       `SELECT DISTINCT ON (ticket_id) id
        FROM harness_runs
        WHERE status <> 'running'
+         AND purpose <> 'task'
          AND (reconciled_at IS NULL OR artifacts_finalized_at IS NULL)
        ORDER BY ticket_id, started_at DESC, id DESC
        LIMIT $1`,
@@ -1332,6 +1805,7 @@ class HarnessRunService {
              finished_at = COALESCE(finished_at, NOW()),
              reconciled_at = NULL
          WHERE id = $1
+           AND purpose <> 'task'
            AND (
              status <> 'succeeded'
              OR (
@@ -1350,6 +1824,9 @@ class HarnessRunService {
 
     if (result.rows.length === 0) {
       const existing = await this.getRun(id);
+      if (existing.purpose === 'task') {
+        throw new ConflictError('Task runs must use deadLetterTaskRun');
+      }
       if (existing.status === 'succeeded') {
         throw new ConflictError(
           'Cannot dead-letter a succeeded harness run with publish evidence');
@@ -1557,15 +2034,66 @@ class HarnessRunService {
                ELSE COALESCE(r.error, 'lease expired without heartbeat')
              END
          FROM deleted d
-         WHERE r.id = d.run_id AND r.status = 'running'
+         WHERE r.id = d.run_id
+           AND r.status = 'running'
+           AND r.purpose <> 'task'
          RETURNING r.id, r.ticket_id, r.runtime_id, r.status
+       ),
+       task_expired AS (
+         SELECT work_task_id, run_id
+         FROM harness_task_leases
+         WHERE expires_at < NOW()
+         ORDER BY expires_at
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       ),
+       task_deleted AS (
+         DELETE FROM harness_task_leases l
+         USING task_expired e
+         WHERE l.work_task_id = e.work_task_id
+         RETURNING l.work_task_id, l.run_id, l.runtime_id, l.ticket_id
+       ),
+       task_failed AS (
+         UPDATE harness_runs r
+         SET status = 'failed',
+             budget_reserved_usd = 0,
+             finished_at = NOW(),
+             waiting_since = NULL,
+             error = COALESCE(r.error, 'task lease expired without heartbeat')
+         FROM task_deleted d
+         WHERE r.id = d.run_id
+           AND r.status = 'running'
+           AND r.purpose = 'task'
+         RETURNING r.id, r.ticket_id, r.runtime_id, r.status, r.work_task_id
+       ),
+       task_updated AS (
+         UPDATE work_tasks t
+         SET status = CASE
+               WHEN t.attempts > t.max_retries THEN 'dead_letter'
+               ELSE 'pending'
+             END,
+             error_code = CASE
+               WHEN t.attempts > t.max_retries THEN 'RETRY_LIMIT'
+               ELSE 'LEASE_EXPIRED'
+             END,
+             claim_lease_id = NULL,
+             claimed_runtime_id = NULL,
+             finished_at = CASE
+               WHEN t.attempts > t.max_retries THEN COALESCE(t.finished_at, NOW())
+               ELSE t.finished_at
+             END,
+             updated_at = NOW()
+         FROM task_failed f
+         WHERE t.id = f.work_task_id
+           AND t.status IN ('claiming', 'running')
+         RETURNING t.id
        ),
        orphaned AS (
          SELECT r.id, r.ticket_id, r.runtime_id
          FROM harness_runs r
-         LEFT JOIN harness_leases l ON l.run_id = r.id
          WHERE r.status = 'running'
-           AND l.run_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM harness_leases l WHERE l.run_id = r.id)
+           AND NOT EXISTS (SELECT 1 FROM harness_task_leases tl WHERE tl.run_id = r.id)
            AND r.heartbeat_at < NOW() - ($2::int * INTERVAL '1 second')
          ORDER BY r.heartbeat_at
          LIMIT $1
@@ -1574,6 +2102,7 @@ class HarnessRunService {
        orphan_failed AS (
          UPDATE harness_runs r
          SET status = CASE
+               WHEN r.purpose = 'task' THEN 'failed'
                WHEN NULLIF(BTRIM(r.pr_url), '') IS NOT NULL THEN 'succeeded'
                WHEN NULLIF(BTRIM(r.head_sha), '') IS NOT NULL THEN 'succeeded'
                ELSE 'failed'
@@ -1582,6 +2111,7 @@ class HarnessRunService {
              finished_at = NOW(),
              waiting_since = NULL,
              error = CASE
+               WHEN r.purpose = 'task' THEN COALESCE(r.error, 'task run has no lease and heartbeat is stale')
                WHEN NULLIF(BTRIM(r.pr_url), '') IS NOT NULL THEN r.error
                WHEN NULLIF(BTRIM(r.head_sha), '') IS NOT NULL THEN r.error
                ELSE COALESCE(r.error, 'run has no lease and heartbeat is stale')
@@ -1610,6 +2140,13 @@ class HarnessRunService {
               COALESCE(f.status = 'failed', FALSE) AS run_failed
        FROM deleted d
        LEFT JOIN failed f ON f.id = d.run_id
+       UNION ALL
+       SELECT td.ticket_id,
+              td.run_id,
+              td.runtime_id,
+              COALESCE(tf.status = 'failed', FALSE) AS run_failed
+       FROM task_deleted td
+       LEFT JOIN task_failed tf ON tf.id = td.run_id
        UNION ALL
        SELECT o.ticket_id,
               o.id AS run_id,

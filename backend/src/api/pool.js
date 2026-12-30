@@ -72,6 +72,7 @@ router.get('/leases/current', leaseAuth, (req, res) => {
       projectId: Number(lease.project_id),
       ticketId: Number(lease.ticket_id),
       role: lease.role,
+      workTaskId: lease.work_task_id || null,
       modelId: lease.model_id != null ? Number(lease.model_id) : null,
       provider: lease.provider || null,
       model: lease.model || null,

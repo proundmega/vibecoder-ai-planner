@@ -32,7 +32,82 @@ const gitWebhookDeliverySchema: SchemaDefinition = {
   required: ['id', 'deliveryId', 'event', 'outcome', 'receivedAt'],
 };
 
+const workPlanSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    project_id: { type: 'string', format: 'int64' },
+    ticket_id: { type: 'string', format: 'int64' },
+    version: { type: 'number' },
+    status: {
+      type: 'string',
+      enum: [
+        'pending_approval', 'approved', 'running', 'integrating',
+        'completed', 'failed', 'cancelled', 'rejected',
+      ],
+    },
+    checksum: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    base_branch: { type: 'string', nullable: true },
+    integration_branch: { type: 'string', nullable: true },
+    graph: { type: 'object', nullable: true },
+  },
+  required: ['id', 'project_id', 'ticket_id', 'version', 'status', 'checksum'],
+};
+
+const workTaskSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    plan_id: { type: 'string', format: 'uuid' },
+    project_id: { type: 'string', format: 'int64' },
+    ticket_id: { type: 'string', format: 'int64' },
+    task_key: { type: 'string' },
+    role: { type: 'string', enum: ['architect', 'builder', 'fixer', 'reviewer'] },
+    runtime_role: { type: 'string', enum: ['planner', 'worker', 'reviewer'] },
+    title: { type: 'string' },
+    branch: { type: 'string' },
+    status: {
+      type: 'string',
+      enum: [
+        'pending', 'ready', 'blocked', 'claiming', 'running',
+        'awaiting_approval', 'completed', 'failed', 'cancelled', 'dead_letter',
+      ],
+    },
+    attempts: { type: 'number' },
+    max_retries: { type: 'number' },
+    depends_on: { type: 'array', items: { type: 'string' } },
+    write_scope: { type: 'array', items: { type: 'string' } },
+    acceptance_checks: { type: 'array' },
+    error_code: { type: 'string', nullable: true },
+  },
+  required: ['id', 'plan_id', 'project_id', 'ticket_id', 'task_key', 'role', 'runtime_role', 'title', 'branch', 'status'],
+};
+
+const workHandoffSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    schemaVersion: { type: 'number', enum: ['1'] },
+    taskId: { type: 'string' },
+    attempt: { type: 'number' },
+    role: { type: 'string', enum: ['architect', 'builder', 'fixer', 'reviewer'] },
+    status: { type: 'string', enum: ['succeeded', 'failed', 'blocked'] },
+    planRef: { type: 'object' },
+    branch: { type: 'string' },
+    headSha: { type: 'string' },
+    diffSummary: { type: 'object' },
+    verification: { type: 'object' },
+    findings: { type: 'array', items: { type: 'object' } },
+    decisions: { type: 'array', items: { type: 'string' } },
+    residualRisks: { type: 'array', items: { type: 'string' } },
+    openQuestions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['schemaVersion', 'taskId', 'attempt', 'role', 'status', 'planRef', 'branch', 'headSha', 'verification', 'findings'],
+};
+
 const schemas: Record<string, SchemaDefinition> = {
+  WorkPlan: workPlanSchema,
+  WorkTask: workTaskSchema,
+  WorkHandoff: workHandoffSchema,
   User: {
     type: 'object',
     properties: {
@@ -208,6 +283,18 @@ function validateValue(value: unknown, schema: SchemaDefinition, path: string = 
   }
 
   return errors;
+}
+
+export function validateWorkPlan(data: unknown): string[] {
+  return validateValue(data, schemas.WorkPlan);
+}
+
+export function validateWorkTask(data: unknown): string[] {
+  return validateValue(data, schemas.WorkTask);
+}
+
+export function validateWorkHandoff(data: unknown): string[] {
+  return validateValue(data, schemas.WorkHandoff);
 }
 
 export function validateUser(data: unknown): string[] {

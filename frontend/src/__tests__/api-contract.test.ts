@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
   describe('validateApiResponse', () => {
@@ -469,6 +469,70 @@ describe('API Response Contract Tests', () => {
       });
       expect(errors.join('; ')).toContain('outcome');
       expect(errors.join('; ')).toContain('id');
+    });
+  });
+
+  describe('validateWorkPlan / validateWorkTask / validateWorkHandoff (fg-40)', () => {
+    it('accepts a bounded work plan and rejects unknown statuses', () => {
+      const plan = {
+        id: '11111111-1111-4111-8111-111111111111',
+        project_id: '10',
+        ticket_id: '42',
+        version: 1,
+        status: 'approved',
+        checksum: 'a'.repeat(64),
+        graph: { tasks: [] },
+      };
+      expect(validateWorkPlan(plan)).toHaveLength(0);
+      expect(validateWorkPlan({ ...plan, status: 'weird' }).length).toBeGreaterThan(0);
+      expect(validateWorkPlan({ ...plan, checksum: 'bad' }).length).toBeGreaterThan(0);
+    });
+
+    it('accepts a task row and rejects invalid roles/runtime roles', () => {
+      const task = {
+        id: '22222222-2222-4222-8222-222222222222',
+        plan_id: '11111111-1111-4111-8111-111111111111',
+        project_id: '10',
+        ticket_id: '42',
+        task_key: 't1',
+        role: 'builder',
+        runtime_role: 'worker',
+        title: 'Build it',
+        branch: 'vibecode/ticket-42/1/t1',
+        status: 'running',
+        attempts: 1,
+        max_retries: 1,
+        depends_on: [],
+        write_scope: ['backend/**'],
+        acceptance_checks: [],
+      };
+      expect(validateWorkTask(task)).toHaveLength(0);
+      expect(validateWorkTask({ ...task, role: 'merger' }).length).toBeGreaterThan(0);
+      expect(validateWorkTask({ ...task, runtime_role: 'merger' }).length).toBeGreaterThan(0);
+      expect(validateWorkTask({ ...task, status: 'weird' }).length).toBeGreaterThan(0);
+    });
+
+    it('accepts a schema v1 handoff and rejects malformed fields', () => {
+      const handoff = {
+        schemaVersion: 1,
+        taskId: '22222222-2222-4222-8222-222222222222',
+        attempt: 1,
+        role: 'builder',
+        status: 'succeeded',
+        planRef: { planId: '11111111-1111-4111-8111-111111111111', version: 1 },
+        branch: 'vibecode/ticket-42/1/t1',
+        headSha: 'abcdef1234567',
+        diffSummary: { files: [] },
+        verification: { passed: true, checks: [] },
+        findings: [],
+        decisions: [],
+        residualRisks: [],
+        openQuestions: [],
+      };
+      expect(validateWorkHandoff(handoff)).toHaveLength(0);
+      expect(validateWorkHandoff({ ...handoff, schemaVersion: 2 }).length).toBeGreaterThan(0);
+      expect(validateWorkHandoff({ ...handoff, role: 'merger' }).length).toBeGreaterThan(0);
+      expect(validateWorkHandoff({ ...handoff, status: 'running' }).length).toBeGreaterThan(0);
     });
   });
 });

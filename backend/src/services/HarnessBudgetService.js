@@ -315,9 +315,16 @@ class HarnessBudgetService {
     model = null,
     client = pool,
     lock = false,
+    workTaskId = null,
   } = {}) {
     const project = positiveInteger(projectId, 'projectId');
     positiveInteger(ticketId, 'ticketId');
+    const normalisedWorkTaskId = workTaskId === null || workTaskId === undefined || workTaskId === ''
+      ? null
+      : String(workTaskId).trim();
+    if (normalisedWorkTaskId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalisedWorkTaskId)) {
+      throw new ValidationError('workTaskId must be a UUID');
+    }
     const hasRuntime = runtimeId !== null && runtimeId !== undefined;
     if (!hasRuntime) {
       throw new ValidationError('runtimeId is required');
@@ -353,14 +360,29 @@ class HarnessBudgetService {
       );
     }
 
-    const activeTicketRun = await client.query(
-      `SELECT 1 FROM harness_runs
-       WHERE ticket_id = $1 AND status = 'running'
-       LIMIT 1`,
-      [positiveInteger(ticketId, 'ticketId')]
-    );
-    if (activeTicketRun.rows.length > 0) {
-      throw new ConflictError('Ticket already has an active harness run');
+    let activeTicketRun;
+    if (normalisedWorkTaskId) {
+      activeTicketRun = await client.query(
+        `SELECT 1 FROM harness_runs
+         WHERE ticket_id = $1
+           AND status = 'running'
+           AND (work_task_id IS NULL OR work_task_id = $2)
+         LIMIT 1`,
+        [positiveInteger(ticketId, 'ticketId'), normalisedWorkTaskId]
+      );
+      if (activeTicketRun.rows.length > 0) {
+        throw new ConflictError('Ticket or task already has an active harness run');
+      }
+    } else {
+      activeTicketRun = await client.query(
+        `SELECT 1 FROM harness_runs
+         WHERE ticket_id = $1 AND status = 'running'
+         LIMIT 1`,
+        [positiveInteger(ticketId, 'ticketId')]
+      );
+      if (activeTicketRun.rows.length > 0) {
+        throw new ConflictError('Ticket already has an active harness run');
+      }
     }
 
     if (Number(policy.quotas.dailyCostUsd) > 0
@@ -369,6 +391,62 @@ class HarnessBudgetService {
         `Harness daily project budget exhausted (${policy.dailySpendUsd.toFixed(2)} / `
           + `${Number(policy.quotas.dailyCostUsd).toFixed(2)} USD)`
       );
+    }
+
+    let taskBudget = null;
+    if (normalisedWorkTaskId) {
+      const taskResult = await client.query(
+        `SELECT budget, attempts, max_retries, project_id, ticket_id
+           FROM work_tasks
+          WHERE id = $1`,
+        [normalisedWorkTaskId]
+      );
+      const task = taskResult.rows?.[0];
+      if (!task) throw new ConflictError('Work task not found');
+      if (String(task.project_id) !== String(project)
+          || String(task.ticket_id) !== String(ticketId)) {
+        throw new ConflictError('Work task does not belong to this ticket/project');
+      }
+      if (Number(task.max_retries) >= 0
+          && normalisedAttempt > Number(task.max_retries) + 1) {
+        throw new ConflictError(
+          `Task retry limit reached (${Number(task.max_retries)} retries)`
+        );
+      }
+      let budget = task.budget;
+      if (typeof budget === 'string') {
+        try { budget = JSON.parse(budget); } catch { budget = {}; }
+      }
+      if (!budget || typeof budget !== 'object') budget = {};
+      let taskMaxCostUsd = budget.maxCostUsd === null || budget.maxCostUsd === undefined
+        ? null
+        : Number(budget.maxCostUsd);
+      if (taskMaxCostUsd !== null && (!Number.isFinite(taskMaxCostUsd) || taskMaxCostUsd < 0)) {
+        throw new ConflictError('Work task has an invalid budget cap');
+      }
+      let spentUsd = 0;
+      if (taskMaxCostUsd !== null) {
+        const usageResult = await client.query(
+          `SELECT COALESCE(SUM(cost_usd), 0) AS spent
+             FROM harness_usage
+            WHERE work_task_id = $1`,
+          [normalisedWorkTaskId]
+        );
+        spentUsd = Number(usageResult.rows?.[0]?.spent || 0);
+        const remainingUsd = Math.max(0, taskMaxCostUsd - spentUsd);
+        if (remainingUsd <= 0) {
+          throw new ConflictError(
+            `Task budget exhausted (${spentUsd.toFixed(2)} / ${taskMaxCostUsd.toFixed(2)} USD)`
+          );
+        }
+        taskBudget = {
+          maxCostUsd: taskMaxCostUsd,
+          spentUsd,
+          remainingUsd,
+        };
+      } else {
+        taskBudget = { maxCostUsd: null, spentUsd: null, remainingUsd: null };
+      }
     }
 
     let reservedCostUsd = Number(policy.limits.maxCostUsd);
@@ -393,6 +471,12 @@ class HarnessBudgetService {
         ? Number(policy.limits.maxCostUsd)
         : available;
       reservedCostUsd = Math.min(runCap, available);
+    }
+    if (taskBudget && taskBudget.remainingUsd !== null) {
+      reservedCostUsd = Math.min(reservedCostUsd, taskBudget.remainingUsd);
+    }
+    if (!(reservedCostUsd > 0)) {
+      throw new ConflictError('No task budget remains for this run');
     }
 
     const projectRuns = await client.query(
@@ -420,7 +504,11 @@ class HarnessBudgetService {
       );
     }
 
-    return { ...policy, reservedCostUsd };
+    return {
+      ...policy,
+      reservedCostUsd,
+      ...(taskBudget ? { taskBudget } : {}),
+    };
   }
 
   /**

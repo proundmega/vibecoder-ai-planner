@@ -328,6 +328,7 @@ async function authenticateAgentByApiKey(apiKey, { mock = true, runtimeId = null
           projectId: Number(lease.project_id),
           ticketId: Number(lease.ticket_id),
           role: lease.role,
+          workTaskId: lease.work_task_id || null,
           leaseExpiresAt: lease.lease_expires_at || null,
         },
       };
@@ -449,6 +450,10 @@ exports.agentAuth = async (req, res, next) => {
       req.node = agent._nodeRecord;
       req.runtime = agent._runtime;
     }
+    if (agent._poolLease) {
+      req.poolLease = agent._poolLease;
+      if (denyTaskLeasePath(req, res, agent._poolLease)) return;
+    }
     req.rateLimitCount = req.rateLimitCount || 0;
     next();
   } catch (error) {
@@ -458,6 +463,45 @@ exports.agentAuth = async (req, res, next) => {
 };
 
 // Combined auth: accepts either JWT token or agent API key
+
+function taskLeasePathAllowed(req, lease) {
+  if (!lease || !lease.workTaskId) return true;
+  const rawPath = String(req.originalUrl || req.url || '').split('?')[0];
+  const base = `/api/v1/tickets/${lease.ticketId}/work`;
+  return rawPath === base
+    || rawPath.startsWith(`${base}/`)
+    || rawPath === '/api/v1/pool/leases/current'
+    || rawPath.startsWith('/api/v1/pool/leases/current/')
+    || rawPath === '/api/v1/harness/runs'
+    || rawPath.startsWith('/api/v1/harness/runs/')
+    || rawPath === '/api/v1/harness/events';
+}
+
+function denyTaskLeasePath(req, res, lease) {
+  if (taskLeasePathAllowed(req, lease)) return false;
+  recordAuthEvent({
+    nodeId: (req.node && req.node.id) || null,
+    projectId: lease.projectId || null,
+    eventType: 'auth.task_lease_path_denied',
+    actorType: 'runtime',
+    actorId: req.runtime ? req.runtime.id : null,
+    ip: req.ip || null,
+    metadata: {
+      path: String(req.originalUrl || req.path || '').slice(0, 300),
+      workTaskId: lease.workTaskId,
+      ticketId: lease.ticketId,
+    },
+  }).catch(() => {});
+  res.status(403).json({
+    success: false,
+    error: {
+      code: 'TASK_LEASE_SCOPE_DENIED',
+      message: 'Task lease credential is restricted to its assigned task/ticket',
+    },
+  });
+  return true;
+}
+
 exports.verifyTokenOrAgent = async (req, res, next) => {
   // Try JWT first
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -501,7 +545,10 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
       req.node = agent._nodeRecord;
       req.runtime = agent._runtime;
     }
-    if (agent._poolLease) req.poolLease = agent._poolLease;
+    if (agent._poolLease) {
+      req.poolLease = agent._poolLease;
+      if (denyTaskLeasePath(req, res, agent._poolLease)) return;
+    }
     req.user = {
       userId: agent.owner_id,
       id: agent.id,

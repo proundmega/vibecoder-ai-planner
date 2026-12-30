@@ -154,6 +154,41 @@ class ApiServiceHarnessTest {
     }
 
     @Test
+    void workTaskHeartbeatTreatsRevokedLeaseAndKillSwitchAsRunGone() {
+        String taskId = "22222222-2222-4222-8222-222222222222";
+        String runId = "44444444-4444-4444-8444-444444444444";
+        String path = "/api/v1/tickets/42/work/tasks/" + taskId + "/heartbeat";
+
+        respond(path, 401, error("LEASE_TOKEN_REVOKED"));
+        assertThrows(ApiService.RunGoneException.class,
+            () -> api.heartbeatWorkTask(42L, taskId, runId, null));
+
+        respond(path, 403, error("KILL_SWITCH_ACTIVE"));
+        assertThrows(ApiService.RunGoneException.class,
+            () -> api.heartbeatWorkTask(42L, taskId, runId, null));
+
+        respond(path, 500, error("INTERNAL_ERROR"));
+        IOException transientFailure = assertThrows(IOException.class,
+            () -> api.heartbeatWorkTask(42L, taskId, runId, null));
+        assertFalse(transientFailure instanceof ApiService.RunGoneException);
+    }
+
+    @Test
+    void recordHarnessUsageTreatsRevokedLeaseAsRunGone() {
+        String runId = "44444444-4444-4444-8444-444444444444";
+        respond("/api/v1/harness/runs/" + runId + "/usage", 401,
+            error("LEASE_TOKEN_REVOKED"));
+        assertThrows(ApiService.RunGoneException.class,
+            () -> api.recordHarnessUsage(runId, Map.of("model", "m")));
+
+        respond("/api/v1/harness/runs/" + runId + "/usage", 500,
+            error("INTERNAL_ERROR"));
+        IOException transientFailure = assertThrows(IOException.class,
+            () -> api.recordHarnessUsage(runId, Map.of("model", "m")));
+        assertFalse(transientFailure instanceof ApiService.RunGoneException);
+    }
+
+    @Test
     void pickupSurfacesReadinessIssuesAsAStructuredException() {
         respond("/api/v1/tickets/5/pickup", 409,
             "{\"success\":false,\"error\":{\"code\":\"READINESS_FAILED\","

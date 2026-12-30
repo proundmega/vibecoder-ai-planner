@@ -138,6 +138,8 @@ public class WorkspaceManager {
     private int publishOwnerAttempt;
 
     private String guardedTree;
+    /** fg-40: when set, only this task branch may be pushed (branch-only task publish). */
+    private String taskPublishBranch;
     private Path supervisorIndex;
     private Path askPassDirectory;
     private Path askPassScript;
@@ -191,6 +193,33 @@ public class WorkspaceManager {
         this.repoDir = null;
         this.tokenOriginConfigured = tokenOrigin != null && !tokenOrigin.isBlank();
         this.allowedTokenOrigin = httpsOrigin(tokenOrigin);
+    }
+
+    /**
+     * fg-40 task mode: only the assigned task branch may be pushed and the
+     * integration/ticket branch is never a valid task publish target.
+     */
+    public void configureTaskPublish(String allowedBranch) {
+        String value = allowedBranch == null ? "" : allowedBranch.trim();
+        if (value.isEmpty() || value.startsWith("/") || value.contains("..")
+            || value.matches(".*\\s+.*") || value.endsWith("/integration")) {
+            throw new IllegalArgumentException("Invalid task publish branch");
+        }
+        this.taskPublishBranch = value;
+    }
+
+    public boolean isTaskPublishMode() {
+        return taskPublishBranch != null && !taskPublishBranch.isBlank();
+    }
+
+    private void assertTaskPublishBranch(String branchName) throws IOException {
+        if (!isTaskPublishMode()) return;
+        if (branchName == null || !taskPublishBranch.equals(branchName)) {
+            throw new IOException("Task mode may only publish its assigned task branch");
+        }
+        if (branchName.endsWith("/integration")) {
+            throw new IOException("Task mode may not publish the integration branch");
+        }
     }
 
     /**
@@ -788,6 +817,7 @@ public class WorkspaceManager {
         String branchName,
         boolean stageFirst
     ) throws IOException {
+        assertTaskPublishBranch(branchName);
         if (dryRun) {
             log.info("[DRY RUN] Would commit and push: {}", message);
             return "dry-run-sha";
