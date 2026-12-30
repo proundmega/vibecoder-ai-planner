@@ -24,6 +24,7 @@
 | `backend/src/__tests__/autonomyGate.test.js` | MODIFY | FR2/NFR1 threshold, test-requirement, named-gate and template-interaction tests. |
 | `backend/src/__tests__/autonomyRiskTiers.test.js` | MODIFY | FR2/NFR1 risk-classification test for `requireTests` and deleted tests. |
 | `backend/src/__tests__/autonomySpecAssessment.test.js` | MODIFY | FR1 project `maxReviewRounds` enforcement test. |
+| `backend/src/__tests__/integration/autonomyPolicy.integration.test.js` | MODIFY | FR1 real-PostgreSQL persistence/audit integration test. |
 | `frontend/src/api/autonomy.ts` | MODIFY | Extend `AutonomyPolicyUpdate` with override fields. |
 | `frontend/src/components/ProjectAutonomyPanel.vue` | MODIFY | Load/edit override controls and send changed-only fields. |
 | `frontend/src/__tests__/projectAutonomyPanel.test.ts` | MODIFY | FR3/NFR1 UI load/save/error tests. |
@@ -50,4 +51,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending commit | Targeted policy/route/gate/risk/spec Jest suites and project autonomy Vitest suite passed; full `scripts/verify-local.sh` pending | Verification in progress |
+| 2026-12-30 | `a4580ec1` | `bash scripts/verify-local.sh` passed (backend 282 suites / 3800 tests, frontend 94 files / 905 tests, contract 42, agent 1722 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-163` 4/4 passed; real-PG `autonomyPolicy.integration.test.js` + `autonomyMerge.test.js` 9/9 passed; generated API artifacts and planning checks passed | PR #647 in review; tests passed |

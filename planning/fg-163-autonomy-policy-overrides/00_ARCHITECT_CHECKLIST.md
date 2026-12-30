@@ -1,7 +1,7 @@
 ---
 id: "fg-163"
 title: "Per-Project Autonomy Policy Overrides"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "medium"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 647
 branch: "feat/fg-163-autonomy-policy-overrides"
 depends_on: ["fg-52", "fg-139", "fg-156"]
 ---
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | n/a | ☐ |
+| Plan merged | PR #647 (bundled with implementation) | ☐ |
+| Implementation completed | PR #647 (`a4580ec1`) | ☐ |
+| Verification results | `03` Results row (2026-12-30) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.

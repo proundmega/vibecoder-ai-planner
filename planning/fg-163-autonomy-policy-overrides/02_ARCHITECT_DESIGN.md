@@ -26,8 +26,9 @@ Extend `mergePolicy` and the Joi body schema to accept the existing policy
 columns with the same bounds as migration 084. Keep `additionalRequiredGates`
 additive and dedupe case-insensitively while preserving the first spelling.
 The gate check evaluates each required gate name against normalized
-`name`/`context` values from provider/Jenkins check evidence and requires
-`state === 'success'`. `requireTests` defaults to `true`, and only skips the
+`name`/`context` values from provider/Jenkins check evidence and requires every
+matching check to have `state === 'success'` (a missing name or any non-success
+match downgrades). `requireTests` defaults to `true`, and only skips the
 missing-test-change reason when explicitly false; deleted tests always block.
 Thresholds continue to be enforced by the deterministic gate, while an enabled
 template is still evaluated by `AutonomyRiskService` so the effective limit is
