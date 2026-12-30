@@ -46,9 +46,11 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author self-check | None. | — | — |
+| 1 | external review | B1: `providerConfig` decrypted/returned the second-provider credential while `SECOND_REVIEW_MODE=off` or the pass was not selected (`resolvePass` never checked mode/trigger). B2: a locally capped second pass bypassed cap handling when publish/completion failed, falling back to the primary verdict or retrying the provider. | `ee508157`: `resolvePass` reports `mode`/`trigger`/`enabled`; `providerConfig` requires an active mode/trigger and a previously selected, non-finalized pass before decrypting (409 `SECOND_REVIEW_DISABLED`/`SECOND_REVIEW_NOT_SELECTED`); turning the feature off after a capped attempt keeps `mode_off`; `ReviewWorker` enforces the local cap before any publish/completion side effect, fails the attempt with `cost_capped:<reason>` so a retry cannot re-invoke the provider, and escalates in advisory and blocking modes; escalation file paths are bounded and findings trimmed under the 32 KB route limit. Regression tests added for all findings. | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `6f765bb5` | Backend 280 suites / 3756 tests + coverage; agent 1706 tests (10 skipped); frontend 93 files / 896 tests + coverage/typecheck/build; contract 42; real-PG integration 1; planning checks 0 warnings; `verify-local.sh` passed | D6/D7/D9 implemented; PR #646 open for review. |
+| 2026-12-30 | `ee508157` | Backend second-review/pass/route suites 6 suites / 93 tests; agent full suite 1709 tests (0 failures, 10 skipped); ESLint clean; planning checks clean | Review fixes for B1/B2 and bounded escalation details; PR #646 updated. |
