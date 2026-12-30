@@ -4,10 +4,15 @@ Operational procedure for the fg-139 pre-canary evidence gate, the live shadow
 smoke (D14) and staged canary enablement. Status lives in `00`; requirements
 and the evidence gate are in `01`/`02`; verification is in `03`.
 
-> **D14 status:** the code and rollout controls are implemented. Recording the
-> live `shadow_smoke` evidence still requires an enrolled reviewer runtime and a
-> `shadow` project; until a human records current platform-wide evidence for
-> all three kinds, every canary tier remains blocked (`CANARY_NOT_ENABLED` or
+> **D14 status:** the code and rollout controls are implemented, and the live
+> shadow smoke ran in the local disposable pilot on 2026-12-30 (summary in
+> `03` Results): an enrolled reviewer runtime completed the spec-review and
+> estimator passes on a `shadow` project, recorded a shadow `downgraded`
+> decision, and a human super_admin recorded platform-wide `shadow_smoke`,
+> `calibration` and `security_review` evidence with future expiry. The
+> platform rollout stage remains `off` and the canary allowlist remains empty
+> pending a human canary enablement decision; any missing/expired evidence
+> still blocks the canary tiers (`CANARY_NOT_ENABLED` or
 > `409 CANARY_EVIDENCE_MISSING`). This runbook is a procedure, not evidence.
 
 ## 1. Prerequisites
