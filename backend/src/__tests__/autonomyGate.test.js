@@ -591,6 +591,47 @@ describe('AutonomyGateService', () => {
     }
   });
 
+  test('FR2 NFR1 optional Jenkins checks satisfy additional required gates', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValue(
+      policy({ additionalRequiredGates: ['jenkins'] }));
+    const spy = jest.spyOn(CiIntegrationService, 'getCheckEvidence').mockResolvedValue({
+      configured: true,
+      enabled: true,
+      checkName: 'jenkins',
+      requiredCheck: false,
+      required: false,
+      check: { name: 'jenkins', state: 'success', missing: false },
+    });
+    try {
+      const green = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+      expect(green.decision).toBe('would_merge');
+      expect(green.reasons).toEqual([]);
+
+      for (const state of ['failure', 'pending']) {
+        pool.query.mockReset();
+        mockPool();
+        spy.mockResolvedValue({
+          configured: true,
+          enabled: true,
+          checkName: 'jenkins',
+          requiredCheck: false,
+          required: false,
+          check: { name: 'jenkins', state, missing: false },
+        });
+        const result = await Gate.decide(TICKET_ID, {}, { actorType: 'system' });
+        expect(result.decision).toBe('downgraded');
+        expect(result.reasons).toEqual(expect.arrayContaining([
+          expect.objectContaining({ code: 'required_gate_failed', gate: 'jenkins' }),
+        ]));
+        expect(result.reasons).not.toEqual(expect.arrayContaining([
+          expect.objectContaining({ code: 'ci_not_green' }),
+        ]));
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('reviewApprovalGate skips non-canary projects without recording a decision', async () => {
     pool.query.mockReset();
     pool.query.mockResolvedValueOnce({ rows: [ticketRow()] });

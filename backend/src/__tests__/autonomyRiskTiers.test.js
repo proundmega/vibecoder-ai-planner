@@ -289,6 +289,27 @@ describe('fg-156 AutonomyRiskService', () => {
       tier: 'low', eligible: true, allowedAction: 'auto_merge_low_risk',
     });
 
+    const snakeAllowed = AutonomyRiskService.classify(lowRiskContext({
+      policy: {
+        mode: 'auto_merge_low_risk',
+        additionalDenyPaths: [],
+        policyTemplate: 'high_throughput',
+        templateEnabled: true,
+        require_tests: false,
+      },
+      diff: {
+        paths: ['backend/src/services/Foo.js'],
+        changedFiles: 1,
+        changedLines: 20,
+        testsChanged: false,
+        testsDeleted: false,
+        newDependencies: 0,
+      },
+    }));
+    expect(snakeAllowed).toMatchObject({
+      tier: 'low', eligible: true, allowedAction: 'auto_merge_low_risk',
+    });
+
     const deleted = AutonomyRiskService.classify(lowRiskContext({
       policy: {
         mode: 'auto_merge_low_risk',

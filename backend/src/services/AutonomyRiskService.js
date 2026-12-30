@@ -294,7 +294,7 @@ function classify(context = {}) {
     ? Boolean(context.templateEnabled)
     : Boolean(policy.templateEnabled ?? policy.template_enabled);
   const mode = context.mode ?? policy.mode ?? null;
-  const requireTests = policy.requireTests !== false;
+  const requireTests = (policy.requireTests ?? policy.require_tests) !== false;
 
   const reasons = [];
   const failures = [];

@@ -79,16 +79,20 @@ async function collectEvidence(ticket, reviewedSha = null) {
   const providerState = checks?.state || null;
   let ciState = providerState;
   let checksList = checks?.checks || [];
-  if (jenkins && jenkins.required) {
+  if (jenkins && jenkins.check) {
+    // Keep optional Jenkins checks discoverable by named project required
+    // gates, but only let required checks affect the aggregate CI state.
     checksList = [...checksList, jenkins.check];
-    if (providerState === 'failure' || jenkins.check.state === 'failure') {
-      ciState = 'failure';
-    } else if (providerState === 'pending' || jenkins.check.state === 'pending') {
-      ciState = 'pending';
-    } else if (providerState === 'success' && jenkins.check.state === 'success') {
-      ciState = 'success';
-    } else {
-      ciState = providerState || jenkins.check.state || 'none';
+    if (jenkins.required) {
+      if (providerState === 'failure' || jenkins.check.state === 'failure') {
+        ciState = 'failure';
+      } else if (providerState === 'pending' || jenkins.check.state === 'pending') {
+        ciState = 'pending';
+      } else if (providerState === 'success' && jenkins.check.state === 'success') {
+        ciState = 'success';
+      } else {
+        ciState = providerState || jenkins.check.state || 'none';
+      }
     }
   }
   const testFiles = files.filter((file) => testFile(file.filename || file.path));
@@ -316,7 +320,8 @@ async function decide(ticketId, input = {}, {
         message: 'The diff deletes a test file',
       });
     }
-    if (policy.requireTests !== false && !evidence.testsChanged) {
+    if ((policy.requireTests ?? policy.require_tests) !== false
+        && !evidence.testsChanged) {
       reasons.push({
         code: 'tests_missing',
         message: 'The diff adds or modifies no test files',
