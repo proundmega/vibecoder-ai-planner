@@ -19,29 +19,12 @@ Tickets that have planning docs in `planning/` but have NOT been implemented yet
 > explicit user approval. Items already owned by an existing suite deferred
 > register keep that owner and are not duplicated in the parked register.
 
-## Current delivery scope (as of 2026-12-18)
+## Current delivery scope (as of 2026-12-30)
 
-Deliver these, in order, and postpone everything else except bugfixes:
+Deliver **fg-139**; bugfixes are the only exception. Everything else is
+postponed unless it is a bugfix or the user approves a scope change.
 
-1. **fg-31** — automatic review harness. The components are merged
-   (fg-31a-d: #227, #231, #235, #238) and the reviewer cycle is wired via
-   fg-138 (#526-#531, `8331217d`): `AgentApp` selects it with
-   `REVIEW_HARNESS_MODE` (default `legacy`). Next: D3 real-PR dogfood and D4
-   legacy deprecation. D1 legacy phase filter and D2 `04` spec are not required.
-2. **fg-47** — independent second reviewer. Merged: slice 1 #517, decision API
-   #535, runner #536 and prior-finding context #540. D6 cross-provider
-   credentials, D7 cap enforcement and D9 security/cap escalation remain
-   deferred. The fg-31 reviewer cycle is wired (fg-138), so the runner consumes
-   it.
-3. **fg-52** — spec review and policy-gated auto-merge. Slice 1 (policy,
-   assessment, spec-review storage and shadow decision backend) merged in #541
-   (`44302c3c`); slice 2 (independent spec-review/estimator passes) merged in
-   #546 (`87bb837d`); slice 3 (autonomy UI) merged in #545 (`b84711df`); slice 4
-   (D11 final-diff re-score) merged in #555 (`757d599c`). The first `off`/`shadow`
-   delivery is closed; the auto-merge milestone (merge actor D16, canary D9)
-   follows. Defer threshold/gate/quota overrides, dashboards and
-   estimated-vs-actual calibration.
-4. **fg-139** — auto-merge milestone (in progress; implementation merged: slices #558, #559, #560, #561, #563, #565, #567; D14 live shadow smoke and platform-wide evidence completed in the local disposable pilot on 2026-12-30): closes the deferred fg-52
+1. **fg-139** — auto-merge milestone (in progress; implementation merged: slices #558, #559, #560, #561, #563, #565, #567; D14 live shadow smoke and platform-wide evidence completed in the local disposable pilot on 2026-12-30): closes the deferred fg-52
    auto-merge work — merge actor D16, canary D9, queue/revert D6/D7, backend
    actor separation D13, live shadow smoke D14 and spec-pass backoff D15, with
    the pre-canary calibration/security evidence gate. Planning is merged
@@ -52,28 +35,25 @@ Deliver these, in order, and postpone everything else except bugfixes:
    canary stage/allowlist remain `off`/empty pending a human enablement
    decision. Procedure in `planning/fg-139-auto-merge-milestone/05_RUNBOOK.md`.
 
-5. **fg-37** — agent evaluation harness. Merged: planning #572; slices
-   #573/#574/#575/#576/#577/#578 and slice 7 #579. Golden task corpus,
-   objective grading, metrics, model/prompt A/B, reviewer calibration and
-   adversarial security cases; `fg-37` provides the measurement/calibration
-   inputs for fg-52/fg-139 follow-ups. Delivered slices are recorded in
-   `planning/DONE/fg-37-agent-evaluation-harness/03_ARCHITECT_IMPLEMENTATION.md`;
-   deferred D1–D6 remain in its register.
-
-`fg-47`/`fg-52` core did not depend on `fg-37`; the evaluation harness is now
-merged while the four-suite delivery scope (fg-31, fg-47, fg-52, fg-139) stays active.
+**Closed since the 2026-12-18 scope (2026-12-30 closeout):** `fg-31`
+(components and fg-138 cycle merged; D4 closed by fg-157 #616; D1–D3 deferred),
+`fg-47` (merged #517/#535/#536/#540; D6/D7/D9 done via fg-162 #646; D11
+deferred), `fg-52` (first `off`/`shadow` delivery merged #541/#546/#545/#555;
+D10 done via fg-163 #647; auto-merge D6/D7/D9/D13–D16 owned by fg-139;
+dashboards/calibration D2/D12 deferred), `fg-37` (merged #579) and `fg-40`
+(merged #645). Their deferred registers remain canonical; rows below point
+under `DONE/`.
 
 **Postponed, except bugfixes:** `fg-34` (D12/D24–D26 hardening),
-`fg-39` follow-ups, `fg-46`, `fg-59`, `fg-30` Phases 3–4, and every
-deferred D-item outside fg-47/fg-31/fg-52/fg-139. `fg-40` is explicitly
-scheduled next after fg-139 (planning refresh 2026-12-18; implementation
-follows the refreshed planning PR) and is no longer postponed. Do not start
-another postponed item without an explicit scope change from the user.
+`fg-39` follow-ups, `fg-46`, `fg-30` Phases 3–4, and every deferred D-item
+outside fg-139. Do not start another postponed item without an explicit scope
+change from the user.
 
 Operating references that still apply: `planning/PILOT_NEXT.md` (pilot
 milestones) and `planning/THREE_WORKER_PLANS.md` (allocation and merge
 protocol). The historical ordering below is complete; this section is the
-canonical queue until fg-47/fg-31/fg-52 ship.
+canonical queue for the remaining fg-139 work.
+
 
 ## Suggested Implementation Order
 
@@ -176,7 +156,7 @@ canonical queue until fg-47/fg-31/fg-52 ship.
 | ~~**fg-13**~~ | `DONE/fg-13-fe-be-inconsistencies` | ✅ Done (PR #82) — Full FE↔BE API surface audit found 7 inconsistencies: F1 missing POST /tickets/:id/feedback (PhaseBlocked/PhaseInProgress broken) — **✅ Done: Option C, reuse POST /tickets/:id/messages with messageType='feedback' (frontend-only)**; F2 compute-nodes router never mounted (ComputeNodes page 404) — **✅ Done: mounted at /compute-nodes**; F3 milestones router never mounted (ProjectMilestones page 404) — **✅ Done: mounted at /milestones**; F4 deployments router never mounted + latent auth bugs (PROJECT_ADMIN role-as-code → permanent 403; 3 unguarded routes) — **✅ Done: mounted + auth fixed**; F5 planning usage URLs missing /api/v1 prefix (TicketDetail usage section broken) — **✅ Done: URLs fixed + route ordering**; F6 stale generated API client — **✅ Done: regenerated**; F7 terminal WS proxy config — **✅ Done: ws:true + nginx headers**. PR #82 merged. |
 | ~~**fg-14**~~ | `DONE/fg-14-api-surface-hardening` | ✅ Done (2026-08-17, PR #94) — Query/path/header/response validation wired into routes. Was missing from this index entirely; added 2026-11-03. |
 | **fg-30** | `fg-30-autonomous-coding-harness` | **Phase 1 merged (#102); Phases 2-4 planned** — Replace the one-shot JSON file-operation agent with an OpenCode-backed coding harness supervised by the Java agent. Read/write/search/edit/run-tests tool loop, verification, supervisor-owned commit/push/PR (never merge), durable human Q&A with notifications, autonomy policies, budgets, sessions/transcripts, multi-agent evolution. Phases: fg-30 harness foundation; Phase 2–4 TBD (human-in-the-loop, autonomy/multi-agent, hardening/observability) and will get their own ticket IDs. Docs: `planning/fg-30-autonomous-coding-harness/00-04`. |
-| **fg-31** | `fg-31-automatic-review-harness` | **Merged (fg-31a-d; #227, #231, #235, #238) and cycle wired via fg-138 (#526-#531, `8331217d`)** — read-only OpenCode review harness, supervisor-owned verification that fails closed, structured findings, COMMENT-only GitHub reviews with marker dedupe, phase reconciliation before `approve` -> `human_approval`, and the `ReviewMode` selection with legacy shadow. `AgentApp` selects the reviewer via `ReviewMode` (default `legacy`). D1-D4 (legacy phase filter, `04` spec, real-PR dogfood, legacy deprecation) remain deferred; D5 closed by fg-138. |
+| **fg-31** | `fg-31-automatic-review-harness` | **Merged (fg-31a-d; #227, #231, #235, #238) and cycle wired via fg-138 (#526-#531, `8331217d`)** — read-only OpenCode review harness, supervisor-owned verification that fails closed, structured findings, COMMENT-only GitHub reviews with marker dedupe, phase reconciliation before `approve` -> `human_approval`, and the `ReviewMode` selection with legacy shadow. `AgentApp` selects the reviewer via `ReviewMode` (default `legacy`). D1-D3 (legacy phase filter, `04` spec, real-PR dogfood) remain deferred; D4 closed by fg-157 (#616); D5 closed by fg-138; the legacy reviewer was retired. |
 | ~~**fg-32**~~ | `DONE/fg-32-review-feedback-loop` | ✅ **Merged (#104; slice PRs #241-#311; dogfooded 2026-12-01)** — Structured fix requests, atomic fix queue/lease, same-branch fixer harness, prompt evidence, rounds, no-progress escalation, reviewer/human handoff, and the fg-33 fixer-run allow path. D18/D19 stay blocked on the fg-31 review-attempt writer; D5 is the fg-31 caller and D1-D3/D7 are cross-suite/UI follow-ups in the suite's deferred register. |
 
 ## Harness Roadmap (fg-33..fg-42)
@@ -192,7 +172,7 @@ Cross-cutting plans for the autonomous coding harness. See `planning/HARNESS_ROA
 | **fg-37** | `DONE/fg-37-agent-evaluation-harness` | P1 | fg-30/31/32, fg-34, fg-38, fg-53, fg-54 | **Merged (#579 implementation; plan #572)** — all seven slices delivered (#573–#579): golden task corpus, objective grading, metrics, model/prompt A/B, reviewer calibration, adversarial cases; deferred D1–D6 in the suite register. |
 | ~~**fg-38**~~ | `DONE/fg-38-harness-budgets-routing` | P1 | fg-30 Phase 1 | ✅ **Merged (#164, `65a1c9b`)** — live token/time/cost/tool metering, 80%/100% enforcement, `budget_exceeded` finish with no publish, per-project/day and per-agent quotas, free/paid routing with circuit breaker, versioned pricing, usage-to-billing flush and global/project kill switches. Dashboards/replay follow-up merged in #165. |
 | ~~**fg-39**~~ | `DONE/fg-39-repo-environment-profiles` | P1 | fg-34 | ✅ **Merged (#237, `607ebf1`)** — Slice 1 (#161), ephemeral service containers/health checks and the Project Settings profile editor (#167, `867b9f7`), slice 3 flaky-test retry/test-data hooks (`e2b94f1`, #225), slice 4a prebuilt per-stack images/pinned toolchains/stack-image detection (fg-39b, #232, `8a38cb8`), and slice 4b persistent per-project dependency caches (fg-39c, #237). All five stages build and the Python/monorepo local-wheel + pytest smoke passes under the sanitized PATH. FR4/D9, D10, D12, D13, D14, D16 and D17 done; the other follow-ups (D1-D4, D11, D15 and D18) stay in the suite's 00 deferred register. |
-| **fg-40** | `fg-40-multi-agent-orchestration` | P2 | fg-30/32/33/34/36/38/41/42/45/51/52/54/139/155/156 | **In review (#645)** — Intra-ticket task plans/DAGs, one fresh fg-155 lease per task, validated handoffs, conflict serialization, budget/failure isolation and backend integrator; default off. |
+| **fg-40** | `DONE/fg-40-multi-agent-orchestration` | P2 | fg-30/32/33/34/36/38/41/42/45/51/52/54/139/155/156 | **Merged (#645)** — Intra-ticket task plans/DAGs, one fresh fg-155 lease per task, validated handoffs, conflict serialization, budget/failure isolation and backend integrator; default off. |
 | ~~**fg-41**~~ | `DONE/fg-41-harness-observability` | P1 | fg-33 | ✅ **Merged (#163, `5dff931`)** — append-only `harness_events`, versioned schema, trace/run correlation, emission/ingest redaction, replay timeline, dashboards/alerts, immutable publish/review audit and retention. Dashboards/audit follow-up merged in #165; merge/rollback audit waits for fg-36. |
 | ~~**fg-42**~~ | `DONE/fg-42-harness-privacy` | P1 | fg-34, fg-41 | ✅ **Merged (#166, `f6e9464`)** — data classification, secret/PII redaction, provider allowlist/no-training/residency, tenant-scoped privacy API, retention/deletion and local-model option. |
 
@@ -211,7 +191,7 @@ Docker-native agent host deployment and storage lifecycle. These are also indexe
 | **fg-43** | `DONE/fg-43-agent-docker-deployment` | P1 | fg-33, fg-54 (fg-34 recommended) | One-command Docker host deployment with a CPU/RAM/disk sizing heuristic, one supervisor per host, supervisor container limits and validation. Per-child cgroups are follow-up `fg-43-D6`. **Merged (PR #197).** |
 | **fg-44** | `DONE/fg-44-agent-storage-lifecycle` | P1 | fg-43, fg-33 | Runtime-scoped workspaces, ticket cleanup, 2h idle refresh, 70/80/85/90/95 disk/inode watermarks, log rotation, orphan/image reaping and `host-storage.sh` recovery. **Merged (PR #209 foundation; PR #212 supervisor lifecycle via `fg-58`).** |
 | ~~**fg-58**~~ | `DONE/fg-58-supervisor-storage-lifecycle` | P1 | fg-44, fg-43, fg-54 | Supervisor storage lifecycle: idle/max refresh, inode watermarks, periodic runtime-root/legacy/temp sweep and quarantine, periodic budget, complete `storage.*` events, stale-safe host recovery. **Merged (PR #212, `04081bf`).** |
-| **fg-59** | `fg-59-storage-hardening` | P2 | fg-44, fg-58 | Host-mode image-prune default, runtime-cache/inode budget, pickup-time runtime marker (skipped for shared runtimes, D4) and legacy budget fallback. **In review (PR #217).** |
+| **fg-59** | `DONE/fg-59-storage-hardening` | P2 | fg-44, fg-58 | Host-mode image-prune default, runtime-cache/inode budget, pickup-time runtime marker (skipped for shared runtimes, D4) and legacy budget fallback. **Merged (#217)** |
 
 ### fg-43 follow-ups (open)
 
@@ -244,18 +224,18 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 |----|-----------|----------|------------|-------------|
 | **fg-45** | `DONE/fg-45-ticket-quality-gates` | P1 | fg-30 (fg-31 integration deferred, D2) | **Merged (PR #199).** Definition of Ready: permissive drafts, acceptance criteria, template sections, readiness gates on pickup/status/PUT/phase paths, service-owned planning completion, scoped audited overrides, harness mode. Adds the **pre-implementation risk review** (assumptions, failure modes, security considerations, change impact) and exports stable requirement IDs for fg-51. |
 | **fg-46** | `fg-46-flow-observability` | P2 - deferred | fg-30, fg-31, fg-32, fg-33, fg-36, fg-41, fg-44, fg-45 | Flow and harness observability. **Wanted, but deferred until the project completes a full build -> review -> fix -> merge cycle.** Canonical `deriveStage` (status-first, fg-45 `ready_at`), read-only flow endpoint with JWT + membership auth, reuses the fg-33 `run_id`; add Prometheus/Grafana later. |
-| **fg-47** | `DONE/fg-47-independent-review-pass` | P2 | fg-31, fg-32, fg-41 | Independent second reviewer pass: different model family/provider, separate read-only context, structured findings, dedupe/triage, blocking-only gating, cost caps and human escalation. **Merged (#517, #535, #536, #540, `512fe8aa`)** — core slices plus D8; D6/D7/D9 promoted to fg-162, D10/D12 are done and D11 remains open. |
+| **fg-47** | `DONE/fg-47-independent-review-pass` | P2 | fg-31, fg-32, fg-41 | Independent second reviewer pass: different model family/provider, separate read-only context, structured findings, dedupe/triage, blocking-only gating, cost caps and human escalation. **Merged (#517, #535, #536, #540, `512fe8aa`)** — core slices plus D8; D6/D7/D9 done via fg-162 (#646), D10/D12 are done and D11 remains open. |
 | **fg-48** | `DONE/fg-48-planning-claim-checks` | P2 | fg-47, fg-31 | Deterministic `check-claims` script: structured Status evidence, `Plan merged` vs `Merged` index labels, matrix coverage, done placeholders, deferred-register counts. Read-only, no network/LLM by default. **Merged (#471, `5fef9c05`)** — rules C1–C13, `--strict`/`--json`/`--resolve-remote`, Jenkins and `verify-local.sh` integration; D2/D5 delivered. |
 | **fg-49** | `DONE/fg-49-planning-placeholder-check` | P2 | fg-48 | Follow-up: fail migrated started suites (`in_progress`/`in_review`/`done`) with unresolved `{{...}}` placeholders and report suite/file/line/token; exempt `planned`/`deferred`/`cancelled`, fenced/inline examples, the Results table, `DONE/`, `archived/`, `lightweight/` and legacy suites (reported separately). **Merged (#475, `dd5606c1`)** — status-scoped scan, exemptions, legacy count and 10 fixture tests. |
 | **fg-50** | `DONE/fg-50-planning-template-hygiene` | P1 | fg-48, fg-49 | Hardening: move completed suites to `DONE/` and enforce it, add a repo/product `00`–`04` template drift test (including risk sections and lightweight `00` assumptions/change impact), reject retired wording in migrated active suites and root templates (legacy reported separately), reject legacy pending formats, validate/generate status indexes, and define `04` as execution-time only. **Merged (#482, #485).** |
 | **fg-51** | `DONE/fg-51-requirement-traceability` | P1 | fg-31, fg-32, fg-36, fg-45, fg-48 | Requirement traceability: map every FR/NFR to code, tests and verification evidence at the reviewed SHA; per-requirement gap report with counts (not a composite score); gate before human approval/merge; scoped waivers; `fg-32` fix requests and the `fg-36` stale-SHA merge gate consume the trace API. **Merged (#507, `4c8feced`; merge-side gate #511, `4c8b9f61`)** — slices #490/#502/#507; gate default `warn`, `enforce` opt-in, migration 081 keeps the audit non-blocking. |
-| **fg-52** | `DONE/fg-52-spec-review-auto-merge` | P1 | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51 | **Merged (#541, #546, #545, #555)** — first `off`/`shadow` delivery closed and slice 4 D11 final-diff re-score merged (#555, `757d599c`); the auto-merge milestone (D9 canary, merge actor D16) follows — Spec review + effort/risk/confidence scoring + per-project policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`); separate reviewer/estimator/merge actor; fixed additive security baseline, global/project kill switches, deterministic gates, policy-change audit, final-diff re-score and shadow/canary rollout. Single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge. **First delivery:** spec review/scoring + `off`/`shadow` + final-diff re-score (#555); canary rollout, threshold/gate/quota overrides, dashboards and calibration are deferred (D2, D9, D10, D12); the independent merge actor remains (D16). |
+| **fg-52** | `DONE/fg-52-spec-review-auto-merge` | P1 | bp-134, fg-31, fg-32, fg-36, fg-41, fg-45, fg-51 | **Merged (#541, #546, #545, #555)** — first `off`/`shadow` delivery closed and slice 4 D11 final-diff re-score merged (#555, `757d599c`); the auto-merge milestone (D9 canary, merge actor D16) follows — Spec review + effort/risk/confidence scoring + per-project policy tiers (`off`, `auto_approve`, `shadow`, `auto_merge_low_risk`); separate reviewer/estimator/merge actor; fixed additive security baseline, global/project kill switches, deterministic gates, policy-change audit, final-diff re-score and shadow/canary rollout. Single autonomy-policy owner; supersedes fg-30 Phase 3 policy/auto-merge. **First delivery:** spec review/scoring + `off`/`shadow` + final-diff re-score (#555); canary rollout (D9) and the independent merge actor (D16) are owned by fg-139 (in progress); D10 closed by fg-163 (#647); dashboards and calibration remain deferred (D2, D12). |
 
 ## Auto-merge milestone (fg-139)
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-139** | `fg-139-auto-merge-milestone` | P1 | fg-52, fg-36, fg-45, fg-51 (fg-37 soft) | **In progress (implementation merged: slices #558, #559, #560, #561, #563, #565, #567; D14 live shadow smoke/evidence completed in local pilot 2026-12-30).** Closes the fg-52 deferred auto-merge work: independent merge actor + merge-only client (D16), `auto_approve`/`auto_merge_low_risk` canary (D9), fg-36 merge-queue and revert consumption (D6/D7), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass failure backoff (D15) and the pre-canary calibration/security evidence gate. Defaults remain `off`; canary stage/allowlist remain off/empty pending a human enablement decision; security-sensitive paths stay human-only; fg-52 D10/D12/D2 remain in the fg-52 register. |
+| **fg-139** | `fg-139-auto-merge-milestone` | P1 | fg-52, fg-36, fg-45, fg-51 (fg-37 soft) | **In progress (implementation merged: slices #558, #559, #560, #561, #563, #565, #567; D14 live shadow smoke/evidence completed in local pilot 2026-12-30).** Closes the fg-52 deferred auto-merge work: independent merge actor + merge-only client (D16), `auto_approve`/`auto_merge_low_risk` canary (D9), fg-36 merge-queue and revert consumption (D6/D7), backend merge-path actor separation (D13), live shadow smoke (D14), spec-pass failure backoff (D15) and the pre-canary calibration/security evidence gate. Defaults remain `off`; canary stage/allowlist remain off/empty pending a human enablement decision; security-sensitive paths stay human-only; fg-52 D10 closed by fg-163 (#647); fg-52 D12/D2 remain in the fg-52 register. |
 
 ## Jenkins CI integration (fg-140)
 
@@ -266,40 +246,40 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-141** | `fg-141-compose-ci-runtime-env` | P1 | fg-140, fg-145 | **In review (#585)** — Wire CI runtime settings into root Compose for API/manager and give manager `ENCRYPTION_KEY`; document disabled defaults/private-host opt-in. |
-| **fg-142** | `fg-142-review-harness-provider-defaults` | P1 | fg-31, fg-138, fg-140, fg-145 | **In review (#587)** — Forward `REVIEW_HARNESS_MODE`/shadow env through agent Compose and prevent incompatible legacy reviewer retries for OpenCode providers. |
-| **fg-143** | `fg-143-free-model-pricing` | P1 | fg-38, fg-113, fg-140 | **In review (#586)** — Additive migration for zero-cost `subq-savant-1.4-free` pricing and current free-model docs/examples. |
-| **fg-144** | `fg-144-publish-branch-metadata` | P2 | fg-33, fg-140 | **In review (#588)** — Backfill ticket `branch_name` from harness publish/reconcile evidence when blank without overwriting existing branch metadata. |
-| **fg-145** | `fg-145-fg140-closeout` | P1 | fg-140 | **In review (#585)** — Move fg-140 to DONE, record PR #583 merge/live evidence and reconcile index labels. |
-| **fg-146** | `fg-146-local-jenkins-refresh` | P2 | fg-140, fg-145 | **In review (#589)** — Configurable, locked local Jenkins refresh automation for multiple repos with duplicate skip, retry/backoff and redacted logs. |
-| **fg-147** | `fg-147-jenkins-project-onboarding` | P2 | fg-140, fg-145, fg-141, fg-146, fg-148 | **In review (#591)** — Reusable Jenkinsfile template and idempotent pipeline-job onboarding script/runbook with backup and validation. |
-| **fg-148** | `fg-148-ci-credential-hardening` | P1 | fg-35, fg-140, fg-145 | **In review (#590)** — Secure App-mode defaults, dedicated Jenkins service accounts, credential-hygiene check and rotation/cleanup checklist. |
-| **fg-149** | `fg-149-ci-failure-fix-drill` | P2 | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 | **In review (#592)** — Disposable live Jenkins failure/fix drill: exact-SHA gate block, redacted failure context, fix green and UI/cleanup evidence. |
-| **fg-150** | `fg-150-gitea-merge-and-ticket-merge-action` | P1 | fg-36, fg-57, fg-140, fg-149 | **In review (#597)** — Forgejo/Gitea provider merge support and ticket human-approval Merge button using the existing deterministic merge gate. |
-| **fg-151** | `fg-151-review-attestation-gate-and-external-merge` | P1 | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 | **In review (#599)** — Exact-SHA review attestation gate with session/model identity plus external-merge reconciliation notice. |
-| **fg-152** | `fg-152-planning-matrix-verification` | P2 | fg-48, fg-49, fg-50, fg-51 | **In review (#600)** — Deterministic allowlisted verification-matrix runner and static suite evidence preflight. |
-| **fg-153** | `fg-153-portfolio-mission-control` | P1 | fg-45, fg-51, fg-139, fg-140, fg-151, fg-152 | **In review (#603)** — Portfolio Mission Control overview, ranked attention feed and unified per-item action surface. |
-| **fg-154** | `fg-154-project-intake-roadmap-decomposition` | P1 | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 | **In review (#604)** — Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation. |
-| **fg-155** | `fg-155-ephemeral-worker-pool-scheduler` | P1 | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 | **In review (#605)** — Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup. |
-| **fg-156** | `fg-156-risk-tiered-autonomy-rollout` | P1 | fg-139, fg-52, fg-37, fg-151, fg-153 | **In review (#606)** — Deterministic risk tiers/templates, cohort rollout pause triggers, human audit sampling queue and escaped-defect metrics. |
-| **fg-157** | `fg-157-retire-legacy-reviewer` | P1 | fg-31, fg-112, fg-113, fg-138, fg-142 | **In review (#616)** — Retire `REVIEW_HARNESS_MODE`, `REVIEW_LEGACY_SHADOW`, `ReviewMode`, `ReviewProcessor` and unused direct provider clients; prove harness parity across all supported providers, make `ReviewWorker` the sole reviewer path (comment-only review → `human_approval`, never direct `done`), and remove live config/docs references. |
+| **fg-141** | `DONE/fg-141-compose-ci-runtime-env` | P1 | fg-140, fg-145 | **Merged (#585)** — Wire CI runtime settings into root Compose for API/manager and give manager `ENCRYPTION_KEY`; document disabled defaults/private-host opt-in. |
+| **fg-142** | `DONE/fg-142-review-harness-provider-defaults` | P1 | fg-31, fg-138, fg-140, fg-145 | **Merged (#587)** — Forward `REVIEW_HARNESS_MODE`/shadow env through agent Compose and prevent incompatible legacy reviewer retries for OpenCode providers. |
+| **fg-143** | `DONE/fg-143-free-model-pricing` | P1 | fg-38, fg-113, fg-140 | **Merged (#586)** — Additive migration for zero-cost `subq-savant-1.4-free` pricing and current free-model docs/examples. |
+| **fg-144** | `DONE/fg-144-publish-branch-metadata` | P2 | fg-33, fg-140 | **Merged (#588)** — Backfill ticket `branch_name` from harness publish/reconcile evidence when blank without overwriting existing branch metadata. |
+| **fg-145** | `DONE/fg-145-fg140-closeout` | P1 | fg-140 | **Merged (#585)** — Move fg-140 to DONE, record PR #583 merge/live evidence and reconcile index labels. |
+| **fg-146** | `DONE/fg-146-local-jenkins-refresh` | P2 | fg-140, fg-145 | **Merged (#589)** — Configurable, locked local Jenkins refresh automation for multiple repos with duplicate skip, retry/backoff and redacted logs. |
+| **fg-147** | `DONE/fg-147-jenkins-project-onboarding` | P2 | fg-140, fg-145, fg-141, fg-146, fg-148 | **Merged (#591)** — Reusable Jenkinsfile template and idempotent pipeline-job onboarding script/runbook with backup and validation. |
+| **fg-148** | `DONE/fg-148-ci-credential-hardening` | P1 | fg-35, fg-140, fg-145 | **Merged (#590)** — Secure App-mode defaults, dedicated Jenkins service accounts, credential-hygiene check and rotation/cleanup checklist. |
+| **fg-149** | `DONE/fg-149-ci-failure-fix-drill` | P2 | fg-140, fg-31, fg-32, fg-36, fg-141, fg-142, fg-143, fg-147 | **Merged (#592)** — Disposable live Jenkins failure/fix drill: exact-SHA gate block, redacted failure context, fix green and UI/cleanup evidence. |
+| **fg-150** | `DONE/fg-150-gitea-merge-and-ticket-merge-action` | P1 | fg-36, fg-57, fg-140, fg-149 | **Merged (#597)** — Forgejo/Gitea provider merge support and ticket human-approval Merge button using the existing deterministic merge gate. |
+| **fg-151** | `DONE/fg-151-review-attestation-gate-and-external-merge` | P1 | fg-31, fg-36, fg-38, fg-47, fg-51, fg-54, fg-149, fg-150 | **Merged (#599)** — Exact-SHA review attestation gate with session/model identity plus external-merge reconciliation notice. |
+| **fg-152** | `DONE/fg-152-planning-matrix-verification` | P2 | fg-48, fg-49, fg-50, fg-51 | **Merged (#600)** — Deterministic allowlisted verification-matrix runner and static suite evidence preflight. |
+| **fg-153** | `DONE/fg-153-portfolio-mission-control` | P1 | fg-45, fg-51, fg-139, fg-140, fg-151, fg-152 | **Merged (#603)** — Portfolio Mission Control overview, ranked attention feed and unified per-item action surface. |
+| **fg-154** | `DONE/fg-154-project-intake-roadmap-decomposition` | P1 | fg-38, fg-42, fg-45, fg-51, fg-52, fg-153 | **Merged (#604)** — Bounded idea-to-roadmap proposal generation, draft review and atomic batch ticket creation. |
+| **fg-155** | `DONE/fg-155-ephemeral-worker-pool-scheduler` | P1 | fg-30, fg-33, fg-38, fg-42, fg-54, fg-59, fg-153 | **Merged (#605)** — Opt-in fair-share scheduler with fresh ephemeral per-project/per-lease workers, isolated workspaces/tokens and reaper cleanup. |
+| **fg-156** | `DONE/fg-156-risk-tiered-autonomy-rollout` | P1 | fg-139, fg-52, fg-37, fg-151, fg-153 | **Merged (#606)** — Deterministic risk tiers/templates, cohort rollout pause triggers, human audit sampling queue and escaped-defect metrics. |
+| **fg-157** | `DONE/fg-157-retire-legacy-reviewer` | P1 | fg-31, fg-112, fg-113, fg-138, fg-142 | **Merged (#616)** — Retire `REVIEW_HARNESS_MODE`, `REVIEW_LEGACY_SHADOW`, `ReviewMode`, `ReviewProcessor` and unused direct provider clients; prove harness parity across all supported providers, make `ReviewWorker` the sole reviewer path (comment-only review → `human_approval`, never direct `done`), and remove live config/docs references. |
 
 
 ## Spec-driven review follow-ups (fg-158)
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-158** | `fg-158-spec-convergence-clarify` | P2 | fg-31, fg-51, fg-55 | **In review (#641)** — Lightweight spec convergence and clarify: opt-in worker clarify questions through the existing question loop, and opt-in read-only reviewer gap classification (`missing`/`partial`/`contradicts`/`unrequested`) with source refs/severity; no new templates, model calls or schema changes. |
-| **fg-159** | `fg-159-behavioral-qa-verification` | P1 | fg-31, fg-32, fg-34, fg-36, fg-39, fg-41, fg-42, fg-51 | **In review (#643)** — Behavioral QA verification pass: optional repo-profile QA config, per-head-SHA QA job lifecycle, sandboxed agent QA pass that boots/exercises changed behavior (base-vs-PR for bug fixes), structured `PASS`/`FAIL`/`PARTIAL`/`ERROR` report, PR/UI evidence and optional fix-loop/gating integration. |
-| **fg-160** | `fg-160-stuck-pattern-hardening` | P2 | fg-38, fg-55 | **In review (#640)** — Deterministic stuck-pattern hardening: repeated action-error cycles, alternating ping-pong, monologue and context-window errors in the existing detector/escalation with zero added model calls. |
-| **fg-161** | `fg-161-evidence-completion-judge` | P2 | fg-31, fg-37, fg-38, fg-41, fg-51, fg-55, fg-158 | **In review (#642)** — Opt-in evidence-based completion judge: bounded tool-less judge session before harness close/verification, strict verdict/missing-feedback loop on the live worker session, max-round fail-closed and tracked usage; disabled by default. |
-| **fg-162** | `fg-162-independent-review-hardening` | P2 | fg-47, fg-32, fg-41, fg-54 | **In review (#646)** — Promote fg-47 D6/D7/D9: backend-owned cross-provider second-pass credentials with recorded unavailable fallback, per-pass token/time cap enforcement with `cost_capped` no-rerun, and security-sensitive/cap-exhaustion escalation with both evidence sets; default-off preserved. |
+| **fg-158** | `DONE/fg-158-spec-convergence-clarify` | P2 | fg-31, fg-51, fg-55 | **Merged (#641)** — Lightweight spec convergence and clarify: opt-in worker clarify questions through the existing question loop, and opt-in read-only reviewer gap classification (`missing`/`partial`/`contradicts`/`unrequested`) with source refs/severity; no new templates, model calls or schema changes. |
+| **fg-159** | `DONE/fg-159-behavioral-qa-verification` | P1 | fg-31, fg-32, fg-34, fg-36, fg-39, fg-41, fg-42, fg-51 | **Merged (#643)** — Behavioral QA verification pass: optional repo-profile QA config, per-head-SHA QA job lifecycle, sandboxed agent QA pass that boots/exercises changed behavior (base-vs-PR for bug fixes), structured `PASS`/`FAIL`/`PARTIAL`/`ERROR` report, PR/UI evidence and optional fix-loop/gating integration. |
+| **fg-160** | `DONE/fg-160-stuck-pattern-hardening` | P2 | fg-38, fg-55 | **Merged (#640)** — Deterministic stuck-pattern hardening: repeated action-error cycles, alternating ping-pong, monologue and context-window errors in the existing detector/escalation with zero added model calls. |
+| **fg-161** | `DONE/fg-161-evidence-completion-judge` | P2 | fg-31, fg-37, fg-38, fg-41, fg-51, fg-55, fg-158 | **Merged (#642)** — Opt-in evidence-based completion judge: bounded tool-less judge session before harness close/verification, strict verdict/missing-feedback loop on the live worker session, max-round fail-closed and tracked usage; disabled by default. |
+| **fg-162** | `DONE/fg-162-independent-review-hardening` | P2 | fg-47, fg-32, fg-41, fg-54 | **Merged (#646)** — Promote fg-47 D6/D7/D9: backend-owned cross-provider second-pass credentials with recorded unavailable fallback, per-pass token/time cap enforcement with `cost_capped` no-rerun, and security-sensitive/cap-exhaustion escalation with both evidence sets; default-off preserved. |
 
 ## Autonomy policy overrides (fg-163)
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-163** | `fg-163-autonomy-policy-overrides` | P2 | fg-52, fg-139, fg-156 | **In review (#647)** — Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel. Closes fg-52 D10. |
+| **fg-163** | `DONE/fg-163-autonomy-policy-overrides` | P2 | fg-52, fg-139, fg-156 | **Merged (#647)** — Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel. Closes fg-52 D10. |
 
 ## Security and Access (fg-53)
 
