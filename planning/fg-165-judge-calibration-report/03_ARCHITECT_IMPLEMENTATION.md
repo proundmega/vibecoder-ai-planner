@@ -35,10 +35,11 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | primary self-check | none | — | pending independent review |
+| 0 | Independent read-only review at `8af0640b` | 1 blocking: Markdown per-sample score used 1-decimal threshold rounding (`0.85` rendered as `0.9`); non-blocking: CLI JSON stdout mixed with status line, control chars trimmed before validation, ancestor symlink check, duplicate-key test gap, doc class count | Fixed in follow-up commit: per-sample score full precision, CLI status to stderr when JSON is stdout, raw control-character rejection, ancestor symlink walk, duplicate-key/ancestor tests; docs aligned | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `ec633963` | `cd agent && mvn -B test` passed (1782 tests, 0 failures, 10 skipped; `GoalJudgeCalibrationTest` 9 tests pass); `node planning/verify-matrix.js --suite fg-165` 5/5 passed; `node planning/check-planning.js`, `check-templates.js`, `check-claims.js --strict` passed; `git diff --check` clean | PR #651 in review; tests passed |
+| 2026-12-30 | `c7d26bc4` | Review fixes: `cd agent && mvn -B -Dtest=GoalJudgeCalibrationTest test` 9/9 passed; `node planning/verify-matrix.js --suite fg-165` 5/5 passed; `git diff --check` clean; planning checks passed | PR #651 review fixes; tests passed |

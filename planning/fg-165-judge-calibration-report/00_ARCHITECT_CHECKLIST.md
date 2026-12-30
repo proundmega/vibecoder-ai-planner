@@ -49,7 +49,7 @@ calls.
 
 ## Change impact
 
-Single-layer agent evaluation change: three new eval classes, one fixture and
+Single-layer agent evaluation change: two new eval classes, one fixture and
 one test class under `agent/`; no harness runtime defaults, backend, database,
 API, frontend, migrations, credentials or live provider calls. Existing judge
 configuration and harness behavior are unchanged; operators can run the offline
@@ -70,7 +70,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #651 (bundled with implementation) | ☐ |
-| Implementation completed | PR #651 (`ec633963`) | ☐ |
+| Implementation completed | PR #651 (`ec633963`, review fix `c7d26bc4`) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
@@ -86,10 +86,10 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] Every requirement is met.
+- [x] `03` Results has a dated, non-placeholder row.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
