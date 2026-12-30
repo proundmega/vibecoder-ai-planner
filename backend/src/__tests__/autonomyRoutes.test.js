@@ -233,15 +233,50 @@ describe('fg-52 autonomy routes', () => {
     );
   });
 
-  test('rejects a deferred policy override', async () => {
-    const { ValidationError } = require('../errors/HttpError');
-    AutonomyPolicyService.updateProjectPolicy.mockRejectedValueOnce(
-      new ValidationError('maxEffort is deferred to D10'));
+  test('FR1 accepts bounded per-project overrides and rejects out-of-range values', async () => {
+    AutonomyPolicyService.updateProjectPolicy.mockResolvedValue({
+      projectId: 5, mode: 'shadow', maxEffort: 20,
+      additionalRequiredGates: ['lint'], maxAutoMergesPerDay: 2,
+    });
     const response = await request(app)
       .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
       .set(jwt())
-      .send({ mode: 'shadow', maxEffort: 20 });
-    expect(response.statusCode).toBe(400);
+      .send({
+        mode: 'shadow',
+        maxEffort: 20,
+        maxRisk: 15,
+        minConfidence: 0.9,
+        maxReviewRounds: 2,
+        maxAutoMergesPerDay: 2,
+        requireTests: false,
+        maxFiles: 5,
+        maxChangedLines: 100,
+        additionalRequiredGates: ['lint'],
+      });
+    expect(response.statusCode).toBe(200);
+    expect(AutonomyPolicyService.updateProjectPolicy).toHaveBeenCalledWith(
+      PROJECT_ID,
+      expect.objectContaining({
+        maxEffort: 20,
+        maxRisk: 15,
+        minConfidence: 0.9,
+        maxReviewRounds: 2,
+        maxAutoMergesPerDay: 2,
+        requireTests: false,
+        maxFiles: 5,
+        maxChangedLines: 100,
+        additionalRequiredGates: ['lint'],
+      }),
+      expect.objectContaining({ actorType: 'human' })
+    );
+
+    AutonomyPolicyService.updateProjectPolicy.mockClear();
+    const invalid = await request(app)
+      .put(`/api/v1/projects/${PROJECT_ID}/autonomy-policy`)
+      .set(jwt())
+      .send({ mode: 'shadow', maxEffort: 101, minConfidence: 2 });
+    expect(invalid.statusCode).toBe(400);
+    expect(AutonomyPolicyService.updateProjectPolicy).not.toHaveBeenCalled();
   });
 
   test('super_admin can read and update the global control', async () => {

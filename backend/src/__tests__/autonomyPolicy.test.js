@@ -221,16 +221,49 @@ describe('AutonomyPolicyService', () => {
     });
   });
 
-  test('rejects deferred overrides and dedupes additive deny paths', () => {
-    expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { maxEffort: 20 })).toThrow(/deferred to D10/);
-    expect(() => AutonomyPolicyService.mergePolicy(
-      AutonomyPolicyService.DEFAULT_POLICY, { additionalRequiredGates: ['ci'] }))
-      .toThrow(/deferred to D10/);
+  test('FR1 accepts bounded project overrides and dedupes additive deny paths and gates', () => {
     const merged = AutonomyPolicyService.mergePolicy(
       AutonomyPolicyService.DEFAULT_POLICY,
-      { additionalDenyPaths: ['backend/src/auth.js', 'backend/src/auth.js'] });
+      {
+        maxEffort: 20,
+        maxRisk: 15,
+        minConfidence: 0.9,
+        additionalDenyPaths: ['backend/src/auth.js', 'backend/src/auth.js'],
+        additionalRequiredGates: ['Lint', 'lint', 'unit'],
+        maxReviewRounds: 2,
+        maxAutoMergesPerDay: 2,
+        requireTests: false,
+        maxFiles: 5,
+        maxChangedLines: 100,
+      });
+    expect(merged).toMatchObject({
+      maxEffort: 20,
+      maxRisk: 15,
+      minConfidence: 0.9,
+      maxReviewRounds: 2,
+      maxAutoMergesPerDay: 2,
+      requireTests: false,
+      maxFiles: 5,
+      maxChangedLines: 100,
+    });
     expect(merged.additionalDenyPaths).toEqual(['backend/src/auth.js']);
+    expect(merged.additionalRequiredGates).toEqual(['Lint', 'unit']);
+
+    for (const patch of [
+      { maxEffort: 101 },
+      { maxRisk: -1 },
+      { minConfidence: 1.1 },
+      { maxReviewRounds: 21 },
+      { maxAutoMergesPerDay: 1001 },
+      { maxFiles: 0 },
+      { maxChangedLines: 0 },
+      { additionalRequiredGates: [''] },
+      { additionalRequiredGates: 'ci' },
+      { requireTests: 'yes' },
+    ]) {
+      expect(() => AutonomyPolicyService.mergePolicy(
+        AutonomyPolicyService.DEFAULT_POLICY, patch)).toThrow();
+    }
   });
 
   test('the fixed baseline cannot be cleared by project additions', () => {
@@ -309,6 +342,73 @@ describe('AutonomyPolicyService', () => {
       5, { mode: 'shadow' }, { actorType: 'human', actorId: 7, reason: 'pilot' });
 
     expect(result.mode).toBe('shadow');
+    expect(db.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO autonomy_policy_changes'),
+      expect.arrayContaining(['project', 5, 'Project', 'human', '7'])
+    );
+  });
+
+  test('FR1 persists and audits per-project threshold, gate and quota overrides', async () => {
+    const stored = {
+      project_id: 5,
+      mode: 'shadow',
+      max_effort: 20,
+      max_risk: 15,
+      min_confidence: 0.9,
+      additional_deny_paths: ['frontend/src/views/**'],
+      additional_required_gates: ['lint'],
+      max_review_rounds: 2,
+      max_auto_merges_per_day: 2,
+      require_tests: false,
+      max_files: 5,
+      max_changed_lines: 100,
+      kill_switch: false,
+      policy_template: 'conservative',
+      template_enabled: false,
+      sample_rate: null,
+      updated_by: 7,
+      updated_at: new Date(),
+    };
+    const db = client([
+      ['SELECT id, name FROM projects', [{ id: 5, name: 'Project' }]],
+      ['SELECT * FROM project_autonomy_policies', []],
+      ['INSERT INTO project_autonomy_policies', [stored]],
+    ]);
+    transaction.mockImplementation((fn) => fn(db));
+
+    const result = await AutonomyPolicyService.updateProjectPolicy(5, {
+      mode: 'shadow',
+      maxEffort: 20,
+      maxRisk: 15,
+      minConfidence: 0.9,
+      additionalDenyPaths: ['frontend/src/views/**'],
+      additionalRequiredGates: ['lint'],
+      maxReviewRounds: 2,
+      maxAutoMergesPerDay: 2,
+      requireTests: false,
+      maxFiles: 5,
+      maxChangedLines: 100,
+    }, { actorType: 'human', actorId: 7, reason: 'tighten policy' });
+
+    expect(result).toMatchObject({
+      mode: 'shadow',
+      maxEffort: 20,
+      maxRisk: 15,
+      minConfidence: 0.9,
+      additionalDenyPaths: ['frontend/src/views/**'],
+      additionalRequiredGates: ['lint'],
+      maxReviewRounds: 2,
+      maxAutoMergesPerDay: 2,
+      requireTests: false,
+      maxFiles: 5,
+      maxChangedLines: 100,
+    });
+    const insert = db.query.mock.calls.find(([sql]) =>
+      sql.includes('INSERT INTO project_autonomy_policies'));
+    expect(insert[1]).toEqual(expect.arrayContaining([
+      5, 'shadow', 20, 15, 0.9, ['frontend/src/views/**'], ['lint'],
+      2, 2, false, 5, 100,
+    ]));
     expect(db.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO autonomy_policy_changes'),
       expect.arrayContaining(['project', 5, 'Project', 'human', '7'])

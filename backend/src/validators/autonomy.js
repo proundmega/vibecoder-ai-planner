@@ -4,11 +4,23 @@ const Joi = require('joi');
  * fg-52 core: autonomy policy, spec review, assessment and decision payloads.
  */
 
-// D10 defers per-project thresholds/gates/quotas. Slice 1 accepts only the
-// tier, kill switch and additive deny paths; the rest keep platform defaults.
+// fg-163 (fg-52 D10): per-project thresholds, quotas and additive gates are
+// project-scoped, bounded, audited and additive to the fixed platform baseline.
 const policySchema = Joi.object({
   mode: Joi.string().valid('off', 'auto_approve', 'shadow', 'auto_merge_low_risk').optional(),
+  maxEffort: Joi.number().integer().min(0).max(100).optional(),
+  maxRisk: Joi.number().integer().min(0).max(100).optional(),
+  minConfidence: Joi.number().min(0).max(1).optional(),
   additionalDenyPaths: Joi.array().items(Joi.string().max(1024)).max(1000).optional(),
+  additionalRequiredGates: Joi.array()
+    .items(Joi.string().trim().min(1).max(200))
+    .max(100)
+    .optional(),
+  maxReviewRounds: Joi.number().integer().min(0).max(20).optional(),
+  maxAutoMergesPerDay: Joi.number().integer().min(0).max(1000).optional(),
+  requireTests: Joi.boolean().optional(),
+  maxFiles: Joi.number().integer().min(1).max(1000).optional(),
+  maxChangedLines: Joi.number().integer().min(1).max(100000).optional(),
   killSwitch: Joi.boolean().optional(),
   policyTemplate: Joi.string().valid('conservative', 'standard', 'high_throughput').optional(),
   templateEnabled: Joi.boolean().optional(),

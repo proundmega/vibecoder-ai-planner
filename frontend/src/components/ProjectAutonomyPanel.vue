@@ -39,6 +39,24 @@ const mode = ref<AutonomyMode>('off')
 const originalMode = ref<AutonomyMode>('off')
 const killSwitch = ref(false)
 const denyPaths = ref('')
+const maxEffort = ref(30)
+const originalMaxEffort = ref(30)
+const maxRisk = ref(20)
+const originalMaxRisk = ref(20)
+const minConfidence = ref(0.8)
+const originalMinConfidence = ref(0.8)
+const maxReviewRounds = ref(3)
+const originalMaxReviewRounds = ref(3)
+const maxAutoMergesPerDay = ref(5)
+const originalMaxAutoMergesPerDay = ref(5)
+const requireTests = ref(true)
+const originalRequireTests = ref(true)
+const maxFiles = ref(10)
+const originalMaxFiles = ref(10)
+const maxChangedLines = ref(400)
+const originalMaxChangedLines = ref(400)
+const requiredGates = ref('')
+const originalRequiredGates = ref<string[]>([])
 const policyTemplate = ref<AutonomyPolicyTemplateName>('conservative')
 const originalPolicyTemplate = ref<AutonomyPolicyTemplateName>('conservative')
 const templateEnabled = ref(false)
@@ -77,6 +95,11 @@ const stageRank: Record<AutonomyRolloutStage, number> = {
   off: 0,
   auto_approve: 1,
   low_risk: 2,
+}
+
+function numberOr(value: unknown, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
 }
 
 const canEdit = computed(() => authStore.hasPermission('PROJECT_UPDATE') || authStore.isSuperAdmin())
@@ -155,6 +178,27 @@ async function load() {
     originalMode.value = policy.mode
     killSwitch.value = policy.killSwitch
     denyPaths.value = (policy.additionalDenyPaths || []).join('\n')
+    maxEffort.value = numberOr(policy.maxEffort, 30)
+    originalMaxEffort.value = maxEffort.value
+    maxRisk.value = numberOr(policy.maxRisk, 20)
+    originalMaxRisk.value = maxRisk.value
+    minConfidence.value = numberOr(policy.minConfidence, 0.8)
+    originalMinConfidence.value = minConfidence.value
+    maxReviewRounds.value = numberOr(policy.maxReviewRounds, 3)
+    originalMaxReviewRounds.value = maxReviewRounds.value
+    maxAutoMergesPerDay.value = numberOr(policy.maxAutoMergesPerDay, 5)
+    originalMaxAutoMergesPerDay.value = maxAutoMergesPerDay.value
+    requireTests.value = policy.requireTests !== false
+    originalRequireTests.value = requireTests.value
+    maxFiles.value = numberOr(policy.maxFiles, 10)
+    originalMaxFiles.value = maxFiles.value
+    maxChangedLines.value = numberOr(policy.maxChangedLines, 400)
+    originalMaxChangedLines.value = maxChangedLines.value
+    const gates = (policy.additionalRequiredGates || [])
+      .map((gate) => String(gate).trim())
+      .filter(Boolean)
+    originalRequiredGates.value = gates
+    requiredGates.value = gates.join('\n')
     policyTemplate.value = policy.policyTemplate || 'conservative'
     originalPolicyTemplate.value = policyTemplate.value
     templateEnabled.value = policy.templateEnabled === true
@@ -191,6 +235,36 @@ async function save() {
         .split('\n')
         .map(line => line.trim())
         .filter(Boolean),
+    }
+    const nextRequiredGates = requiredGates.value
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean)
+    if (JSON.stringify(nextRequiredGates) !== JSON.stringify(originalRequiredGates.value)) {
+      patch.additionalRequiredGates = nextRequiredGates
+    }
+    const numberOverrides: Array<[
+      'maxEffort' | 'maxRisk' | 'minConfidence' | 'maxReviewRounds'
+        | 'maxAutoMergesPerDay' | 'maxFiles' | 'maxChangedLines',
+      number,
+      number,
+    ]> = [
+      ['maxEffort', maxEffort.value, originalMaxEffort.value],
+      ['maxRisk', maxRisk.value, originalMaxRisk.value],
+      ['minConfidence', minConfidence.value, originalMinConfidence.value],
+      ['maxReviewRounds', maxReviewRounds.value, originalMaxReviewRounds.value],
+      ['maxAutoMergesPerDay', maxAutoMergesPerDay.value, originalMaxAutoMergesPerDay.value],
+      ['maxFiles', maxFiles.value, originalMaxFiles.value],
+      ['maxChangedLines', maxChangedLines.value, originalMaxChangedLines.value],
+    ]
+    for (const [key, value, original] of numberOverrides) {
+      const normalized = Number(value)
+      if (Number.isFinite(normalized) && normalized !== Number(original)) {
+        patch[key] = normalized
+      }
+    }
+    if (requireTests.value !== originalRequireTests.value) {
+      patch.requireTests = requireTests.value
     }
     // Omit unchanged template fields so existing callers/API mocks stay
     // compatible while template/tier changes are explicitly persisted.
@@ -299,7 +373,8 @@ watch(() => props.projectId, load)
         decisions without merging. The canary tiers (<strong>auto_approve</strong> and
         <strong>auto_merge_low_risk</strong>) require the global rollout stage, the
         super-admin allowlist and current pre-canary evidence. Thresholds, quotas and
-        per-project gate overrides are deferred.
+        additive project gates are configurable below and remain subject to the fixed
+        security baseline and any enabled risk template.
       </p>
 
       <form class="policy-form" @submit.prevent="save">
@@ -399,6 +474,113 @@ watch(() => props.projectId, load)
           The fixed baseline (auth, billing, migrations, secrets, deployment and
           dependency files) is always human-only and cannot be removed here.
         </p>
+
+        <div class="override-controls" data-testid="autonomy-overrides">
+          <h4>Thresholds, gates and quotas</h4>
+          <div class="override-grid">
+            <label>
+              Max effort (0-100)
+              <input
+                v-model.number="maxEffort"
+                type="number"
+                min="0"
+                max="100"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-effort"
+              />
+            </label>
+            <label>
+              Max risk (0-100)
+              <input
+                v-model.number="maxRisk"
+                type="number"
+                min="0"
+                max="100"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-risk"
+              />
+            </label>
+            <label>
+              Min confidence (0-1)
+              <input
+                v-model.number="minConfidence"
+                type="number"
+                min="0"
+                max="1"
+                step="0.01"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-min-confidence"
+              />
+            </label>
+            <label>
+              Max files (1-1000)
+              <input
+                v-model.number="maxFiles"
+                type="number"
+                min="1"
+                max="1000"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-files"
+              />
+            </label>
+            <label>
+              Max changed lines (1-100000)
+              <input
+                v-model.number="maxChangedLines"
+                type="number"
+                min="1"
+                max="100000"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-changed-lines"
+              />
+            </label>
+            <label>
+              Max review rounds (0-20)
+              <input
+                v-model.number="maxReviewRounds"
+                type="number"
+                min="0"
+                max="20"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-review-rounds"
+              />
+            </label>
+            <label>
+              Max auto-merges per day (0-1000)
+              <input
+                v-model.number="maxAutoMergesPerDay"
+                type="number"
+                min="0"
+                max="1000"
+                :disabled="!canEdit || saving"
+                data-testid="autonomy-max-auto-merges"
+              />
+            </label>
+          </div>
+          <label class="checkbox">
+            <input
+              v-model="requireTests"
+              type="checkbox"
+              :disabled="!canEdit || saving"
+              data-testid="autonomy-require-tests"
+            />
+            Require changed tests (test deletion still blocks)
+          </label>
+          <label>
+            Additional required check gates (one per line)
+            <textarea
+              v-model="requiredGates"
+              rows="3"
+              :disabled="!canEdit || saving"
+              placeholder="lint&#10;unit"
+              data-testid="autonomy-required-gates"
+            />
+          </label>
+          <p class="muted">
+            Additional gates must be reported by the provider/Jenkins checks and
+            succeed; they cannot disable mandatory gates or the fixed baseline.
+          </p>
+        </div>
 
         <button type="submit" class="btn-primary" :disabled="!canEdit || saving">
           {{ saving ? 'Saving…' : 'Save policy' }}
@@ -655,7 +837,16 @@ watch(() => props.projectId, load)
 .badge.good { background: #e6f4ea; color: #1e6b35; }
 .badge.warn { background: #fde8e8; color: #9b1c1c; }
 .template-controls { display: grid; gap: 0.5rem; padding: 0.5rem 0; border-top: 1px solid var(--border-color, #eee); }
-.template-controls input[type="number"] { max-width: 180px; padding: 0.4rem; border: 1px solid var(--border-color, #ccc); border-radius: 4px; font: inherit; }
+.template-controls input[type="number"], .override-controls input[type="number"] {
+  max-width: 180px;
+  padding: 0.4rem;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  font: inherit;
+}
+.override-controls { display: grid; gap: 0.6rem; padding: 0.6rem 0; border-top: 1px solid var(--border-color, #eee); }
+.override-controls h4 { margin: 0; }
+.override-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem; }
 .rollout-paused { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid #f0c2c2; background: #fdf2f2; border-radius: 6px; color: #9b1c1c; }
 .autonomy-metrics { margin-top: 1.25rem; border-top: 1px solid var(--border-color, #eee); padding-top: 0.75rem; }
 .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }

@@ -104,6 +104,20 @@ describe('SpecReviewService', () => {
     })).rejects.toThrow('exceeds the project limit');
   });
 
+  test('FR1 enforces the per-project maxReviewRounds override', async () => {
+    AutonomyPolicyService.getProjectPolicy.mockResolvedValueOnce({ maxReviewRounds: 1 });
+    pool.query
+      .mockResolvedValueOnce({
+        rows: [{ file_key: '00_ARCHITECT_CHECKLIST.md', content: 'a', version: 1 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ next_round: 2 }] })
+      .mockResolvedValueOnce({ rows: [{ project_id: 5 }] });
+    await expect(SpecReviewService.recordReview(TICKET_ID, {
+      verdict: 'request_changes',
+      round: 2,
+    })).rejects.toThrow('project limit of 1');
+  });
+
   test('rejects a repeated round instead of trusting the caller', async () => {
     pool.query
       .mockResolvedValueOnce({

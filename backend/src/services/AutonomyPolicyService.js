@@ -19,11 +19,6 @@ const ROLLOUT_STAGES = Object.freeze(['off', 'auto_approve', 'low_risk']);
 const STAGE_RANK = Object.freeze({ off: 0, auto_approve: 1, low_risk: 2 });
 const DEFAULT_MODE = 'off';
 const DEFAULT_ROLLOUT_STAGE = 'off';
-const DEFERRED_FIELDS = Object.freeze([
-  'maxEffort', 'maxRisk', 'minConfidence', 'additionalRequiredGates',
-  'maxReviewRounds', 'maxAutoMergesPerDay', 'requireTests', 'maxFiles',
-  'maxChangedLines',
-]);
 const DEFAULT_POLICY = Object.freeze({
   mode: DEFAULT_MODE,
   maxEffort: 30,
@@ -151,6 +146,33 @@ function stringList(value, field) {
     seen.add(item);
     return true;
   });
+}
+
+function gateList(value, field) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw new ValidationError(`${field} must be an array of check names`);
+  }
+  if (value.length > 100) {
+    throw new ValidationError(`${field} may contain at most 100 gates`);
+  }
+  const seen = new Set();
+  const result = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const item = value[index];
+    if (typeof item !== 'string' || item.trim() === '') {
+      throw new ValidationError(`${field}[${index}] must be a non-empty check name`);
+    }
+    const name = item.trim();
+    if (name.length > 200) {
+      throw new ValidationError(`${field}[${index}] exceeds 200 characters`);
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(name);
+  }
+  return result;
 }
 
 function modeValue(value, fallback = DEFAULT_MODE) {
@@ -281,11 +303,6 @@ function mergePolicy(current, patch = {}) {
   if (patch == null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new ValidationError('policy must be an object');
   }
-  for (const field of DEFERRED_FIELDS) {
-    if (patch[field] !== undefined) {
-      throw new ValidationError(`${field} is deferred to D10`);
-    }
-  }
   const next = {
     mode: modeValue(patch.mode, current.mode),
     maxEffort: intInRange(patch.maxEffort, 'maxEffort', 0, 100, current.maxEffort),
@@ -296,7 +313,7 @@ function mergePolicy(current, patch = {}) {
       : stringList(patch.additionalDenyPaths, 'additionalDenyPaths'),
     additionalRequiredGates: patch.additionalRequiredGates === undefined
       ? current.additionalRequiredGates
-      : stringList(patch.additionalRequiredGates, 'additionalRequiredGates'),
+      : gateList(patch.additionalRequiredGates, 'additionalRequiredGates'),
     maxReviewRounds: intInRange(
       patch.maxReviewRounds, 'maxReviewRounds', 0, 20, current.maxReviewRounds),
     maxAutoMergesPerDay: intInRange(
@@ -685,7 +702,6 @@ module.exports = {
   DEFAULT_POLICY,
   BASELINE,
   DEFAULT_MODE,
-  DEFERRED_FIELDS,
   getProjectPolicy,
   updateProjectPolicy,
   getGlobalControl,
