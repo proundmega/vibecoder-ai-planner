@@ -1,7 +1,7 @@
 ---
 id: "fg-166"
 title: "Multi-Agent QA and Completion-Judge Reuse"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Backend + Agent"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 652
 branch: "feat/fg-166-multi-agent-qa-judge"
 depends_on: ["fg-40", "fg-159", "fg-161"]
 ---
@@ -60,9 +60,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | bundled with implementation PR (branch `feat/fg-166-multi-agent-qa-judge`) | ☐ |
-| Implementation completed | branch `feat/fg-166-multi-agent-qa-judge` (PR pending) | ☐ |
-| Verification results | `03` Results row | ☐ |
+| Plan merged | bundled in implementation PR #652 | ☐ |
+| Implementation completed | PR #652 (`0f2fdfcf`) | ☑ |
+| Verification results | `03` Results row | ☑ |
 
 ## Deferred register (canonical)
 

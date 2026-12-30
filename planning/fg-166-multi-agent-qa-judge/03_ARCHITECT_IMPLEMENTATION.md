@@ -49,4 +49,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | pending |
+| 2026-12-30 | `0f2fdfcf` | `bash scripts/verify-local.sh` passed (backend 293 suites / 3925 tests, frontend 94 files / 908 tests, agent 1783 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-166` 3/3 passed; planning checks and `git diff --check` clean | PR #652 open for review; task judge and integrated QA enqueue implemented with default-off/taskless behavior preserved. |
