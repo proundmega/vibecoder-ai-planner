@@ -31,7 +31,7 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Frontend unit | `frontend/src/__tests__/autonomyCalibrationDashboard.test.ts`, `frontend/src/__tests__/autonomyMetricsApi.test.ts` | FR1 applies bounded date/tier/template/model filters and resets them; FR1 rejects invalid or oversized date ranges; FR1 encodes/omits metrics query parameters | `cd frontend && npx vitest run src/__tests__/autonomyCalibrationDashboard.test.ts src/__tests__/autonomyMetricsApi.test.ts` |
+| FR1 | Frontend unit | `frontend/src/__tests__/autonomyCalibrationDashboard.test.ts`, `frontend/src/__tests__/autonomyMetricsApi.test.ts` | FR1 applies bounded date/tier/template/model filters and resets them; FR1 rejects invalid or oversized date ranges before calling the API; FR1 encodes date, tier, template and model filters into the metrics query; FR1 omits the query string when no filters are supplied | `cd frontend && npx vitest run src/__tests__/autonomyCalibrationDashboard.test.ts src/__tests__/autonomyMetricsApi.test.ts` |
 | FR2 | Frontend unit | `frontend/src/__tests__/autonomyCalibrationDashboard.test.ts` | FR2 renders calibration rates and pending audit sample summary; FR2 renders bounded sorted breakdowns by tier, template, model and mode | `cd frontend && npx vitest run src/__tests__/autonomyCalibrationDashboard.test.ts` |
 | FR3 | Frontend unit/regression | `frontend/src/__tests__/autonomyCalibrationDashboard.test.ts`, `frontend/src/__tests__/projectAutonomyPanel.test.ts`, `frontend/src/__tests__/autonomyAudit.test.ts` | FR3 shows loading, empty, and API error states explicitly; existing policy/canary/global and outcome metrics tests remain green | `cd frontend && npx vitest run src/__tests__/autonomyCalibrationDashboard.test.ts src/__tests__/projectAutonomyPanel.test.ts src/__tests__/autonomyAudit.test.ts` |
 | NFR1 | Frontend unit/regression | `frontend/src/__tests__/autonomyCalibrationDashboard.test.ts`, `frontend/src/__tests__/autonomyAudit.test.ts`, `frontend/src/__tests__/projectAutonomyPanel.test.ts` | NFR1 redacts token-like breakdown labels and never dumps raw payload JSON; existing panel/audit tests stay green and no backend/generated files change | `cd frontend && npx vitest run src/__tests__/autonomyCalibrationDashboard.test.ts src/__tests__/autonomyAudit.test.ts src/__tests__/projectAutonomyPanel.test.ts` |
@@ -40,10 +40,11 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Author self-check | none | pending independent review | pending |
+| 0 | Independent read-only review at `4caa1b70` | none blocking; non-blocking: one-sided date validation, duplicate redacted breakdown labels, alert semantics, matrix test-name wording | Fixed in follow-up commit: validate single-bound `from` against current time, merge post-redaction breakdown counts, add `role=alert`/`status`, align matrix names and checkboxes | pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `223d3d1a` | `bash scripts/verify-local.sh` passed (backend 293 suites / 3922 tests; frontend 96 files / 916 tests, coverage 92.46% statements; contract 45; agent 1773 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-164` 4/4 passed; targeted frontend tests 29 passed; planning checks passed | PR #650 in review; tests passed |
+| 2026-12-30 | `c6f6e8b4` | Review non-blocking fixes: frontend targeted tests 29/29, typecheck and lint passed, verify-matrix fg-164 4/4, planning checks passed | PR #650 review fixes; tests passed |

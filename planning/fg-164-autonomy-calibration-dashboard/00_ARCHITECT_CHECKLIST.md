@@ -74,7 +74,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #650 (bundled with implementation) | ☐ |
-| Implementation completed | PR #650 (`223d3d1a`) | ☐ |
+| Implementation completed | PR #650 (`223d3d1a`, review fix `c6f6e8b4`) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
@@ -95,8 +95,8 @@ Every deliberate omission and follow-up lives here exactly once.
 
 - [x] Every requirement is met.
 - [x] `03` Results has a dated, non-placeholder row.
-- [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
+- [x] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
