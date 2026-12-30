@@ -25,8 +25,12 @@ jest.mock('../services/NotificationService', () => ({
 jest.mock('../services/MergeQueueService', () => ({
   reconcileStale: jest.fn(),
 }));
+jest.mock('../services/QaVerificationService', () => ({
+  enqueueForTicket: jest.fn().mockResolvedValue(null),
+}));
 
 const { pool } = require('../db');
+const QaVerificationService = require('../services/QaVerificationService');
 const {
   GitWebhookService,
   normalizeUrlKey,
@@ -359,6 +363,32 @@ describe('GitWebhookService binding (fg-63 B2b)', () => {
       outcome: 'applied',
       ticket_id: 42,
     });
+  });
+
+  it('enqueues QA for an external PR head push without a new harness run', async () => {
+    const state = makeDb();
+    const body = pullBody({ action: 'synchronize' });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', ticketId: 42, state: 'open' });
+    expect(QaVerificationService.enqueueForTicket).toHaveBeenCalledWith(42, {
+      headSha: HEAD,
+      prUrl: 'https://github.com/acme/widgets/pull/42',
+      headRef: 'feat/login',
+    });
+    expect(state.tickets[0].pr_state).toBe('open');
+  });
+
+  it('does not enqueue QA for closed or merged PR webhooks', async () => {
+    const state = makeDb();
+    const body = pullBody({ action: 'closed', merged: true });
+
+    const result = await service.receiveAndBind('1', 'github', headers(body), body);
+
+    expect(result).toMatchObject({ outcome: 'applied', ticketId: 42, state: 'merged' });
+    expect(QaVerificationService.enqueueForTicket).not.toHaveBeenCalled();
+    expect(state.tickets[0].pr_state).toBe('merged');
   });
 
   it('matches a ticket by branch only when the payload has no PR URL', async () => {

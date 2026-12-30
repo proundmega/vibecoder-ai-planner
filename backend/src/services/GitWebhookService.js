@@ -685,6 +685,29 @@ class GitWebhookService {
   }
 
   /**
+   * External PR head pushes update the provider head without creating a new
+   * harness run. Enqueue QA for that exact webhook head so stale-SHA jobs are
+   * superseded and required-QA does not wait for a nonexistent harness run.
+   */
+  async _syncQaForHeadPush(ticketId, event) {
+    if (!event || !event.headSha || !['open', 'draft'].includes(event.state)) {
+      return;
+    }
+    try {
+      const QaVerificationService = require('./QaVerificationService');
+      await QaVerificationService.enqueueForTicket(ticketId, {
+        headSha: event.headSha,
+        prUrl: event.url || null,
+        headRef: event.headBranch || null,
+      });
+    } catch (error) {
+      logger.warn(
+        `QA enqueue after webhook head push failed for ticket ${ticketId}: ${error && error.message}`
+      );
+    }
+  }
+
+  /**
    * The stale check, ticket update and delivery finish run in one transaction
    * with a ticket row lock, so two concurrent deliveries cannot both observe
    * "no prior applied row" and let the older one win.
@@ -759,6 +782,9 @@ class GitWebhookService {
       await client.query('COMMIT');
       if (event.state === 'merged') {
         this._reconcileQueueAfterMerge(repo.project_id);
+      }
+      if (event.state === 'open' || event.state === 'draft') {
+        await this._syncQaForHeadPush(ticket.id, event);
       }
       return this._response(
         finished, providerId, false, row.event, row.action, { state: event.state }

@@ -172,6 +172,18 @@ class QaTicketProcessorTest {
     }
 
     @Test
+    void exerciseFailureIsAdvisoryAndDowngradesPassToPartial() {
+        failExerciseCommand = "npm run smoke";
+        QaTicketProcessor.Outcome outcome = processor(null).process(job(null));
+
+        assertEquals("partial", outcome.report().verdict());
+        assertTrue(outcome.report().summary().startsWith("Partial:"));
+        assertTrue(outcome.report().limitations().stream()
+            .anyMatch(item -> item.contains("configured exercise failed: npm run smoke")));
+        assertTrue(capturedPrompt.get().contains("npm run smoke"));
+    }
+
+    @Test
     void redactsSecretsFromModelReportAndEvidence() {
         SecretRedactor redactor = new SecretRedactor(List.of("known-secret-value"));
         modelOutput = "{\"verdict\":\"pass\",\"summary\":\"used known-secret-value\","

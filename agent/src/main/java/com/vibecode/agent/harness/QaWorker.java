@@ -1,5 +1,7 @@
 package com.vibecode.agent.harness;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
@@ -38,6 +40,10 @@ public final class QaWorker {
     private static final int HEARTBEAT_SECONDS = 30;
     private static final int MAX_BASE_OUTPUT_CHARS = 500;
     private static final int MAX_BASE_COMMANDS = 12;
+    // Mirrors backend QaVerificationService.MAX_EVIDENCE_BYTES (64 KiB) so the
+    // agent never sends a payload the complete route rejects after the run.
+    static final int MAX_EVIDENCE_BYTES = 64 * 1024;
+    private static final ObjectMapper EVIDENCE_MAPPER = new ObjectMapper();
 
     private final AgentConfig config;
     private final ApiService apiService;
@@ -339,13 +345,22 @@ public final class QaWorker {
             usage.put("cost_usd", usageSnapshot.costUsd());
             usage.put("duration_ms", usageSnapshot.durationMs());
             evidence.put("model_usage", usage);
-            try {
-                QaReportPublisher.PublishResult published =
-                    publisher.publish(job, report, evidence);
-                evidence.put("pr_report_review_id", published.reviewId());
-            } catch (IOException | RuntimeException error) {
-                fail(job, "publish_failed", "Could not publish QA report: " + safe(error));
-                return;
+            evidence = boundEvidence(evidence);
+            if (shouldPublishReport(config, job)) {
+                try {
+                    QaReportPublisher.PublishResult published =
+                        publisher.publish(job, report, evidence);
+                    evidence.put("pr_report_review_id", published.reviewId());
+                    evidence = boundEvidence(evidence);
+                } catch (IOException | RuntimeException error) {
+                    fail(job, "publish_failed", "Could not publish QA report: " + safe(error));
+                    return;
+                }
+            } else {
+                Map<String, Object> skipped = new LinkedHashMap<>();
+                skipped.put("reason", "branch-only provider has no PR to publish on");
+                evidence.put("pr_report_skipped", skipped);
+                evidence = boundEvidence(evidence);
             }
             apiService.completeQaVerification(
                 job.id(), report.verdict(), report.summary(), evidence);
@@ -476,6 +491,83 @@ public final class QaWorker {
             if (result == null || !result.passed()) return false;
         }
         return true;
+    }
+
+    /**
+     * Branch-only local repositories have no PR/MR to comment on; the QA
+     * result is still stored by the backend and reported in the UI, with an
+     * explicit skipped-publication evidence marker instead of a failed job.
+     */
+    static boolean shouldPublishReport(AgentConfig config, QaJob job) {
+        if (job == null || job.prUrl() == null || job.prUrl().isBlank()) {
+            return false;
+        }
+        if (config == null || config.getRepoProvider() == null) return true;
+        return !"local".equalsIgnoreCase(config.getRepoProvider().trim());
+    }
+
+    /**
+     * Keep the completed QA evidence within the backend's 64 KiB cap even for
+     * long command output or oversized model reports. Preserve the report and
+     * usage first, then trim command/base details and finally drop optional
+     * large sections with an explicit truncation marker.
+     */
+    static Map<String, Object> boundEvidence(Map<String, Object> input) {
+        if (input == null) return new LinkedHashMap<>();
+        Map<String, Object> evidence = new LinkedHashMap<>(input);
+        try {
+            if (EVIDENCE_MAPPER.writeValueAsBytes(evidence).length <= MAX_EVIDENCE_BYTES) {
+                return evidence;
+            }
+            evidence.put("evidence_truncated", true);
+            Object outcomes = evidence.get("command_outcomes");
+            if (outcomes instanceof List<?> rows) {
+                List<Object> trimmed = new ArrayList<>();
+                for (Object item : rows) {
+                    if (trimmed.size() >= 8) break;
+                    if (item instanceof Map<?, ?> row) {
+                        Map<String, Object> copy = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> entry : row.entrySet()) {
+                            Object value = entry.getValue();
+                            if (value instanceof String text && text.length() > 200) {
+                                value = text.substring(0, 200) + " [truncated]";
+                            }
+                            copy.put(String.valueOf(entry.getKey()), value);
+                        }
+                        trimmed.add(copy);
+                    } else {
+                        trimmed.add(item);
+                    }
+                }
+                evidence.put("command_outcomes", trimmed);
+            }
+            if (EVIDENCE_MAPPER.writeValueAsBytes(evidence).length > MAX_EVIDENCE_BYTES) {
+                Object base = evidence.get("base_reproduction");
+                if (base instanceof Map<?, ?> baseMap) {
+                    Map<String, Object> copy = new LinkedHashMap<>();
+                    for (String key : List.of(
+                        "attempted", "reproduced", "base_ref", "reason")) {
+                        if (baseMap.containsKey(key)) copy.put(key, baseMap.get(key));
+                    }
+                    evidence.put("base_reproduction", copy);
+                }
+            }
+            if (EVIDENCE_MAPPER.writeValueAsBytes(evidence).length > MAX_EVIDENCE_BYTES) {
+                Map<String, Object> fallback = new LinkedHashMap<>();
+                for (String key : List.of(
+                    "report", "model_usage", "evidence_truncated",
+                    "pr_report_review_id", "pr_report_skipped")) {
+                    if (evidence.containsKey(key)) fallback.put(key, evidence.get(key));
+                }
+                evidence = fallback;
+            }
+            return evidence;
+        } catch (JsonProcessingException error) {
+            Map<String, Object> fallback = new LinkedHashMap<>();
+            fallback.put("evidence_truncated", true);
+            fallback.put("truncation_error", true);
+            return fallback;
+        }
     }
 
     private void fail(QaJob job, String errorCode, String summary) {

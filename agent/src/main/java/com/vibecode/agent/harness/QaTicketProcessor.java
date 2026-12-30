@@ -91,7 +91,14 @@ public final class QaTicketProcessor {
                 finishCleanup(job, outcomes, deadlineNanos, failed),
                 outcomes, baseReproduction);
         }
-        runPhase(job, "exercise", job.profile().qa().exercise(), outcomes, deadlineNanos);
+        List<Map<String, Object>> exercise = runPhase(
+            job, "exercise", job.profile().qa().exercise(), outcomes, deadlineNanos);
+        List<String> failedExercise = new ArrayList<>();
+        for (Map<String, Object> result : exercise) {
+            if (!Boolean.TRUE.equals(result.get("passed"))) {
+                failedExercise.add(String.valueOf(result.getOrDefault("command", "exercise")));
+            }
+        }
 
         boolean bugFix = isBugFix(job.ticket());
         boolean baseUnconfirmed = false;
@@ -196,6 +203,26 @@ public final class QaTicketProcessor {
                         "Partial: " + parsed.summary(),
                         extra
                     );
+                }
+                if (!failedExercise.isEmpty()) {
+                    List<String> extra = new ArrayList<>();
+                    for (String command : failedExercise) {
+                        String safe = redactor.redact(command);
+                        if (safe.length() > 200) safe = safe.substring(0, 200) + " [truncated]";
+                        extra.add("configured exercise failed: " + safe);
+                    }
+                    // Exercise failures are advisory to the model verdict, but
+                    // they may not be ignored into a reported PASS.
+                    if ("pass".equals(parsed.verdict())) {
+                        parsed = parsed.withVerdict(
+                            "partial",
+                            "Partial: " + parsed.summary(),
+                            extra
+                        );
+                    } else {
+                        parsed = parsed.withVerdict(
+                            parsed.verdict(), parsed.summary(), extra);
+                    }
                 }
                 reportResult = new ReportResult(parsed, outcomes, baseReproduction);
             }

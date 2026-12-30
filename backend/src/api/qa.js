@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
+const { verifyToken, verifyTokenOrAgent, rateLimiter } = require('../middleware/auth');
 const { forBodyProject, forbidPoolLease } = require('../middleware/agentProjectScope');
 const {
   requireRuntime, requireRole, requireBodyGrant, requireQaGrant,
@@ -78,6 +78,14 @@ router.get(
 router.post(
   '/tickets/:ticketId/qa/rerun',
   verifyToken,
+  rateLimiter(10, 60 * 1000, {
+    standardErrorEnvelope: true,
+    skipIpWhitelist: true,
+    keyGenerator: (req) => {
+      const userId = req.user?.userId ?? req.user?.id;
+      return userId == null ? null : `qa-rerun:${userId}`;
+    },
+  }),
   requireAnyPermission('TICKET_UPDATE'),
   validatePathParams({ ticketId: pathParams.ticketId }),
   requireHumanProjectMembership,
