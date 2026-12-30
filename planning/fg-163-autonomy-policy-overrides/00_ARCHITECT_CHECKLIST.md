@@ -47,7 +47,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #647 (bundled with implementation) | ☐ |
-| Implementation completed | PR #647 (`a4580ec1`) | ☐ |
+| Implementation completed | PR #647 (`a4580ec1`, review fix `9953ec27`) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
@@ -74,7 +74,7 @@ and fixed-baseline patterns.*
 - [ ] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
 - [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
+- [x] Review record shows all blocking findings resolved.
 - [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

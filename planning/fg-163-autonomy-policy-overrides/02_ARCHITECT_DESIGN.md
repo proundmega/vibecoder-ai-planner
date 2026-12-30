@@ -28,7 +28,9 @@ additive and dedupe case-insensitively while preserving the first spelling.
 The gate check evaluates each required gate name against normalized
 `name`/`context` values from provider/Jenkins check evidence and requires every
 matching check to have `state === 'success'` (a missing name or any non-success
-match downgrades). `requireTests` defaults to `true`, and only skips the
+match downgrades). Optional Jenkins checks are included in that evidence list so
+a project can require them by name, while only required Jenkins checks affect
+the aggregate CI state. `requireTests` defaults to `true`, and only skips the
 missing-test-change reason when explicitly false; deleted tests always block.
 Thresholds continue to be enforced by the deterministic gate, while an enabled
 template is still evaluated by `AutonomyRiskService` so the effective limit is
