@@ -52,7 +52,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | pending | ☐ |
 | Implementation completed | PR #645 (`f0051c37`): migration `098`, services/routes/validators, agent task mode, generated API/validator, `05_RUNBOOK.md` | ☑ |
-| Verification results | `bash scripts/verify-local.sh` passed; real PostgreSQL 098 apply/rollback/re-apply passed; `harnessRuns` real-PG integration 61 tests passed; review fixes `fb366c76`: work/pool/run suites 185 tests, agent 1712 tests, real-PG rollback with active task leases passed | ☑ |
+| Verification results | `bash scripts/verify-local.sh` passed; real PostgreSQL 098 apply/rollback/re-apply passed; `harnessRuns` real-PG integration 61 tests passed; review fixes `fb366c76`: work/pool/run suites 185 tests, agent 1712 tests, real-PG rollback with active task leases passed; rebased/final fixes `4d302dcb`: backend 291 suites/3881 tests, agent 1750 tests, real-PG rollback passed | ☑ |
 
 ## Deferred register (canonical)
 

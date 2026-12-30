@@ -44,7 +44,12 @@ task-bound backend endpoints.
      no push to the integration/ticket branch);
    - a validated `work_task_handoffs` row produced after real OpenCode model
      execution and acceptance/verification check evidence (a missing
-     executor or executable check fails closed);
+     executor or executable check fails closed). The task run owns a
+     `harness_task_leases` row from start, the agent heartbeats/renews it,
+     reports `harness_usage`/events, stops on a live budget breach or lease
+     loss, uses the configured sandbox/repo-profile verification and passes
+     `PublishingGuard`/`SecretLeakGuard`/privacy postflight before pushing
+     its task branch;
    - task/combined verification evidence and a `work_plans.graph.integration`
      record after `POST .../plans/:planId/integrate`; integration updates the
      ticket `branch_name`, `integration_head_sha` and `pr_url` (when the
