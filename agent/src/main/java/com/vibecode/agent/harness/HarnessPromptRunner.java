@@ -100,7 +100,7 @@ final class HarnessPromptRunner {
         Transcript transcript = new Transcript();
         CountDownLatch terminal = new CountDownLatch(1);
         AtomicBoolean errored = new AtomicBoolean();
-        harness.subscribe(sessionId, event -> {
+        Consumer<HarnessEvent> subscriber = event -> {
             if (observer != null) {
                 observer.accept(event);
             }
@@ -114,24 +114,33 @@ final class HarnessPromptRunner {
             } else if (event.isIdle()) {
                 terminal.countDown();
             }
-        });
-        harness.sendPrompt(sessionId, prompt);
-        // SSE runs on its own thread: the blocking POST can return after an
-        // early partial part but before the final assistant message and idle.
-        if (!awaitTerminal(terminal)) {
-            throw new IOException(label + " harness did not report a terminal event");
+        };
+        harness.subscribe(sessionId, subscriber);
+        try {
+            harness.sendPrompt(sessionId, prompt);
+            // SSE runs on its own thread: the blocking POST can return after an
+            // early partial part but before the final assistant message and idle.
+            if (!awaitTerminal(terminal)) {
+                throw new IOException(label + " harness did not report a terminal event");
+            }
+            if (errored.get()) {
+                throw new IOException(label + " harness reported an error");
+            }
+            if (!harness.isHealthy()) {
+                throw new IOException(label + " harness is unhealthy after the prompt");
+            }
+            String text = transcript.text();
+            if (text.isBlank()) {
+                throw new IOException(emptyTextMessage);
+            }
+            return text;
+        } finally {
+            try {
+                harness.unsubscribe(sessionId, subscriber);
+            } catch (RuntimeException ignored) {
+                // Best effort listener cleanup.
+            }
         }
-        if (errored.get()) {
-            throw new IOException(label + " harness reported an error");
-        }
-        if (!harness.isHealthy()) {
-            throw new IOException(label + " harness is unhealthy after the prompt");
-        }
-        String text = transcript.text();
-        if (text.isBlank()) {
-            throw new IOException(emptyTextMessage);
-        }
-        return text;
     }
 
     private boolean awaitTerminal(CountDownLatch terminal) throws IOException {

@@ -18,6 +18,11 @@ public interface HarnessClient extends AutoCloseable {
         // Event streaming is optional in Phase 1; the harness prompt blocks until done.
     }
 
+    /** Remove a subscription previously registered with {@link #subscribe}. */
+    default void unsubscribe(String sessionId, Consumer<HarnessEvent> listener) {
+        // Harnesses without streaming support have nothing to remove.
+    }
+
     DiffSummary getDiff(String sessionId) throws IOException;
 
     /**

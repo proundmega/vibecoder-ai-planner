@@ -148,8 +148,11 @@ class WorkIntegrationService {
     headRef,
     baseRef,
   }) {
-    if (!headSha || !/^[0-9a-f]{7,64}$/i.test(String(headSha))) {
+    if (!headSha) {
       return { status: 'skipped', reason: 'NO_HEAD_SHA' };
+    }
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(String(headSha))) {
+      return { status: 'skipped', reason: 'INVALID_HEAD_SHA' };
     }
     if (!prUrl) {
       return { status: 'skipped', reason: 'NO_PR_URL' };

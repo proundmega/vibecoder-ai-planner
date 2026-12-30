@@ -622,9 +622,9 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             String command = text(check.get("command"));
             if (name == null) name = command;
             if (name == null || name.isBlank()) continue;
-            StringBuilder criterion = new StringBuilder(safeText(name, 300));
+            StringBuilder criterion = new StringBuilder(safeText(redactor.redact(name), 300));
             if (command != null && !command.equals(name)) {
-                criterion.append(" (`").append(safeText(command, 300)).append("`)");
+                criterion.append(" (`").append(safeText(redactor.redact(command), 300)).append("`)");
             }
             criteria.add(criterion.toString());
         }
@@ -642,7 +642,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                     for (int i = 0; i < count; i++) {
                         if (i > 0) value.append(", ");
                         DiffSummary.ChangedFile file = diff.files().get(i);
-                        value.append(safeText(file.path(), 200));
+                        value.append(safeText(redactor.redact(file.path()), 200));
                         if (file.status() != null && !file.status().isBlank()) {
                             value.append(" (").append(file.status()).append(')');
                         }
@@ -675,7 +675,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         );
     }
 
-    private static String buildTaskContext(
+    private String buildTaskContext(
         WorkTaskProcessor.WorkTaskContext context,
         Map<String, Object> task,
         List<Map<String, Object>> checks,
@@ -686,10 +686,10 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         contextText.append("Task key: ").append(context.getTaskId()).append('\n');
         contextText.append("Role: ").append(context.getTaskRole())
             .append(" (").append(context.getRuntimeRole()).append(")\n");
-        contextText.append("Title: ").append(safeText(text(task.get("title")), 500))
+        contextText.append("Title: ").append(safeText(redactor.redact(text(task.get("title"))), 500))
             .append('\n');
         contextText.append("Description:\n")
-            .append(safeText(text(task.get("description")), 4_000)).append('\n');
+            .append(safeText(redactor.redact(text(task.get("description"))), 4_000)).append('\n');
         if (context.isReadOnly()) {
             contextText.append("Read-only task role: inspect and report only; no files may be changed.\n");
         } else {
@@ -699,7 +699,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                 contextText.append("- (none)\n");
             } else {
                 for (String entry : scope) {
-                    contextText.append("- ").append(safeText(entry, 200)).append('\n');
+                    contextText.append("- ").append(safeText(redactor.redact(entry), 200)).append('\n');
                 }
             }
         }
@@ -712,9 +712,9 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                 String command = text(check.get("command"));
                 if (name == null) name = command;
                 if (name == null || name.isBlank()) continue;
-                contextText.append("- ").append(safeText(name, 300));
+                contextText.append("- ").append(safeText(redactor.redact(name), 300));
                 if (command != null && !command.equals(name)) {
-                    contextText.append(" (`").append(safeText(command, 300)).append("`)");
+                    contextText.append(" (`").append(safeText(redactor.redact(command), 300)).append("`)");
                 }
                 contextText.append('\n');
             }
@@ -748,7 +748,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         } else {
             for (int i = 0; i < Math.min(20, verification.size()); i++) {
                 contextText.append("- ")
-                    .append(safeText(verification.get(i), 300)).append('\n');
+                    .append(safeText(redactor.redact(verification.get(i)), 300)).append('\n');
             }
         }
         return contextText.toString();
@@ -1085,7 +1085,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                             }
                         }
                     }
-                    String summary = redactor.redact(toolEvidenceSummary(call, event.payload()));
+                    String summary = redactor.redact(toolEvidenceSummary(call, event.payload(), redactor));
                     List<String> target = call.command() != null && !call.command().isBlank()
                         ? judgeCommandOutcomes
                         : judgeKeyToolResults;
@@ -1272,25 +1272,27 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
 
     private static String toolEvidenceSummary(
         OpenCodeUsage.ToolCall call,
-        JsonNode payload
+        JsonNode payload,
+        SecretRedactor redactor
     ) {
+        SecretRedactor safe = redactor == null ? SecretRedactor.patternsOnly() : redactor;
         StringBuilder summary = new StringBuilder();
-        summary.append(call.tool() == null ? "tool" : call.tool())
+        summary.append(call.tool() == null ? "tool" : safe.redact(call.tool()))
             .append(call.failed() ? " failed" : " completed");
         if (call.command() != null && !call.command().isBlank()) {
-            summary.append(" command=").append(call.command());
+            summary.append(" command=").append(safe.redact(call.command()));
         }
         if (call.filePath() != null && !call.filePath().isBlank()) {
-            summary.append(" path=").append(call.filePath());
+            summary.append(" path=").append(safe.redact(call.filePath()));
         }
-        String output = toolOutputSnippet(payload);
+        String output = toolOutputSnippet(payload, safe);
         if (!output.isBlank()) {
             summary.append(" result=").append(output);
         }
         return summary.toString();
     }
 
-    private static String toolOutputSnippet(JsonNode payload) {
+    private static String toolOutputSnippet(JsonNode payload, SecretRedactor redactor) {
         JsonNode part = payload.path("properties").path("part");
         if (part.isMissingNode() || part.isNull()) {
             part = payload.path("part");
@@ -1299,7 +1301,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         if (text == null) text = firstEvidenceText(part, "output", "error", "text");
         if (text == null) text = firstEvidenceText(payload.path("data"), "output", "error", "text");
         if (text == null) return "";
-        String compact = text.replaceAll("\\s+", " ").trim();
+        String compact = redactor.redact(text).replaceAll("\\s+", " ").trim();
         return compact.length() > 400 ? compact.substring(0, 400) + " [truncated]" : compact;
     }
 

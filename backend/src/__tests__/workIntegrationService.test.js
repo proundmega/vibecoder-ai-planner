@@ -114,7 +114,7 @@ function setup({
   const gitDriver = driver === null ? {
     diffTask: defaultDiffTask,
     integrate: jest.fn().mockResolvedValue({
-      headSha: 'fedcba9876543',
+      headSha: 'fedcba9876543210fedcba9876543210fedcba98',
       diffPaths: ['backend/src/a.js'],
       integrationBranch: 'vibecode/ticket-42/integration',
     }),
@@ -155,19 +155,19 @@ describe('fg-40 WorkIntegrationService', () => {
       ticketId: 42, planId: 'plan-1', actorId: 7, actorType: 'human', env: ENV,
     });
     expect(result.integrated).toBe(true);
-    expect(result.headSha).toBe('fedcba9876543');
+    expect(result.headSha).toBe('fedcba9876543210fedcba9876543210fedcba98');
     expect(result.branch).toBe('vibecode/ticket-42/integration');
     const call = gitDriver.integrate.mock.calls[0][0];
     expect(call.tasks.map((task) => task.taskKey)).toEqual(['a', 'b']);
     expect(verificationDriver.verify).toHaveBeenCalledWith(expect.objectContaining({
-      headSha: 'fedcba9876543', diffPaths: ['backend/src/a.js'], tasks: ['a', 'b'],
+      headSha: 'fedcba9876543210fedcba9876543210fedcba98', diffPaths: ['backend/src/a.js'], tasks: ['a', 'b'],
     }));
     const planUpdate = db.query.mock.calls.find(([sql]) => sql.includes("SET status = 'completed'"));
     expect(planUpdate).toBeTruthy();
     expect(planUpdate[1][1]).toContain('"integration"');
     const ticketUpdate = db.query.mock.calls.find(([sql]) => sql.includes('integration_head_sha'));
     expect(ticketUpdate[1]).toEqual([
-      42, 'vibecode/ticket-42/integration', 'fedcba9876543',
+      42, 'vibecode/ticket-42/integration', 'fedcba9876543210fedcba9876543210fedcba98',
     ]);
     expect(ticketUpdate[0]).toContain('branch_name = $2');
   });
@@ -274,7 +274,7 @@ describe('fg-40 WorkIntegrationService', () => {
         diffPaths: ['backend/src/a.js'],
       })),
       integrate: jest.fn().mockResolvedValue({
-        headSha: 'fedcba9876543',
+        headSha: 'fedcba9876543210fedcba9876543210fedcba98',
         diffPaths: ['backend/src/a.js', 'frontend/escape.js'],
         integrationBranch: 'vibecode/ticket-42/integration',
       }),
@@ -296,7 +296,7 @@ describe('fg-40 WorkIntegrationService', () => {
         diffPaths: ['backend/src/a.js'],
       })),
       integrate: jest.fn().mockResolvedValue({
-        headSha: 'fedcba9876543',
+        headSha: 'fedcba9876543210fedcba9876543210fedcba98',
         integrationBranch: 'vibecode/ticket-42/integration',
       }),
     };
@@ -324,7 +324,7 @@ describe('fg-40 WorkIntegrationService', () => {
       projectId: 10,
       ticketId: 42,
       headBranch: 'vibecode/ticket-42/integration',
-      headSha: 'fedcba9876543',
+      headSha: 'fedcba9876543210fedcba9876543210fedcba98',
     }));
     const prUpdate = db.query.mock.calls.find(([sql]) => sql.includes('SET pr_url = $2'));
     expect(prUpdate[1]).toEqual([42, 'https://github.com/owner/repo/pull/9']);
@@ -429,7 +429,7 @@ describe('fg-40 WorkIntegrationService', () => {
     });
     const driver = {
       integrate: jest.fn().mockResolvedValue({
-        headSha: 'fedcba9876543',
+        headSha: 'fedcba9876543210fedcba9876543210fedcba98',
         diffPaths: ['backend/src/migrations/099.sql'],
         integrationBranch: 'vibecode/ticket-42/integration',
       }),
@@ -441,9 +441,9 @@ describe('fg-40 WorkIntegrationService', () => {
     const pending = await service.integrate({ ticketId: 42, planId: 'plan-1', env: ENV });
     expect(pending.integrated).toBe(false);
     expect(pending.reason).toBe('INTEGRATION_APPROVAL_REQUIRED');
-    expect(pending.headSha).toBe('fedcba9876543');
+    expect(pending.headSha).toBe('fedcba9876543210fedcba9876543210fedcba98');
     expect(planService.hasApproval).toHaveBeenCalledWith(expect.objectContaining({
-      ticketId: 42, headSha: 'fedcba9876543', scopeType: 'integration',
+      ticketId: 42, headSha: 'fedcba9876543210fedcba9876543210fedcba98', scopeType: 'integration',
     }));
     expect(verificationDriver.verify).not.toHaveBeenCalled();
     expect(db.query.mock.calls.some(([sql]) => sql.includes("SET status = 'integrating'"))).toBe(true);
@@ -517,7 +517,7 @@ describe('fg-40 WorkIntegrationService', () => {
     });
     const qaVerification = {
       enqueueForTicket: jest.fn().mockResolvedValue({
-        id: 'qa-1', status: 'queued', headSha: 'fedcba9876543',
+        id: 'qa-1', status: 'queued', headSha: 'fedcba9876543210fedcba9876543210fedcba98',
       }),
     };
     const HarnessEventService = require('../services/HarnessEventService');
@@ -529,13 +529,13 @@ describe('fg-40 WorkIntegrationService', () => {
 
     expect(result.integrated).toBe(true);
     expect(qaVerification.enqueueForTicket).toHaveBeenCalledWith(42, {
-      headSha: 'fedcba9876543',
+      headSha: 'fedcba9876543210fedcba9876543210fedcba98',
       prUrl: 'https://github.com/owner/repo/pull/9',
       headRef: 'vibecode/ticket-42/integration',
       baseRef: 'main',
     });
     expect(result.evidence.qa).toEqual({
-      status: 'queued', qaId: 'qa-1', headSha: 'fedcba9876543',
+      status: 'queued', qaId: 'qa-1', headSha: 'fedcba9876543210fedcba9876543210fedcba98',
     });
     const planUpdate = db.query.mock.calls.find(([sql]) =>
       sql.includes("SET status = 'completed'"));
@@ -624,5 +624,61 @@ describe('fg-40 WorkIntegrationService', () => {
       type: 'work.qa_enqueue_failed',
       payload: expect.objectContaining({ planId: 'plan-1' }),
     }));
+  });
+
+  test('FR2 uses a driver-provided PR URL and ignores invalid head shapes safely', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const head = '0123456789abcdef0123456789abcdef01234567';
+    const qaVerification = {
+      enqueueForTicket: jest.fn().mockResolvedValue({
+        id: 'qa-driver', status: 'queued', headSha: head,
+      }),
+    };
+    const driver = {
+      integrate: jest.fn().mockResolvedValue({
+        headSha: head,
+        diffPaths: ['backend/src/a.js'],
+        integrationBranch: 'vibecode/ticket-42/integration',
+        prUrl: 'https://github.com/owner/repo/pull/77',
+      }),
+    };
+    const reviewHandoff = jest.fn();
+    const withDriver = setup({ tasks, driver, reviewHandoff, qaVerification });
+    const result = await withDriver.service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(result.integrated).toBe(true);
+    expect(reviewHandoff).not.toHaveBeenCalled();
+    expect(qaVerification.enqueueForTicket).toHaveBeenCalledWith(42, {
+      headSha: head,
+      prUrl: 'https://github.com/owner/repo/pull/77',
+      headRef: 'vibecode/ticket-42/integration',
+      baseRef: 'main',
+    });
+    expect(result.evidence.qa).toEqual({
+      status: 'queued', qaId: 'qa-driver', headSha: head,
+    });
+  });
+
+  test('FR2 skips QA for a short non-contract head SHA without calling the service', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const qaVerification = { enqueueForTicket: jest.fn() };
+    const driver = {
+      integrate: jest.fn().mockResolvedValue({
+        headSha: 'abcdef1',
+        diffPaths: ['backend/src/a.js'],
+        integrationBranch: 'vibecode/ticket-42/integration',
+        prUrl: 'https://github.com/owner/repo/pull/78',
+      }),
+    };
+    const { service } = setup({ tasks, driver, qaVerification });
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(result.integrated).toBe(true);
+    expect(qaVerification.enqueueForTicket).not.toHaveBeenCalled();
+    expect(result.evidence.qa).toEqual({
+      status: 'skipped', reason: 'INVALID_HEAD_SHA',
+    });
   });
 });

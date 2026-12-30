@@ -137,7 +137,9 @@ class WorkTaskGoalJudgeTest {
         final List<String> sessionIds = new ArrayList<>();
         final List<String> sequence;
         final int failOnPrompt;
-        Consumer<HarnessEvent> listener;
+        final List<Consumer<HarnessEvent>> listeners = new ArrayList<>();
+        int subscribeCount;
+        int unsubscribeCount;
         int createdSessions;
         boolean closed;
         boolean started;
@@ -160,8 +162,8 @@ class WorkTaskGoalJudgeTest {
         }
 
         private void emit(String type, ObjectNode payload) {
-            if (listener != null) {
-                listener.accept(new HarnessEvent(type, payload, System.currentTimeMillis()));
+            for (Consumer<HarnessEvent> current : List.copyOf(listeners)) {
+                current.accept(new HarnessEvent(type, payload, System.currentTimeMillis()));
             }
         }
 
@@ -181,7 +183,14 @@ class WorkTaskGoalJudgeTest {
 
         @Override
         public void subscribe(String sessionId, Consumer<HarnessEvent> value) {
-            this.listener = value;
+            subscribeCount += 1;
+            listeners.add(value);
+        }
+
+        @Override
+        public void unsubscribe(String sessionId, Consumer<HarnessEvent> value) {
+            unsubscribeCount += 1;
+            listeners.removeIf(current -> current == value);
         }
 
         @Override
@@ -625,6 +634,9 @@ class WorkTaskGoalJudgeTest {
         assertEquals(1, first.prompts.size());
         assertEquals(1, second.prompts.size());
         assertEquals(List.of("check-hello"), verifier.commands);
+        assertEquals(2, worker.subscribeCount);
+        assertEquals(2, worker.unsubscribeCount);
+        assertTrue(worker.listeners.isEmpty());
     }
 
     @Test
@@ -861,9 +873,10 @@ class WorkTaskGoalJudgeTest {
         WorkerHarness worker = new WorkerHarness(workspace, List.of("Done"), null);
         JudgeHarness completeJudge = new JudgeHarness();
         completeJudge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        String boundaryDescription = "x".repeat(3995) + " " + GITHUB_TOKEN + " tail";
         FakeApi api = new FakeApi(config, backendContext(
             "Implement feature " + GITHUB_TOKEN,
-            "Task description " + PROVIDER_KEY));
+            boundaryDescription + " " + PROVIDER_KEY));
         FakeVerificationRunner verifier = new FakeVerificationRunner();
         verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
         WorkTaskHarnessExecutor executor = executor(
@@ -878,6 +891,7 @@ class WorkTaskGoalJudgeTest {
         String prompt = completeJudge.prompts.get(0);
         assertFalse(prompt.contains(PROVIDER_KEY));
         assertFalse(prompt.contains(GITHUB_TOKEN));
+        assertFalse(prompt.contains("ghp_"));
         assertTrue(prompt.contains("[REDACTED]"));
 
         TaskConfig failureConfig = new TaskConfig("worker", "builder", List.of("backend/src/**"));

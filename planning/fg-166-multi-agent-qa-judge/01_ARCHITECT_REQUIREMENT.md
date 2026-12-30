@@ -51,7 +51,7 @@ and must not weaken existing gates.
 ## In scope
 
 - `agent` task executor/processor judge integration and bounded task prompt context.
-- `backend` integration-service QA enqueue seam/audit/evidence. 
+- `backend` integration-service QA enqueue seam/audit/evidence.
 - Focused agent/backend tests and planning suite/index rows.
 
 ## Change impact
