@@ -41,4 +41,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | implementation commit | `cd agent && mvn -B test` passed (1782 tests, 0 failures, 10 skipped; `GoalJudgeCalibrationTest` 9 tests pass); targeted `mvn -q -Dtest=GoalJudgeCalibrationTest test` passed | Tests passed; PR pending |
+| 2026-12-30 | `ec633963` | `cd agent && mvn -B test` passed (1782 tests, 0 failures, 10 skipped; `GoalJudgeCalibrationTest` 9 tests pass); `node planning/verify-matrix.js --suite fg-165` 5/5 passed; `node planning/check-planning.js`, `check-templates.js`, `check-claims.js --strict` passed; `git diff --check` clean | PR #651 in review; tests passed |

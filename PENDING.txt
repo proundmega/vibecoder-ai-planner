@@ -291,7 +291,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| **fg-165** | `fg-165-judge-calibration-report` | P2 | fg-37, fg-161 | **In progress** — Offline completion-judge calibration against labeled samples: bounded strict loader, confusion metrics and false-complete rate, score-threshold sweep/recommendation, bounded missing frequencies, redacted JSON/Markdown reports and an offline CLI with no live model calls. |
+| **fg-165** | `fg-165-judge-calibration-report` | P2 | fg-37, fg-161 | **In review (#651)** — Offline completion-judge calibration against labeled samples: bounded strict loader, confusion metrics and false-complete rate, score-threshold sweep/recommendation, bounded missing frequencies, redacted JSON/Markdown reports and an offline CLI with no live model calls. |
 
 ## Security and Access (fg-53)
 

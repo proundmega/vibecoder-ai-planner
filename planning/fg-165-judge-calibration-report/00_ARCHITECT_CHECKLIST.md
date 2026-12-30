@@ -1,7 +1,7 @@
 ---
 id: "fg-165"
 title: "Offline Completion-Judge Calibration Report"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 651
 branch: "feat/fg-165-judge-calibration-report"
 depends_on: ["fg-37", "fg-161"]
 ---
@@ -69,8 +69,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
+| Plan merged | PR #651 (bundled with implementation) | ☐ |
+| Implementation completed | PR #651 (`ec633963`) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
