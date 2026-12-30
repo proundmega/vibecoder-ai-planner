@@ -4,6 +4,7 @@ const ReviewAttemptStore = require('./ReviewAttemptStore');
 const ReviewFindingStore = require('./ReviewFindingStore');
 const ReviewAggregator = require('./ReviewAggregator');
 const SecondReviewPolicy = require('./SecondReviewPolicy');
+const SecondReviewProviderService = require('./SecondReviewProviderService');
 
 /**
  * fg-47 slice 2: second-review decisions, aggregation and pass events.
@@ -243,7 +244,7 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
   });
 
   const existing = await pool.query(
-    `SELECT id, status, verdict
+    `SELECT id, status, verdict, failure_reason
        FROM ticket_review_attempts
       WHERE ticket_id = $1 AND reviewed_sha = $2 AND review_pass = 'second'
       ORDER BY created_at DESC
@@ -252,35 +253,62 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
   );
   const second = existing.rows[0] || null;
 
+  // fg-162 D7/D9: a pass that already exhausted its token/time cap must not
+  // start another provider call. The failed attempt keeps the cap reason; the
+  // decision records `cost_capped` and the runner escalates instead of
+  // falling through to the primary verdict.
+  const priorCap = second
+    && second.status === 'failed'
+    && String(second.failure_reason || '').startsWith('cost_capped');
+  const priorCapReason = priorCap
+    ? (String(second.failure_reason || '').slice('cost_capped:'.length).trim()
+        .split(/\s+/)[0] || 'cap_exhausted')
+    : null;
+  const effectiveDecision = priorCap
+    ? {
+      ...decision,
+      run: false,
+      reason: 'cost_capped',
+      costCapped: true,
+      capReason: priorCapReason,
+    }
+    : decision;
+
   const event = await insertEvent({
     ticketId: id,
     attemptId,
     reviewedSha: primary.reviewed_sha,
     reviewPass: 'second',
-    event: decision.run ? 'selected' : 'skipped',
-    reason: decision.reason,
-    mode: decision.mode,
-    trigger: decision.trigger,
+    event: effectiveDecision.run ? 'selected' : 'skipped',
+    reason: effectiveDecision.reason,
+    mode: effectiveDecision.mode,
+    trigger: effectiveDecision.trigger,
     provider: pass.provider,
     model: pass.model,
     independent: pass.independent,
     promptVersion: pass.promptVersion,
     detail: {
-      highRisk: decision.highRisk,
-      primaryBlocking: decision.primaryBlocking,
+      highRisk: effectiveDecision.highRisk,
+      primaryBlocking: effectiveDecision.primaryBlocking,
       fallback: pass.fallback,
       secondAttemptId: second ? second.id : null,
       secondStatus: second ? second.status : null,
+      ...(priorCap ? {
+        costCapped: true,
+        capReason: effectiveDecision.capReason,
+      } : {}),
     },
   });
 
   return {
-    run: decision.run,
-    reason: decision.reason,
-    mode: decision.mode,
-    trigger: decision.trigger,
-    highRisk: decision.highRisk,
-    primaryBlocking: decision.primaryBlocking,
+    run: effectiveDecision.run,
+    reason: effectiveDecision.reason,
+    mode: effectiveDecision.mode,
+    trigger: effectiveDecision.trigger,
+    highRisk: effectiveDecision.highRisk,
+    primaryBlocking: effectiveDecision.primaryBlocking,
+    costCapped: effectiveDecision.costCapped === true,
+    capReason: effectiveDecision.capReason || null,
     independent: pass.independent,
     fallback: pass.fallback,
     provider: pass.provider,
@@ -337,17 +365,29 @@ async function aggregate(ticketId, options = {}) {
 
   const primaryFindings = await ReviewFindingStore.listForAttempt(primaryAttemptId);
   const secondFindings = await ReviewFindingStore.listForAttempt(secondAttemptId);
+  const cfg = SecondReviewPolicy.config();
   const mode = options.mode == null
-    ? SecondReviewPolicy.config().mode
+    ? cfg.mode
     : String(options.mode).toLowerCase();
+  // fg-162 D7/D9: enforce the per-pass caps against the stored attempt usage
+  // (tokens_in + tokens_out, duration_ms). A capped second pass escalates with
+  // both evidence sets instead of silently gating or approving.
+  const hasTokenUsage = second.tokens_in != null || second.tokens_out != null;
+  const tokens = hasTokenUsage
+    ? Number(second.tokens_in || 0) + Number(second.tokens_out || 0)
+    : null;
+  const durationMs = second.duration_ms == null ? null : Number(second.duration_ms);
+  const capReason = SecondReviewPolicy.capExceeded({ tokens, durationMs }, process.env);
   const result = ReviewAggregator.aggregate(primaryFindings, secondFindings, {
     primaryAttemptId,
     secondAttemptId,
     mode,
+    capReason,
   });
 
-  const reason = result.decision.escalate
-    ? 'disagreement'
+  const escalationReasons = result.decision.escalationReasons || [];
+  const reason = escalationReasons.length > 0
+    ? escalationReasons.join(',').slice(0, 255)
     : result.decision.block ? 'blocking' : 'advisory';
   await insertEvent({
     ticketId: id,
@@ -368,10 +408,70 @@ async function aggregate(ticketId, options = {}) {
       escalate: result.decision.escalate,
       primaryBlocking: result.decision.primaryBlocking,
       secondBlocking: result.decision.secondBlocking,
+      escalationReasons,
+      capReason,
+      tokens: hasTokenUsage ? tokens : null,
+      durationMs,
     },
   });
 
   return result;
+}
+
+/**
+ * fg-162 D6: resolve the configured cross-provider second-pass credential.
+ * The primary attempt proves the ticket/SHA pair; only the configured
+ * provider/model from SECOND_REVIEW_* is eligible, scoped to the ticket's
+ * project and the reviewer role. The key is returned only to the authenticated
+ * reviewer runtime (no-store) and is never written to events or decisions.
+ */
+async function providerConfig(ticketId, primaryAttemptId, options = {}) {
+  const id = positiveId(ticketId, 'ticketId');
+  const attemptId = uuid(primaryAttemptId, 'primaryAttemptId');
+  const primary = attemptForTicket(
+    await ReviewAttemptStore.findById(attemptId), id, 'review attempt');
+  if (primary.review_pass !== 'primary') {
+    throw new ConflictError('SecondReview provider config requires a primary attempt');
+  }
+  if (primary.status !== 'completed') {
+    throw new ConflictError('SecondReview provider config requires a completed primary attempt');
+  }
+  const pass = SecondReviewPolicy.resolvePass({
+    primaryProvider: primary.provider,
+    primaryModel: primary.model,
+  });
+  if (!pass.independent) {
+    throw new ConflictError('SecondReview provider is not configured as an independent pass');
+  }
+  const config = await SecondReviewProviderService.decryptConfig(id, {
+    provider: pass.provider,
+    model: pass.model,
+  });
+  if (!config) {
+    const error = new NotFoundError(
+      'No active verified reviewer provider model matches the configured second pass');
+    error.code = 'SECOND_PROVIDER_UNAVAILABLE';
+    error.details = {
+      provider: pass.provider,
+      model: pass.model,
+      fallback: pass.fallback,
+    };
+    throw error;
+  }
+  await SecondReviewProviderService.auditRead({
+    ticketId: id,
+    attemptId,
+    runtimeId: options.runtimeId == null ? null : options.runtimeId,
+    config,
+  });
+  return {
+    provider: config.provider,
+    model: config.model,
+    baseUrl: config.baseUrl,
+    maxTokens: config.maxTokens,
+    effort: config.effort,
+    apiKey: config.apiKey,
+  };
 }
 
 /**
@@ -433,6 +533,7 @@ module.exports = {
   EVENT_TYPES,
   decide,
   aggregate,
+  providerConfig,
   recordEvent,
   listEvents,
 };

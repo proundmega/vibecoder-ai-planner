@@ -218,9 +218,24 @@ public final class ReviewTicketProcessor {
             return Outcome.failed("verification failed to run: " + safe(error), startedAt);
         }
 
+        // fg-162 D7: enforce the per-pass duration cap before any provider call.
+        // Verification runs before the model, so a slow install/test step can
+        // consume the budget and the pass must skip the model instead of
+        // calling the provider past its cap.
+        if (job.maxDuration() != null && !job.maxDuration().isNegative()
+            && !job.maxDuration().isZero()) {
+            long elapsed = System.currentTimeMillis() - startedAt;
+            if (elapsed >= job.maxDuration().toMillis()) {
+                return Outcome.failed(
+                    "cost_capped:duration_cap before provider call", startedAt);
+            }
+        }
+
         String reviewText;
+        ReviewHarnessClient.Usage usage;
         try (ReviewHarnessClient client = harnessFactory.open()) {
             reviewText = client.review(job.workspace(), sessionTitle(ticket, sha), prompt);
+            usage = client.usage();
         } catch (IOException | RuntimeException error) {
             return Outcome.failed("review harness failed: " + safe(error), startedAt);
         }
@@ -237,7 +252,9 @@ public final class ReviewTicketProcessor {
             sha,
             guarded,
             verificationOutcome,
-            System.currentTimeMillis() - startedAt
+            System.currentTimeMillis() - startedAt,
+            usage == null ? null : usage.tokensIn(),
+            usage == null ? null : usage.tokensOut()
         );
     }
 
@@ -396,8 +413,22 @@ public final class ReviewTicketProcessor {
         Ticket ticket,
         ReviewPromptBuilder.Request prompt,
         Path workspace,
-        String headSha
+        String headSha,
+        Duration maxDuration
     ) {
+        public Job(
+            Ticket ticket,
+            ReviewPromptBuilder.Request prompt,
+            Path workspace,
+            String headSha
+        ) {
+            this(ticket, prompt, workspace, headSha, null);
+        }
+
+        public Job {
+            maxDuration = maxDuration == null || maxDuration.isNegative()
+                || maxDuration.isZero() ? null : maxDuration;
+        }
     }
 
     public record VerificationOutcome(
@@ -440,12 +471,31 @@ public final class ReviewTicketProcessor {
         String reviewedSha,
         ReviewResultParser.Result result,
         VerificationOutcome verification,
-        long durationMs
+        long durationMs,
+        Long tokensIn,
+        Long tokensOut
     ) {
+        public Outcome(
+            Status status,
+            String reason,
+            String reviewedSha,
+            ReviewResultParser.Result result,
+            VerificationOutcome verification,
+            long durationMs
+        ) {
+            this(status, reason, reviewedSha, result, verification, durationMs, null, null);
+        }
+
         public Outcome {
             verification = verification == null
                 ? new VerificationOutcome(List.of(), List.of())
                 : verification;
+            tokensIn = tokensIn == null || tokensIn < 0 ? null : tokensIn;
+            tokensOut = tokensOut == null || tokensOut < 0 ? null : tokensOut;
+        }
+
+        public long totalTokens() {
+            return (tokensIn == null ? 0 : tokensIn) + (tokensOut == null ? 0 : tokensOut);
         }
 
         public boolean approved() {
@@ -472,8 +522,20 @@ public final class ReviewTicketProcessor {
             VerificationOutcome verification,
             long durationMs
         ) {
+            return completed(reviewedSha, result, verification, durationMs, null, null);
+        }
+
+        static Outcome completed(
+            String reviewedSha,
+            ReviewResultParser.Result result,
+            VerificationOutcome verification,
+            long durationMs,
+            Long tokensIn,
+            Long tokensOut
+        ) {
             return new Outcome(
-                Status.COMPLETED, null, reviewedSha, result, verification, durationMs);
+                Status.COMPLETED, null, reviewedSha, result, verification, durationMs,
+                tokensIn, tokensOut);
         }
 
         private static long elapsed(long startedAt) {

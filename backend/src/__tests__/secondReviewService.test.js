@@ -2,6 +2,7 @@ const { pool } = require('../db');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const ReviewFindingStore = require('../services/ReviewFindingStore');
 const SecondReviewService = require('../services/SecondReviewService');
+const SecondReviewProviderService = require('../services/SecondReviewProviderService');
 
 jest.mock('../db', () => ({
   pool: { query: jest.fn().mockResolvedValue({ rows: [] }) },
@@ -14,6 +15,11 @@ jest.mock('../services/ReviewAttemptStore', () => ({
 
 jest.mock('../services/ReviewFindingStore', () => ({
   listForAttempt: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('../services/SecondReviewProviderService', () => ({
+  decryptConfig: jest.fn(),
+  auditRead: jest.fn().mockResolvedValue(),
 }));
 
 const TICKET_ID = 42;
@@ -248,6 +254,42 @@ describe('fg-47 SecondReviewService.decide', () => {
     );
   }));
 
+  test('fg-162 FR2 a cost-capped failed second attempt never selects another provider call', () => withEnv({
+    SECOND_REVIEW_MODE: 'blocking',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return Promise.resolve({
+          rows: [{
+            id: SECOND_ID,
+            status: 'failed',
+            verdict: null,
+            failure_reason: 'cost_capped:duration_cap',
+          }],
+        });
+      }
+      return Promise.resolve({ rows: [eventRow({ event: 'skipped', reason: 'cost_capped' })] });
+    });
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision).toMatchObject({
+      run: false,
+      reason: 'cost_capped',
+      costCapped: true,
+      capReason: 'duration_cap',
+    });
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, PRIMARY_ID, 'skipped', 'cost_capped'])
+    );
+  }));
+
   test('rejects a second-pass parent or an incomplete primary', async () => {
     ReviewAttemptStore.findById.mockResolvedValue(attempt({ review_pass: 'second' }));
     await expect(SecondReviewService.decide(TICKET_ID, PRIMARY_ID))
@@ -315,6 +357,80 @@ describe('fg-47 SecondReviewService.aggregate', () => {
     );
   }));
 
+  test('fg-162 FR2 escalates a token-capped second pass with both evidence sets', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_MAX_TOKENS: '100',
+  }, async () => {
+    ReviewAttemptStore.findById.mockImplementation((id) =>
+      Promise.resolve(id === PRIMARY_ID
+        ? attempt()
+        : { ...second, tokens_in: 80, tokens_out: 30, duration_ms: 500 }));
+
+    const result = await SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    });
+
+    expect(result.decision).toMatchObject({
+      escalate: true,
+      escalationReasons: expect.arrayContaining(['cost_capped']),
+      capReason: 'token_cap',
+    });
+    expect(result.findings[0].evidence).toHaveLength(2);
+    const insert = pool.query.mock.calls.find(
+      ([sql]) => String(sql).includes('INSERT INTO ticket_review_pass_events'));
+    expect(insert[1][6]).toContain('cost_capped');
+    expect(insert[1][13]).toContain('token_cap');
+  }));
+
+  test('fg-162 FR2 escalates a duration-capped second pass', () => withEnv({
+    SECOND_REVIEW_MODE: 'blocking',
+    SECOND_REVIEW_MAX_DURATION_MINUTES: '1',
+  }, async () => {
+    ReviewAttemptStore.findById.mockImplementation((id) =>
+      Promise.resolve(id === PRIMARY_ID
+        ? attempt()
+        : { ...second, duration_ms: 60_001 }));
+
+    const result = await SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    });
+
+    expect(result.decision).toMatchObject({
+      escalate: true,
+      escalationReasons: expect.arrayContaining(['cost_capped']),
+      capReason: 'duration_cap',
+    });
+  }));
+
+  test('fg-162 FR3 escalates a security-sensitive finding from the aggregate', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+  }, async () => {
+    ReviewFindingStore.listForAttempt.mockImplementation((id) => Promise.resolve(
+      id === PRIMARY_ID
+        ? [{ finding_key: 'SEC1', severity: 'warning', message: 'Token logged in plaintext' }]
+        : [{
+          finding_key: 'SEC1',
+          severity: 'critical',
+          file: 'backend/src/services/PermissionService.js',
+          line: 10,
+          message: 'Authorization bypass',
+        }]
+    ));
+
+    const result = await SecondReviewService.aggregate(TICKET_ID, {
+      primaryAttemptId: PRIMARY_ID,
+      secondAttemptId: SECOND_ID,
+    });
+
+    expect(result.decision).toMatchObject({
+      escalate: true,
+      escalationReasons: expect.arrayContaining(['security_sensitive']),
+      securitySensitive: true,
+    });
+  }));
+
   test('rejects passes for different SHAs', async () => {
     ReviewAttemptStore.findById.mockImplementation((id) =>
       Promise.resolve(id === PRIMARY_ID
@@ -336,6 +452,72 @@ describe('fg-47 SecondReviewService.aggregate', () => {
       secondAttemptId: SECOND_ID,
     })).rejects.toThrow('must link the primary');
   });
+});
+
+describe('fg-162 SecondReviewService.providerConfig', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ReviewAttemptStore.findById.mockResolvedValue(attempt());
+    SecondReviewProviderService.decryptConfig.mockResolvedValue({
+      provider: 'openai',
+      model: 'gpt-second',
+      baseUrl: 'https://api.openai.com',
+      maxTokens: 8192,
+      effort: 'high',
+      credentialId: 11,
+      modelId: 22,
+      apiKey: 'second-provider-secret',
+    });
+  });
+
+  test('resolves the configured cross-provider credential for a completed primary', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    const config = await SecondReviewService.providerConfig(
+      TICKET_ID, PRIMARY_ID, { runtimeId: 3 });
+
+    expect(config).toEqual({
+      provider: 'openai',
+      model: 'gpt-second',
+      baseUrl: 'https://api.openai.com',
+      maxTokens: 8192,
+      effort: 'high',
+      apiKey: 'second-provider-secret',
+    });
+    expect(SecondReviewProviderService.decryptConfig).toHaveBeenCalledWith(
+      TICKET_ID, { provider: 'openai', model: 'gpt-second' });
+    expect(SecondReviewProviderService.auditRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ticketId: TICKET_ID,
+        attemptId: PRIMARY_ID,
+        runtimeId: 3,
+      })
+    );
+  }));
+
+  test('returns SECOND_PROVIDER_UNAVAILABLE when no credential/model matches', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    SecondReviewProviderService.decryptConfig.mockResolvedValue(null);
+
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toMatchObject({
+        statusCode: 404,
+        code: 'SECOND_PROVIDER_UNAVAILABLE',
+      });
+  }));
+
+  test('rejects a non-independent configuration', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_MODEL: 'beam-free',
+  }, async () => {
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toThrow('not configured as an independent pass');
+  }));
 });
 
 describe('fg-47 SecondReviewService.recordEvent', () => {

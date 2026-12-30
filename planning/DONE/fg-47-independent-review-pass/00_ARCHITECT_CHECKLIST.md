@@ -67,10 +67,10 @@ evidence and triage, not from adding another generic reviewer to every PR.
 | D3 | Per-project second-reviewer policy and overrides | fg-45 | Configuration | DONE/fg-45-ticket-quality-gates | open |
 | D4 | Cost accounting and hard budget for the second pass | fg-38 | Cost | DONE/fg-38-harness-budgets-routing | open |
 | D5 | Auto-tune trigger policy from escaped defects | fg-37, fg-41 | Evaluation | fg-37-agent-evaluation-harness / DONE/fg-41-harness-observability | open |
-| D6 | Cross-provider second-pass credentials (a provider family different from the primary) | self | Integration | fg-47 follow-up | open — core records `provider_unavailable` and falls back |
-| D7 | Per-pass token/time cap enforcement | self | Cost | fg-47 follow-up | open — slice 1 parses the caps; enforcement needs usage accounting |
+| D6 | Cross-provider second-pass credentials (a provider family different from the primary) | self | Integration | fg-162 (`planning/fg-162-independent-review-hardening`) | open — core records `provider_unavailable` and falls back; promoted to fg-162 |
+| D7 | Per-pass token/time cap enforcement | self | Cost | fg-162 (`planning/fg-162-independent-review-hardening`) | open — slice 1 parses the caps; enforcement needs usage accounting; promoted to fg-162 |
 | D8 | Incremental re-review with the second pass's prior findings | self | Quality | done in #540 (`512fe8aa`): the decision returns the prior second findings and the agent feeds them into the prompt | done (#540, `512fe8aa`) |
-| D9 | Security-sensitive finding and cap-exhaustion escalation | self | Safety | fg-47 follow-up | open — disagreement escalates today; critical findings already block via the fix loop |
+| D9 | Security-sensitive finding and cap-exhaustion escalation | self | Safety | fg-162 (`planning/fg-162-independent-review-hardening`) | open — disagreement escalates today; critical findings already block via the fix loop; promoted to fg-162 |
 | D10 | Resolve `unknown_primary` as a fallback instead of claiming independence | reviewer | Evaluation | done in #536 (`6903c0a2`): `resolvePass` reports `unknown_primary` and `independent: false` without the primary identity | done (#536, `90df64d5`) |
 | D11 | Gate consumers on `decision.run`; the decision response still resolves a pass when `run=false` | reviewer | API safety | the runner gates on `run`; the response shape remains a documented footgun for future consumers | open |
 | D12 | Define `secondPassSchema` before `module.exports` | reviewer | Style | done in #536 (`6903c0a2`): the schema is declared before the export block | done (#536, `90df64d5`) |

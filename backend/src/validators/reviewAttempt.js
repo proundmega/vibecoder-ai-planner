@@ -48,6 +48,10 @@ const secondReviewDecisionSchema = Joi.object({
   disagreement: Joi.boolean().optional(),
 });
 
+const secondReviewProviderConfigSchema = Joi.object({
+  parentAttemptId: Joi.string().uuid().required(),
+});
+
 const passEventSchema = Joi.object({
   attemptId: Joi.string().uuid().optional().allow(null),
   parentAttemptId: Joi.string().uuid().optional().allow(null),
@@ -73,5 +77,6 @@ module.exports = {
   attemptCompleteSchema,
   attemptFailSchema,
   secondReviewDecisionSchema,
+  secondReviewProviderConfigSchema,
   passEventSchema,
 };

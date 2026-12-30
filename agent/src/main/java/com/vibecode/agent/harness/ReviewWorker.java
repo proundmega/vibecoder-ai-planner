@@ -6,6 +6,7 @@ import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.CiClient;
 import com.vibecode.agent.service.GitHubTokenSource;
 import com.vibecode.agent.service.GitService;
+import com.vibecode.agent.service.ProviderEffort;
 import com.vibecode.agent.service.WorkspaceManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -296,6 +297,14 @@ public final class ReviewWorker {
             return new CycleOutcome(Status.SKIPPED, "review already finalized");
         }
         if (!secondSelected(decision)) {
+            if (costCapped(decision)) {
+                CycleOutcome capped = escalateCapExhausted(
+                    ticket.getId(), headSha, primary, null, decision, null, null,
+                    text(decision.get("capReason")));
+                return new CycleOutcome(
+                    capped.status() == Status.COMPLETED ? Status.SKIPPED : capped.status(),
+                    capped.reason());
+            }
             CycleOutcome finalized = finalizeReview(
                 ticket.getId(), headSha, primary, null, null, decision);
             return new CycleOutcome(Status.SKIPPED, finalized.reason());
@@ -340,6 +349,11 @@ public final class ReviewWorker {
             return new CycleOutcome(Status.SKIPPED, "review already finalized");
         }
         if (!secondSelected(decision)) {
+            if (costCapped(decision)) {
+                return escalateCapExhausted(
+                    ticket.getId(), headSha, primary, null, decision, null, null,
+                    text(decision.get("capReason")));
+            }
             return finalizeReview(ticket.getId(), headSha, primary, null, null, decision);
         }
         return runSecondAndFinalize(
@@ -365,15 +379,26 @@ public final class ReviewWorker {
             return finalizeReview(ticketId, headSha, primary, null, null, decision);
         }
 
-        ReviewRunner secondRunner = secondRunnerFactory == null
-            ? null
+        SecondPassRunner secondPlan = secondRunnerFactory == null
+            ? SecondPassRunner.unavailable("provider_not_configured")
             : secondRunnerFactory.create(
+                ticketId, primary.attemptId(),
                 text(decision.get("provider")), text(decision.get("model")));
+        ReviewRunner secondRunner = secondPlan == null ? null : secondPlan.runner();
         if (secondRunner == null) {
+            String unavailable = secondPlan == null || isBlank(secondPlan.unavailableReason())
+                ? "provider_unavailable"
+                : secondPlan.unavailableReason();
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("unavailableReason", redactor.redact(unavailable));
+            detail.put("fallback", decision.get("fallback"));
+            detail.put("provider", decision.get("provider"));
+            detail.put("model", decision.get("model"));
             recordSecondEvent(ticketId, null, primary.attemptId(), headSha,
-                "skipped", "provider_unavailable", decision, null);
+                "skipped", "provider_unavailable", decision, detail);
             return finalizeReview(ticketId, headSha, primary, null, null, decision);
         }
+        Duration capDuration = durationCap(decision);
 
         Map<String, Object> started = apiService.startSecondReviewAttempt(
             ticketId,
@@ -411,11 +436,24 @@ public final class ReviewWorker {
             ReviewPromptBuilder.Request secondRequest = withPass(
                 primaryRequest, "second", previousFindings(decision));
             ReviewTicketProcessor.Outcome outcome = secondRunner.run(
-                new ReviewTicketProcessor.Job(ticket, secondRequest, workspace, headSha));
+                new ReviewTicketProcessor.Job(
+                    ticket, secondRequest, workspace, headSha, capDuration));
             if (outcome == null || outcome.status() != ReviewTicketProcessor.Status.COMPLETED) {
                 String reason = outcome == null ? "second review returned no outcome"
                     : outcome.reason() == null ? "second review failed" : outcome.reason();
                 failSecond(ticketId, secondId, reason);
+                if (isCostCappedFailure(reason)) {
+                    Map<String, Object> detail = new LinkedHashMap<>();
+                    detail.put("capReason", capReasonFromFailure(reason));
+                    detail.put("durationMs", outcome == null ? null : outcome.durationMs());
+                    detail.put("maxDurationMinutes", decision.get("maxDurationMinutes"));
+                    detail.put("maxTokens", decision.get("maxTokens"));
+                    recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                        "skipped", "cost_capped", decision, detail);
+                    return escalateCapExhausted(
+                        ticketId, headSha, primary, null, decision, null, detail,
+                        capReasonFromFailure(reason));
+                }
                 recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
                     "failed", redactor.redact(reason), decision, null);
                 return secondFailure(ticketId, headSha, primary, decision, reason);
@@ -430,8 +468,26 @@ public final class ReviewWorker {
             recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
                 "completed", second.verdict(), decision, null);
 
+            // fg-162 D7: enforce the caps locally around the completed runner
+            // too, so an aggregate outage cannot let a capped pass fall back
+            // to the primary verdict and auto-advance.
+            String localCap = localCapExceeded(outcome, decision);
             Map<String, Object> aggregate = aggregate(
                 ticketId, primary.attemptId(), secondId, mode);
+            if (localCap != null) {
+                Map<String, Object> capDetail = new LinkedHashMap<>();
+                capDetail.put("capReason", localCap);
+                capDetail.put("durationMs", outcome.durationMs());
+                capDetail.put("tokens", outcome.tokensIn() != null || outcome.tokensOut() != null
+                    ? outcome.totalTokens() : null);
+                capDetail.put("maxTokens", decision.get("maxTokens"));
+                capDetail.put("maxDurationMinutes", decision.get("maxDurationMinutes"));
+                recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                    "skipped", "cost_capped", decision, capDetail);
+                return escalateCapExhausted(
+                    ticketId, headSha, primary, second, decision, aggregate,
+                    capDetail, localCap);
+            }
             if (aggregate == null) {
                 return secondAggregateFailed(ticketId, headSha, primary, decision);
             }
@@ -487,6 +543,8 @@ public final class ReviewWorker {
         completion.put("findings", findings(result));
         completion.put("githubReviewId", reviewId);
         completion.put("durationMs", outcome.durationMs());
+        if (outcome.tokensIn() != null) completion.put("tokensIn", outcome.tokensIn());
+        if (outcome.tokensOut() != null) completion.put("tokensOut", outcome.tokensOut());
 
         try {
             apiService.completeReviewAttempt(ticketId, attemptId, completion);
@@ -523,21 +581,26 @@ public final class ReviewWorker {
             && Boolean.TRUE.equals(decisionMap.get("block"));
 
         if (escalate) {
+            java.util.List<String> reasons = escalationReasons(decisionMap);
+            String escalateReason = escalationReason(reasons);
+            String reasonKey = escalationReasonKey(reasons);
+            Map<String, Object> detail = escalationDetails(
+                headSha, primary, second, aggregate, decision, reasons,
+                text(decisionMap.get("capReason")), null);
             try {
-                apiService.escalateFix(ticketId, "second_review_disagreement");
+                apiService.escalateFix(ticketId, escalateReason, detail);
                 recordSecondEvent(ticketId,
                     second == null ? null : second.attemptId(),
                     primary.attemptId(), headSha, "escalated",
-                    "disagreement", decision, null);
+                    reasonKey, decision, detail);
             } catch (IOException | RuntimeException error) {
-                log.warn("Could not escalate the second-pass disagreement for ticket {}: {}",
+                log.warn("Could not escalate the second-pass review for ticket {}: {}",
                     ticketId, safe(error));
                 // Do not finalize: the next cycle retries the escalation.
                 return new CycleOutcome(Status.FAILED, "second review escalation failed");
             }
-            recordFinalized(ticketId, headSha, primary, second, decision,
-                "second_review_disagreement");
-            return new CycleOutcome(Status.COMPLETED, "second_review_disagreement");
+            recordFinalized(ticketId, headSha, primary, second, decision, escalateReason);
+            return new CycleOutcome(Status.COMPLETED, escalateReason);
         }
 
         if (block) {
@@ -617,6 +680,255 @@ public final class ReviewWorker {
         recordSecondEvent(ticketId,
             second == null ? null : second.attemptId(),
             primary.attemptId(), headSha, "finalized", reason, decision, null);
+    }
+
+    private static boolean costCapped(Map<String, Object> decision) {
+        return decision != null
+            && ("cost_capped".equalsIgnoreCase(text(decision.get("reason")))
+                || Boolean.TRUE.equals(decision.get("costCapped")));
+    }
+
+    private static boolean isCostCappedFailure(String reason) {
+        return reason != null && reason.toLowerCase(Locale.ROOT).startsWith("cost_capped");
+    }
+
+    private static String capReasonFromFailure(String reason) {
+        if (reason == null) return "cap_exhausted";
+        int colon = reason.indexOf(':');
+        if (colon < 0) return "cap_exhausted";
+        String rest = reason.substring(colon + 1).trim();
+        int space = rest.indexOf(' ');
+        return space < 0 ? rest : rest.substring(0, space);
+    }
+
+    private static Duration durationCap(Map<String, Object> decision) {
+        Object raw = decision == null ? null : decision.get("maxDurationMinutes");
+        if (raw instanceof Number number && number.longValue() > 0) {
+            return Duration.ofMinutes(number.longValue());
+        }
+        if (raw != null) {
+            try {
+                long minutes = Long.parseLong(String.valueOf(raw).trim());
+                return minutes > 0 ? Duration.ofMinutes(minutes) : null;
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String localCapExceeded(
+        ReviewTicketProcessor.Outcome outcome,
+        Map<String, Object> decision
+    ) {
+        if (outcome == null || decision == null) return null;
+        long maxTokens = positiveLong(decision.get("maxTokens"));
+        boolean reported = outcome.tokensIn() != null || outcome.tokensOut() != null;
+        if (reported && maxTokens > 0 && outcome.totalTokens() > maxTokens) {
+            return "token_cap";
+        }
+        Duration cap = durationCap(decision);
+        if (cap != null && outcome.durationMs() > cap.toMillis()) {
+            return "duration_cap";
+        }
+        return null;
+    }
+
+    private static long positiveLong(Object value) {
+        if (value instanceof Number number && number.longValue() > 0) {
+            return number.longValue();
+        }
+        if (value == null) return 0;
+        try {
+            long parsed = Long.parseLong(String.valueOf(value).trim());
+            return parsed > 0 ? parsed : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static java.util.List<String> escalationReasons(Map<?, ?> decisionMap) {
+        java.util.List<String> reasons = new ArrayList<>();
+        Object raw = decisionMap == null ? null : decisionMap.get("escalationReasons");
+        if (raw instanceof java.util.Collection<?> collection) {
+            for (Object item : collection) {
+                String value = text(item);
+                if (!isBlank(value) && !reasons.contains(value)) {
+                    reasons.add(value);
+                }
+            }
+        }
+        if (reasons.isEmpty() && decisionMap != null
+            && Boolean.TRUE.equals(decisionMap.get("escalate"))) {
+            reasons.add("disagreement");
+        }
+        return reasons;
+    }
+
+    private static String escalationReason(java.util.List<String> reasons) {
+        if (reasons.contains("security_sensitive")) return "second_review_security_sensitive";
+        if (reasons.contains("cost_capped")) return "second_review_cost_capped";
+        return "second_review_disagreement";
+    }
+
+    private static String escalationReasonKey(java.util.List<String> reasons) {
+        if (reasons.contains("security_sensitive")) return "security_sensitive";
+        if (reasons.contains("cost_capped")) return "cost_capped";
+        return "disagreement";
+    }
+
+    /**
+     * fg-162 D9: build a bounded, redacted escalation payload carrying both
+     * passes' evidence sets and the explicit reason. The backend records it in
+     * phase history and moves the ticket to a human; no pass can auto-advance.
+     */
+    private Map<String, Object> escalationDetails(
+        String headSha,
+        PassOutcome primary,
+        PassOutcome second,
+        Map<String, Object> aggregate,
+        Map<String, Object> decision,
+        java.util.List<String> reasons,
+        String capReason,
+        Map<String, Object> extraDetail
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("reviewPass", "second");
+        details.put("reasons", reasons);
+        if (!isBlank(headSha)) details.put("reviewedSha", headSha);
+        details.put("primaryAttemptId", primary == null ? null : primary.attemptId());
+        details.put("secondAttemptId", second == null ? null : second.attemptId());
+        details.put("primaryVerdict", primary == null ? null : primary.verdict());
+        details.put("secondVerdict", second == null ? null : second.verdict());
+        if (decision != null) {
+            details.put("mode", decision.get("mode"));
+            details.put("trigger", decision.get("trigger"));
+            details.put("provider", decision.get("provider"));
+            details.put("model", decision.get("model"));
+            details.put("promptVersion", decision.get("promptVersion"));
+            details.put("maxTokens", decision.get("maxTokens"));
+            details.put("maxDurationMinutes", decision.get("maxDurationMinutes"));
+        }
+        if (!isBlank(capReason)) details.put("capReason", capReason);
+        if (extraDetail != null) {
+            for (Map.Entry<String, Object> entry : extraDetail.entrySet()) {
+                if (!details.containsKey(entry.getKey())) {
+                    details.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        Object rawFindings = aggregate == null ? null : aggregate.get("findings");
+        if (rawFindings instanceof java.util.Collection<?> collection) {
+            java.util.List<Map<String, Object>> findings = new ArrayList<>();
+            for (Object item : collection) {
+                if (findings.size() >= 20) break;
+                Map<?, ?> finding = map(item);
+                if (finding == null) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("key", text(finding.get("key")));
+                row.put("severity", text(finding.get("severity")));
+                row.put("blocking", Boolean.TRUE.equals(finding.get("blocking")));
+                row.put("securitySensitive", Boolean.TRUE.equals(finding.get("securitySensitive")));
+                row.put("file", text(finding.get("file")));
+                row.put("line", finding.get("line"));
+                row.put("message", bounded(redactor.redact(text(finding.get("message"))), 300));
+                Object passes = finding.get("passes");
+                if (passes instanceof java.util.Collection<?> passList) {
+                    row.put("passes", new ArrayList<>(passList));
+                }
+                Object evidenceRaw = finding.get("evidence");
+                if (evidenceRaw instanceof java.util.Collection<?> evidenceList) {
+                    java.util.List<Map<String, Object>> evidence = new ArrayList<>();
+                    for (Object evidenceItem : evidenceList) {
+                        if (evidence.size() >= 4) break;
+                        Map<?, ?> entry = map(evidenceItem);
+                        if (entry == null) continue;
+                        Map<String, Object> safe = new LinkedHashMap<>();
+                        safe.put("pass", text(entry.get("pass")));
+                        safe.put("attemptId", text(entry.get("attemptId")));
+                        safe.put("severity", text(entry.get("severity")));
+                        safe.put("blocking", Boolean.TRUE.equals(entry.get("blocking")));
+                        safe.put("file", text(entry.get("file")));
+                        safe.put("line", entry.get("line"));
+                        safe.put("message", bounded(
+                            redactor.redact(text(entry.get("message"))), 300));
+                        evidence.add(safe);
+                    }
+                    row.put("evidence", evidence);
+                }
+                findings.add(row);
+            }
+            details.put("findings", findings);
+        } else if ((primary != null && primary.result() != null)
+            || (second != null && second.result() != null)) {
+            java.util.List<Map<String, Object>> findings = new ArrayList<>();
+            appendResultFindings(findings, primary, "primary");
+            appendResultFindings(findings, second, "second");
+            details.put("findings", findings);
+        }
+        if (second == null) {
+            Map<String, Object> secondState = new LinkedHashMap<>();
+            secondState.put("status", "skipped");
+            secondState.put("reason", reasons.contains("cost_capped")
+                ? "cost_capped" : "unavailable");
+            details.put("second", secondState);
+        }
+        return details;
+    }
+
+    private CycleOutcome escalateCapExhausted(
+        long ticketId,
+        String headSha,
+        PassOutcome primary,
+        PassOutcome second,
+        Map<String, Object> decision,
+        Map<String, Object> aggregate,
+        Map<String, Object> extraDetail,
+        String capReason
+    ) {
+        java.util.List<String> reasons = new ArrayList<>();
+        reasons.add("cost_capped");
+        String effectiveCap = isBlank(capReason) ? "cap_exhausted" : capReason;
+        Map<String, Object> detail = escalationDetails(
+            headSha, primary, second, aggregate, decision, reasons, effectiveCap, extraDetail);
+        try {
+            apiService.escalateFix(ticketId, "second_review_cost_capped", detail);
+            recordSecondEvent(ticketId,
+                second == null ? null : second.attemptId(),
+                primary == null ? null : primary.attemptId(), headSha,
+                "escalated", "cost_capped", decision, detail);
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not escalate the capped second pass for ticket {}: {}",
+                ticketId, safe(error));
+            return new CycleOutcome(Status.FAILED, "second review escalation failed");
+        }
+        recordFinalized(ticketId, headSha, primary, second, decision,
+            "second_review_cost_capped");
+        return new CycleOutcome(Status.COMPLETED, "second_review_cost_capped");
+    }
+
+    private void appendResultFindings(
+        java.util.List<Map<String, Object>> findings,
+        PassOutcome pass,
+        String passName
+    ) {
+        if (pass == null || pass.result() == null) return;
+        for (ReviewResultParser.Finding finding : pass.result().findings()) {
+            if (findings.size() >= 20) break;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("severity", finding.severity());
+            row.put("file", finding.file());
+            row.put("line", finding.line());
+            row.put("message", bounded(redactor.redact(finding.message()), 300));
+            row.put("pass", passName);
+            row.put("attemptId", pass.attemptId());
+            findings.add(row);
+        }
+    }
+
+    private static String bounded(String value, int max) {
+        if (value == null) return null;
+        return value.length() <= max ? value : value.substring(0, max) + " [truncated]";
     }
 
     private static String feedback(
@@ -1003,10 +1315,12 @@ public final class ReviewWorker {
     }
 
     /**
-     * Build the second-pass runner from the configured provider/model. A
-     * different provider is unavailable here: the runtime only holds the
-     * primary credential, so the agent records `provider_unavailable` and
-     * falls back instead of silently reusing the wrong provider.
+     * Build the second-pass runner from the configured provider/model.
+     * Same-provider model-only passes reuse the primary credential (existing
+     * fg-47 behavior). A configured different provider resolves its credential
+     * from the backend-owned provider registry (fg-162 D6); an unavailable
+     * provider/model/credential returns a recorded reason instead of silently
+     * reusing the primary credential.
      */
     private static SecondRunnerFactory secondRunnerFactory(
         AgentConfig config,
@@ -1017,17 +1331,128 @@ public final class ReviewWorker {
     ) {
         java.util.concurrent.ConcurrentHashMap<String, ReviewRunner> cache =
             new java.util.concurrent.ConcurrentHashMap<>();
-        return (provider, model) -> {
-            ProviderSettings second = secondProvider(primary, provider, model);
-            if (second == null) {
-                return null;
+        return (ticketId, parentAttemptId, provider, model) -> {
+            ProviderSettings second;
+            if (sameProvider(primary, provider)) {
+                second = secondProvider(primary, provider, model);
+                if (second == null) {
+                    return SecondPassRunner.unavailable(
+                        sameProviderUnavailableReason(primary, provider, model));
+                }
+            } else {
+                if (primary == null) {
+                    return SecondPassRunner.unavailable("provider_not_configured");
+                }
+                Map<String, Object> providerConfig;
+                try {
+                    providerConfig = apiService.getSecondReviewProviderConfig(
+                        ticketId, parentAttemptId);
+                } catch (ApiService.ProviderConfigUnavailableException error) {
+                    return SecondPassRunner.unavailable(error.getCode());
+                } catch (IOException | RuntimeException error) {
+                    return SecondPassRunner.unavailable("provider_config_unavailable");
+                }
+                second = secondProviderFromConfig(primary, provider, model, providerConfig);
+                if (second == null) {
+                    return SecondPassRunner.unavailable("provider_config_invalid");
+                }
+                if (second.normalizedType().equals(primary.normalizedType())
+                    && second.model().equalsIgnoreCase(primary.model())) {
+                    return SecondPassRunner.unavailable("same_family");
+                }
+                RedactionRegistry.register(second.apiKey());
             }
-            String key = second.normalizedType() + "|" + second.model();
-            return cache.computeIfAbsent(
+            String key = second.normalizedType() + "|" + second.model()
+                + "|" + String.valueOf(second.baseUrl())
+                + "|" + Integer.toHexString(String.valueOf(second.apiKey()).hashCode());
+            ReviewRunner runner = cache.computeIfAbsent(
                 key,
                 ignored -> reviewProcessor(
                     config, apiService, second, harnessConfig, githubToken));
+            return SecondPassRunner.available(runner);
         };
+    }
+
+    private static boolean sameProvider(ProviderSettings primary, String provider) {
+        if (primary == null) return false;
+        if (provider == null || provider.isBlank()) return true;
+        return normalizeProvider(provider).equals(primary.normalizedType());
+    }
+
+    private static String normalizeProvider(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replace('_', '-');
+    }
+
+    private static String sameProviderUnavailableReason(
+        ProviderSettings primary,
+        String provider,
+        String model
+    ) {
+        if (primary == null) return "provider_not_configured";
+        if (model == null || model.isBlank()) return "model_not_configured";
+        if (model.equalsIgnoreCase(primary.model())) return "same_model";
+        if (provider != null && !provider.isBlank()
+            && !normalizeProvider(provider).equals(primary.normalizedType())) {
+            return "provider_unsupported";
+        }
+        return "provider_unavailable";
+    }
+
+    /**
+     * Map the backend-owned second-pass provider config to ProviderSettings.
+     * The key is never logged; ProviderSettings redacts it in toString.
+     */
+    static ProviderSettings secondProviderFromConfig(
+        ProviderSettings primary,
+        String requestedProvider,
+        String requestedModel,
+        Map<String, Object> config
+    ) {
+        if (config == null || config.isEmpty()) return null;
+        String apiKey = firstText(config, "api_key", "apiKey");
+        if (apiKey == null || apiKey.isBlank()) return null;
+        String model = firstText(config, "model");
+        if (model == null || model.isBlank()) model = requestedModel;
+        if (model == null || model.isBlank()) return null;
+        String type = firstText(config, "provider_type", "providerType", "provider");
+        if (type == null || type.isBlank()) type = requestedProvider;
+        if (type == null || type.isBlank()) return null;
+        String normalized = normalizeProvider(type);
+        String baseUrl = firstText(config, "base_url", "baseUrl");
+        boolean openCode = "opencode".equals(normalized) || "opencode-go".equals(normalized);
+        if (baseUrl != null && !baseUrl.isBlank() && !openCode) {
+            normalized = "generic";
+        }
+        Object maxRaw = config.get("max_tokens") != null
+            ? config.get("max_tokens") : config.get("maxTokens");
+        int maxTokens = maxRaw instanceof Number number
+            ? number.intValue()
+            : (primary == null ? 4096 : primary.maxTokens());
+        String effortRaw = firstText(config, "effort");
+        String effort = null;
+        try {
+            if (effortRaw != null && !effortRaw.isBlank()) {
+                effort = ProviderEffort.canonical(effortRaw);
+            } else if (primary != null) {
+                effort = primary.effort();
+            }
+        } catch (RuntimeException ignored) {
+            effort = primary == null ? null : primary.effort();
+        }
+        boolean effortExplicit = effortRaw != null && !effortRaw.isBlank();
+        return new ProviderSettings(
+            normalized, apiKey, baseUrl, model, maxTokens, effort, effortExplicit);
+    }
+
+    private static String firstText(Map<String, Object> map, String... keys) {
+        if (map == null) return null;
+        for (String key : keys) {
+            Object value = map.get(key);
+            if (value != null && !String.valueOf(value).isBlank()) {
+                return String.valueOf(value).trim();
+            }
+        }
+        return null;
     }
 
     static ProviderSettings secondProvider(
@@ -1042,8 +1467,7 @@ public final class ReviewWorker {
             return null;
         }
         if (provider != null && !provider.isBlank()
-            && !provider.trim().toLowerCase(Locale.ROOT).replace('_', '-')
-                .equals(primary.normalizedType())) {
+            && !normalizeProvider(provider).equals(primary.normalizedType())) {
             return null;
         }
         return new ProviderSettings(
@@ -1211,13 +1635,27 @@ public final class ReviewWorker {
 
     /**
      * Builds a read-only second-pass runner for the configured provider/model.
-     * Returning null means the runtime cannot honour the requested provider
-     * (for example a different provider with no credential) and the caller
-     * records a fallback instead of running the wrong model.
+     * A missing runner carries a recorded unavailable reason so the caller can
+     * skip with an explicit fallback instead of pretending independence.
      */
     @FunctionalInterface
     interface SecondRunnerFactory {
-        ReviewRunner create(String provider, String model) throws IOException;
+        SecondPassRunner create(
+            long ticketId,
+            String parentAttemptId,
+            String provider,
+            String model
+        ) throws IOException;
+    }
+
+    record SecondPassRunner(ReviewRunner runner, String unavailableReason) {
+        static SecondPassRunner available(ReviewRunner runner) {
+            return new SecondPassRunner(runner, null);
+        }
+
+        static SecondPassRunner unavailable(String reason) {
+            return new SecondPassRunner(null, reason);
+        }
     }
 
     private record PassOutcome(

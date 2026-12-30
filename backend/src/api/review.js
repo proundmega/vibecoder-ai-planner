@@ -14,6 +14,7 @@ const {
   attemptCompleteSchema,
   attemptFailSchema,
   secondReviewDecisionSchema,
+  secondReviewProviderConfigSchema,
   passEventSchema,
 } = require('../validators/reviewAttempt');
 const { pool, transaction } = require('../db');
@@ -184,6 +185,9 @@ router.post(
  *             properties:
  *               reason: { type: string, maxLength: 500 }
  *               requestId: { type: string, format: uuid }
+ *               details:
+ *                 type: object
+ *                 description: Optional bounded evidence sets (for example both review passes) recorded in phase history
  *     responses:
  *       200:
  *         description: Escalated, or an idempotent no-op
@@ -222,12 +226,39 @@ router.post(
         && req.body.reason.trim() !== ''
         ? req.body.reason.trim().slice(0, 500)
         : 'manual_escalation';
+      // fg-162 D9: optional escalation evidence (both passes' findings and the
+      // explicit reasons). Keep the payload bounded and never accept arrays or
+      // secrets at the top level.
+      let details = null;
+      if (req.body?.details != null) {
+        if (typeof req.body.details !== 'object' || Array.isArray(req.body.details)) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'details must be a JSON object',
+            },
+          });
+        }
+        const encoded = JSON.stringify(req.body.details);
+        if (encoded.length > 32768) {
+          return res.status(400).json({
+            success: false,
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'details exceeds 32768 bytes',
+            },
+          });
+        }
+        details = req.body.details;
+      }
       const result = await FixEscalationService.escalate(req.params.ticketId, {
         reason,
         requestId,
         actorType: req.agent ? 'agent' : 'human',
         actorId: req.runtime?.id ?? req.agent?.id
           ?? req.user?.userId ?? req.user?.id ?? null,
+        ...(details != null ? { details } : {}),
       });
       res.json({ success: true, data: result });
     } catch (err) { next(err); }
@@ -653,6 +684,8 @@ router.post(
             trigger: result.trigger,
             highRisk: result.highRisk,
             primaryBlocking: result.primaryBlocking,
+            costCapped: result.costCapped === true,
+            capReason: result.capReason || null,
           },
           pass: {
             provider: result.provider,
@@ -671,6 +704,76 @@ router.post(
           eventId: result.eventId,
         },
       });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /tickets/{ticketId}/review/second-pass/provider-config:
+ *   post:
+ *     tags: [Tickets]
+ *     summary: Resolve the configured cross-provider second-pass credential
+ *     description: >
+ *       Resolves the backend-owned provider credential and verified reviewer
+ *       model configured for the second review pass, scoped to the ticket's
+ *       project and the authenticated reviewer runtime. The response is
+ *       no-store and the credential is never persisted or echoed in pass
+ *       events. Returns 404 SECOND_PROVIDER_UNAVAILABLE when the configured
+ *       provider/model/credential is unavailable.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [parentAttemptId]
+ *             properties:
+ *               parentAttemptId: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Decrypted provider config for the second pass (no-store)
+ *       400:
+ *         description: Validation error
+ *       404:
+ *         description: Ticket, attempt or second-pass provider credential not found
+ *       409:
+ *         description: The pass is not configured as an independent second pass
+ */
+router.post(
+  '/:ticketId/review/second-pass/provider-config',
+  verifyTokenOrAgent,
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  requireHumanStatusPermission,
+  requireHumanProjectMembership,
+  validatePathParams({ ticketId: pathParams.ticketId }),
+  validate({ body: secondReviewProviderConfigSchema }),
+  async (req, res, next) => {
+    try {
+      if (!req.agent) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'A reviewer agent runtime is required for second-pass provider config',
+          },
+        });
+      }
+      const data = await SecondReviewService.providerConfig(
+        req.params.ticketId,
+        req.body.parentAttemptId,
+        { runtimeId: req.runtime?.id ?? null }
+      );
+      res.set('Cache-Control', 'no-store');
+      return res.json({ success: true, data });
     } catch (error) {
       return next(error);
     }

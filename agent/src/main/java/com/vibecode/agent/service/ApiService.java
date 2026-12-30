@@ -1888,6 +1888,46 @@ public class ApiService implements QuestionBridge.Transport {
         return flat;
     }
 
+    /**
+     * fg-162 D6: resolve the backend-owned credential for the configured
+     * cross-provider second review pass. The response is no-store; the caller
+     * must never log or persist `apiKey`.
+     */
+    public Map<String, Object> getSecondReviewProviderConfig(
+        long ticketId,
+        String parentAttemptId
+    ) throws IOException {
+        String url = baseUrl + "/tickets/" + ticketId + "/review/second-pass/provider-config";
+        Map<String, Object> body = new HashMap<>();
+        body.put("parentAttemptId", parentAttemptId);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            String code = response.getError() == null || response.getError().getCode() == null
+                ? "SECOND_PROVIDER_UNAVAILABLE"
+                : response.getError().getCode();
+            String message = response.getError() == null
+                ? "second-pass provider config unavailable"
+                : response.getError().getMessage();
+            throw new ProviderConfigUnavailableException(code, message);
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /** Backend refused or could not resolve the configured second-pass provider. */
+    public static class ProviderConfigUnavailableException extends IOException {
+        private final String code;
+
+        public ProviderConfigUnavailableException(String code, String message) {
+            super("Second-pass provider config unavailable (" + code + "): " + message);
+            this.code = code == null || code.isBlank() ? "SECOND_PROVIDER_UNAVAILABLE" : code;
+        }
+
+        public String getCode() {
+            return code;
+        }
+    }
+
     private static Map<String, Object> asMap(Object value) {
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> copy = new HashMap<>();
@@ -1950,9 +1990,24 @@ public class ApiService implements QuestionBridge.Transport {
      * fg-47: escalate a disagreement or exhausted second pass to a human.
      */
     public Map<String, Object> escalateFix(long ticketId, String reason) throws IOException {
+        return escalateFix(ticketId, reason, null);
+    }
+
+    /**
+     * fg-162 D9: escalate with both passes' evidence sets recorded in phase
+     * history. Callers must pass already-redacted, bounded details.
+     */
+    public Map<String, Object> escalateFix(
+        long ticketId,
+        String reason,
+        Map<String, Object> details
+    ) throws IOException {
         String url = baseUrl + "/tickets/" + ticketId + "/fix/escalate";
         Map<String, Object> body = new HashMap<>();
         body.put("reason", reason == null ? "second_review_escalation" : reason);
+        if (details != null && !details.isEmpty()) {
+            body.put("details", details);
+        }
         ApiResponse<Map<String, Object>> response = executePost(
             url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
 

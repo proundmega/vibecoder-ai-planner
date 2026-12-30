@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,6 +129,42 @@ class ReviewHarnessClientTest {
         String text = new ReviewHarnessClient(harness).review(workspace, "review", promptRequest());
 
         assertEquals("new", text);
+    }
+
+    @Test
+    void fg162D7CapturesReportedTokenUsageFromTheEventStream() throws Exception {
+        FakeHarness harness = new FakeHarness();
+        harness.events.add(event(
+            "{\"type\":\"message.updated\",\"properties\":"
+                + "{\"info\":{\"id\":\"msg_1\",\"role\":\"assistant\","
+                + "\"tokens\":{\"input\":100,\"output\":25}}}}"));
+        harness.events.add(event(
+            "{\"type\":\"message.part.updated\",\"properties\":"
+                + "{\"part\":{\"id\":\"prt_1\",\"messageID\":\"msg_1\","
+                + "\"type\":\"text\",\"text\":\"Looks good.\"}}}"));
+
+        ReviewHarnessClient client = new ReviewHarnessClient(harness);
+        client.review(workspace, "review-42", promptRequest());
+
+        assertEquals(100L, client.usage().tokensIn());
+        assertEquals(25L, client.usage().tokensOut());
+        assertEquals(125L, client.usage().totalTokens());
+    }
+
+    @Test
+    void fg162D7LeavesUnreportedUsageNull() throws Exception {
+        FakeHarness harness = new FakeHarness();
+        harness.events.add(event(
+            "{\"type\":\"message.part.updated\",\"properties\":"
+                + "{\"part\":{\"id\":\"prt_1\",\"messageID\":\"msg_1\","
+                + "\"type\":\"text\",\"text\":\"Looks good.\"}}}"));
+
+        ReviewHarnessClient client = new ReviewHarnessClient(harness);
+        client.review(workspace, "review-42", promptRequest());
+
+        assertFalse(client.usage().reported());
+        assertNull(client.usage().tokensIn());
+        assertNull(client.usage().tokensOut());
     }
 
     @Test

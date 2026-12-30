@@ -133,7 +133,27 @@ class ReviewWorkerTest {
             publisher(),
             reconciler,
             SecretRedactor.patternsOnly(),
-            (provider, model) -> second,
+            (ticketId, parentAttemptId, provider, model) ->
+                ReviewWorker.SecondPassRunner.available(second),
+            "opencode-go",
+            "beam-free"
+        );
+    }
+
+    private ReviewWorker workerWithSecondPlan(
+        ReviewWorker.ReviewRunner primary,
+        ReviewWorker.SecondRunnerFactory factory
+    ) {
+        return new ReviewWorker(
+            api,
+            GitService.branchOnly("github", "https://github.com/owner/repo.git", "repo"),
+            ticketId -> List.of("=== 00_ARCHITECT_CHECKLIST.md ===\nscope"),
+            primary,
+            (ticketId, headRef, headSha) -> ReviewWorker.session(workspace),
+            publisher(),
+            reconciler,
+            SecretRedactor.patternsOnly(),
+            factory,
             "opencode-go",
             "beam-free"
         );
@@ -150,6 +170,8 @@ class ReviewWorkerTest {
         decision.put("model", "other-model");
         decision.put("promptVersion", "v1");
         decision.put("fallback", independent ? null : "unconfigured");
+        decision.put("maxTokens", 120000);
+        decision.put("maxDurationMinutes", 15);
         return decision;
     }
 
@@ -579,7 +601,7 @@ class ReviewWorkerTest {
 
         assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
         assertEquals(0, phases.approveCalls);
-        verify(api).escalateFix(42L, "second_review_disagreement");
+        verify(api).escalateFix(eq(42L), eq("second_review_disagreement"), anyMap());
         verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
             "escalated".equals(body.get("event")) && SHA.equals(body.get("reviewedSha"))));
         verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
@@ -669,7 +691,7 @@ class ReviewWorkerTest {
         when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
             .thenReturn(aggregate(true, true));
         doThrow(new IOException("escalation down"))
-            .when(api).escalateFix(42L, "second_review_disagreement");
+            .when(api).escalateFix(eq(42L), eq("second_review_disagreement"), anyMap());
 
         ReviewWorker.CycleOutcome outcome = workerWithSecond(
             completedRunner("approve"),
@@ -741,7 +763,7 @@ class ReviewWorkerTest {
         assertEquals(ReviewWorker.Status.FAILED, outcome.status());
         assertEquals(0, phases.approveCalls);
         verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
-        verify(api, never()).escalateFix(anyLong(), anyString());
+        verify(api, never()).escalateFix(anyLong(), anyString(), anyMap());
         verify(api, never()).startSecondReviewAttempt(
             anyLong(), anyString(), anyString(), any(), any(), any(), any());
     }
@@ -817,6 +839,241 @@ class ReviewWorkerTest {
         assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
         assertEquals(0, phases.approveCalls);
         verify(api).requestReviewChanges(eq(42L), eq(SECOND_ATTEMPT_ID), anyString());
+    }
+
+    @Test
+    void fg162D6UnavailableCrossProviderIsRecordedWithAReasonAndPrimaryStillApproves()
+        throws IOException {
+        stubReview();
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision("advisory", true));
+        ReviewWorker worker = workerWithSecondPlan(
+            completedRunner("approve"),
+            (ticketId, parentAttemptId, provider, model) ->
+                ReviewWorker.SecondPassRunner.unavailable("SECOND_PROVIDER_UNAVAILABLE"));
+
+        ReviewWorker.CycleOutcome outcome = worker.processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(1, phases.approveCalls);
+        verify(api, never()).startSecondReviewAttempt(
+            anyLong(), anyString(), anyString(), any(), any(), any(), any());
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "skipped".equals(body.get("event"))
+                && "provider_unavailable".equals(body.get("reason"))
+                && body.get("detail") instanceof Map<?, ?> detail
+                && "SECOND_PROVIDER_UNAVAILABLE".equals(detail.get("unavailableReason"))));
+    }
+
+    @Test
+    void fg162D6MapsBackendProviderConfigWithoutExposingTheCredential() {
+        ProviderSettings primary = new ProviderSettings(
+            "opencode-go", "primary-key", null, "beam-free", 4096, "medium", true);
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("provider_type", "openai");
+        config.put("model", "gpt-second");
+        config.put("base_url", "https://api.openai.com");
+        config.put("max_tokens", 8192);
+        config.put("effort", "high");
+        config.put("api_key", "second-provider-secret");
+
+        ProviderSettings second = ReviewWorker.secondProviderFromConfig(
+            primary, "openai", "gpt-second", config);
+
+        assertTrue(second != null);
+        assertEquals("generic", second.normalizedType());
+        assertEquals("gpt-second", second.model());
+        assertEquals("second-provider-secret", second.apiKey());
+        assertEquals(8192, second.maxTokens());
+        assertEquals("high", second.effort());
+        assertFalse(second.toString().contains("second-provider-secret"));
+        assertNull(ReviewWorker.secondProviderFromConfig(
+            primary, "openai", "gpt-second", Map.of("model", "gpt-second")));
+        // The same-provider fallback still rejects a cross-provider request.
+        assertNull(ReviewWorker.secondProvider(primary, "openai", "gpt-second"));
+    }
+
+    @Test
+    void fg162D7CostCappedDecisionEscalatesInsteadOfApproving() throws IOException {
+        stubReview();
+        Map<String, Object> capped = decision("advisory", true);
+        capped.put("run", false);
+        capped.put("reason", "cost_capped");
+        capped.put("costCapped", true);
+        capped.put("capReason", "duration_cap");
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(capped);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), details.capture());
+        assertEquals(List.of("cost_capped"), details.getValue().get("reasons"));
+        assertEquals("duration_cap", details.getValue().get("capReason"));
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "escalated".equals(body.get("event"))
+                && "cost_capped".equals(body.get("reason"))));
+    }
+
+    @Test
+    void fg162D7PreCallDurationCapFailsWithoutStartingProviderCall() throws IOException {
+        stubSecondReview();
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> new ReviewTicketProcessor.Outcome(
+                ReviewTicketProcessor.Status.FAILED,
+                "cost_capped:duration_cap before provider call",
+                null, null,
+                new ReviewTicketProcessor.VerificationOutcome(List.of(), List.of()),
+                900000)).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        verify(api).failReviewAttempt(
+            42L, SECOND_ATTEMPT_ID, "cost_capped:duration_cap before provider call");
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), anyMap());
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "skipped".equals(body.get("event"))
+                && "cost_capped".equals(body.get("reason"))));
+    }
+
+    @Test
+    void fg162D9SecuritySensitiveFindingEscalatesWithBothEvidenceSets() throws IOException {
+        stubSecondReview();
+        Map<String, Object> result = aggregate(true, false);
+        Map<String, Object> decisionMap = new LinkedHashMap<>();
+        decisionMap.put("block", true);
+        decisionMap.put("escalate", true);
+        decisionMap.put("mode", "blocking");
+        decisionMap.put("primaryBlocking", false);
+        decisionMap.put("secondBlocking", true);
+        decisionMap.put("escalationReasons", List.of("security_sensitive"));
+        Map<String, Object> finding = new LinkedHashMap<>();
+        finding.put("key", "SEC1");
+        finding.put("severity", "critical");
+        finding.put("blocking", true);
+        finding.put("securitySensitive", true);
+        finding.put("file", "backend/src/auth/session.js");
+        finding.put("line", 10);
+        finding.put("message", "Auth bypass");
+        finding.put("passes", List.of("primary", "second"));
+        finding.put("evidence", List.of(
+            Map.of("pass", "primary", "attemptId", ATTEMPT_ID, "severity", "warning",
+                "blocking", false, "message", "Token logged"),
+            Map.of("pass", "second", "attemptId", SECOND_ATTEMPT_ID, "severity", "critical",
+                "blocking", true, "message", "Auth bypass")));
+        result.put("decision", decisionMap);
+        result.put("findings", List.of(finding));
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(result);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_security_sensitive"), details.capture());
+        assertEquals(List.of("security_sensitive"), details.getValue().get("reasons"));
+        List<?> findings = (List<?>) details.getValue().get("findings");
+        assertEquals(1, findings.size());
+        List<?> evidence = (List<?>) ((Map<?, ?>) findings.get(0)).get("evidence");
+        assertEquals(2, evidence.size());
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+        verify(api).recordReviewPassEvent(eq(42L), argThat(body ->
+            "escalated".equals(body.get("event"))
+                && "security_sensitive".equals(body.get("reason"))));
+    }
+
+    @Test
+    void fg162D9CapExhaustionFromAggregateEscalatesWithReasonAndEvidence() throws IOException {
+        stubSecondReview();
+        Map<String, Object> result = aggregate(true, false);
+        Map<String, Object> decisionMap = new LinkedHashMap<>();
+        decisionMap.put("block", false);
+        decisionMap.put("escalate", true);
+        decisionMap.put("mode", "advisory");
+        decisionMap.put("primaryBlocking", false);
+        decisionMap.put("secondBlocking", true);
+        decisionMap.put("escalationReasons", List.of("cost_capped"));
+        decisionMap.put("capReason", "token_cap");
+        result.put("decision", decisionMap);
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(result);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("comment")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), details.capture());
+        assertEquals(List.of("cost_capped"), details.getValue().get("reasons"));
+        assertEquals("token_cap", details.getValue().get("capReason"));
+    }
+
+    @Test
+    void fg162D7LocalTokenCapEscalatesEvenWhenAggregateWouldNot() throws IOException {
+        stubReview();
+        Map<String, Object> decision = decision("advisory", true);
+        decision.put("maxTokens", 100);
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision);
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "advisory"))
+            .thenReturn(aggregate(false, false));
+        ReviewTicketProcessor.Outcome overCap = new ReviewTicketProcessor.Outcome(
+            ReviewTicketProcessor.Status.COMPLETED,
+            null,
+            SHA,
+            completed("comment").result(),
+            completed("comment").verification(),
+            1234,
+            80L,
+            30L);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> overCap).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(0, phases.approveCalls);
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), details.capture());
+        assertEquals("token_cap", details.getValue().get("capReason"));
+        assertEquals(110L, details.getValue().get("tokens"));
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void fg162D7ReviewCompletionCarriesReportedTokens() throws IOException {
+        stubReview();
+        ReviewTicketProcessor.Outcome withTokens = new ReviewTicketProcessor.Outcome(
+            ReviewTicketProcessor.Status.COMPLETED,
+            null,
+            SHA,
+            completed("comment").result(),
+            completed("comment").verification(),
+            1234,
+            1500L,
+            250L);
+
+        worker(job -> withTokens, publisher(), SecretRedactor.patternsOnly())
+            .processTicket(ticket());
+
+        ArgumentCaptor<Map<String, Object>> completion = ArgumentCaptor.forClass(Map.class);
+        verify(api).completeReviewAttempt(eq(42L), eq(ATTEMPT_ID), completion.capture());
+        assertEquals(1500L, completion.getValue().get("tokensIn"));
+        assertEquals(250L, completion.getValue().get("tokensOut"));
     }
 
     private static class FakePhases implements ReviewPhaseReconciler.PhaseClient {
