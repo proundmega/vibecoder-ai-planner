@@ -46,4 +46,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | pending |
+| 2026-12-30 | `223d3d1a` | `bash scripts/verify-local.sh` passed (backend 293 suites / 3922 tests; frontend 96 files / 916 tests, coverage 92.46% statements; contract 45; agent 1773 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-164` 4/4 passed; targeted frontend tests 29 passed; planning checks passed | PR #650 in review; tests passed |

@@ -1,7 +1,7 @@
 ---
 id: "fg-164"
 title: "Autonomy Calibration Dashboard UI"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Frontend"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 650
 branch: "feat/fg-164-autonomy-calibration-dashboard"
 depends_on: ["fg-52", "fg-156"]
 ---
@@ -73,9 +73,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending (bundled with implementation PR) | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | `03` Results row (pending) | ☐ |
+| Plan merged | PR #650 (bundled with implementation) | ☐ |
+| Implementation completed | PR #650 (`223d3d1a`) | ☐ |
+| Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
 
@@ -94,7 +94,7 @@ Every deliberate omission and follow-up lives here exactly once.
 ## Completion gate
 
 - [x] Every requirement is met.
-- [ ] `03` Results has a dated, non-placeholder row.
+- [x] `03` Results has a dated, non-placeholder row.
 - [ ] Tests carry the requirement ID; no non-waived `missing`/`partial` gap.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
 - [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
