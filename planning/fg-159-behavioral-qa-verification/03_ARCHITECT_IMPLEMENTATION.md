@@ -59,3 +59,4 @@
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-29 | `259d0fbf` | `bash scripts/verify-local.sh` passed (backend 3766, frontend 903, agent 1713 tests, 10 skipped; planning checks and generated API artifacts check); fg-159 targeted backend/agent/frontend suites passed | PR #643 in review; tests passed |
+| 2026-12-29 | `a57df010` | `qaVerifications.integration.test.js` passed against real PostgreSQL (3 tests); Jenkins PR #643 build #2 SUCCESS | PR #643 ready for review |
