@@ -18,6 +18,13 @@ export interface RepoService {
   healthcheck: RepoServiceHealthcheck
 }
 
+export interface RepoQa {
+  enabled: boolean
+  required: boolean
+  exercise: string[]
+  timeout_minutes: number
+}
+
 export interface RepoEgress {
   tls_mode?: 'terminate'
   origin_ca_hosts?: string[]
@@ -41,6 +48,7 @@ export interface RepoProfile {
   flaky_tests: string[]
   flaky_retries?: number
   test_data?: { setup: string[]; cleanup: string[] }
+  qa?: RepoQa
   egress?: RepoEgress
 }
 

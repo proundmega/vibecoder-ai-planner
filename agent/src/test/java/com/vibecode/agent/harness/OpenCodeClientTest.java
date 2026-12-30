@@ -281,6 +281,38 @@ class OpenCodeClientTest {
     }
 
     @Test
+    void readOnlyWorkspaceToolsOmitWriteAndEditTools() throws Exception {
+        Path home = tempDir.resolve("readonly-workspace-home");
+        Path tools = OpenCodeClient.writeWorkspaceTools(home, true, true);
+
+        assertTrue(Files.exists(tools.resolve("sandbox_read.ts")));
+        assertTrue(Files.exists(tools.resolve("sandbox_grep.ts")));
+        assertFalse(Files.exists(tools.resolve("sandbox_write.ts")));
+        assertFalse(Files.exists(tools.resolve("sandbox_edit.ts")));
+        Path plugin = home.resolve(".config/opencode/plugins/harness-tools.ts");
+        assertTrue(Files.exists(plugin));
+        String source = Files.readString(plugin);
+        assertTrue(source.contains("VIBECODE_HARNESS_READ_ONLY"));
+        assertTrue(source.contains("if (!readOnly)"));
+    }
+
+    @Test
+    void readOnlyChildEnvironmentSetsThePluginFlag() throws Exception {
+        Map<String, String> environment = new java.util.HashMap<>();
+        OpenCodeClient.configureChildEnvironment(
+            environment, tempDir.resolve("home"), tempDir.resolve("opencode.json"),
+            "password", null, null, true);
+        assertEquals("1", environment.get("VIBECODE_HARNESS_READ_ONLY"));
+
+        Map<String, String> writable = new java.util.HashMap<>();
+        writable.put("VIBECODE_HARNESS_READ_ONLY", "1");
+        OpenCodeClient.configureChildEnvironment(
+            writable, tempDir.resolve("home2"), tempDir.resolve("opencode.json"),
+            "password", null, null, false);
+        assertFalse(writable.containsKey("VIBECODE_HARNESS_READ_ONLY"));
+    }
+
+    @Test
     void generatedWorkspaceToolsAreSyntacticallyValid() throws Exception {
         Path home = tempDir.resolve("workspace-syntax-home");
         Path tools = OpenCodeClient.writeWorkspaceTools(home);

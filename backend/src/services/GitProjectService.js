@@ -728,6 +728,42 @@ class GitProjectService {
   }
 
   /**
+   * fg-159: publish or update a marker-keyed QA report on the ticket's review
+   * through the connected provider. The provider implementation updates an
+   * existing marker comment/review in place so reruns replace the old report.
+   */
+  async publishReviewReport(projectId, ticketId, {
+    marker, headSha, body, provider = null,
+  } = {}) {
+    const connected = await this._requireRepo(projectId, null, { provider });
+    const ticket = await this._ticketForProject(ticketId, projectId);
+    if (!ticket.prUrl) {
+      throw new ValidationError('No review request is linked to this ticket');
+    }
+    const reviewNumber = this._extractReviewNumber(ticket.prUrl);
+    const result = await this._withProvider(
+      projectId,
+      (providerInstance) => (
+        typeof providerInstance.publishReviewReport === 'function'
+          ? providerInstance.publishReviewReport(connected, reviewNumber, {
+            marker, headSha, body,
+          })
+          : null
+      ),
+      { repo: connected, provider }
+    );
+    if (!result) {
+      throw new ValidationError('The Git provider does not support review reports');
+    }
+    return {
+      ...result,
+      ticketId,
+      reviewNumber,
+      provider: connected.provider || provider || null,
+    };
+  }
+
+  /**
    * fg-67: read any review in the project repository by number. The rollback
    * reconciler uses it for the revert PR/MR, which is not the ticket's PR.
    */

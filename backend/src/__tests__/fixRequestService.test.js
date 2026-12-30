@@ -186,6 +186,29 @@ describe('FixRequestService (fg-32a)', () => {
       query.sql.includes('UPDATE tickets'))).toBe(false);
   });
 
+  it('allows a QA handoff to reuse an approved attempt and preserves qa phase source', async () => {
+    const { client, state } = fakeClient({
+      attempt: attempt({ verdict: 'approve', round: 1 }),
+    });
+    const service = new FixRequestService();
+
+    const result = await service.createOrEnsureWithClient(
+      client,
+      TICKET_ID,
+      { attemptId: ATTEMPT_ID, feedback: 'Behavioral QA FAIL' },
+      { actorId: 3, allowAnyVerdict: true, phaseSource: 'qa' }
+    );
+
+    expect(result.created).toBe(true);
+    const phase = state.queries.find((query) =>
+      query.sql.includes('INSERT INTO ticket_phases'));
+    expect(JSON.parse(phase.params[4])).toMatchObject({
+      source: 'qa',
+      attemptId: ATTEMPT_ID,
+    });
+    expect(phase.params.slice(0, 4)).toEqual([TICKET_ID, 'review', 'agent', '3']);
+  });
+
   it('rejects an attempt that belongs to another ticket', async () => {
     const { client } = fakeClient({ attempt: attempt({ ticket_id: 99 }) });
     const service = new FixRequestService();

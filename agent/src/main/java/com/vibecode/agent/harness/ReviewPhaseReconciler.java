@@ -33,7 +33,16 @@ public final class ReviewPhaseReconciler {
     public String ensureReviewPhase(long ticketId) throws IOException {
         String phase = phases.currentPhase(ticketId);
         if ("review".equals(phase)) {
-            return phase;
+            // The backend reconcile route is idempotent when phase is already
+            // review; call it so head changes still enqueue/supersede QA.
+            phases.reconcileToReview(ticketId);
+            String reconciled = phases.currentPhase(ticketId);
+            if (!"review".equals(reconciled)) {
+                throw new ReconciliationException(
+                    "Ticket " + ticketId + " phase is '" + reconciled
+                        + "' after reconciliation; approval is not allowed");
+            }
+            return reconciled;
         }
         if (phase == null || !RECONCILABLE_PHASES.contains(phase)) {
             throw new ReconciliationException(

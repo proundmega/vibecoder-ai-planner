@@ -1286,3 +1286,67 @@ describe('RepoProfileService', () => {
     });
   });
 });
+
+describe('fg-159 repo profile QA block', () => {
+  test('defaults the optional qa block to disabled with bounded defaults', () => {
+    const result = validateRepoProfile(validProfile());
+    expect(result.error).toBeUndefined();
+    expect(result.value.qa).toEqual({
+      enabled: false,
+      required: false,
+      exercise: [],
+      timeout_minutes: 20,
+    });
+  });
+
+  test('accepts and validates enabled QA exercise commands and timeout', () => {
+    const result = validateRepoProfile(validProfile({
+      qa: {
+        enabled: true,
+        required: true,
+        exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
+        timeout_minutes: 30,
+      },
+    }));
+    expect(result.error).toBeUndefined();
+    expect(result.value.qa).toEqual({
+      enabled: true,
+      required: true,
+      exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
+      timeout_minutes: 30,
+    });
+  });
+
+  test('rejects unknown qa fields, bounds violations and secret exercise commands', () => {
+    expect(validateRepoProfile(validProfile({ qa: { unknown: true } })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({
+      qa: { enabled: true, exercise: Array.from({ length: 11 }, (_, i) => `echo ${i}`) },
+    })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({
+      qa: { enabled: true, timeout_minutes: 0 },
+    })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({
+      qa: { enabled: true, timeout_minutes: 61 },
+    })).error).toBeDefined();
+    const secret = validateRepoProfile(validProfile({
+      qa: { enabled: true, exercise: ['API_TOKEN=supersecretvalue npm run smoke'] },
+    }));
+    expect(secret.error).toBeDefined();
+    expect(secret.error.message).toMatch(/literal credential/);
+
+    const deadlock = validateRepoProfile(validProfile({
+      qa: { enabled: false, required: true },
+    }));
+    expect(deadlock.error).toBeDefined();
+    expect(deadlock.error.message).toMatch(/qa\.required requires qa\.enabled/);
+  });
+
+  test('redacts legacy qa exercise commands at read time', () => {
+    const { redactProfile } = require('../utils/repoProfileRedaction');
+    const redacted = redactProfile(validProfile({
+      qa: { enabled: true, exercise: ['API_TOKEN=supersecretvalue npm run smoke'] },
+    }));
+    expect(JSON.stringify(redacted.qa)).not.toContain('supersecretvalue');
+    expect(redacted.qa.exercise[0]).toContain('[REDACTED]');
+  });
+});

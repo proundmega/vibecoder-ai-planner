@@ -13,6 +13,7 @@ import com.vibecode.agent.harness.EgressMtlsMaterial;
 import com.vibecode.agent.harness.QuestionBridge;
 import com.vibecode.agent.harness.RepoProfileSnapshot;
 import com.vibecode.agent.harness.MergeSmokeJob;
+import com.vibecode.agent.harness.QaJob;
 import com.vibecode.agent.harness.RepoProfileValidation;
 import com.fasterxml.jackson.databind.JsonNode;
 import okhttp3.*;
@@ -233,6 +234,30 @@ public class ApiService implements QuestionBridge.Transport {
             throw new IOException("Failed to create review request: " + response.getError());
         }
         return response.getData();
+    }
+
+    /**
+     * fg-159: publish or update a marker-keyed QA report through the backend's
+     * provider-neutral Git path. Returns { reviewId, updated }.
+     */
+    public Map<String, Object> publishReviewReport(
+        long ticketId,
+        String headSha,
+        String marker,
+        String body
+    ) throws IOException {
+        String url = baseUrl + "/git/" + ticketId + "/review/report";
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("headSha", headSha);
+        payload.put("marker", marker);
+        payload.put("body", body);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, payload, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to publish review report: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
     /**
@@ -1581,6 +1606,86 @@ public class ApiService implements QuestionBridge.Transport {
             throw new IOException("Failed to finish merge smoke job: " + response.getError());
         }
         return response.getData();
+    }
+
+    /** fg-159: claim one queued or lease-expired behavioral QA job. */
+    public QaJob claimQaVerification(long projectId, Integer leaseSeconds)
+        throws IOException {
+        Map<String, Object> body = new HashMap<>();
+        body.put("projectId", projectId);
+        if (leaseSeconds != null && leaseSeconds > 0) {
+            body.put("leaseSeconds", leaseSeconds);
+        }
+        String url = baseUrl + "/harness/qa/claim";
+        String json = objectMapper.writeValueAsString(body);
+        Request request = new Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(RequestBody.create(json, MediaType.get("application/json")))
+            .build();
+        try (Response response = httpClient.newCall(request).execute()) {
+            if (response.code() == 204) return null;
+            String responseBody = response.body() != null ? response.body().string() : "";
+            ApiResponse<Map<String, Object>> parsed = objectMapper.readValue(
+                responseBody, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+            if (parsed.hasError()) {
+                throw new IOException("Failed to claim QA verification: " + parsed.getError());
+            }
+            return parsed.getData() == null
+                ? null
+                : objectMapper.convertValue(parsed.getData(), QaJob.class);
+        }
+    }
+
+    public Map<String, Object> heartbeatQaVerification(String qaId, Integer leaseSeconds)
+        throws IOException {
+        String url = baseUrl + "/harness/qa/" + qaId + "/heartbeat";
+        Map<String, Object> body = new HashMap<>();
+        if (leaseSeconds != null && leaseSeconds > 0) {
+            body.put("leaseSeconds", leaseSeconds);
+        }
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to heartbeat QA verification: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    public Map<String, Object> completeQaVerification(
+        String qaId,
+        String verdict,
+        String summary,
+        Map<String, Object> evidence
+    ) throws IOException {
+        String url = baseUrl + "/harness/qa/" + qaId + "/complete";
+        Map<String, Object> body = new HashMap<>();
+        body.put("verdict", verdict);
+        body.put("summary", summary);
+        body.put("evidence", evidence == null ? Map.of() : evidence);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to complete QA verification: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    public Map<String, Object> failQaVerification(
+        String qaId,
+        String errorCode,
+        String summary
+    ) throws IOException {
+        String url = baseUrl + "/harness/qa/" + qaId + "/fail";
+        Map<String, Object> body = new HashMap<>();
+        body.put("errorCode", errorCode == null ? "qa_failed" : errorCode);
+        if (summary != null && !summary.isBlank()) body.put("summary", summary);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+        if (response.hasError()) {
+            throw new IOException("Failed to fail QA verification: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
     }
 
     /**

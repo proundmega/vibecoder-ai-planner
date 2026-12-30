@@ -13,6 +13,20 @@ const TicketCompletionService = require('./TicketCompletionService');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError, ReadinessError } = require('../errors/HttpError');
 
+/** Best-effort QA queue sync for every ticket status write path. */
+async function syncQaForTicketStatus(ticketId, status) {
+  try {
+    const QaVerificationService = require('./QaVerificationService');
+    if (status === 'review') {
+      await QaVerificationService.enqueueForTicket(ticketId);
+    } else {
+      await QaVerificationService.cancelForTicket(ticketId, 'ticket_not_review');
+    }
+  } catch (error) {
+    logger.debug?.(`QA sync skipped for ticket ${ticketId} (${status}): ${error.message}`);
+  }
+}
+
 class TicketService {
   /**
    * fg-45: creation stays permissive. Optional template/acceptance/small-fix
@@ -345,6 +359,7 @@ class TicketService {
         const updated = await Ticket.update(id, { status: 'done' }, client);
         await client.query('COMMIT');
         committed = true;
+        await syncQaForTicketStatus(id, 'done');
         return updated;
       } catch (error) {
         if (!committed) await client.query('ROLLBACK').catch(() => {});
@@ -362,6 +377,14 @@ class TicketService {
       // content-bound: a failing edit clears it and requires re-approval.
       if (data.title !== undefined || data.description !== undefined) {
         await TicketReadinessService.refreshReadyState(id, actor);
+      }
+      // Normal build/review updates write the status directly (PUT
+      // /tickets/:id); keep QA lifecycle hooks aligned with updateStatus and
+      // phase transitions, including head/PR updates on an existing review.
+      if (data.status !== undefined) {
+        await syncQaForTicketStatus(id, data.status);
+      } else if (ticket.status === 'review' && data.prUrl !== undefined) {
+        await syncQaForTicketStatus(id, 'review');
       }
       return updated;
     }
@@ -411,6 +434,7 @@ class TicketService {
       committed = true;
       await TicketReadinessService.refreshReadyState(id, actor);
       if (readiness && readiness.blocked) await TicketReadinessService.emitBlocked(readiness);
+      await syncQaForTicketStatus(id, 'in_progress');
       return updated;
     } catch (error) {
       if (!committed) await client.query('ROLLBACK');
@@ -554,7 +578,22 @@ class TicketService {
       if (ticket.archivedAt) {
         throw new ConflictError('Archived tickets must be restored before changing status');
       }
-      return await Ticket.updateStatus(ticketId, status, userId);
+      const updated = await Ticket.updateStatus(ticketId, status, userId);
+      if (status === 'review') {
+        try {
+          await require('./QaVerificationService').enqueueForTicket(ticketId);
+        } catch (error) {
+          logger?.debug?.(`QA enqueue skipped for ticket ${ticketId}: ${error.message}`);
+        }
+      } else if (status !== 'review') {
+        try {
+          await require('./QaVerificationService').cancelForTicket(
+            ticketId, 'ticket_not_review');
+        } catch (error) {
+          logger?.debug?.(`QA cancel skipped for ticket ${ticketId}: ${error.message}`);
+        }
+      }
+      return updated;
     }
 
     const client = await pool.connect();
@@ -596,6 +635,14 @@ class TicketService {
       throw error;
     } finally {
       client.release();
+    }
+    if (committed) {
+      try {
+        await require('./QaVerificationService').cancelForTicket(
+          ticketId, 'ticket_not_review');
+      } catch (error) {
+        logger?.debug?.(`QA cancel skipped for ticket ${ticketId}: ${error.message}`);
+      }
     }
   }
 

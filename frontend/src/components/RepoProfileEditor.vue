@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchProjectById, type Project } from '@/api/projects'
 import {
   activateRepoProfile,
@@ -59,6 +59,13 @@ const flakyTestsText = ref('')
 const flakyRetries = ref(2)
 const testDataSetupText = ref('')
 const testDataCleanupText = ref('')
+const qaEnabled = ref(false)
+const qaRequired = ref(false)
+const qaExerciseText = ref('')
+const qaTimeoutMinutes = ref(20)
+watch(qaEnabled, (enabled) => {
+  if (!enabled) qaRequired.value = false
+})
 const envRows = ref<EnvRow[]>([])
 const services = ref<ServiceRow[]>([])
 const viewingVersion = ref<RepoProfileRow | null>(null)
@@ -177,6 +184,10 @@ function populate(row: RepoProfileRow | null) {
   flakyRetries.value = profile?.flaky_retries ?? 2
   testDataSetupText.value = (profile?.test_data?.setup || []).join('\n')
   testDataCleanupText.value = (profile?.test_data?.cleanup || []).join('\n')
+  qaEnabled.value = Boolean(profile?.qa?.enabled)
+  qaRequired.value = Boolean(profile?.qa?.required && profile?.qa?.enabled)
+  qaExerciseText.value = (profile?.qa?.exercise || []).join('\n')
+  qaTimeoutMinutes.value = profile?.qa?.timeout_minutes ?? 20
   envRows.value = toEnvRows(profile?.env)
   services.value = (profile?.services || []).map(toServiceRow)
   setupMinutes.value = profile?.timeouts?.setup_minutes || 15
@@ -225,6 +236,14 @@ function buildProfile(): RepoProfile {
     test_data: {
       setup: splitLines(testDataSetupText.value),
       cleanup: splitLines(testDataCleanupText.value),
+    },
+    qa: {
+      enabled: Boolean(qaEnabled.value),
+      // A required-QA flag without enabled QA used to deadlock the approval
+      // gate; normalize and prevent invalid combinations in the editor.
+      required: Boolean(qaEnabled.value && qaRequired.value),
+      exercise: splitLines(qaExerciseText.value),
+      timeout_minutes: Number(qaTimeoutMinutes.value) || 20,
     },
   }
   if (egressText.value.trim()) {
@@ -567,6 +586,25 @@ onBeforeUnmount(() => {
             <textarea v-model="testDataCleanupText" rows="3" placeholder="npm run seed:reset" />
           </label>
         </div>
+        <div class="section-heading">
+          <h3>Behavioral QA</h3>
+        </div>
+        <p class="muted">
+          Optional post-review QA pass. When enabled, a tool-less-except-sandbox QA
+          session boots and exercises the changed behavior in the sandbox and records
+          a report. Required QA must pass before approval/merge.
+        </p>
+        <div class="grid two">
+          <label class="checkbox"><input v-model="qaEnabled" type="checkbox" /> Enable behavioral QA</label>
+          <label class="checkbox"><input v-model="qaRequired" type="checkbox" :disabled="!qaEnabled" /> Require QA pass for approval/merge</label>
+        </div>
+        <label>QA exercise commands (one per line, max 10)
+          <textarea v-model="qaExerciseText" rows="3" placeholder="npm run smoke" />
+        </label>
+        <label>QA timeout minutes (1-60)
+          <input v-model.number="qaTimeoutMinutes" type="number" min="1" max="60" />
+        </label>
+
         <div class="grid three">
           <label>Setup minutes
             <input v-model.number="setupMinutes" type="number" min="1" max="120" />

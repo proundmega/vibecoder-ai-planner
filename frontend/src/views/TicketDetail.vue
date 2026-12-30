@@ -15,6 +15,7 @@ import ReadinessPanel from '@/components/ReadinessPanel.vue'
 import TicketAutonomyPanel from '@/components/TicketAutonomyPanel.vue'
 import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
 import TicketCiPanel from '@/components/TicketCiPanel.vue'
+import QaVerificationPanel from '@/components/QaVerificationPanel.vue'
 import TicketMergeAction from '@/components/TicketMergeAction.vue'
 
 const route = useRoute()
@@ -628,6 +629,12 @@ async function refreshAfterMerge(result) {
         :ticket-id="ticketId"
         :has-review="Boolean(ticket?.pr_url || ticket?.prUrl)"
         :refresh-key="ciRefreshKey"
+      />
+
+      <QaVerificationPanel
+        v-if="ticket"
+        :ticket-id="ticketId"
+        :can-rerun="canUpdate() && ticket?.status === 'review' && Boolean(ticket?.pr_url || ticket?.prUrl)"
       />
 
       <p v-if="mergeNotice" class="merge-external-notice" role="status">

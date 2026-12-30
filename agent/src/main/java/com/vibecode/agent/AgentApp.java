@@ -9,6 +9,7 @@ import com.vibecode.agent.harness.RedactionRegistry;
 import com.vibecode.agent.harness.HarnessTicketProcessor;
 import com.vibecode.agent.harness.MergeSmokeProcessor;
 import com.vibecode.agent.harness.ProfileValidationProcessor;
+import com.vibecode.agent.harness.QaWorker;
 import com.vibecode.agent.harness.ProviderSettings;
 import com.vibecode.agent.harness.ReviewWorker;
 import com.vibecode.agent.harness.SpecReviewWorker;
@@ -64,6 +65,8 @@ public class AgentApp {
     private volatile ReviewWorker reviewWorker;
     /** fg-52: independent spec-review/estimator passes; null when disabled. */
     private volatile SpecReviewWorker specReviewWorker;
+    /** fg-159: opt-in behavioral QA worker; null when disabled. */
+    private volatile QaWorker qaWorker;
     /** fg-139: merge-only client for a merger runtime; null on other roles. */
     private volatile AutoMergeClient autoMergeClient;
     /** fg-139: per-ticket retry state to avoid duplicate merge/audit requests. */
@@ -130,6 +133,7 @@ public class AgentApp {
             this.ticketWorker = null;
             this.reviewWorker = null;
             this.specReviewWorker = null;
+            this.qaWorker = null;
             this.fixWorker = null;
             this.profileValidationProcessor = null;
             this.mergeSmokeProcessor = null;
@@ -207,6 +211,21 @@ public class AgentApp {
             if (config.isReviewer()) {
                 log.warn("Review harness unavailable: ticket worker is not the OpenCode harness");
             }
+        }
+
+        // fg-159: behavioral QA jobs are claimed only by reviewer runtimes
+        // with sandbox isolation and the opt-in QA flag.
+        if (config.isReviewer()
+            && config.isQaVerificationEnabled()
+            && settings != null
+            && ticketWorker instanceof HarnessTicketProcessor harnessWorker) {
+            this.qaWorker = new QaWorker(
+                config, apiService, settings, wiring.gitHubService(),
+                githubTokenProvider, githubAccessToken, config.getHarnessConfig(),
+                harnessWorker.sandboxConfig(), harnessWorker.sandboxRunner());
+            log.info("Behavioral QA worker enabled");
+        } else {
+            this.qaWorker = null;
         }
 
         // fg-52: the spec passes use the OpenCode harness and only run on a
@@ -1010,6 +1029,10 @@ public class AgentApp {
             }
             if (specReviewWorker != null) {
                 specReviewWorker.pollOnce();
+                ran = true;
+            }
+            if (qaWorker != null) {
+                qaWorker.pollOnce();
                 ran = true;
             }
             if (!ran) {

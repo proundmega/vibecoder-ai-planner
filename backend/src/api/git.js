@@ -9,7 +9,7 @@ const { requireAnyPermission } = require('../middleware/permissions');
 const { validate, validatePathParams } = require('../middleware/validate');
 const gitController = require('../controllers/gitController');
 const {
-  connectRepoSchema, reviewRequestSchema, updateBranchSchema,
+  connectRepoSchema, reviewRequestSchema, reviewReportSchema, updateBranchSchema,
   mergeReviewSchema, mergeVerifySchema, rollbackSchema,
   conflictReportSchema, queueIdPathParam, webhookDeliveriesSchema,
   idPathParam, providerPathParam,
@@ -757,6 +757,36 @@ router.post(
   requireTicketGrant('worker'),
   validate(reviewRequestSchema),
   gitController.createReview
+);
+
+/**
+ * @openapi
+ * /git/{ticketId}/review/report:
+ *   post:
+ *     tags: [Git]
+ *     summary: Publish or update a marker-keyed review report
+ *     description: >
+ *       Provider-neutral report publishing used by reviewer runtimes. The
+ *       provider updates an existing marker comment/review in place so reruns
+ *       replace stale reports; the report never approves or merges.
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       201:
+ *         description: Report published or updated
+ */
+router.post(
+  '/:ticketId/review/report',
+  verifyTokenOrAgent,
+  validatePathParams({ ticketId: idPathParam }),
+  requireRuntime('running'),
+  forTicketParam(),
+  requireTicketGrant('reviewer'),
+  validate(reviewReportSchema),
+  gitController.publishReviewReport
 );
 
 /**

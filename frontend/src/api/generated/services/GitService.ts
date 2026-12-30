@@ -540,6 +540,25 @@ export class GitService {
         });
     }
     /**
+     * Publish or update a marker-keyed review report
+     * Provider-neutral report publishing used by reviewer runtimes. The provider updates an existing marker comment/review in place so reruns replace stale reports; the report never approves or merges.
+     *
+     * @param ticketId
+     * @returns any Report published or updated
+     * @throws ApiError
+     */
+    public static postGitReviewReport(
+        ticketId: NumericId,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/git/{ticketId}/review/report',
+            path: {
+                'ticketId': ticketId,
+            },
+        });
+    }
+    /**
      * Read the review mergeability state
      * Normalizes the provider's mergeable state for the ticket's PR: `clean`, `conflict`, `behind`, `blocked`, `unstable`, `draft`, `unknown` or `unsupported`. `state` is authoritative; `mergeable` is the provider boolean (on GitLab it is only the conflict signal). GitHub may return `unknown` while it computes mergeability, and transient GitLab CI is `unstable`; both are retryable with backoff.
      *

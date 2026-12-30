@@ -108,6 +108,13 @@ public record HarnessConfig(
             specConvergence, GoalJudgeConfig.disabled());
     }
 
+    /** Return a copy with a replaced question-loop config. */
+    public HarnessConfig withQuestionLoop(QuestionLoopConfig loop) {
+        return new HarnessConfig(binary, startupTimeout, maxDuration,
+            verificationCommands, protectedPaths, modelOverride, resumeMode, loop,
+            stuckPatterns, specConvergence, goalJudge);
+    }
+
     /** Return a copy with a shorter overall budget for one profile round. */
     public HarnessConfig withMaxDuration(Duration budget) {
         if (budget == null || budget.isNegative() || budget.isZero()) {

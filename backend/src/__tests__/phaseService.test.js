@@ -1073,3 +1073,88 @@ describe('PhaseService archived ticket guard (UX-3 review)', () => {
     expect(client.query).not.toHaveBeenCalled();
   });
 });
+
+describe('fg-159 QA lifecycle hooks', () => {
+  const QaVerificationService = require('../services/QaVerificationService');
+
+  test('enqueues QA when a phase transition enters review', async () => {
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'in_progress', status: 'in_progress' }] })
+        .mockResolvedValueOnce({}) // UPDATE
+        .mockResolvedValueOnce({}) // INSERT
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    require('../db').pool.connect.mockReturnValueOnce(mockClient);
+
+    await phaseService.transition('ticket-1', 'review', 'agent', 'agent-1');
+
+    expect(enqueue).toHaveBeenCalledWith('ticket-1');
+    enqueue.mockRestore();
+  });
+
+  test('enqueues QA when the reviewer reconciles phase to review', async () => {
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'draft', status: 'review' }] })
+        .mockResolvedValueOnce({}) // UPDATE
+        .mockResolvedValueOnce({}) // INSERT
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    require('../db').pool.connect.mockReturnValueOnce(mockClient);
+
+    await phaseService.reconcileToReview('ticket-1', 'agent', 'agent-1');
+
+    expect(enqueue).toHaveBeenCalledWith('ticket-1');
+    enqueue.mockRestore();
+  });
+
+  test('enqueues QA on an idempotent already-review reconciliation', async () => {
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'review', status: 'review' }] })
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    require('../db').pool.connect.mockReturnValueOnce(mockClient);
+
+    const result = await phaseService.reconcileToReview('ticket-1', 'agent', 'agent-1');
+
+    expect(result).toMatchObject({ toPhase: 'review', idempotent: true });
+    expect(enqueue).toHaveBeenCalledWith('ticket-1');
+    enqueue.mockRestore();
+  });
+
+  test('cancels queued QA when a ticket leaves review for human approval', async () => {
+    const cancel = jest.spyOn(QaVerificationService, 'cancelForTicket')
+      .mockResolvedValue([]);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'review', status: 'review' }] })
+        .mockResolvedValueOnce({}) // UPDATE
+        .mockResolvedValueOnce({}) // INSERT
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    require('../db').pool.connect.mockReturnValueOnce(mockClient);
+
+    await phaseService.transition('ticket-1', 'human_approval', 'reviewer', 'agent-1', null, {
+      reviewedSha: 'a'.repeat(40),
+    });
+
+    expect(cancel).toHaveBeenCalledWith('ticket-1', 'ticket_not_review');
+    cancel.mockRestore();
+  });
+});

@@ -12,13 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReviewPhaseReconcilerTest {
 
     @Test
-    void leavesAnAlreadyReviewPhaseAlone() throws Exception {
+    void reconcilesAlreadyReviewIdempotentlyToSyncQa() throws Exception {
         FakePhases phases = new FakePhases("review");
 
         String phase = new ReviewPhaseReconciler(phases).ensureReviewPhase(42L);
 
         assertEquals("review", phase);
-        assertEquals(0, phases.reconcileCalls);
+        assertEquals(1, phases.reconcileCalls);
     }
 
     @Test

@@ -13,6 +13,8 @@ const REASON_MESSAGES = Object.freeze({
   reviewer_session_not_distinct: 'The reviewer session must differ from the writer session',
   reviewer_model_not_distinct: 'The reviewer model must differ from the writer model',
   reviewer_model_unverifiable: 'The reviewer and writer models could not be verified as distinct',
+  qa_required: 'A behavioral QA pass is required for the current head SHA',
+  qa_not_passed: 'Behavioral QA did not pass for the current head SHA',
 });
 
 function positiveId(value, field) {
@@ -148,15 +150,32 @@ class ReviewGateService {
     const ticket = positiveId(ticketId, 'ticketId');
     const sha = normalizeSha(headSha);
     const policy = settings ? normalizeSettings(settings) : await this.settings(project, db);
+    const QaVerificationService = require('./QaVerificationService');
+    let qaGate;
+    try {
+      qaGate = await QaVerificationService.evaluateGate(ticket, sha, { db });
+    } catch (error) {
+      this.log.warn(`Required QA gate check failed for ticket ${ticket}: ${error.message}`);
+      qaGate = {
+        required: true,
+        passed: false,
+        reason: 'qa_required',
+        verdict: null,
+        qaId: null,
+        headSha: sha,
+      };
+    }
+    const qaBlocked = qaGate.required === true && qaGate.passed !== true;
     if (policy.mode === 'off') {
       return {
         mode: 'off',
-        state: 'disabled',
-        required: false,
+        state: qaBlocked ? 'blocked' : 'disabled',
+        required: qaBlocked,
         approved: false,
-        reason: null,
+        reason: qaBlocked ? qaGate.reason : null,
         reviewedSha: sha,
         checkedAt: new Date().toISOString(),
+        qa: qaGate,
       };
     }
 
@@ -180,6 +199,7 @@ class ReviewGateService {
         models: [],
       },
       secondPass: { blocked: false, finalizedReason: null, secondVerdict: null },
+      qa: qaGate,
     };
 
     const blocked = (reason, extra = {}) => ({
@@ -242,6 +262,10 @@ class ReviewGateService {
       if (writerModels.includes(reviewerModel)) {
         return blocked('reviewer_model_not_distinct');
       }
+    }
+
+    if (qaBlocked) {
+      return blocked(qaGate.reason || 'qa_required', { qa: qaGate });
     }
 
     return {

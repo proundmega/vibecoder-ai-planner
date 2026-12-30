@@ -22,6 +22,7 @@ const pathParams = {
   sampleId: Joi.string().uuid(),
   cohortId: Joi.string().uuid(),
   pauseId: Joi.string().uuid(),
+  qaId: Joi.string().uuid(),
 };
 
 module.exports = { pathParams };

@@ -1,5 +1,6 @@
 const {
   ValidationError,
+  ConflictError,
   MergeBlockedError,
   MergeHeadMovedError,
   MergeError,
@@ -619,6 +620,76 @@ class ForgejoGitProvider {
       throw new ValidationError(`Failed to read review diff: HTTP ${response.status}`);
     }
     return { files: parseDiff(text), prNumber: Number(reviewNumber) };
+  }
+
+  /**
+   * fg-159: publish or update one marker-keyed QA report issue comment on a
+   * pull request. Forgejo/Gitea expose PR conversation comments through the
+   * issue comments API, which supports in-place updates for reruns.
+   */
+  async publishReviewReport(projectRepo, reviewNumber, { marker, headSha, body }) {
+    const parsed = this.parseRepoUrl(projectRepo.repoUrl);
+    const repoBase = `/repos/${repoPath(parsed.owner, parsed.repo)}`;
+    const number = encodeURIComponent(reviewNumber);
+    const expected = String(headSha || '').trim().toLowerCase();
+    if (!marker || !body || !expected) {
+      throw new ValidationError('marker, body and headSha are required');
+    }
+    for (let page = 1; page <= 10; page += 1) {
+      const { response, text } = await this.request(
+        'GET',
+        `${repoBase}/issues/${number}/comments?limit=50&page=${page}`
+      );
+      if (!response.ok) {
+        throw new ValidationError(
+          `Failed to list review comments: HTTP ${response.status}`);
+      }
+      const comments = JSON.parse(text);
+      if (!Array.isArray(comments) || comments.length === 0) break;
+      const existing = comments.find((comment) => (
+        comment && typeof comment.body === 'string'
+          && comment.body.startsWith(marker)
+      ));
+      if (existing) {
+        const updated = await this.request(
+          'PATCH',
+          `${repoBase}/issues/comments/${encodeURIComponent(existing.id)}`,
+          { body: { body } }
+        );
+        if (!updated.response.ok) {
+          throw new ValidationError(
+            `Failed to update review report: HTTP ${updated.response.status}`);
+        }
+        const comment = JSON.parse(updated.text);
+        return { reviewId: comment.id || existing.id, updated: true };
+      }
+      if (comments.length < 50) break;
+    }
+    const { response: pullResponse, text: pullText } = await this.request(
+      'GET',
+      `${repoBase}/pulls/${number}`
+    );
+    if (!pullResponse.ok) {
+      throw new ValidationError(
+        `Failed to read review request: HTTP ${pullResponse.status}`);
+    }
+    const pull = JSON.parse(pullText);
+    const head = pull && pull.head && pull.head.sha;
+    if (!head || String(head).trim().toLowerCase() !== expected) {
+      throw new ConflictError(
+        `Review head moved from ${expected} to ${head || 'unknown'}`);
+    }
+    const { response: createdResponse, text: createdText } = await this.request(
+      'POST',
+      `${repoBase}/issues/${number}/comments`,
+      { body: { body } }
+    );
+    if (!createdResponse.ok) {
+      throw new ValidationError(
+        `Failed to publish review report: HTTP ${createdResponse.status}`);
+    }
+    const comment = JSON.parse(createdText);
+    return { reviewId: comment.id, updated: false };
   }
 
   /**

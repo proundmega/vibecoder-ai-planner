@@ -333,6 +333,10 @@ class FixRequestService {
     const fromPhase = ticket.phase;
     const actorType = attemptId ? 'agent' : 'human';
     const actorId = options.actorId == null ? null : String(options.actorId);
+    const phaseSource = typeof options.phaseSource === 'string'
+      && options.phaseSource.trim() !== ''
+      ? options.phaseSource.trim()
+      : source;
     // Caller-supplied phase context (for example a manual dispatch reason).
     // The dispatch-owned keys are written last so callers cannot spoof them.
     const phaseMetadata = options.phaseMetadata
@@ -365,7 +369,7 @@ class FixRequestService {
         actorId,
         JSON.stringify({
           ...(phaseMetadata || {}),
-          source,
+          source: phaseSource,
           attemptId,
           reviewState: 'changes_requested',
         }),
@@ -489,7 +493,12 @@ class FixRequestService {
     );
   }
 
-  async resolveFromAttempt(client, ticketId, attemptId, { allowApproved = false } = {}) {
+  async resolveFromAttempt(
+    client,
+    ticketId,
+    attemptId,
+    { allowApproved = false, allowAnyVerdict = false } = {}
+  ) {
     const attemptResult = await client.query(
       'SELECT * FROM ticket_review_attempts WHERE id = $1',
       [attemptId]
@@ -501,7 +510,8 @@ class FixRequestService {
     if (attempt.status !== 'completed') {
       throw new ConflictError('Review attempt is not completed');
     }
-    if (attempt.verdict !== 'request_changes'
+    if (!allowAnyVerdict
+        && attempt.verdict !== 'request_changes'
         && !(allowApproved && attempt.verdict === 'approve')) {
       throw new ConflictError('Review attempt did not request changes');
     }

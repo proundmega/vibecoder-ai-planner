@@ -219,6 +219,75 @@ class OpenCodeConfigWriterTest {
     }
 
     @Test
+    void qaModeAllowsSandboxBashButDeniesEditsAndPublishing() throws Exception {
+        ProviderSettings provider = new ProviderSettings(
+            "opencode-go", "oc_sk_secret", null, "beam-free", 4096);
+        Path configFile = OpenCodeConfigWriter.write(
+            tempDir, provider, config(null), true, OpenCodeConfigWriter.Mode.QA);
+        JsonNode root = mapper.readTree(configFile.toFile());
+        JsonNode permission = root.path("permission");
+
+        for (String denied : List.of(
+            "edit", "write", "multiedit", "patch", "apply_patch",
+            "sandbox_write", "sandbox_edit", "read", "grep", "lsp",
+            "webfetch", "websearch", "task", "question", "doom_loop",
+            "external_directory", "bash", "shell"
+        )) {
+            assertEquals("deny", permission.path(denied).asText(), denied);
+        }
+        for (String allowed : List.of(
+            "sandbox_bash", "sandbox_read", "sandbox_grep", "glob", "todowrite"
+        )) {
+            assertEquals("allow", permission.path(allowed).asText(), allowed);
+        }
+
+        // V2 ignores the deprecated map; QA must carry an ordered ruleset
+        // with a catch-all deny followed by the guarded read-only allows.
+        JsonNode rules = root.path("permissions");
+        assertTrue(rules.isArray());
+        assertEquals("*", rules.get(0).path("action").asText());
+        assertEquals("deny", rules.get(0).path("effect").asText());
+        java.util.Map<String, String> effects = new java.util.HashMap<>();
+        for (JsonNode rule : rules) {
+            assertEquals("*", rule.path("resource").asText());
+            effects.put(rule.path("action").asText(), rule.path("effect").asText());
+        }
+        for (String allowed : List.of(
+            "sandbox_bash", "sandbox_read", "sandbox_grep", "glob", "todowrite"
+        )) {
+            assertEquals("allow", effects.get(allowed), allowed);
+        }
+        assertFalse(effects.containsKey("edit"));
+        assertFalse(effects.containsKey("write"));
+        assertFalse(effects.containsKey("shell"));
+        assertFalse(effects.containsKey("bash"));
+        assertFalse(effects.containsKey("sandbox_write"));
+        assertFalse(effects.containsKey("sandbox_edit"));
+    }
+
+    @Test
+    void reviewModeAlsoCarriesAV2ReadOnlyRulesetWithoutShell() throws Exception {
+        ProviderSettings provider = new ProviderSettings(
+            "opencode-go", "oc_sk_secret", null, "beam-free", 4096);
+        JsonNode root = mapper.readTree(OpenCodeConfigWriter.write(
+            tempDir, provider, config(null), false, OpenCodeConfigWriter.Mode.REVIEW)
+            .toFile());
+        JsonNode rules = root.path("permissions");
+        assertTrue(rules.isArray());
+        assertEquals("*", rules.get(0).path("action").asText());
+        assertEquals("deny", rules.get(0).path("effect").asText());
+        java.util.Map<String, String> effects = new java.util.HashMap<>();
+        for (JsonNode rule : rules) {
+            effects.put(rule.path("action").asText(), rule.path("effect").asText());
+        }
+        assertEquals("allow", effects.get("sandbox_read"));
+        assertEquals("allow", effects.get("sandbox_grep"));
+        assertFalse(effects.containsKey("sandbox_bash"));
+        assertFalse(effects.containsKey("sandbox_write"));
+        assertFalse(effects.containsKey("sandbox_edit"));
+    }
+
+    @Test
     void writesGenericOpenAiCompatibleProvider() throws Exception {
         ProviderSettings provider = new ProviderSettings(
             "generic", "sk-local", "http://localhost:11434/v1", "qwen", 4096);

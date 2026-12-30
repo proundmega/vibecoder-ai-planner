@@ -955,6 +955,36 @@ describe('HarnessRunService', () => {
       expect(params).toEqual([RUN_ID]);
     });
 
+    it('enqueues QA when reconciliation adopts a run into review', async () => {
+      const QaVerificationService = require('../services/QaVerificationService');
+      const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+        .mockResolvedValue(null);
+      const row = {
+        run_id: RUN_ID, ticket_id: 42, adopted: true, released: false, marked: true,
+      };
+      pool.query.mockResolvedValueOnce({ rows: [row] });
+
+      await expect(HarnessRunService.reconcileRun(RUN_ID)).resolves.toEqual(row);
+
+      expect(enqueue).toHaveBeenCalledWith(42);
+      enqueue.mockRestore();
+    });
+
+    it('cancels QA when reconciliation releases a run back to backlog', async () => {
+      const QaVerificationService = require('../services/QaVerificationService');
+      const cancel = jest.spyOn(QaVerificationService, 'cancelForTicket')
+        .mockResolvedValue([]);
+      const row = {
+        run_id: RUN_ID, ticket_id: 42, adopted: false, released: true, marked: true,
+      };
+      pool.query.mockResolvedValueOnce({ rows: [row] });
+
+      await expect(HarnessRunService.reconcileRun(RUN_ID)).resolves.toEqual(row);
+
+      expect(cancel).toHaveBeenCalledWith(42, 'ticket_not_review');
+      cancel.mockRestore();
+    });
+
     it('FR1/FR2 backfills a blank branch during reconciliation while preserving existing branch and PR evidence', async () => {
       pool.query.mockResolvedValueOnce({
         rows: [{

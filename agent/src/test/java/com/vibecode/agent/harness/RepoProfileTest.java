@@ -450,4 +450,56 @@ class RepoProfileTest {
             throw new RuntimeException(e);
         }
     }
+    @Test
+    void parsesAndValidatesQaBlockAndDefaultsToDisabled() throws Exception {
+        RepoProfile absent = parse("""
+            {"schema_version":1,"verify":["npm test"]}
+            """);
+        assertTrue(!absent.qaEnabled());
+        assertEquals(20, absent.qa().timeoutMinutes());
+        assertEquals(List.of(), absent.qa().exercise());
+
+        RepoProfile profile = parse("""
+            {
+              "schema_version":1,
+              "verify":["npm test"],
+              "qa":{
+                "enabled":true,
+                "required":true,
+                "exercise":["npm run smoke","curl -fsS http://localhost:3000/health"],
+                "timeout_minutes":30
+              }
+            }
+            """);
+        assertTrue(profile.qaEnabled());
+        assertTrue(profile.qa().required());
+        assertEquals(30, profile.qa().timeoutMinutes());
+        assertEquals(List.of("npm run smoke", "curl -fsS http://localhost:3000/health"),
+            profile.qa().exercise());
+    }
+
+    @Test
+    void rejectsInvalidQaBoundsUnknownFieldsAndSecretCommands() {
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"timeout_minutes":0}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"timeout_minutes":61}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"exercise":[
+              "a","b","c","d","e","f","g","h","i","j","k"]}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"exercise":[
+              "DB_PASSWORD=hunter2 npm run smoke"]}}
+            """));
+        assertThrows(Exception.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"unknown":true}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"enabled":false,"required":true}}
+            """));
+    }
+
 }

@@ -206,6 +206,9 @@ Stuck patterns (fg-160): `HARNESS_STUCK_ERROR_REPEAT_MAX` (3),
 Spec convergence (fg-158): `HARNESS_SPEC_CONVERGENCE` (default off) adds the
 reviewer gap-classification rubric; clarify questions ride
 `HARNESS_QUESTION_LOOP`.
+Behavioral QA (fg-159): `QA_VERIFICATION_ENABLED` (default off) lets reviewer
+runtimes claim `qa_verifications` jobs for repo profiles whose `qa` block is
+enabled; reports are read-only, bounded, redacted and never approve/merge.
 Completion judge (fg-161): `HARNESS_GOAL_JUDGE` (default off),
 `HARNESS_GOAL_JUDGE_MAX_ROUNDS` (2, bounds 1–5), `HARNESS_GOAL_JUDGE_MODEL`
 (optional model override, same configured provider only).

@@ -45,10 +45,16 @@ function fakeDb({
   finalized = [],
   second = [],
   writers = [writer()],
+  qaProfile = null,
+  qaRows = [],
 } = {}) {
   return {
     query: jest.fn(async (sql) => {
       if (sql.includes('FROM projects')) return { rows: projectRow ? [projectRow] : [] };
+      if (sql.includes('FROM tickets t')) {
+        return { rows: qaProfile ? [{ project_id: 28, profile_id: 'p', profile: qaProfile }] : [] };
+      }
+      if (sql.includes('FROM qa_verifications')) return { rows: qaRows };
       if (sql.includes("review_pass = 'primary'")) return { rows: primary ? [primary] : [] };
       if (sql.includes("review_pass = 'second'")) return { rows: second };
       if (sql.includes('FROM ticket_review_pass_events')) return { rows: finalized };
@@ -198,6 +204,52 @@ describe('ReviewGateService (fg-151 FR2)', () => {
     const enforce = new ReviewGateService({ db: fakeDb({ primary: null }) });
     await expect(enforce.assertMergeable(28, 28, HEAD))
       .rejects.toMatchObject({ statusCode: 409, details: { reason: 'review_required' } });
+  });
+
+  it('enforces required behavioral QA only when the active profile requires it', async () => {
+    const requiredProfile = { qa: { enabled: true, required: true } };
+
+    const missing = new ReviewGateService({
+      db: fakeDb({ qaProfile: requiredProfile, qaRows: [] }),
+    });
+    await expect(missing.evaluate(28, 28, HEAD)).resolves.toMatchObject({
+      state: 'blocked',
+      reason: 'qa_required',
+      qa: { required: true, passed: false, reason: 'qa_required' },
+    });
+
+    const passed = new ReviewGateService({
+      db: fakeDb({
+        qaProfile: requiredProfile,
+        qaRows: [{ id: 'qa-1', status: 'completed', verdict: 'pass' }],
+      }),
+    });
+    const passedResult = await passed.evaluate(28, 28, HEAD);
+    expect(passedResult).toMatchObject({
+      state: 'approved',
+      approved: true,
+      qa: { required: true, passed: true, verdict: 'pass' },
+    });
+    expect(passedResult.qa.required).toBe(true);
+
+    const failed = new ReviewGateService({
+      db: fakeDb({
+        qaProfile: requiredProfile,
+        qaRows: [{ id: 'qa-1', status: 'completed', verdict: 'fail' }],
+      }),
+    });
+    await expect(failed.evaluate(28, 28, HEAD)).resolves.toMatchObject({
+      state: 'blocked',
+      reason: 'qa_not_passed',
+    });
+
+    const disabled = new ReviewGateService({
+      db: fakeDb({ qaProfile: { qa: { enabled: false, required: false } }, primary: null }),
+    });
+    await expect(disabled.evaluate(28, 28, HEAD)).resolves.toMatchObject({
+      reason: 'review_required',
+      qa: { required: false, passed: true },
+    });
   });
 
   it('uses strict policy defaults when a project row is absent', async () => {

@@ -9,6 +9,7 @@ const PermissionService = require('../services/PermissionService');
 const phaseService = require('../services/PhaseService');
 const ReviewAttemptStore = require('../services/ReviewAttemptStore');
 const AutonomyGateService = require('../services/AutonomyGateService');
+const QaVerificationService = require('../services/QaVerificationService');
 const { TraceabilityGateError } = require('../errors/HttpError');
 
 jest.mock('../services/ReviewAttemptStore', () => ({
@@ -96,6 +97,35 @@ describe('POST /tickets/:id/review/approve', () => {
       { reviewedSha: null }
     );
     expect(response.body.data.toPhase).toBe('human_approval');
+  });
+
+  test('blocks approval when required behavioral QA has not passed', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    ReviewAttemptStore.findById.mockResolvedValue({
+      id: attemptId,
+      ticket_id: 42,
+      status: 'completed',
+      verdict: 'approve',
+      reviewed_sha: 'a'.repeat(40),
+    });
+    const spy = jest.spyOn(QaVerificationService, 'evaluateGate').mockResolvedValue({
+      required: true,
+      passed: false,
+      reason: 'qa_required',
+      verdict: null,
+      qaId: null,
+      headSha: 'a'.repeat(40),
+    });
+
+    const response = await approveRequest({ attempt_id: attemptId })
+      .set('X-API-Key', 'at_valid')
+      .set('X-Agent-Runtime', '3');
+
+    expect(response.statusCode).toBe(409);
+    expect(response.body.error.code).toBe('QA_GATE_BLOCKED');
+    expect(response.body.error.details.reason).toBe('qa_required');
+    expect(phaseService.transition).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   test('moves the ticket as a human from the JWT identity', async () => {

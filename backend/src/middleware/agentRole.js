@@ -297,6 +297,49 @@ function requireBodyGrant(...roles) {
 }
 
 /**
+ * Require a runtime role plus an active grant on the project of the QA
+ * verification named by `:qaId`.
+ */
+function requireQaGrant(...roles) {
+  return async (req, res, next) => {
+    if (!(await checkRuntime(req, res, { roles }))) return;
+    if (!isNodeRequest(req)) return next();
+    if (!validId(res, req.params.qaId, 'qaId', UUIDISH)) return;
+
+    try {
+      const result = await pool.query(
+        'SELECT project_id, ticket_id FROM qa_verifications WHERE id = $1',
+        [req.params.qaId]
+      );
+      const job = result.rows[0];
+      if (!job) {
+        return deny(res, 404, 'NOT_FOUND', 'QA verification not found');
+      }
+      if (!leaseTicketAllowed(req, job.ticket_id)) {
+        await auditDenial(req, 'auth.lease_ticket_denied', {
+          metadata: { resource: 'qa', qaId: req.params.qaId },
+        });
+        return deny(res, 403, 'FORBIDDEN', 'Lease is not authorized for this ticket');
+      }
+      if (!(await hasGrant(req.node.id, job.project_id, req.runtime.role))) {
+        await auditDenial(req, 'auth.grant_denied', {
+          projectId: job.project_id,
+          metadata: {
+            role: req.runtime.role,
+            resource: 'qa',
+            qaId: req.params.qaId,
+          },
+        });
+        return deny(res, 403, 'GRANT_REQUIRED', 'No active grant for this project/role');
+      }
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
+}
+
+/**
  * Require a runtime role plus an active grant on the project of the harness
  * run named by `:runId`.
  */
@@ -394,6 +437,7 @@ module.exports = {
   requireProjectGrant,
   requireQueryProjectGrant,
   requireRunGrant,
+  requireQaGrant,
   requireReviewEventGrant,
   recordAuthEvent,
 };

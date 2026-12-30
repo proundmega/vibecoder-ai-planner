@@ -368,6 +368,31 @@ async function createReview(req, res, next) {
   }
 }
 
+async function publishReviewReport(req, res, next) {
+  try {
+    const projectId = await projectForTicket(req.params.ticketId);
+    await requireProjectAccess(
+      req,
+      projectId,
+      'Only the project owner or a super admin can publish a review report',
+      { nodeGrant: true }
+    );
+    const result = await GitProjectService.publishReviewReport(
+      projectId,
+      req.params.ticketId,
+      {
+        marker: req.body?.marker,
+        headSha: req.body?.headSha,
+        body: req.body?.body,
+        provider: requestedProvider(req),
+      }
+    );
+    send(res, result, 201);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getBaseBranch(req, res, next) {
   try {
     const projectId = req.params.projectId;
@@ -780,6 +805,7 @@ module.exports = {
   deleteBranch,
   listReviews,
   createReview,
+  publishReviewReport,
   getReviewDiff,
   getReviewMergeability,
   updateReviewBranch,

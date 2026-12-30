@@ -137,6 +137,103 @@ export class HarnessService {
         });
     }
     /**
+     * Claim the oldest queued or lease-expired QA verification
+     * @param requestBody
+     * @returns any Claimed QA verification or null
+     * @throws ApiError
+     */
+    public static postHarnessQaClaim(
+        requestBody: {
+            projectId: NumericId;
+            leaseSeconds?: number;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/harness/qa/claim',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                403: `Running reviewer runtime with project grant required`,
+            },
+        });
+    }
+    /**
+     * Extend a claimed QA verification lease
+     * @param qaId
+     * @returns any Updated lease expiry
+     * @throws ApiError
+     */
+    public static postHarnessQaHeartbeat(
+        qaId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/harness/qa/{qaId}/heartbeat',
+            path: {
+                'qaId': qaId,
+            },
+            errors: {
+                409: `Lease is no longer active`,
+            },
+        });
+    }
+    /**
+     * Complete a claimed QA verification with a bounded report
+     * @param qaId
+     * @param requestBody
+     * @returns any Completed QA verification
+     * @throws ApiError
+     */
+    public static postHarnessQaComplete(
+        qaId: string,
+        requestBody: {
+            verdict: 'pass' | 'fail' | 'partial' | 'error';
+            summary: string;
+            evidence?: Record<string, any>;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/harness/qa/{qaId}/complete',
+            path: {
+                'qaId': qaId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                409: `Lease expired, stale SHA or cancelled job`,
+            },
+        });
+    }
+    /**
+     * Mark a claimed QA verification failed with a bounded reason
+     * @param qaId
+     * @param requestBody
+     * @returns any Failed QA verification
+     * @throws ApiError
+     */
+    public static postHarnessQaFail(
+        qaId: string,
+        requestBody: {
+            errorCode?: string;
+            summary?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/harness/qa/{qaId}/fail',
+            path: {
+                'qaId': qaId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                409: `Lease expired or stale job`,
+            },
+        });
+    }
+    /**
      * Start a durable harness run for an assigned agent ticket
      * @param requestBody
      * @returns any Harness run created

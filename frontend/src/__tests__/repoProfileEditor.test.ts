@@ -430,4 +430,86 @@ describe('RepoProfileEditor', () => {
 
     expect(wrapper.text()).toContain('Dry run succeeded')
   })
+
+  it('round-trips the optional behavioral QA block', async () => {
+    const qaProfile = {
+      ...row.profile,
+      qa: {
+        enabled: true,
+        required: true,
+        exercise: ['npm run smoke'],
+        timeout_minutes: 30,
+      },
+    }
+    const qaRow = { ...row, profile: qaProfile }
+    vi.mocked(getRepoProfile).mockResolvedValueOnce({
+      active: null, latest: qaRow, versions: [qaRow],
+    } as never)
+
+    const wrapper = mount(RepoProfileEditor, {
+      props: { projectId: '1' },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Behavioral QA')
+    const qaExercise = wrapper.find('textarea[placeholder="npm run smoke"]')
+    expect(qaExercise.exists()).toBe(true)
+    expect((qaExercise.element as HTMLTextAreaElement).value).toContain('npm run smoke')
+    await qaExercise.setValue('npm run smoke\ncurl -fsS http://localhost:3000/health')
+    await button(wrapper, 'Save draft')!.trigger('click')
+    await flushPromises()
+
+    expect(updateRepoProfile).toHaveBeenCalledWith(
+      '1',
+      'p1',
+      expect.objectContaining({
+        qa: {
+          enabled: true,
+          required: true,
+          exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
+          timeout_minutes: 30,
+        },
+      }),
+    )
+  })
+
+  it('prevents required QA without enabled QA', async () => {
+    const qaProfile = {
+      ...row.profile,
+      qa: {
+        enabled: true,
+        required: true,
+        exercise: ['npm run smoke'],
+        timeout_minutes: 20,
+      },
+    }
+    const qaRow = { ...row, profile: qaProfile }
+    vi.mocked(getRepoProfile).mockResolvedValueOnce({
+      active: null, latest: qaRow, versions: [qaRow],
+    } as never)
+
+    const wrapper = mount(RepoProfileEditor, {
+      props: { projectId: '1' },
+    })
+    await flushPromises()
+
+    const boxes = wrapper.findAll('label.checkbox input[type="checkbox"]')
+    expect(boxes.length).toBe(2)
+    expect((boxes[0].element as HTMLInputElement).checked).toBe(true)
+    expect((boxes[1].element as HTMLInputElement).checked).toBe(true)
+    await boxes[0].setValue(false)
+    expect(boxes[1].attributes('disabled')).toBeDefined()
+    expect((boxes[1].element as HTMLInputElement).checked).toBe(false)
+
+    await button(wrapper, 'Save draft')!.trigger('click')
+    await flushPromises()
+    expect(updateRepoProfile).toHaveBeenCalledWith(
+      '1',
+      'p1',
+      expect.objectContaining({
+        qa: expect.objectContaining({ enabled: false, required: false }),
+      }),
+    )
+  })
+
 })

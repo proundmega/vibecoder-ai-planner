@@ -641,6 +641,67 @@ class GitLabGitProvider {
   }
 
   /**
+   * fg-159: publish or update one marker-keyed QA report note on a merge
+   * request. Notes are provider-neutral comment records and can be updated in
+   * place on rerun.
+   */
+  async publishReviewReport(projectRepo, reviewNumber, { marker, headSha, body }) {
+    const projectId = this._projectId(projectRepo);
+    const number = encodeURIComponent(reviewNumber);
+    const expected = String(headSha || '').trim().toLowerCase();
+    if (!marker || !body || !expected) {
+      throw new ValidationError('marker, body and headSha are required');
+    }
+    for (let page = 1; page <= 10; page += 1) {
+      const { response, text } = await this.request(
+        'GET',
+        `/projects/${projectId}/merge_requests/${number}/notes`
+          + `?per_page=100&page=${page}`
+      );
+      if (!response.ok) {
+        throw new ValidationError(
+          `Failed to list review notes: HTTP ${response.status}`);
+      }
+      const notes = JSON.parse(text);
+      if (!Array.isArray(notes) || notes.length === 0) break;
+      const existing = notes.find((note) => (
+        note && typeof note.body === 'string' && note.body.startsWith(marker)
+      ));
+      if (existing) {
+        const updated = await this.request(
+          'PUT',
+          `/projects/${projectId}/merge_requests/${number}/notes/`
+            + encodeURIComponent(existing.id),
+          { body: { body } }
+        );
+        if (!updated.response.ok) {
+          throw new ValidationError(
+            `Failed to update review report: HTTP ${updated.response.status}`);
+        }
+        const note = JSON.parse(updated.text);
+        return { reviewId: note.id || existing.id, updated: true };
+      }
+      if (notes.length < 100) break;
+    }
+    const review = await this.getReviewRequest(projectRepo, reviewNumber);
+    if (!review || String(review.headSha || '').toLowerCase() !== expected) {
+      throw new ConflictError(
+        `Review head moved from ${expected} to ${(review && review.headSha) || 'unknown'}`);
+    }
+    const created = await this.request(
+      'POST',
+      `/projects/${projectId}/merge_requests/${number}/notes`,
+      { body: { body } }
+    );
+    if (!created.response.ok) {
+      throw new ValidationError(
+        `Failed to publish review report: HTTP ${created.response.status}`);
+    }
+    const note = JSON.parse(created.text);
+    return { reviewId: note.id, updated: false };
+  }
+
+  /**
    * fg-36d2 (FR9): open a revert MR for a merged merge request. GitLab's
    * revert API commits to a target branch, so the revert is created on a
    * fresh `vibecode/revert-*` branch and merged through a normal MR; the base

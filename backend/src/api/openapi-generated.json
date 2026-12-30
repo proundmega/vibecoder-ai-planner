@@ -4495,6 +4495,257 @@
         ]
       }
     },
+    "/tickets/{ticketId}/qa": {
+      "get": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Read the latest behavioral QA verification for a ticket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest QA verification and evidence, or null"
+          },
+          "403": {
+            "description": "Not a member of the ticket project"
+          },
+          "404": {
+            "description": "Ticket not found"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/qa/rerun": {
+      "post": {
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Re-queue behavioral QA for the ticket's current PR head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "QA verification queued"
+          },
+          "403": {
+            "description": "Ticket update permission or project membership required"
+          },
+          "409": {
+            "description": "No linked PR or QA is not enabled for the active profile"
+          }
+        }
+      }
+    },
+    "/harness/qa/claim": {
+      "post": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Claim the oldest queued or lease-expired QA verification",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "projectId"
+                ],
+                "properties": {
+                  "projectId": {
+                    "$ref": "#/components/schemas/NumericId"
+                  },
+                  "leaseSeconds": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 86400
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Claimed QA verification or null"
+          },
+          "204": {
+            "description": "No QA verification to claim"
+          },
+          "403": {
+            "description": "Running reviewer runtime with project grant required"
+          }
+        }
+      }
+    },
+    "/harness/qa/{qaId}/heartbeat": {
+      "post": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Extend a claimed QA verification lease",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "qaId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated lease expiry"
+          },
+          "409": {
+            "description": "Lease is no longer active"
+          }
+        }
+      }
+    },
+    "/harness/qa/{qaId}/complete": {
+      "post": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Complete a claimed QA verification with a bounded report",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "qaId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "verdict",
+                  "summary"
+                ],
+                "properties": {
+                  "verdict": {
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "partial",
+                      "error"
+                    ]
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "evidence": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed QA verification"
+          },
+          "409": {
+            "description": "Lease expired, stale SHA or cancelled job"
+          }
+        }
+      }
+    },
+    "/harness/qa/{qaId}/fail": {
+      "post": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Mark a claimed QA verification failed with a bounded reason",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "qaId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "errorCode": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Failed QA verification"
+          },
+          "409": {
+            "description": "Lease expired or stale job"
+          }
+        }
+      }
+    },
     "/providers/resolve": {
       "post": {
         "tags": [
@@ -8258,6 +8509,30 @@
         "responses": {
           "201": {
             "description": "Review request created or reused (or branch + SHA for branch-only providers)"
+          }
+        }
+      }
+    },
+    "/git/{ticketId}/review/report": {
+      "post": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Publish or update a marker-keyed review report",
+        "description": "Provider-neutral report publishing used by reviewer runtimes. The provider updates an existing marker comment/review in place so reruns replace stale reports; the report never approves or merges.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Report published or updated"
           }
         }
       }

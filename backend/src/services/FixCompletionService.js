@@ -1,5 +1,6 @@
 const { pool, transaction } = require('../db');
 const PhaseService = require('./PhaseService');
+const logger = require('../utils/logger');
 const {
   NotFoundError,
   ValidationError,
@@ -111,10 +112,18 @@ class FixCompletionService {
     const requestId = optionalRequestId(input.requestId);
     const expectedRunId = optionalRunId(input.expectedRunId);
     const summary = optionalSummary(input.summary);
-    return transaction((client) =>
+    const result = await transaction((client) =>
       this.completeWithClient(client, id, runtimeId, sha, {
         requestId, summary, expectedRunId,
       }));
+    // The completion path calls PhaseService.applyTransition directly inside
+    // its transaction, so the outer QA hook must run after commit.
+    try {
+      await require('./QaVerificationService').enqueueForTicket(id);
+    } catch (error) {
+      logger.debug?.(`QA enqueue skipped for completed fix on ticket ${id}: ${error.message}`);
+    }
+    return result;
   }
 
   /**

@@ -151,6 +151,11 @@ class GitHubGitProvider {
     return this.provider.getReviewRequest(projectRepo, reviewNumber);
   }
 
+  async publishReviewReport(projectRepo, reviewNumber, report) {
+    if (typeof this.provider.publishReviewReport !== 'function') return null;
+    return this.provider.publishReviewReport(projectRepo, reviewNumber, report);
+  }
+
   async updateReviewBranch(projectRepo, reviewNumber, options) {
     if (typeof this.provider.updateReviewBranch !== 'function') return null;
     return this.provider.updateReviewBranch(projectRepo, reviewNumber, options);

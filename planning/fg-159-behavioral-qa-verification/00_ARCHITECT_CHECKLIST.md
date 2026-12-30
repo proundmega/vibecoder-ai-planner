@@ -1,16 +1,16 @@
 ---
 id: "fg-159"
 title: "Behavioral QA Verification"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
 template: full
 risk: "high"
 created: "2026-12-29"
-updated: "2026-12-29"
-pr: null
-branch: null
+updated: "2026-12-30"
+pr: 643
+branch: "feat/fg-159-behavioral-qa-verification"
 depends_on: ["fg-31", "fg-32", "fg-34", "fg-36", "fg-39", "fg-41", "fg-42", "fg-51"]
 ---
 
@@ -42,14 +42,14 @@ run the software, gather evidence, and report `PASS`/`FAIL`/`PARTIAL`.
 
 ## Readiness gate (before implementation)
 
-- [ ] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
-- [ ] `01` has assumptions and change impact; `02` has the current-state audit
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
       and design, plus failure modes and security for high risk.
-- [ ] `03` has a verification-matrix row for every requirement; tests carry the
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
       requirement ID.
-- [ ] Deferred register and decisions are complete; dependent suites are
+- [x] Deferred register and decisions are complete; dependent suites are
       reconciled.
-- [ ] Review policy is applied and status evidence matches the current status.
+- [x] Review policy is applied and status evidence matches the current status.
 
 Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
 
@@ -58,8 +58,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #637 merged as `2f66e880` | ☑ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Implementation completed | PR #643 (`259d0fbf`) | ☐ |
+| Verification results | `bash scripts/verify-local.sh` passed after review + follow-up fixes: backend 282 suites / 3792 tests, frontend 94 files / 904 tests, contract 42, agent 1722 tests (10 skipped), planning checks + generated API artifacts; real-PG `qaVerifications.integration.test.js` 4/4 passed | ☑ |
 
 ## Deferred register (canonical)
 
@@ -68,6 +68,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | D1 | Built-in browser/VNC/screenshot diff tooling inside the QA sandbox; v1 can run repo-provided E2E/browser commands when available | self | Testing | follow-up | open |
 | D2 | Visual regression baselines and cross-browser matrix | self | Testing | follow-up | open |
 | D3 | Per-project QA flakiness quarantine/retry policy; QA trend dashboards fold into fg-46/fg-37 observability | self | Observability | follow-up | open |
+| D4 | Replace the title/description keyword heuristic for bug-fix base reproduction with an explicit structured bug-fix signal from the ticket/planning schema | review | Quality | follow-up | open — current keyword detection remains bounded and only affects base-ref reproduction |
 
 ## Decisions needed from the user
 
