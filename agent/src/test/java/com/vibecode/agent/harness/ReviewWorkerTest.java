@@ -1151,8 +1151,8 @@ class ReviewWorkerTest {
         decisionMap.put("escalationReasons", List.of("security_sensitive"));
         List<Map<String, Object>> findings = new ArrayList<>();
         for (int i = 0; i < 20; i += 1) {
-            String longFile = "backend/src/" + "x".repeat(500) + "-" + i;
-            String longMessage = "message-" + "y".repeat(900);
+            String longFile = "backend/src/" + "é".repeat(500) + "-" + i;
+            String longMessage = "message-" + "😀".repeat(450);
             List<Map<String, Object>> evidence = new ArrayList<>();
             for (int j = 0; j < 4; j += 1) {
                 evidence.add(Map.of(
@@ -1186,8 +1186,11 @@ class ReviewWorkerTest {
         verify(api).escalateFix(eq(42L), eq("second_review_security_sensitive"), details.capture());
         String encoded = new com.fasterxml.jackson.databind.ObjectMapper()
             .writeValueAsString(details.getValue());
+        int encodedBytes = encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        assertTrue(encodedBytes <= 32768,
+            "escalation details exceeded 32KB in UTF-8 bytes: " + encodedBytes);
         assertTrue(encoded.length() <= 32768,
-            "escalation details exceeded 32KB: " + encoded.length());
+            "escalation details exceeded 32KB characters: " + encoded.length());
         List<?> sent = (List<?>) details.getValue().get("findings");
         assertFalse(sent.isEmpty());
         for (Object item : sent) {

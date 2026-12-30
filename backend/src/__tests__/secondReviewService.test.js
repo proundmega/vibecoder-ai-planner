@@ -669,6 +669,22 @@ describe('fg-47 SecondReviewService.recordEvent', () => {
     );
   });
 
+  test('rejects an agent-forged selected event so provider-config cannot be unlocked', async () => {
+    await expect(SecondReviewService.recordEvent(TICKET_ID, {
+      attemptId: PRIMARY_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      event: 'selected',
+    })).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'PASS_EVENT_FORBIDDEN',
+    });
+    expect(pool.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.anything()
+    );
+  });
+
   test('rejects a SHA that does not match the attempt', async () => {
     await expect(SecondReviewService.recordEvent(TICKET_ID, {
       attemptId: SECOND_ID,

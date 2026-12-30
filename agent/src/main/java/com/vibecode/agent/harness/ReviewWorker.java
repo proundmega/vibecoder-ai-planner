@@ -45,7 +45,7 @@ public final class ReviewWorker {
     private static final Pattern REVIEW_NUMBER = Pattern.compile(
         "/(?:pull|pulls|merge_requests)/(\\d+)");
     /** Route limit is 32768 bytes; keep a small serialization margin. */
-    private static final int MAX_ESCALATION_DETAIL_CHARS = 30_000;
+    private static final int MAX_ESCALATION_DETAIL_BYTES = 30_000;
     private static final com.fasterxml.jackson.databind.ObjectMapper DETAIL_MAPPER =
         new com.fasterxml.jackson.databind.ObjectMapper();
 
@@ -896,7 +896,7 @@ public final class ReviewWorker {
      * finding are already bounded.
      */
     private static void boundEscalationDetails(Map<String, Object> details) {
-        while (encodedLength(details) > MAX_ESCALATION_DETAIL_CHARS) {
+        while (encodedBytes(details) > MAX_ESCALATION_DETAIL_BYTES) {
             Object raw = details.get("findings");
             if (!(raw instanceof java.util.List<?> findings) || findings.isEmpty()) {
                 break;
@@ -905,14 +905,15 @@ public final class ReviewWorker {
             trimmed.remove(trimmed.size() - 1);
             details.put("findings", trimmed);
         }
-        if (encodedLength(details) > MAX_ESCALATION_DETAIL_CHARS) {
+        if (encodedBytes(details) > MAX_ESCALATION_DETAIL_BYTES) {
             details.remove("findings");
         }
     }
 
-    private static int encodedLength(Map<String, Object> details) {
+    private static int encodedBytes(Map<String, Object> details) {
         try {
-            return DETAIL_MAPPER.writeValueAsString(details).length();
+            return DETAIL_MAPPER.writeValueAsString(details)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         } catch (IOException error) {
             return Integer.MAX_VALUE;
         }

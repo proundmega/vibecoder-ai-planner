@@ -121,6 +121,18 @@ describe('fg-47 second review routes', () => {
     expect(SecondReviewService.recordEvent.mock.calls[0][1].attemptId).toBeUndefined();
   });
 
+  test('rejects an agent-forged selected event before the service call', async () => {
+    const response = await eventRequest({
+      attemptId: PRIMARY_ID,
+      reviewedSha: SHA,
+      reviewPass: 'second',
+      event: 'selected',
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(SecondReviewService.recordEvent).not.toHaveBeenCalled();
+  });
+
   test('rejects an unknown pass event before the service call', async () => {
     const response = await eventRequest({
       attemptId: SECOND_ID,

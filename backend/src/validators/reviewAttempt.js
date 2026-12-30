@@ -58,7 +58,7 @@ const passEventSchema = Joi.object({
   reviewedSha: Joi.string().pattern(SHA).required(),
   reviewPass: Joi.string().valid('primary', 'second').optional(),
   event: Joi.string().valid(
-    'selected', 'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
+    'skipped', 'started', 'completed', 'failed', 'aggregated', 'escalated',
     'finalized'
   ).required(),
   reason: Joi.string().max(255).optional().allow(null, ''),

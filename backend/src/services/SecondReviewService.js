@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { NotFoundError, ValidationError, ConflictError } = require('../errors/HttpError');
+const { NotFoundError, ValidationError, ConflictError, ForbiddenError } = require('../errors/HttpError');
 const ReviewAttemptStore = require('./ReviewAttemptStore');
 const ReviewFindingStore = require('./ReviewFindingStore');
 const ReviewAggregator = require('./ReviewAggregator');
@@ -513,6 +513,16 @@ async function providerConfig(ticketId, primaryAttemptId, options = {}) {
  */
 async function recordEvent(ticketId, body = {}) {
   const id = positiveId(ticketId, 'ticketId');
+  const event = eventType(body.event);
+  if (event === 'selected') {
+    // Selection is the backend decision path's authority (decide()); an
+    // agent-reported selected event could otherwise forge the provider-config
+    // gate and expose the second-provider credential.
+    const error = new ForbiddenError(
+      'selected pass events are recorded only by the backend decision path');
+    error.code = 'PASS_EVENT_FORBIDDEN';
+    throw error;
+  }
   const attemptId = body.attemptId == null
     ? null
     : uuid(body.attemptId, 'attemptId');
