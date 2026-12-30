@@ -8,7 +8,7 @@ scope: "Both"
 template: full
 risk: "high"
 created: "2026-12-29"
-updated: "2026-12-29"
+updated: "2026-12-30"
 pr: 643
 branch: "feat/fg-159-behavioral-qa-verification"
 depends_on: ["fg-31", "fg-32", "fg-34", "fg-36", "fg-39", "fg-41", "fg-42", "fg-51"]
@@ -59,7 +59,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 |---|---|---|
 | Plan merged | PR #637 merged as `2f66e880` | ☑ |
 | Implementation completed | PR #643 (`259d0fbf`) | ☐ |
-| Verification results | `bash scripts/verify-local.sh` passed (backend 3766, frontend 903, agent 1713 tests, 10 skipped; planning/generated checks); fg-159 targeted suites passed | ☑ |
+| Verification results | `bash scripts/verify-local.sh` passed after review fixes: backend 282 suites / 3790 tests, frontend 94 files / 904 tests, contract 42, agent 1719 tests (10 skipped), planning checks + generated API artifacts; real-PG `qaVerifications.integration.test.js` 4/4 passed | ☑ |
 
 ## Deferred register (canonical)
 
