@@ -28,7 +28,10 @@ jest.mock('../middleware/auth', () => {
       };
       req.node = { id: 12 };
       req.runtime = {
-        id: 3, role: 'worker', status: 'running', current_project_id: 5,
+        id: 3,
+        role: req.headers['x-test-role'] || 'worker',
+        status: 'running',
+        current_project_id: 5,
       };
       req.user = { userId: 'user-1', id: 3, role: 'member' };
       return next();
@@ -44,7 +47,15 @@ jest.mock('../middleware/agentRole', () => {
     requireRuntime: pass,
     requireRole: pass,
     requireBodyGrant: pass,
-    requireRunGrant: pass,
+    requireRunGrant: (...roles) => (req, res, next) => {
+      if (req.runtime && !roles.includes(req.runtime.role)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Runtime role cannot perform this action' },
+        });
+      }
+      return next();
+    },
     requireTicketGrant: pass,
     requireProjectGrant: pass,
     requireReviewEventGrant: pass,
@@ -333,6 +344,23 @@ describe('Harness observability API', () => {
         })
       );
     });
+
+    it.each(['worker', 'reviewer', 'planner'])(
+      'lets a %s runtime report task usage',
+      async (role) => {
+        HarnessUsageService.recordUsage.mockResolvedValue({ id: 'usage-1' });
+        const res = await request(app)
+          .post(`/api/v1/harness/runs/${RUN_ID}/usage`)
+          .set('X-API-Key', 'agent-key')
+          .set('X-Test-Role', role)
+          .send({ model: 'gpt-4o', inputTokens: 10, outputTokens: 5 });
+
+        expect(res.statusCode).toBe(201);
+        expect(HarnessUsageService.recordUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ runId: RUN_ID, model: 'gpt-4o' })
+        );
+      }
+    );
 
     it('reads run usage for operators', async () => {
       pool.query.mockResolvedValueOnce({

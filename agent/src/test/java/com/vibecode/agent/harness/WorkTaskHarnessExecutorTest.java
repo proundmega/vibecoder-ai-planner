@@ -143,6 +143,8 @@ class WorkTaskHarnessExecutorTest {
         final List<Map<String, Object>> events = new ArrayList<>();
         boolean quotaExceeded;
         boolean leaseLost;
+        int heartbeatCalls;
+        int failHeartbeatAfterCalls = -1;
 
         FakeApi(AgentConfig config, Map<String, Object> context) {
             super(config);
@@ -159,8 +161,12 @@ class WorkTaskHarnessExecutorTest {
         public Map<String, Object> heartbeatWorkTask(
             long ticketId, String taskId, String runId, Integer ttlSeconds
         ) throws IOException {
+            heartbeatCalls += 1;
             heartbeats.add(ticketId + ":" + taskId + ":" + runId);
-            if (leaseLost) throw new RunGoneException("task lease lost");
+            if (leaseLost
+                || (failHeartbeatAfterCalls > 0 && heartbeatCalls >= failHeartbeatAfterCalls)) {
+                throw new RunGoneException("task lease lost (revoked)");
+            }
             return Map.of("lease", Map.of("work_task_id", taskId));
         }
 
@@ -744,6 +750,105 @@ class WorkTaskHarnessExecutorTest {
         assertEquals("TASK_LEASE_LOST", execution.errorCode());
         assertTrue(harnessCreated.isEmpty());
         assertTrue(api.heartbeats.size() >= 1);
+    }
+
+    @Test
+    void revokedLeaseDuringTheRunStopsTheModelAndReturnsLeaseLost() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        api.failHeartbeatAfterCalls = 2;
+        AtomicReference<ScriptedHarness> created = new AtomicReference<>();
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null, api, provider(), HarnessConfig.fromEnvironment(),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
+                ScriptedHarness harness = new ScriptedHarness(workspace, 160, List.of());
+                created.set(harness);
+                return harness;
+            },
+            verifier, SandboxConfig.defaults(), new FakeSandboxRunner(), null,
+            Duration.ofMillis(20), Duration.ofMillis(20));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(10)));
+
+        assertFalse(execution.isSucceeded());
+        assertEquals("TASK_LEASE_LOST", execution.errorCode());
+        assertTrue(api.heartbeats.size() >= 2);
+        assertNotNull(created.get());
+        assertTrue(created.get().closed, "revoked lease must close the active harness");
+        assertTrue(created.get().started);
+        assertTrue(verifier.commands.isEmpty());
+    }
+
+    @Test
+    void leaseLossBetweenMonitorStartAndAttachClosesTheNewHarness() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, backendContext("Implement feature",
+            List.of(Map.of("name", "hello check", "command", "check-hello"))));
+        api.failHeartbeatAfterCalls = 2;
+        AtomicReference<ScriptedHarness> created = new AtomicReference<>();
+        WorkTaskHarnessExecutor executor = new WorkTaskHarnessExecutor(
+            null, api, provider(), HarnessConfig.fromEnvironment(),
+            (tempDir, harnessConfig, bridge, isReadOnly) -> {
+                try {
+                    Thread.sleep(90);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", interrupted);
+                }
+                ScriptedHarness harness = new ScriptedHarness(workspace, 0, List.of());
+                created.set(harness);
+                return harness;
+            },
+            new FakeVerificationRunner(), SandboxConfig.defaults(),
+            new FakeSandboxRunner(), null,
+            Duration.ofMillis(20), Duration.ofMillis(20));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            runContext(config, workspace, "worker", "builder", runData(10)));
+
+        assertFalse(execution.isSucceeded());
+        assertEquals("TASK_LEASE_LOST", execution.errorCode());
+        assertNotNull(created.get());
+        assertTrue(created.get().closed,
+            "a harness attached after lease loss must be closed immediately");
+        assertFalse(created.get().started,
+            "a harness attached after lease loss must never run the prompt");
+    }
+
+    @Test
+    void publisherVerifiesTheTaskLeaseBeforePushing() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        FakeApi api = new FakeApi(config, Map.of());
+        api.leaseLost = true;
+        WorkTaskModeTest.RecordingWorkspace workspace = new WorkTaskModeTest.RecordingWorkspace();
+        workspace.paths = List.of("backend/src/a.js");
+        WorkTaskModeTest.RecordingBackend backend = new WorkTaskModeTest.RecordingBackend();
+        WorkTaskProcessor processor = new WorkTaskProcessor(
+            config, api,
+            ctx -> WorkTaskProcessor.TaskExecution.of(
+                true, true,
+                List.of(Map.of("name", "unit", "status", "passed")),
+                List.of(), List.of(), List.of(), List.of(), null),
+            workspace, backend,
+            new PublishingGuard(List.of()),
+            new SecretLeakGuard(List.of()),
+            new HarnessPrivacyPipeline());
+        Ticket ticket = new Ticket();
+        ticket.setId(42L);
+        ticket.setProjectId(10L);
+
+        WorkTaskProcessor.WorkTaskResult result = processor.processTask(ticket);
+
+        assertFalse(result.isSuccess());
+        assertEquals("lease_lost", result.getOutcome());
+        assertEquals("TASK_LEASE_LOST", result.getErrorCode());
+        assertTrue(workspace.pushed.isEmpty(),
+            "a lost task lease must prevent pushing the task branch");
+        assertTrue(backend.handoffs.isEmpty());
+        assertTrue(backend.finished.contains("failed:TASK_LEASE_LOST"));
     }
 
     @Test

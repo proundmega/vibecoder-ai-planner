@@ -4,6 +4,8 @@ import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.WorkspaceManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -26,6 +28,7 @@ import java.util.regex.Pattern;
  */
 public final class WorkTaskProcessor {
 
+    private static final Logger log = LoggerFactory.getLogger(WorkTaskProcessor.class);
     private static final Pattern TASK_BRANCH =
         Pattern.compile("^vibecode/ticket-(\\d+)/[0-9]+/[a-z][a-z0-9_-]{0,63}$");
     private static final Map<String, String> ROLE_MAP = Map.of(
@@ -146,24 +149,33 @@ public final class WorkTaskProcessor {
         private final String runtimeRole;
         private final String branch;
         private final Path workspaceRoot;
+        private final Path cacheRoot;
         private final String runId;
         private final Map<String, Object> runData;
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch) {
-            this(config, ticket, taskId, taskRole, runtimeRole, branch, null, null, Map.of());
+            this(config, ticket, taskId, taskRole, runtimeRole, branch, null, null, null, Map.of());
         }
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch,
                         Path workspaceRoot) {
             this(config, ticket, taskId, taskRole, runtimeRole, branch, workspaceRoot,
-                null, Map.of());
+                null, null, Map.of());
         }
 
         WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
                         String taskRole, String runtimeRole, String branch,
                         Path workspaceRoot, String runId, Map<String, Object> runData) {
+            this(config, ticket, taskId, taskRole, runtimeRole, branch, workspaceRoot,
+                null, runId, runData);
+        }
+
+        WorkTaskContext(AgentConfig config, Ticket ticket, String taskId,
+                        String taskRole, String runtimeRole, String branch,
+                        Path workspaceRoot, Path cacheRoot, String runId,
+                        Map<String, Object> runData) {
             this.config = config;
             this.ticket = ticket;
             this.taskId = taskId;
@@ -171,6 +183,7 @@ public final class WorkTaskProcessor {
             this.runtimeRole = runtimeRole;
             this.branch = branch;
             this.workspaceRoot = workspaceRoot;
+            this.cacheRoot = cacheRoot;
             this.runId = runId;
             this.runData = runData == null ? Map.of() : Map.copyOf(runData);
         }
@@ -182,6 +195,7 @@ public final class WorkTaskProcessor {
         public String getRuntimeRole() { return runtimeRole; }
         public String getBranch() { return branch; }
         public Path getWorkspaceRoot() { return workspaceRoot; }
+        public Path getCacheRoot() { return cacheRoot; }
         public String getRunId() { return runId; }
         public Map<String, Object> getRunData() { return runData; }
         public List<String> getWriteScope() { return config.getWorkTaskWriteScope(); }
@@ -612,7 +626,7 @@ public final class WorkTaskProcessor {
                 repoUrl, branch, config.getWorkTaskBaseBranch(), CLONE_TIMEOUT);
             WorkTaskContext executionContext = new WorkTaskContext(
                 config, ticket, taskId, taskRole.toLowerCase(), runtimeRole, branch,
-                workspace.workspaceRoot(), runId, runData);
+                workspace.workspaceRoot(), workspace.cacheRoot(), runId, runData);
             HarnessPrivacyGuard.configure(privacyPolicy);
             try {
                 execution = executor.execute(executionContext);
@@ -621,6 +635,19 @@ public final class WorkTaskProcessor {
             }
             if (execution == null) {
                 throw new IOException("Work task executor returned no execution result");
+            }
+            if (!assertLeaseHeld(ticket.getId(), taskId, runId)) {
+                failureCode = "TASK_LEASE_LOST";
+                if (runId != null && backend != null) {
+                    try {
+                        backend.finishRun(runId, "failed", failureCode);
+                    } catch (IOException ignored) {
+                        // Best effort; the lease/run is already gone.
+                    }
+                }
+                return new WorkTaskResult(
+                    taskId, branch, headSha, "failed", "lease_lost",
+                    failureCode, runId, null);
             }
             DiffSummary diff = workspace.stageFreshDiff();
             changed = changedPaths(diff);
@@ -644,6 +671,19 @@ public final class WorkTaskProcessor {
                         message = privacyPipeline.postflight(message, privacyPolicy).text();
                     } catch (HarnessPrivacyPipeline.PrivacyViolationException blocked) {
                         throw new PublishBlockedException(blocked.getMessage(), blocked);
+                    }
+                    if (!assertLeaseHeld(ticket.getId(), taskId, runId)) {
+                        failureCode = "TASK_LEASE_LOST";
+                        if (runId != null && backend != null) {
+                            try {
+                                backend.finishRun(runId, "failed", failureCode);
+                            } catch (IOException ignored) {
+                                // Best effort; the lease/run is already gone.
+                            }
+                        }
+                        return new WorkTaskResult(
+                            taskId, branch, headSha, "failed", "lease_lost",
+                            failureCode, runId, null);
                     }
                     headSha = workspace.commitAndPushStaged(message, branch);
                     status = "succeeded";
@@ -711,6 +751,24 @@ public final class WorkTaskProcessor {
             if (workspace != null) {
                 workspace.discardStaged();
             }
+        }
+    }
+
+    /**
+     * Verify the task lease/run is still held immediately before staging and
+     * publishing. A revoked/expired lease or gone run fails closed.
+     */
+    private boolean assertLeaseHeld(long ticketId, String taskId, String runId) {
+        if (apiService == null || runId == null || runId.isBlank()) {
+            return true;
+        }
+        try {
+            apiService.heartbeatWorkTask(ticketId, taskId, runId, null);
+            return true;
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not verify the task lease before publish: {}",
+                RedactionRegistry.redact(String.valueOf(error.getMessage())));
+            return false;
         }
     }
 

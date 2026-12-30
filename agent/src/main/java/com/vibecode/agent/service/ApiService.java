@@ -560,6 +560,10 @@ public class ApiService implements QuestionBridge.Transport {
             new TypeReference<ApiResponse<Map<String, Object>>>() {}
         );
         if (response.hasError()) {
+            if (isRunOrLeaseGone(response)) {
+                throw new RunGoneException(
+                    "Harness run/lease is no longer active for usage: " + response.getError());
+            }
             throw new IOException("Failed to record harness usage: " + response.getError());
         }
         Object exceeded = response.getData() == null
@@ -1004,6 +1008,28 @@ public class ApiService implements QuestionBridge.Transport {
         return response.getError() != null && code.equals(response.getError().getCode());
     }
 
+    /**
+     * True when an error means the run or its pool/task lease is gone or
+     * revoked, so the agent must stop instead of treating it as transient.
+     */
+    static boolean isRunOrLeaseGone(ApiResponse<?> response) {
+        if (response == null || response.getError() == null) return false;
+        String code = response.getError().getCode();
+        if (code == null) return false;
+        String normalised = code.toUpperCase(java.util.Locale.ROOT);
+        return normalised.startsWith("LEASE_")
+            || "TASK_LEASE_LOST".equals(normalised)
+            || "NOT_FOUND".equals(normalised)
+            || "CONFLICT".equals(normalised)
+            || "KILL_SWITCH_ACTIVE".equals(normalised)
+            || "BUDGET_EXHAUSTED".equals(normalised)
+            || "PRIVACY_DENIED".equals(normalised)
+            || "RUNTIME_INACTIVE".equals(normalised)
+            || "RUNTIME_REVOKED".equals(normalised)
+            || "FORBIDDEN".equals(normalised)
+            || "UNAUTHORIZED".equals(normalised);
+    }
+
     /** A backend decision (401/403/409/400) that must stop the run immediately. */
     static boolean isFatalRunError(ApiResponse<?> response) {
         if (response == null) {
@@ -1274,9 +1300,7 @@ public class ApiService implements QuestionBridge.Transport {
         ApiResponse<Map<String, Object>> response = executePost(
             url, body, new TypeReference<ApiResponse<Map<String, Object>>>() {});
         if (response.hasError()) {
-            if (isErrorCode(response, "TASK_LEASE_LOST")
-                || isErrorCode(response, "NOT_FOUND")
-                || isErrorCode(response, "CONFLICT")) {
+            if (isRunOrLeaseGone(response)) {
                 throw new RunGoneException(
                     "Work task lease/run is no longer active: " + response.getError());
             }

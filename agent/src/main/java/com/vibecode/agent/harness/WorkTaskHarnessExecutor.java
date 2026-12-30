@@ -198,7 +198,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                     projectId,
                     profileSnapshot.version(),
                     workspace,
-                    workspace.getParent());
+                    context.getCacheRoot());
             } catch (IllegalStateException error) {
                 throw new IOException(
                     "Could not apply the active repo profile to the task sandbox: "
@@ -271,6 +271,8 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             try (HarnessClient harness = harnessFactory.create(
                 tempDir, effectiveConfig, bridge, context.isReadOnly())) {
                 monitor.setActiveHarness(harness);
+                if (monitor.budgetBreached()) return budgetExceededResult();
+                if (monitor.leaseLost()) return leaseLostResult();
                 HarnessPromptRunner runner = new HarnessPromptRunner(
                     "work task",
                     "OpenCode work task returned no text",
@@ -653,6 +655,12 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
 
         void setActiveHarness(HarnessClient harness) {
             activeHarness.set(harness);
+            // A breach/lease loss may have fired between start() and harness
+            // creation; close the newly attached harness instead of letting
+            // the model run.
+            if (harness != null && (breached.get() || tracker.breached() || leaseLost.get())) {
+                closeActiveHarness();
+            }
         }
 
         void initialHeartbeat() {
@@ -710,8 +718,10 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                 if (quotaExceeded) {
                     tracker.forceBreach("project daily budget exhausted");
                 }
+            } catch (ApiService.RunGoneException gone) {
+                loseLease(gone.getMessage());
             } catch (IOException | RuntimeException error) {
-                log.debug("Could not report task usage for run {}: {}", runId,
+                log.warn("Could not report task usage for run {}: {}", runId,
                     redactor.redact(String.valueOf(error.getMessage())));
             }
         }
