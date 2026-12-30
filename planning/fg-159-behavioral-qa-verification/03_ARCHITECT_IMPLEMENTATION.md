@@ -52,9 +52,10 @@
 | 0 | primary | pending | — | — |
 | 1 | second | pending | — | — |
 | 2 | planning review (PR #637) | 2 blocking: missing agent strict `RepoProfile`/tests for `qa`; `claimed_by_runtime UUID` mismatched `agent_runtimes.id` BIGINT | Added backend+agent profile model/tests and `claimed_by_runtime BIGINT REFERENCES agent_runtimes(id)` + migration coverage | Re-review pending |
+| 3 | implementation review (PR #643) | pending | — | — |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| — | — | Not run | — |
+| 2026-12-29 | `259d0fbf` | `bash scripts/verify-local.sh` passed (backend 3766, frontend 903, agent 1713 tests, 10 skipped; planning checks and generated API artifacts check); fg-159 targeted backend/agent/frontend suites passed | PR #643 in review; tests passed |
