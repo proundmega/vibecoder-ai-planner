@@ -6,7 +6,7 @@ priority: "P1"
 effort: "Large"
 scope: "Both"
 created: "2026-11-10"
-updated: "2026-12-14"
+updated: "2026-12-30"
 pr: 553
 branch: "docs/fg-52-done"
 depends_on: ["bp-134", "fg-31", "fg-32", "fg-36", "fg-41", "fg-45", "fg-51"]
@@ -80,7 +80,7 @@ D11 shipped in #555 (`757d599c`).
 | D8 | First-class `ticket_specs` store (this phase uses ticket planning files as the canonical spec) | self | Storage | fg-52 follow-up | open |
 | D9 | Canary rollout of `auto_merge_low_risk` plus enabling `auto_approve` beyond the first `off`/`shadow` delivery | self | Rollout | fg-52 follow-up | open — deferred (FR6/FR13; after shadow evidence and D6/D7) |
 | D13 | Backend role separation for author/reviewer/estimator/implementer | self | Safety | fg-52 follow-up | open — the agent slice enforces separate contexts; the backend records identities but does not yet reject a shared actor |
-| D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | open — needs an enrolled reviewer runtime and a shadow project; mocks/contract tests cover the paths today |
+| D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | done — live shadow smoke completed in the local disposable pilot on 2026-12-30 (fg-139; evidence in `planning/fg-139-auto-merge-milestone/03_ARCHITECT_IMPLEMENTATION.md`); canary stage/allowlist remain off/empty pending human enablement |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D16 | Independent merge actor (FR9) and merge-only client | self | Merge | fg-52 follow-up / D9 | open — merge only after an `allow` decision; gated by D6/D7 and the D9 rollout |
 | D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-52 follow-up | open — deferred (FR7) |

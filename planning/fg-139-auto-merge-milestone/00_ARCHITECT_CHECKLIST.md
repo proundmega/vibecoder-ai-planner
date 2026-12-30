@@ -8,7 +8,7 @@ scope: "Both"
 template: full
 risk: "high"
 created: "2026-12-14"
-updated: "2026-12-15"
+updated: "2026-12-30"
 pr: 569
 branch: "docs/fg-139-implementation-closeout"
 depends_on: ["fg-52", "fg-36", "fg-45", "fg-51"]
@@ -39,9 +39,11 @@ fg-52 rules.
 **Dependency note.** `fg-37` is a **soft** dependency only and is not in
 `depends_on`: if it is still postponed, the pre-canary calibration summary is
 computed from recorded shadow decisions plus a sampled human review window
-(FR6). `fg-31` D3 (live dogfood) is blocked on re-enrolling the pilot node; an
-enrolled reviewer runtime is needed for the live shadow smoke (D14). The
-D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
+(FR6). The D14 live shadow smoke was completed on 2026-12-30 in the local
+disposable pilot with an enrolled reviewer runtime, a `shadow` project and
+platform-wide `shadow_smoke`, `calibration` and `security_review` evidence
+(see `03` Results and `05_RUNBOOK.md`). The platform rollout stage and canary
+allowlist remain `off`/empty pending a human canary decision.
 
 > **Owns:** status, deferred scope, readiness, decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
@@ -63,6 +65,7 @@ D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 | Slice 5 (auto-approve hook) | PR #567 | ☑ |
 | Slice 6 (agent backoff, D15) | PR #559 | ☑ |
 | Slice 7 (merger role/client, FR2) | PR #560 | ☑ |
+| D14 live shadow smoke (local pilot) | 03 Results (2026-12-30): reviewer runtime 2 ran spec-review approve + estimator assessment and recorded a shadow `downgraded` decision on ticket 12; platform canary evidence gate `ok = true` | ☑ |
 | Verification results | 03 Results row | ☑ |
 
 ## Readiness gate (before implementation)
@@ -70,7 +73,7 @@ D14/pre-canary evidence and staged-rollout procedure is in `05_RUNBOOK.md`.
 - [x] D11 final-diff endpoint is merged (#555, `757d599c`) and callable by the kill switch-gated merge path.
 - [x] Closed role enums: 056 DB constraints and backend validators/services accept `merger` (slice 1, #558); the Java role enum/parser/supervisor/storage policy accepts `merger` (#560).
 - [x] `fg-36` merge queue and automatic revert are consumable by backend code (not human-only).
-- [ ] An enrolled reviewer runtime can run the live shadow smoke (D14).
+- [x] An enrolled reviewer runtime can run the live shadow smoke (D14) — completed in the local disposable pilot on 2026-12-30 (see `03` Results).
 - [x] Requirements `FR*`/`NFR*`, assumptions and change impact are complete in `01`.
 - [x] Failure modes and security considerations are complete in `02`.
 - [x] Dependent suites are reconciled (fg-52 note; fg-36/fg-45/fg-51 contracts unchanged).
