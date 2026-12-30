@@ -70,6 +70,7 @@ function setup({
   verifier = null,
   planStatus = 'approved',
   reviewHandoff = null,
+  qaVerification = { enqueueForTicket: jest.fn().mockResolvedValue(null) },
 } = {}) {
   const plan = {
     id: 'plan-1',
@@ -134,10 +135,12 @@ function setup({
     gitDriver,
     verificationDriver,
     reviewHandoff,
+    qaVerification,
   });
   return {
     service, db, plan, tasks, planService, handoffService, orchestrator,
     gitDriver, verificationDriver, resolvedHandoffs, defaultDiffTask,
+    qaVerification, reviewHandoff,
   };
 }
 
@@ -504,5 +507,122 @@ describe('fg-40 WorkIntegrationService', () => {
     const { service } = setup();
     await expect(service.integrate({ ticketId: 42, planId: 'plan-1', env: {} }))
       .rejects.toThrow(/disabled/);
+  });
+
+  test('FR2 enqueues behavioral QA for the integrated head and PR/branch context', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const reviewHandoff = jest.fn().mockResolvedValue({
+      url: 'https://github.com/owner/repo/pull/9',
+      state: 'open',
+    });
+    const qaVerification = {
+      enqueueForTicket: jest.fn().mockResolvedValue({
+        id: 'qa-1', status: 'queued', headSha: 'fedcba9876543',
+      }),
+    };
+    const HarnessEventService = require('../services/HarnessEventService');
+    const { service, db } = setup({ tasks, reviewHandoff, qaVerification });
+
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+
+    expect(result.integrated).toBe(true);
+    expect(qaVerification.enqueueForTicket).toHaveBeenCalledWith(42, {
+      headSha: 'fedcba9876543',
+      prUrl: 'https://github.com/owner/repo/pull/9',
+      headRef: 'vibecode/ticket-42/integration',
+      baseRef: 'main',
+    });
+    expect(result.evidence.qa).toEqual({
+      status: 'queued', qaId: 'qa-1', headSha: 'fedcba9876543',
+    });
+    const planUpdate = db.query.mock.calls.find(([sql]) =>
+      sql.includes("SET status = 'completed'"));
+    expect(planUpdate[1][1]).toContain('"qa-1"');
+    expect(HarnessEventService.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'work.integration_completed',
+      payload: expect.objectContaining({
+        qa: expect.objectContaining({ qaId: 'qa-1', status: 'queued' }),
+      }),
+    }));
+    const ticketUpdate = db.query.mock.calls.find(([sql]) =>
+      sql.includes('integration_head_sha'));
+    expect(ticketUpdate).toBeTruthy();
+  });
+
+  test('FR2 no-op without PR URL or when the QA profile is disabled', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const qaNoPr = { enqueueForTicket: jest.fn() };
+    const noPr = setup({ tasks, reviewHandoff: null, qaVerification: qaNoPr });
+    const noPrResult = await noPr.service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(noPrResult.integrated).toBe(true);
+    expect(noPrResult.evidence.prUrl).toBeNull();
+    expect(noPrResult.evidence.qa).toEqual({ status: 'skipped', reason: 'NO_PR_URL' });
+    expect(qaNoPr.enqueueForTicket).not.toHaveBeenCalled();
+
+    const qaDisabled = { enqueueForTicket: jest.fn().mockResolvedValue(null) };
+    const disabled = setup({
+      tasks,
+      reviewHandoff: jest.fn().mockResolvedValue({
+        url: 'https://github.com/owner/repo/pull/9',
+      }),
+      qaVerification: qaDisabled,
+    });
+    const disabledResult = await disabled.service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(disabledResult.integrated).toBe(true);
+    expect(qaDisabled.enqueueForTicket).toHaveBeenCalledTimes(1);
+    expect(disabledResult.evidence.qa).toEqual({ status: 'not_enqueued' });
+
+    const qaOff = { enqueueForTicket: jest.fn() };
+    const qaNull = setup({
+      tasks,
+      reviewHandoff: jest.fn().mockResolvedValue({
+        url: 'https://github.com/owner/repo/pull/9',
+      }),
+      qaVerification: null,
+    });
+    const offResult = await qaNull.service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+    expect(offResult.integrated).toBe(true);
+    expect(offResult.evidence.qa).toEqual({ status: 'skipped', reason: 'DISABLED' });
+    expect(qaOff.enqueueForTicket).not.toHaveBeenCalled();
+  });
+
+  test('FR2/NFR1 QA enqueue errors are isolated, bounded, redacted and audited', async () => {
+    const tasks = [makeTask('t1', 'a')];
+    const reviewHandoff = jest.fn().mockResolvedValue({
+      url: 'https://github.com/owner/repo/pull/9',
+    });
+    const qaVerification = {
+      enqueueForTicket: jest.fn().mockRejectedValue(
+        new Error('QA insert failed for token ghp_abcdefghijklmnopqrstuvwxyz123456 ' + 'x'.repeat(500))
+      ),
+    };
+    const HarnessEventService = require('../services/HarnessEventService');
+    const { service, db } = setup({ tasks, reviewHandoff, qaVerification });
+
+    const result = await service.integrate({
+      ticketId: 42, planId: 'plan-1', env: ENV,
+    });
+
+    expect(result.integrated).toBe(true);
+    expect(result.evidence.prUrl).toBe('https://github.com/owner/repo/pull/9');
+    expect(result.evidence.qa.status).toBe('error');
+    expect(result.evidence.qa.error).not.toContain('ghp_');
+    expect(result.evidence.qa.error.length).toBeLessThanOrEqual(320);
+    expect(db.query.mock.calls.some(([sql]) => sql.includes('SET pr_url = $2')))
+      .toBe(true);
+    expect(db.query.mock.calls.some(([sql]) =>
+      sql.includes("SET status = 'completed'"))).toBe(true);
+    expect(HarnessEventService.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'work.qa_enqueue_failed',
+      payload: expect.objectContaining({ planId: 'plan-1' }),
+    }));
   });
 });

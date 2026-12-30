@@ -331,6 +331,12 @@ public final class WorkTaskProcessor {
         return "planner".equals(runtimeRole) || "reviewer".equals(runtimeRole);
     }
 
+    /** fg-166: completion-judge failures fail the task without publish/handoff. */
+    public static boolean isTaskGoalJudgeFailure(String errorCode) {
+        return "TASK_GOAL_JUDGE_FAILED".equals(errorCode)
+            || "TASK_GOAL_JUDGE_INCOMPLETE".equals(errorCode);
+    }
+
     public static String validateTaskBranch(long ticketId, String branch) {
         if (branch == null || branch.isBlank()) {
             throw new IllegalArgumentException("Task branch is required");
@@ -654,6 +660,7 @@ public final class WorkTaskProcessor {
             validateChangedPaths(changed, runtimeRole, scope);
             boolean budgetExceeded = "BUDGET_EXCEEDED".equals(execution.errorCode());
             boolean leaseLost = "TASK_LEASE_LOST".equals(execution.errorCode());
+            boolean judgeFailed = isTaskGoalJudgeFailure(execution.errorCode());
             boolean success = execution.isSucceeded() && execution.verificationPassed();
             if (success) {
                 if (isReadOnlyRole(runtimeRole)) {
@@ -693,7 +700,7 @@ public final class WorkTaskProcessor {
                     ? execution.errorCode()
                     : (execution.verificationPassed() ? "TASK_FAILED" : "TASK_VERIFICATION_FAILED");
             }
-            if (!budgetExceeded && !leaseLost) {
+            if (!budgetExceeded && !leaseLost && !judgeFailed) {
                 handoff = buildHandoff(
                     taskId, runtimeRole, status, branch, headSha, changed, execution, context);
                 if (backend != null) {

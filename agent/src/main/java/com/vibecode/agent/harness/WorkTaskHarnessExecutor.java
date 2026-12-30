@@ -1,5 +1,6 @@
 package com.vibecode.agent.harness;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
@@ -14,8 +15,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -39,6 +42,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
     private static final Duration DEFAULT_CHECK_TIMEOUT = Duration.ofMinutes(10);
     private static final int MAX_SUMMARY_CHARS = 2_000;
     private static final int MAX_CONTEXT_CHARS = 20_000;
+    private static final int MAX_JUDGE_DETAIL_CHARS = 1_000;
     private static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
     private static final Duration DEFAULT_USAGE_INTERVAL = Duration.ofSeconds(30);
 
@@ -64,7 +68,9 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
     private final RepoProfileSource repoProfileSource;
     private final Duration heartbeatInterval;
     private final Duration usageInterval;
-    private final SecretRedactor redactor = SecretRedactor.patternsOnly();
+    private final SecretRedactor redactor;
+    private final GoalJudgePromptBuilder goalJudgePromptBuilder;
+    private GoalJudgeRunner judgeRunner;
     private final HarnessPrivacyPipeline privacyPipeline = new HarnessPrivacyPipeline();
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -148,6 +154,30 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             || heartbeatInterval.isZero() ? DEFAULT_HEARTBEAT_INTERVAL : heartbeatInterval;
         this.usageInterval = usageInterval == null || usageInterval.isNegative()
             || usageInterval.isZero() ? DEFAULT_USAGE_INTERVAL : usageInterval;
+        this.redactor = new SecretRedactor(redactionSecrets(provider));
+        this.goalJudgePromptBuilder = new GoalJudgePromptBuilder(redactor);
+        this.judgeRunner = new GoalJudgeRunner(
+            (judgeTemp, judgeWorkspace, judgeConfig) -> new OpenCodeClient(
+                judgeConfig, provider, judgeTemp, OpenCodeConfigWriter.Mode.JUDGE),
+            goalJudgePromptBuilder,
+            new GoalVerdictParser(),
+            redactor);
+    }
+
+    /** Test seam for the task-boundary completion judge; production is tool-less. */
+    void setGoalJudgeRunner(GoalJudgeRunner runner) {
+        this.judgeRunner = runner;
+    }
+
+    private static List<String> redactionSecrets(ProviderSettings provider) {
+        List<String> secrets = new ArrayList<>();
+        if (provider != null) {
+            secrets.add(provider.apiKey());
+        }
+        secrets.add(System.getenv("AI_API_KEY"));
+        secrets.add(System.getenv("GITHUB_TOKEN"));
+        secrets.add(System.getenv("ENROLLMENT_TOKEN"));
+        return secrets;
     }
 
     @Override
@@ -268,23 +298,37 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
 
             tempDir = Files.createTempDirectory("opencode-work-task-");
             String summary;
+            WorkTaskProcessor.TaskExecution judgeFailure = null;
             try (HarnessClient harness = harnessFactory.create(
                 tempDir, effectiveConfig, bridge, context.isReadOnly())) {
                 monitor.setActiveHarness(harness);
-                if (monitor.budgetBreached()) return budgetExceededResult();
-                if (monitor.leaseLost()) return leaseLostResult();
-                HarnessPromptRunner runner = new HarnessPromptRunner(
-                    "work task",
-                    "OpenCode work task returned no text",
-                    effectiveConfig.maxDuration());
                 try {
-                    summary = runner.run(
-                        harness, workspace, "task-" + context.getTaskId(), prompt,
-                        monitor::onEvent);
-                } catch (IOException error) {
                     if (monitor.budgetBreached()) return budgetExceededResult();
                     if (monitor.leaseLost()) return leaseLostResult();
-                    throw error;
+                    HarnessPromptRunner runner = new HarnessPromptRunner(
+                        "work task",
+                        "OpenCode work task returned no text",
+                        effectiveConfig.maxDuration());
+                    String sessionId;
+                    try {
+                        harness.start(workspace);
+                        sessionId = harness.createSession("task-" + context.getTaskId());
+                        summary = runner.runOnSession(
+                            harness, workspace, sessionId, prompt, monitor::onEvent);
+                    } catch (IOException error) {
+                        if (monitor.budgetBreached()) return budgetExceededResult();
+                        if (monitor.leaseLost()) return leaseLostResult();
+                        throw error;
+                    }
+                    monitor.recordCompletionClaim(summary);
+                    monitor.reportUsage(true);
+                    if (monitor.budgetBreached()) return budgetExceededResult();
+                    if (monitor.leaseLost()) return leaseLostResult();
+                    if (goalJudgeEnabled(effectiveConfig)) {
+                        judgeFailure = runTaskGoalJudgeLoop(
+                            context, task, checks, profile, effectiveConfig,
+                            harness, workspace, sessionId, summary, monitor);
+                    }
                 } finally {
                     monitor.setActiveHarness(null);
                 }
@@ -292,6 +336,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             monitor.reportUsage(true);
             if (monitor.budgetBreached()) return budgetExceededResult();
             if (monitor.leaseLost()) return leaseLostResult();
+            if (judgeFailure != null) return judgeFailure;
             log.info("Work task {} model run completed; verifying {} check(s)",
                 context.getTaskId(), checks.size());
 
@@ -417,6 +462,296 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             }
             deleteQuietly(tempDir);
         }
+    }
+
+    private static boolean goalJudgeEnabled(HarnessConfig config) {
+        return config != null && config.goalJudge() != null && config.goalJudge().enabled();
+    }
+
+    /**
+     * fg-166 FR1: reuse the fg-161 tool-less completion judge at the task
+     * boundary while the worker session is still live. Complete -> proceed to
+     * supervisor verification/publish/handoff; incomplete -> bounded follow-up
+     * on the same session; failures/caps fail closed without publishing.
+     */
+    private WorkTaskProcessor.TaskExecution runTaskGoalJudgeLoop(
+        WorkTaskProcessor.WorkTaskContext context,
+        Map<String, Object> task,
+        List<Map<String, Object>> checks,
+        RepoProfile profile,
+        HarnessConfig effectiveConfig,
+        HarnessClient harness,
+        Path workspace,
+        String sessionId,
+        String summary,
+        TaskRunMonitor monitor
+    ) {
+        GoalJudgeConfig judgeConfig = effectiveConfig.goalJudge();
+        GoalJudgeRunner runner = judgeRunner;
+        if (runner == null) {
+            return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                "Goal judge runner is unavailable");
+        }
+        for (int round = 1; round <= judgeConfig.maxRounds(); round++) {
+            monitor.checkBudget();
+            if (monitor.budgetBreached()) return budgetExceededResult();
+            if (monitor.leaseLost()) return leaseLostResult();
+            GoalJudgePromptBuilder.Request request;
+            try {
+                request = buildTaskJudgeRequest(
+                    context, task, checks, profile, effectiveConfig,
+                    harness, sessionId, summary, monitor);
+            } catch (RuntimeException error) {
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                    "Goal judge request failed: " + error.getMessage());
+            }
+            GoalJudgeRunner.Outcome outcome;
+            monitor.beginJudge(judgeConfig);
+            try {
+                outcome = runner.evaluate(
+                    effectiveConfig, request, monitor::observeJudgeEvent,
+                    monitor::setActiveJudge);
+                monitor.reportUsage(true);
+            } catch (RuntimeException error) {
+                monitor.reportUsage(true);
+                if (monitor.budgetBreached()) return budgetExceededResult();
+                if (monitor.leaseLost()) return leaseLostResult();
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                    "Goal judge failed: " + error.getMessage());
+            } finally {
+                monitor.setActiveJudge(null);
+                monitor.endJudge();
+            }
+            if (monitor.budgetBreached()) return budgetExceededResult();
+            if (monitor.leaseLost()) return leaseLostResult();
+            if (outcome == null || outcome.status() == GoalJudgeRunner.Status.FAILED) {
+                String detail = outcome == null ? "goal judge returned no verdict" : outcome.error();
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                    "Goal judge failed: " + detail);
+            }
+            Map<String, Object> judgeEvent = new LinkedHashMap<>();
+            judgeEvent.put("phase", "task_goal_judge");
+            judgeEvent.put("round", round);
+            judgeEvent.put("maxRounds", judgeConfig.maxRounds());
+            judgeEvent.put("passed", outcome.status() == GoalJudgeRunner.Status.COMPLETE);
+            judgeEvent.put("score", outcome.score());
+            monitor.emitEvent("verification.result", judgeEvent);
+            if (outcome.status() == GoalJudgeRunner.Status.COMPLETE) {
+                return null;
+            }
+            if (round >= judgeConfig.maxRounds()) {
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_INCOMPLETE",
+                    "Goal judge incomplete after " + judgeConfig.maxRounds()
+                        + " round(s): " + outcome.missing());
+            }
+            String followUp;
+            try {
+                followUp = runner.followUpPrompt(
+                    outcome.missing(), round, judgeConfig.maxRounds());
+            } catch (RuntimeException error) {
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                    "Goal judge follow-up prompt failed: " + error.getMessage());
+            }
+            monitor.checkBudget();
+            if (monitor.budgetBreached()) return budgetExceededResult();
+            if (monitor.leaseLost()) return leaseLostResult();
+            try {
+                HarnessPromptRunner followUpRunner = new HarnessPromptRunner(
+                    "work task",
+                    "OpenCode work task returned no text",
+                    effectiveConfig.maxDuration());
+                String followUpSummary = followUpRunner.runOnSession(
+                    harness, workspace, sessionId, followUp, monitor::onEvent);
+                monitor.recordCompletionClaim(followUpSummary);
+            } catch (IOException | RuntimeException error) {
+                monitor.reportUsage(true);
+                if (monitor.budgetBreached()) return budgetExceededResult();
+                if (monitor.leaseLost()) return leaseLostResult();
+                log.warn("Goal judge follow-up failed for task {}: {}",
+                    context.getTaskId(), bounded(
+                        redactor.redact(String.valueOf(error.getMessage())), 300));
+                return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_FAILED",
+                    "Goal judge follow-up failed: " + error.getMessage());
+            }
+            monitor.reportUsage(true);
+            monitor.checkBudget();
+            if (monitor.budgetBreached()) return budgetExceededResult();
+            if (monitor.leaseLost()) return leaseLostResult();
+        }
+        return failTaskGoalJudge(monitor, context, "TASK_GOAL_JUDGE_INCOMPLETE",
+            "Goal judge did not complete");
+    }
+
+    private WorkTaskProcessor.TaskExecution failTaskGoalJudge(
+        TaskRunMonitor monitor,
+        WorkTaskProcessor.WorkTaskContext context,
+        String errorCode,
+        String detail
+    ) {
+        String safeDetail = bounded(
+            redactor.redact(detail == null ? "" : detail.trim()), MAX_JUDGE_DETAIL_CHARS);
+        log.warn("Work task {} failed the completion judge ({}): {}",
+            context == null ? null : context.getTaskId(), errorCode, safeDetail);
+        if (monitor != null) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("reason", errorCode);
+            payload.put("detail", safeDetail);
+            monitor.emitEvent("run.failed", payload);
+        }
+        return WorkTaskProcessor.TaskExecution.of(
+            false, false, List.of(), List.of(),
+            List.of(safeDetail.isBlank() ? "Goal judge failed" : safeDetail),
+            List.of(), List.of(), errorCode);
+    }
+
+    private GoalJudgePromptBuilder.Request buildTaskJudgeRequest(
+        WorkTaskProcessor.WorkTaskContext context,
+        Map<String, Object> task,
+        List<Map<String, Object>> checks,
+        RepoProfile profile,
+        HarnessConfig effectiveConfig,
+        HarnessClient harness,
+        String sessionId,
+        String summary,
+        TaskRunMonitor monitor
+    ) {
+        List<String> criteria = new ArrayList<>();
+        for (Map<String, Object> check : checks) {
+            if (criteria.size() >= 30) break;
+            String name = text(check.get("name"));
+            String command = text(check.get("command"));
+            if (name == null) name = command;
+            if (name == null || name.isBlank()) continue;
+            StringBuilder criterion = new StringBuilder(safeText(name, 300));
+            if (command != null && !command.equals(name)) {
+                criterion.append(" (`").append(safeText(command, 300)).append("`)");
+            }
+            criteria.add(criterion.toString());
+        }
+        String diffSummary = null;
+        try {
+            DiffSummary diff = harness.getDiff(sessionId);
+            if (diff != null) {
+                StringBuilder value = new StringBuilder();
+                value.append("files=").append(diff.changedFileCount())
+                    .append(" additions=").append(diff.additions())
+                    .append(" deletions=").append(diff.deletions());
+                if (diff.files() != null && !diff.files().isEmpty()) {
+                    value.append(" changed=");
+                    int count = Math.min(20, diff.files().size());
+                    for (int i = 0; i < count; i++) {
+                        if (i > 0) value.append(", ");
+                        DiffSummary.ChangedFile file = diff.files().get(i);
+                        value.append(safeText(file.path(), 200));
+                        if (file.status() != null && !file.status().isBlank()) {
+                            value.append(" (").append(file.status()).append(')');
+                        }
+                    }
+                    if (diff.files().size() > count) {
+                        value.append(", +").append(diff.files().size() - count).append(" more");
+                    }
+                }
+                diffSummary = value.toString();
+            }
+        } catch (IOException | RuntimeException error) {
+            log.warn("Could not capture task diff summary for goal judge: {}",
+                bounded(redactor.redact(String.valueOf(error.getMessage())), 300));
+        }
+        String claim = monitor.completionClaim();
+        if (claim == null || claim.isBlank()) {
+            claim = summary == null ? "" : summary;
+        }
+        String taskContext = buildTaskContext(
+            context, task, checks, profile, effectiveConfig);
+        return new GoalJudgePromptBuilder.Request(
+            context.getTicket(),
+            criteria,
+            List.of(),
+            claim,
+            monitor.commandOutcomes(),
+            monitor.keyToolResults(),
+            diffSummary,
+            taskContext
+        );
+    }
+
+    private static String buildTaskContext(
+        WorkTaskProcessor.WorkTaskContext context,
+        Map<String, Object> task,
+        List<Map<String, Object>> checks,
+        RepoProfile profile,
+        HarnessConfig effectiveConfig
+    ) {
+        StringBuilder contextText = new StringBuilder();
+        contextText.append("Task key: ").append(context.getTaskId()).append('\n');
+        contextText.append("Role: ").append(context.getTaskRole())
+            .append(" (").append(context.getRuntimeRole()).append(")\n");
+        contextText.append("Title: ").append(safeText(text(task.get("title")), 500))
+            .append('\n');
+        contextText.append("Description:\n")
+            .append(safeText(text(task.get("description")), 4_000)).append('\n');
+        if (context.isReadOnly()) {
+            contextText.append("Read-only task role: inspect and report only; no files may be changed.\n");
+        } else {
+            contextText.append("Write scope:\n");
+            List<String> scope = context.getWriteScope();
+            if (scope == null || scope.isEmpty()) {
+                contextText.append("- (none)\n");
+            } else {
+                for (String entry : scope) {
+                    contextText.append("- ").append(safeText(entry, 200)).append('\n');
+                }
+            }
+        }
+        contextText.append("Acceptance checks:\n");
+        if (checks.isEmpty()) {
+            contextText.append("- (none declared; supervisor falls back to verification commands)\n");
+        } else {
+            for (Map<String, Object> check : checks) {
+                String name = text(check.get("name"));
+                String command = text(check.get("command"));
+                if (name == null) name = command;
+                if (name == null || name.isBlank()) continue;
+                contextText.append("- ").append(safeText(name, 300));
+                if (command != null && !command.equals(name)) {
+                    contextText.append(" (`").append(safeText(command, 300)).append("`)");
+                }
+                contextText.append('\n');
+            }
+        }
+        List<String> verification = new ArrayList<>();
+        for (Map<String, Object> check : checks) {
+            String command = text(check.get("command"));
+            if (command != null && !verification.contains(command)) {
+                verification.add(command);
+            }
+        }
+        if (profile != null && profile.verify() != null) {
+            for (String command : profile.verify()) {
+                if (command != null && !command.isBlank()
+                    && !verification.contains(command)) {
+                    verification.add(command);
+                }
+            }
+        }
+        if (effectiveConfig.verificationCommands() != null) {
+            for (String command : effectiveConfig.verificationCommands()) {
+                if (command != null && !command.isBlank()
+                    && !verification.contains(command)) {
+                    verification.add(command);
+                }
+            }
+        }
+        contextText.append("Verification commands:\n");
+        if (verification.isEmpty()) {
+            contextText.append("- repository/profile autodetection at supervisor verification time\n");
+        } else {
+            for (int i = 0; i < Math.min(20, verification.size()); i++) {
+                contextText.append("- ")
+                    .append(safeText(verification.get(i), 300)).append('\n');
+            }
+        }
+        return contextText.toString();
     }
 
     private WorkTaskProcessor.TaskExecution budgetExceededResult() {
@@ -576,17 +911,25 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
      */
     private final class TaskRunMonitor {
         private final WorkTaskProcessor.WorkTaskContext context;
+        private final HarnessBudgetPolicy policy;
         private final HarnessBudgetTracker tracker;
-        private final String model;
+        private final String workerModel;
+        private volatile String model;
         private final String runId;
         private final HttpHarnessEventSink sink;
         private final HarnessEventContext eventContext;
         private final ScheduledExecutorService scheduler;
         private final AtomicReference<HarnessClient> activeHarness = new AtomicReference<>();
+        private final AtomicReference<HarnessClient> activeJudge = new AtomicReference<>();
         private final AtomicBoolean breached = new AtomicBoolean(false);
         private final AtomicBoolean leaseLost = new AtomicBoolean(false);
         private final AtomicReference<String> breachReason = new AtomicReference<>();
         private volatile long lastUsageReportAt = 0;
+        private final Object judgeEvidenceLock = new Object();
+        private String judgeCompletionClaim = "";
+        private final List<String> judgeCommandOutcomes = new ArrayList<>();
+        private final List<String> judgeKeyToolResults = new ArrayList<>();
+        private final Set<String> judgeRecordedToolCalls = new LinkedHashSet<>();
 
         TaskRunMonitor(
             WorkTaskProcessor.WorkTaskContext context,
@@ -594,11 +937,13 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             HarnessBudgetPolicy policy
         ) {
             this.context = context;
+            this.policy = policy;
             String configuredModel = effectiveConfig.modelOverride() != null
                 && !effectiveConfig.modelOverride().isBlank()
                 ? effectiveConfig.modelOverride() : provider.model();
-            this.model = configuredModel == null || configuredModel.isBlank()
+            this.workerModel = configuredModel == null || configuredModel.isBlank()
                 ? "unknown" : configuredModel;
+            this.model = this.workerModel;
             this.tracker = new HarnessBudgetTracker(
                 policy.effectiveRunLimits(),
                 policy.priceFor(this.model),
@@ -663,6 +1008,100 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             }
         }
 
+        void setActiveJudge(HarnessClient judge) {
+            activeJudge.set(judge);
+            if (judge != null && (breached.get() || tracker.breached() || leaseLost.get())) {
+                closeActiveClients();
+            }
+        }
+
+        void beginJudge(GoalJudgeConfig judgeConfig) {
+            if (judgeConfig == null || judgeConfig.modelOverride() == null) {
+                model = workerModel;
+                return;
+            }
+            String judgeModel = judgeConfig.modelOverride();
+            model = judgeModel;
+            tracker.updatePrice(policy.priceFor(judgeModel));
+        }
+
+        void endJudge() {
+            model = workerModel;
+            tracker.updatePrice(policy.priceFor(workerModel));
+        }
+
+        void observeJudgeEvent(HarnessEvent event) {
+            if (event == null) return;
+            tracker.accept(event);
+        }
+
+        void recordCompletionClaim(String text) {
+            if (text == null || text.isBlank()) return;
+            String redacted = redactor.redact(text.trim());
+            synchronized (judgeEvidenceLock) {
+                judgeCompletionClaim = redacted.length() > 8_000
+                    ? redacted.substring(redacted.length() - 8_000)
+                    : redacted;
+            }
+        }
+
+        String completionClaim() {
+            synchronized (judgeEvidenceLock) {
+                return judgeCompletionClaim;
+            }
+        }
+
+        List<String> commandOutcomes() {
+            synchronized (judgeEvidenceLock) {
+                return List.copyOf(judgeCommandOutcomes);
+            }
+        }
+
+        List<String> keyToolResults() {
+            synchronized (judgeEvidenceLock) {
+                return List.copyOf(judgeKeyToolResults);
+            }
+        }
+
+        private void collectJudgeEvidence(HarnessEvent event) {
+            if (event == null || event.payload() == null) return;
+            OpenCodeUsage.ToolCall call = OpenCodeUsage.toolCall(event.payload());
+            if (call != null) {
+                String status = toolStatus(event.payload());
+                boolean terminal = call.failed()
+                    || "completed".equalsIgnoreCase(status)
+                    || "error".equalsIgnoreCase(status)
+                    || "failed".equalsIgnoreCase(status);
+                if (!terminal) return;
+                synchronized (judgeEvidenceLock) {
+                    String callId = call.callId();
+                    if (callId != null && !callId.isBlank()) {
+                        if (!judgeRecordedToolCalls.add(callId)) return;
+                        if (judgeRecordedToolCalls.size() > 200) {
+                            var iterator = judgeRecordedToolCalls.iterator();
+                            if (iterator.hasNext()) {
+                                iterator.next();
+                                iterator.remove();
+                            }
+                        }
+                    }
+                    String summary = redactor.redact(toolEvidenceSummary(call, event.payload()));
+                    List<String> target = call.command() != null && !call.command().isBlank()
+                        ? judgeCommandOutcomes
+                        : judgeKeyToolResults;
+                    target.add(bounded(summary, 500));
+                    while (target.size() > 20) {
+                        target.remove(0);
+                    }
+                }
+                return;
+            }
+            String evidenceText = assistantEvidenceText(event);
+            if (evidenceText != null && !evidenceText.isBlank()) {
+                recordCompletionClaim(evidenceText);
+            }
+        }
+
         void initialHeartbeat() {
             if (runId == null || runId.isBlank()) return;
             heartbeat();
@@ -682,6 +1121,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
 
         void onEvent(HarnessEvent event) {
             if (event == null) return;
+            collectJudgeEvidence(event);
             tracker.accept(event).ifPresent(tool -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("tool", tool.tool());
@@ -770,10 +1210,22 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         }
 
         private void closeActiveHarness() {
+            closeActiveClients();
+        }
+
+        private void closeActiveClients() {
             HarnessClient harness = activeHarness.getAndSet(null);
             if (harness != null) {
                 try {
                     harness.close();
+                } catch (RuntimeException ignored) {
+                    // Best effort stop on budget/lease loss.
+                }
+            }
+            HarnessClient judge = activeJudge.getAndSet(null);
+            if (judge != null) {
+                try {
+                    judge.close();
                 } catch (RuntimeException ignored) {
                     // Best effort stop on budget/lease loss.
                 }
@@ -803,6 +1255,93 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                 return null;
             }
         }
+    }
+
+    private static String toolStatus(JsonNode payload) {
+        if (payload == null) return null;
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        String status = firstEvidenceText(part.path("state"), "status");
+        if (status == null) status = firstEvidenceText(part, "status");
+        if (status == null) status = firstEvidenceText(payload.path("data"), "status");
+        if (status == null) status = firstEvidenceText(payload, "status");
+        return status;
+    }
+
+    private static String toolEvidenceSummary(
+        OpenCodeUsage.ToolCall call,
+        JsonNode payload
+    ) {
+        StringBuilder summary = new StringBuilder();
+        summary.append(call.tool() == null ? "tool" : call.tool())
+            .append(call.failed() ? " failed" : " completed");
+        if (call.command() != null && !call.command().isBlank()) {
+            summary.append(" command=").append(call.command());
+        }
+        if (call.filePath() != null && !call.filePath().isBlank()) {
+            summary.append(" path=").append(call.filePath());
+        }
+        String output = toolOutputSnippet(payload);
+        if (!output.isBlank()) {
+            summary.append(" result=").append(output);
+        }
+        return summary.toString();
+    }
+
+    private static String toolOutputSnippet(JsonNode payload) {
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        String text = firstEvidenceText(part.path("state"), "output", "error", "text");
+        if (text == null) text = firstEvidenceText(part, "output", "error", "text");
+        if (text == null) text = firstEvidenceText(payload.path("data"), "output", "error", "text");
+        if (text == null) return "";
+        String compact = text.replaceAll("\\s+", " ").trim();
+        return compact.length() > 400 ? compact.substring(0, 400) + " [truncated]" : compact;
+    }
+
+    private static String assistantEvidenceText(HarnessEvent event) {
+        JsonNode payload = event.payload();
+        if (payload == null) return null;
+        String role = firstEvidenceText(payload.path("properties").path("info"), "role");
+        if (role == null) role = firstEvidenceText(payload.path("info"), "role");
+        if (role != null && !"assistant".equalsIgnoreCase(role)) {
+            return null;
+        }
+        JsonNode part = payload.path("properties").path("part");
+        if (part.isMissingNode() || part.isNull()) {
+            part = payload.path("part");
+        }
+        if (part.isObject()) {
+            String type = part.path("type").asText("");
+            if (!type.isBlank() && !"text".equalsIgnoreCase(type)) {
+                return null;
+            }
+            JsonNode text = part.path("text");
+            if (text.isTextual()) {
+                return text.asText();
+            }
+        }
+        String type = event.type();
+        if ("session.text.ended".equals(type)
+            || "session.text.ended".equals(payload.path("type").asText(""))) {
+            return payload.path("data").path("text").asText("");
+        }
+        return null;
+    }
+
+    private static String firstEvidenceText(JsonNode node, String... names) {
+        if (node == null) return null;
+        for (String name : names) {
+            String value = node.path(name).asText("");
+            if (!value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private static String safeText(String value, int max) {
