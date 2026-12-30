@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import AutonomyCalibrationDashboard from '@/components/AutonomyCalibrationDashboard.vue'
 import {
   fetchGlobalAutonomyControl,
   fetchPlatformCanaryEvidence,
-  fetchProjectAutonomyMetrics,
   fetchProjectAutonomyPolicy,
   fetchProjectAutonomyTemplate,
   fetchProjectCanaryState,
@@ -12,7 +12,6 @@ import {
   updateGlobalAutonomyControl,
   updateGlobalRolloutStage,
   updateProjectAutonomyPolicy,
-  type AutonomyMetrics,
   type AutonomyMode,
   type AutonomyPolicyTemplateName,
   type AutonomyPolicyUpdate,
@@ -27,7 +26,7 @@ import {
 const props = defineProps<{ projectId: string }>()
 const authStore = useAuthStore()
 
-const loading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const saveError = ref<string | null>(null)
@@ -65,9 +64,6 @@ const sampleRate = ref<number | null>(null)
 const originalSampleRate = ref<number | null>(null)
 const templateInfo = ref<AutonomyTemplateResponse | null>(null)
 const templateError = ref<string | null>(null)
-const metrics = ref<AutonomyMetrics | null>(null)
-const metricsError = ref<string | null>(null)
-const metricsBusy = ref(false)
 const globalControl = ref<GlobalAutonomyControl | null>(null)
 const globalBusy = ref(false)
 const rolloutStage = ref<AutonomyRolloutStage>('off')
@@ -154,19 +150,6 @@ async function loadTemplate() {
   }
 }
 
-async function loadMetrics() {
-  metricsBusy.value = true
-  metricsError.value = null
-  try {
-    metrics.value = await fetchProjectAutonomyMetrics(props.projectId)
-  } catch (err) {
-    metricsError.value = (err as Error)?.message || 'Could not load autonomy metrics'
-    metrics.value = null
-  } finally {
-    metricsBusy.value = false
-  }
-}
-
 async function load() {
   if (!props.projectId) return
   loading.value = true
@@ -210,7 +193,7 @@ async function load() {
   } finally {
     loading.value = false
   }
-  await Promise.all([loadCanary(), loadTemplate(), loadMetrics()])
+  await Promise.all([loadCanary(), loadTemplate()])
   if (isSuperAdmin.value) {
     globalError.value = null
     try {
@@ -670,60 +653,7 @@ watch(() => props.projectId, load)
         </template>
       </div>
 
-      <div class="autonomy-metrics" data-testid="autonomy-metrics">
-        <div class="panel-heading">
-          <h4>Outcome metrics</h4>
-          <button type="button" class="btn-small" :disabled="metricsBusy" @click="loadMetrics">
-            Refresh
-          </button>
-        </div>
-        <p v-if="metricsBusy" class="muted">Loading metrics…</p>
-        <p v-else-if="metricsError" class="error">{{ metricsError }}</p>
-        <p v-else-if="!metrics" class="muted">No metrics loaded.</p>
-        <template v-else>
-          <p v-if="metrics.decisions.total === 0" class="muted" data-testid="metrics-empty">
-            No autonomy decisions in the selected range.
-          </p>
-          <dl class="metrics-grid" data-testid="metrics-values">
-            <div>
-              <dt>Decisions</dt>
-              <dd>{{ metrics.decisions.total }}</dd>
-            </div>
-            <div>
-              <dt>Auto-approved</dt>
-              <dd>{{ metrics.decisions.autoApproved }}</dd>
-            </div>
-            <div>
-              <dt>Auto-merged</dt>
-              <dd>{{ metrics.decisions.autoMerged }}</dd>
-            </div>
-            <div>
-              <dt>Low-risk auto coverage</dt>
-              <dd>{{ Math.round(metrics.coverage.autoCoverageOfLowRisk * 100) }}%</dd>
-            </div>
-            <div>
-              <dt>Sample veto rate</dt>
-              <dd>{{ Math.round(metrics.samples.vetoRate * 100) }}%</dd>
-            </div>
-            <div>
-              <dt>Verification failure rate</dt>
-              <dd>{{ Math.round(metrics.merge.verificationFailureRate * 100) }}%</dd>
-            </div>
-            <div>
-              <dt>Incidents / rollbacks</dt>
-              <dd>{{ metrics.merge.incidents }} / {{ metrics.merge.rollbacks }}</dd>
-            </div>
-            <div>
-              <dt>Cost per merged ticket</dt>
-              <dd>
-                {{ metrics.merge.costPerMergedTicketUsd === null
-                  ? '—'
-                  : `$${Number(metrics.merge.costPerMergedTicketUsd).toFixed(2)}` }}
-              </dd>
-            </div>
-          </dl>
-        </template>
-      </div>
+      <AutonomyCalibrationDashboard :project-id="props.projectId" />
 
       <div v-if="isSuperAdmin" class="global-control">
         <h4>Platform-global kill switch</h4>
@@ -848,10 +778,6 @@ watch(() => props.projectId, load)
 .override-controls h4 { margin: 0; }
 .override-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem; }
 .rollout-paused { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid #f0c2c2; background: #fdf2f2; border-radius: 6px; color: #9b1c1c; }
-.autonomy-metrics { margin-top: 1.25rem; border-top: 1px solid var(--border-color, #eee); padding-top: 0.75rem; }
-.metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
-.metrics-grid dt { color: var(--text-muted, #666); font-size: 0.75rem; }
-.metrics-grid dd { margin: 0; font-weight: 600; }
 .global-stage { display: flex; align-items: end; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
 .global-stage label { display: grid; gap: 0.3rem; font-weight: 500; }
 .error { color: #9b1c1c; }
