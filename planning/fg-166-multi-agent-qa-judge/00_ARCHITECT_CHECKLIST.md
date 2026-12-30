@@ -61,7 +61,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | bundled in implementation PR #652 | ☐ |
-| Implementation completed | PR #652 (`0f2fdfcf`) | ☑ |
+| Implementation completed | PR #652 (`0f2fdfcf`, review fix `4a79cb60`) | ☑ |
 | Verification results | `03` Results row | ☑ |
 
 ## Deferred register (canonical)
