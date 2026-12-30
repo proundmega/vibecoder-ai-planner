@@ -45,11 +45,11 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent read-only review at `c52f5fb0` | 1 blocking: optional Jenkins checks (`required:false`) were excluded from named-gate evidence, so `additionalRequiredGates` reported `required_gate_missing` even when green | Fixed in `9953ec27`: include the Jenkins check in the evidence list for named gates while keeping aggregate CI state conditional on `required`; added green/failure/pending optional-Jenkins regression tests and `require_tests` snake_case fallback | pending |
+| 0 | Independent read-only review at `c52f5fb0` | 1 blocking: optional Jenkins checks (`required:false`) were excluded from named-gate evidence, so `additionalRequiredGates` reported `required_gate_missing` even when green | Fixed in `f8734fde`: include the Jenkins check in the evidence list for named gates while keeping aggregate CI state conditional on `required`; added green/failure/pending optional-Jenkins regression tests and `require_tests` snake_case fallback | pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | `a4580ec1` | `bash scripts/verify-local.sh` passed (backend 282 suites / 3800 tests, frontend 94 files / 905 tests, contract 42, agent 1722 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-163` 4/4 passed; real-PG `autonomyPolicy.integration.test.js` + `autonomyMerge.test.js` 9/9 passed; generated API artifacts and planning checks passed | PR #647 in review; tests passed |
-| 2026-12-30 | `9953ec27` | Review fix: `bash scripts/verify-local.sh` passed (backend 282 suites / 3801 tests, frontend 94 files / 905 tests, contract 42, agent 1722 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-163` 4/4 passed; real-PG `autonomyPolicy.integration.test.js` + `autonomyMerge.test.js` 9/9 passed; generated API artifacts and planning checks passed | PR #647 review fix; tests passed |
+| 2026-12-30 | `258442e4` | `bash scripts/verify-local.sh` passed (backend 282 suites / 3800 tests, frontend 94 files / 905 tests, contract 42, agent 1722 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-163` 4/4 passed; real-PG `autonomyPolicy.integration.test.js` + `autonomyMerge.test.js` 9/9 passed; generated API artifacts and planning checks passed | PR #647 in review; tests passed |
+| 2026-12-30 | `f8734fde` | Review fix: `bash scripts/verify-local.sh` passed (backend 282 suites / 3801 tests, frontend 94 files / 905 tests, contract 42, agent 1722 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-163` 4/4 passed; real-PG `autonomyPolicy.integration.test.js` + `autonomyMerge.test.js` 9/9 passed; generated API artifacts and planning checks passed | PR #647 review fix; tests passed |

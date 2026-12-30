@@ -83,7 +83,7 @@ D11 shipped in #555 (`757d599c`).
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | done — live shadow smoke completed in the local disposable pilot on 2026-12-30 (fg-139; evidence in `planning/fg-139-auto-merge-milestone/03_ARCHITECT_IMPLEMENTATION.md`); canary stage/allowlist remain off/empty pending human enablement |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D16 | Independent merge actor (FR9) and merge-only client | self | Merge | fg-52 follow-up / D9 | open — merge only after an `allow` decision; gated by D6/D7 and the D9 rollout |
-| D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-163 | open — implementation in review (#647, review fix `9953ec27`) via `planning/fg-163-autonomy-policy-overrides/` |
+| D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-163 | open — implementation in review (#647, review fix `f8734fde`) via `planning/fg-163-autonomy-policy-overrides/` |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | done (#555, `757d599c`) — shadow re-score merged; the reviewer-granted endpoint is for the merge actor slice (D16), which owns the merger role and must call /final-diff |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 
