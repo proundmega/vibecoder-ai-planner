@@ -13,7 +13,7 @@ digest-pinned `POOL_AGENT_IMAGE`, `DOCKER_API_URL`/`AGENT_DOCKER_HOST`,
 | `WORK_ORCHESTRATION_ENABLED` | `false` | Gates plan/task/claim/integration writes and scheduler ticks. Fixed-runtime deployments stay taskless. |
 | `WORK_TASK_MAX_PARALLEL_PER_PROJECT` | `2` | Upper bound for concurrent task leases per project (also capped by pool/policy limits). |
 | `WORK_HANDOFF_DIR` | `/tmp/work-handoffs` | Driver-side handoff path metadata prefix; the backend validates and stores the handoff artifact. |
-| `WORK_INTEGRATION_DRIVER_MODULE` | unset | Optional Node module exporting `integrate({...})` and/or `verify({...})` for the backend integration driver. Without it integration fails closed as `VERIFIER_UNAVAILABLE`/driver unavailable. |
+| `WORK_INTEGRATION_DRIVER_MODULE` | unset | Optional Node module exporting `integrate({...})`, `diffTask({...})` and/or `verify({...})` for the backend integration driver. `diffTask` must return the actual git diff paths and checked-out head SHA (`{headSha, diffPaths}`) for the task branch; `integrate` must return the merged `headSha`, `diffPaths`, and may return `prUrl` (or the service attempts the provider review request via `GitProjectService`). Without the module integration fails closed as `VERIFIER_UNAVAILABLE`/driver unavailable; missing/mismatched actual diffs fail closed (`INTEGRATION_DIFF_UNAVAILABLE`/`HEAD_MISMATCH`/`INTEGRATION_DIFF_MISMATCH`/`DIFF_OUTSIDE_SCOPE`). |
 
 Task leases receive only the bounded task env allowlist: `WORK_TASK_ID`,
 `WORK_TASK_ROLE`, `WORK_TASK_PLAN_ID`, `WORK_TASK_BRANCH`,
@@ -42,9 +42,13 @@ task-bound backend endpoints.
      `harness_task_leases` row while running;
    - branch `vibecode/ticket-<id>/<planVersion>/<taskKey>` only (no task PR,
      no push to the integration/ticket branch);
-   - a validated `work_task_handoffs` row;
+   - a validated `work_task_handoffs` row produced after real OpenCode model
+     execution and acceptance/verification check evidence (a missing
+     executor or executable check fails closed);
    - task/combined verification evidence and a `work_plans.graph.integration`
-     record after `POST .../plans/:planId/integrate`.
+     record after `POST .../plans/:planId/integrate`; integration updates the
+     ticket `branch_name`, `integration_head_sha` and `pr_url` (when the
+     provider review request is created) for the existing review path.
 6. Only after isolation/privacy/conflict/budget evidence on the disposable
    fixture, allow multi-task parallel plans. Baseline/risky declared scopes
    require human task approval before claim; baseline/risky actual diffs
@@ -78,9 +82,12 @@ task-bound backend endpoints.
 - **Stuck/expired task lease or run:** the fg-155 pool reaper expires the lease
   and `HarnessRunService.reapExpiredLeases` joins `harness_task_leases` for
   `purpose='task'`; the task is requeued (`pending`) or dead-lettered at the
-  bounded retry cap. `WorkOrchestratorService.recover()` also requeues tasks
-  whose lease/run vanished and marks dependents `blocked` without touching
-  siblings. No manual DB edit is required; duplicate ticks/claims are safe.
+  bounded retry cap. `WorkOrchestratorService.recover()` runs at the start of
+  every orchestrator tick, requeues tasks whose lease/run vanished and marks
+  dependents `blocked` without touching siblings. No manual DB edit is
+  required; duplicate ticks/claims are safe. Cancelling a plan cancels its
+  non-terminal tasks and moves active task leases to cleanup/fails active task
+  runs so the ticket is not picked up taskless while task work is still live.
 - **Failed task:** inspect `work_tasks.error_code`, latest handoff and
   `work_task_handoffs.payload.verification`; dependents are `blocked`. A human
   project member may retry with `POST .../tasks/:taskId/retry` or revise the
@@ -112,7 +119,10 @@ task-bound backend endpoints.
    changes. Taskless single-agent flow remains the default throughout.
 4. If schema rollback is required, run
    `098_work_orchestration_rollback.sql`: it deletes only `purpose='task'` runs,
-   restores the taskless active unique indexes and the build/fix purpose and
-   fix-request checks, and drops `harness_task_leases`, `work_task_*`,
-   `work_tasks`, `work_plans` and their triggers/indexes. Taskless harness,
-   pool lease, ticket, review, merge-queue and autonomy tables are untouched.
+   terminates active task leases before restoring the unfiltered taskless
+   active unique indexes, restores the build/fix purpose and fix-request
+   checks, and drops `tickets.integration_head_sha`, `harness_task_leases`,
+   `work_task_*`, `work_tasks`, `work_plans` and their triggers/indexes.
+   Taskless harness, pool lease, ticket, review, merge-queue and autonomy
+   tables are untouched (a real-PG rollback test covers multiple active task
+   leases for one ticket).
