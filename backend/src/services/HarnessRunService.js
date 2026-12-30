@@ -1228,6 +1228,21 @@ class HarnessRunService {
         status: summary.run_status,
       });
     }
+    if (summary) {
+      // SQL adoption/release bypasses TicketService/PhaseService hooks; keep
+      // the QA queue aligned and supersede old SHAs when a new head is adopted.
+      try {
+        const QaVerificationService = require('./QaVerificationService');
+        if (summary.adopted) {
+          await QaVerificationService.enqueueForTicket(summary.ticket_id);
+        } else if (summary.released) {
+          await QaVerificationService.cancelForTicket(
+            summary.ticket_id, 'ticket_not_review');
+        }
+      } catch (error) {
+        logger.debug?.(`QA sync skipped for reconciled run ${summary.run_id}: ${error.message}`);
+      }
+    }
     return summary;
   }
 

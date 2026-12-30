@@ -497,6 +497,9 @@ class RepoProfileTest {
         assertThrows(Exception.class, () -> parse("""
             {"schema_version":1,"verify":["npm test"],"qa":{"unknown":true}}
             """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"enabled":false,"required":true}}
+            """));
     }
 
 }

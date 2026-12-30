@@ -8513,6 +8513,30 @@
         }
       }
     },
+    "/git/{ticketId}/review/report": {
+      "post": {
+        "tags": [
+          "Git"
+        ],
+        "summary": "Publish or update a marker-keyed review report",
+        "description": "Provider-neutral report publishing used by reviewer runtimes. The provider updates an existing marker comment/review in place so reruns replace stale reports; the report never approves or merges.\n",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Report published or updated"
+          }
+        }
+      }
+    },
     "/git/{ticketId}/review/mergeability": {
       "get": {
         "tags": [

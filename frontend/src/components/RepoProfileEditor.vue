@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchProjectById, type Project } from '@/api/projects'
 import {
   activateRepoProfile,
@@ -63,6 +63,9 @@ const qaEnabled = ref(false)
 const qaRequired = ref(false)
 const qaExerciseText = ref('')
 const qaTimeoutMinutes = ref(20)
+watch(qaEnabled, (enabled) => {
+  if (!enabled) qaRequired.value = false
+})
 const envRows = ref<EnvRow[]>([])
 const services = ref<ServiceRow[]>([])
 const viewingVersion = ref<RepoProfileRow | null>(null)
@@ -182,7 +185,7 @@ function populate(row: RepoProfileRow | null) {
   testDataSetupText.value = (profile?.test_data?.setup || []).join('\n')
   testDataCleanupText.value = (profile?.test_data?.cleanup || []).join('\n')
   qaEnabled.value = Boolean(profile?.qa?.enabled)
-  qaRequired.value = Boolean(profile?.qa?.required)
+  qaRequired.value = Boolean(profile?.qa?.required && profile?.qa?.enabled)
   qaExerciseText.value = (profile?.qa?.exercise || []).join('\n')
   qaTimeoutMinutes.value = profile?.qa?.timeout_minutes ?? 20
   envRows.value = toEnvRows(profile?.env)
@@ -236,7 +239,9 @@ function buildProfile(): RepoProfile {
     },
     qa: {
       enabled: Boolean(qaEnabled.value),
-      required: Boolean(qaRequired.value),
+      // A required-QA flag without enabled QA used to deadlock the approval
+      // gate; normalize and prevent invalid combinations in the editor.
+      required: Boolean(qaEnabled.value && qaRequired.value),
       exercise: splitLines(qaExerciseText.value),
       timeout_minutes: Number(qaTimeoutMinutes.value) || 20,
     },
@@ -591,7 +596,7 @@ onBeforeUnmount(() => {
         </p>
         <div class="grid two">
           <label class="checkbox"><input v-model="qaEnabled" type="checkbox" /> Enable behavioral QA</label>
-          <label class="checkbox"><input v-model="qaRequired" type="checkbox" /> Require QA pass for approval/merge</label>
+          <label class="checkbox"><input v-model="qaRequired" type="checkbox" :disabled="!qaEnabled" /> Require QA pass for approval/merge</label>
         </div>
         <label>QA exercise commands (one per line, max 10)
           <textarea v-model="qaExerciseText" rows="3" placeholder="npm run smoke" />

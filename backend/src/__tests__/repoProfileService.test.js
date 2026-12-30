@@ -1333,6 +1333,12 @@ describe('fg-159 repo profile QA block', () => {
     }));
     expect(secret.error).toBeDefined();
     expect(secret.error.message).toMatch(/literal credential/);
+
+    const deadlock = validateRepoProfile(validProfile({
+      qa: { enabled: false, required: true },
+    }));
+    expect(deadlock.error).toBeDefined();
+    expect(deadlock.error.message).toMatch(/qa\.required requires qa\.enabled/);
   });
 
   test('redacts legacy qa exercise commands at read time', () => {

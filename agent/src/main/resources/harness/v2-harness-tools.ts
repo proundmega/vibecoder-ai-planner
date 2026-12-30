@@ -4,6 +4,7 @@ const workspaceUrl = process.env.VIBECODE_WORKSPACE_BRIDGE_URL
 const workspaceToken = process.env.VIBECODE_WORKSPACE_BRIDGE_TOKEN
 const sandboxUrl = process.env.VIBECODE_SANDBOX_BRIDGE_URL
 const sandboxToken = process.env.VIBECODE_SANDBOX_BRIDGE_TOKEN
+const readOnly = process.env.VIBECODE_HARNESS_READ_ONLY === "1"
 
 async function workspaceCall(path: string, body: unknown): Promise<string> {
   if (!workspaceUrl || !workspaceToken) {
@@ -67,42 +68,44 @@ export default Plugin.define({
           }),
         }),
       })
-      editor.add({
-        name: "sandbox_write",
-        description: "Write a text file inside the repository. The built-in write/edit tools are disabled. "
-          + "The parent directory must already exist; symlink writes and credential/VCS/control paths are rejected. "
-          + "Writes UTF-8 exactly; use sandbox_edit for BOM/CRLF-preserving changes.",
-        input: objectSchema({
-          filePath: { type: "string" },
-          content: { type: "string" },
-        }, ["filePath", "content"]),
-        execute: async (input: any) => ({
-          content: await workspaceCall("/write", {
-            path: input.filePath,
-            content: input.content,
+      if (!readOnly) {
+        editor.add({
+          name: "sandbox_write",
+          description: "Write a text file inside the repository. The built-in write/edit tools are disabled. "
+            + "The parent directory must already exist; symlink writes and credential/VCS/control paths are rejected. "
+            + "Writes UTF-8 exactly; use sandbox_edit for BOM/CRLF-preserving changes.",
+          input: objectSchema({
+            filePath: { type: "string" },
+            content: { type: "string" },
+          }, ["filePath", "content"]),
+          execute: async (input: any) => ({
+            content: await workspaceCall("/write", {
+              path: input.filePath,
+              content: input.content,
+            }),
           }),
-        }),
-      })
-      editor.add({
-        name: "sandbox_edit",
-        description: "Replace text in a file inside the repository. The built-in edit/write tools are disabled. "
-          + "oldString must be unique unless replaceAll is true; paths are guarded like sandbox_write. "
-          + "Preserves BOM/CRLF; the resulting file must be at most 1 MiB.",
-        input: objectSchema({
-          filePath: { type: "string" },
-          oldString: { type: "string" },
-          newString: { type: "string" },
-          replaceAll: { type: "boolean" },
-        }, ["filePath", "oldString", "newString"]),
-        execute: async (input: any) => ({
-          content: await workspaceCall("/edit", {
-            path: input.filePath,
-            oldString: input.oldString,
-            newString: input.newString,
-            replaceAll: input.replaceAll,
+        })
+        editor.add({
+          name: "sandbox_edit",
+          description: "Replace text in a file inside the repository. The built-in edit/write tools are disabled. "
+            + "oldString must be unique unless replaceAll is true; paths are guarded like sandbox_write. "
+            + "Preserves BOM/CRLF; the resulting file must be at most 1 MiB.",
+          input: objectSchema({
+            filePath: { type: "string" },
+            oldString: { type: "string" },
+            newString: { type: "string" },
+            replaceAll: { type: "boolean" },
+          }, ["filePath", "oldString", "newString"]),
+          execute: async (input: any) => ({
+            content: await workspaceCall("/edit", {
+              path: input.filePath,
+              oldString: input.oldString,
+              newString: input.newString,
+              replaceAll: input.replaceAll,
+            }),
           }),
-        }),
-      })
+        })
+      }
     })
 
     if (sandboxUrl && sandboxToken) {

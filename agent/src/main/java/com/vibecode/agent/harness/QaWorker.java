@@ -128,9 +128,11 @@ public final class QaWorker {
             ? new RepoProfileFetcher(apiService, config)
             : repoProfileSource;
         this.redactor = new SecretRedactor(knownSecrets(provider, githubToken, config));
-        this.publisher = publisher == null
-            ? new QaReportPublisher.GitHubPublisher(gitHubService, redactor)
-            : publisher;
+        this.publisher = publisher != null
+            ? publisher
+            : (gitHubService != null
+                ? new QaReportPublisher.GitHubPublisher(gitHubService, redactor)
+                : new QaReportPublisher.BackendPublisher(apiService, redactor));
         this.verificationRunner = verificationRunner == null
             ? new VerificationRunner()
             : verificationRunner;

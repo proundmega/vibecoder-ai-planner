@@ -1,6 +1,7 @@
 package com.vibecode.agent.harness;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.vibecode.agent.service.ApiService;
 import com.vibecode.agent.service.GitHubService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -67,20 +68,27 @@ class QaReportPublisherTest {
     }
 
     @Test
-    void adoptsAnExistingMatchingReviewAndRejectsHeadMoved() throws Exception {
+    void updatesAnExistingMatchingReviewInPlaceAndRejectsHeadMoved() throws Exception {
         GitHubService gitHub = mock(GitHubService.class);
         String marker = QaReportPublisher.GitHubPublisher.marker(
             "33333333-3333-4333-8333-333333333333");
         when(gitHub.listPullRequestReviews(9)).thenReturn(List.of(
             new GitHubService.PullRequestReview(
-                55L, "a".repeat(40), marker + "\n\nold", "bot", "COMMENTED")));
+                55L, "a".repeat(40), marker + "\n\nold PASS report", "bot", "COMMENTED")));
+        when(gitHub.updatePullRequestReview(eq(9), eq(55L), anyString())).thenReturn(55L);
         QaReportPublisher.GitHubPublisher publisher = new QaReportPublisher.GitHubPublisher(
             gitHub, SecretRedactor.patternsOnly());
 
-        QaReportPublisher.PublishResult result = publisher.publish(job(), report("failed"), Map.of());
+        QaReportPublisher.PublishResult result = publisher.publish(
+            job(), report("rerun now fails"), Map.of());
 
         assertTrue(result.adopted());
         assertTrue(result.reviewId() == 55L);
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(gitHub).updatePullRequestReview(eq(9), eq(55L), body.capture());
+        assertTrue(body.getValue().contains("FAIL"));
+        assertTrue(body.getValue().contains("rerun now fails"));
+        assertFalse(body.getValue().contains("old PASS report"));
         verify(gitHub, never()).createPullRequestReview(anyInt(), anyString(), anyString());
 
         GitHubService moved = mock(GitHubService.class);
@@ -89,6 +97,27 @@ class QaReportPublisherTest {
         QaReportPublisher.GitHubPublisher stale = new QaReportPublisher.GitHubPublisher(
             moved, SecretRedactor.patternsOnly());
         assertThrows(IOException.class, () -> stale.publish(job(), report("failed"), Map.of()));
+    }
+
+    @Test
+    void backendPublisherUsesTheProviderNeutralReportRoute() throws Exception {
+        ApiService api = mock(ApiService.class);
+        String marker = QaReportPublisher.GitHubPublisher.marker(
+            "33333333-3333-4333-8333-333333333333");
+        when(api.publishReviewReport(eq(42L), eq("a".repeat(40)), eq(marker), anyString()))
+            .thenReturn(Map.of("reviewId", 88, "updated", true));
+        QaReportPublisher.BackendPublisher publisher = new QaReportPublisher.BackendPublisher(
+            api, new SecretRedactor(List.of("known-secret")));
+
+        QaReportPublisher.PublishResult result = publisher.publish(
+            job(), report("failed with known-secret"), Map.of());
+
+        assertTrue(result.reviewId() == 88L);
+        assertTrue(result.adopted());
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(api).publishReviewReport(eq(42L), eq("a".repeat(40)), eq(marker), body.capture());
+        assertTrue(body.getValue().startsWith(marker));
+        assertFalse(body.getValue().contains("known-secret"));
     }
 
     @Test

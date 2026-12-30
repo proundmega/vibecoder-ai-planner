@@ -1,4 +1,7 @@
-const { QaVerificationService } = require('../services/QaVerificationService');
+const QaModule = require('../services/QaVerificationService');
+const { QaVerificationService } = QaModule;
+const FixDispatchService = require('../services/FixDispatchService');
+const FixRequestService = require('../services/FixRequestService');
 const {
   ValidationError, NotFoundError, ForbiddenError, ConflictError,
 } = require('../errors/HttpError');
@@ -165,6 +168,7 @@ describe('QaVerificationService (fg-159 FR2)', () => {
       sql.includes('ON CONFLICT (ticket_id, head_sha) DO UPDATE'));
     expect(upsert[0]).toContain('attempts = 0');
     expect(upsert[0]).toContain("status = 'queued'");
+    expect(upsert[0]).toContain("status IN ('completed', 'failed', 'cancelled')");
     expect(events.emit.mock.calls.map(([e]) => e.type)).toContain('qa.enqueued');
 
     const disabled = serviceWith({
@@ -183,6 +187,107 @@ describe('QaVerificationService (fg-159 FR2)', () => {
       },
     });
     await expect(noPr.service.rerun(42)).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  test('rerun rejects a queued/claimed row instead of resetting it under a worker', async () => {
+    for (const status of ['queued', 'claimed']) {
+      const { service, db } = serviceWith({
+        'FROM tickets WHERE id = $1': {
+          rows: [{ id: 42, project_id: 1, status: 'review', pr_url: 'https://github.com/acme/app/pull/9', branch_name: 'feature/x' }],
+        },
+        'FROM repo_profiles': { rows: [profileRow()] },
+        'FROM harness_runs': { rows: [{ head_sha: HEAD, pr_url: 'https://github.com/acme/app/pull/9', branch: 'feature/x' }] },
+        'SELECT status': { rows: [{ status }] },
+      });
+      await expect(service.rerun(42)).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringContaining('already queued or claimed'),
+      });
+      expect(db.query.mock.calls.some(([sql]) =>
+        sql.includes('ON CONFLICT (ticket_id, head_sha) DO UPDATE'))).toBe(false);
+    }
+  });
+
+  test('a concurrent claim-winning row is not reset when upsert skips', async () => {
+    const { service, db } = serviceWith({
+      'FROM tickets WHERE id = $1': {
+        rows: [{ id: 42, project_id: 1, status: 'review', pr_url: 'https://github.com/acme/app/pull/9', branch_name: 'feature/x' }],
+      },
+      'FROM repo_profiles': { rows: [profileRow()] },
+      'FROM harness_runs': { rows: [{ head_sha: HEAD, pr_url: 'https://github.com/acme/app/pull/9', branch: 'feature/x' }] },
+      'SELECT status': { rows: [] },
+      'ON CONFLICT (ticket_id, head_sha) DO UPDATE': { rows: [] },
+      'WHERE ticket_id = $1 AND head_sha = $2': { rows: [qaRow({ status: 'claimed' })] },
+    });
+    await expect(service.rerun(42)).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('already queued or claimed'),
+    });
+    expect(db.query.mock.calls.some(([sql]) =>
+      sql.includes('ON CONFLICT (ticket_id, head_sha) DO UPDATE'))).toBe(true);
+  });
+
+  test('complete uses an attempt-linked, cap-aware QA fix handoff preserving qa phase source', async () => {
+    const row = qaRow({
+      status: 'completed', verdict: 'fail', claimed_by_runtime: 3,
+      completed_at: '2026-12-29T10:05:00Z',
+    });
+    const assertCanCreate = jest.spyOn(FixDispatchService, 'assertCanCreate')
+      .mockResolvedValue(undefined);
+    const createOrEnsure = jest.spyOn(FixRequestService, 'createOrEnsure')
+      .mockResolvedValue({ created: true, request: { id: 'fix-1' } });
+    const db = {
+      query: jest.fn().mockResolvedValueOnce({ rows: [{ id: 'attempt-1' }] }),
+    };
+    await QaModule.defaultFixHandoff(row, 'QA smoke failed', db);
+
+    expect(assertCanCreate).toHaveBeenCalledWith(42, 'reviewer');
+    expect(createOrEnsure).toHaveBeenCalledWith(
+      42,
+      { attemptId: 'attempt-1', feedback: expect.stringContaining('Behavioral QA FAIL') },
+      {
+        actorId: 3,
+        allowAnyVerdict: true,
+        phaseSource: 'qa',
+        phaseMetadata: {
+          feedback: expect.stringContaining('Behavioral QA FAIL'),
+          qaVerificationId: QA_ID,
+          source: 'qa',
+        },
+      }
+    );
+    assertCanCreate.mockRestore();
+    createOrEnsure.mockRestore();
+  });
+
+  test('QA fix handoff creates a request_changes attempt when no review attempt exists', async () => {
+    const row = qaRow({
+      status: 'completed', verdict: 'partial', claimed_by_runtime: 3,
+      completed_at: '2026-12-29T10:05:00Z',
+    });
+    const assertCanCreate = jest.spyOn(FixDispatchService, 'assertCanCreate')
+      .mockResolvedValue(undefined);
+    const createOrEnsure = jest.spyOn(FixRequestService, 'createOrEnsure')
+      .mockResolvedValue({ created: true, request: { id: 'fix-2' } });
+    const db = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: 'qa-attempt' }] }),
+    };
+    await QaModule.defaultFixHandoff(row, 'QA partial', db);
+
+    const insert = db.query.mock.calls[1][0];
+    expect(insert).toContain('INSERT INTO ticket_review_attempts');
+    expect(insert).toContain("'request_changes'");
+    expect(insert).toContain("WHERE status = 'completed' DO NOTHING");
+    expect(db.query.mock.calls[1][1]).toEqual([42, HEAD, 3, QA_ID]);
+    expect(createOrEnsure).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ attemptId: 'qa-attempt' }),
+      expect.objectContaining({ allowAnyVerdict: true, phaseSource: 'qa' })
+    );
+    assertCanCreate.mockRestore();
+    createOrEnsure.mockRestore();
   });
 
   test('claimNext fails exhausted expired leases and atomically claims one job', async () => {
@@ -357,6 +462,12 @@ describe('QaVerificationService (fg-159 FR2)', () => {
       'FROM tickets t': { rows: [{ project_id: 1, profile_id: PROFILE_ID, profile: { qa: { enabled: false } } }] },
     });
     await expect(disabled.service.evaluateGate(42, HEAD)).resolves.toMatchObject({
+      required: false, passed: true, reason: null,
+    });
+    const legacyInvalid = serviceWith({
+      'FROM tickets t': { rows: [{ project_id: 1, profile_id: PROFILE_ID, profile: { qa: { enabled: false, required: true } } }] },
+    });
+    await expect(legacyInvalid.service.evaluateGate(42, HEAD)).resolves.toMatchObject({
       required: false, passed: true, reason: null,
     });
 

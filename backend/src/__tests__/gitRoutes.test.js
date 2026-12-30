@@ -35,6 +35,7 @@ jest.mock('../services/GitProjectService', () => ({
   listBranches: jest.fn(),
   listReviewRequests: jest.fn(),
   createReviewRequest: jest.fn(),
+  publishReviewReport: jest.fn(),
   getReviewDiff: jest.fn(),
 }));
 jest.mock('../services/BaseBranchResolver', () => ({
@@ -435,6 +436,71 @@ describe('Generic Git routes', () => {
         headBranch: 'release/1.0+hotfix%2',
         baseBranch: 'main',
       });
+  });
+
+  it('publishes a marker-keyed review report through the provider-neutral route', async () => {
+    const marker = '<!-- vibecode-qa:33333333-3333-4333-8333-333333333333 -->';
+    GitProjectService.publishReviewReport.mockResolvedValue({
+      reviewId: 77, updated: false, ticketId: '42', reviewNumber: 7,
+    });
+
+    const res = await auth(request(app).post('/api/v1/git/42/review/report'))
+      .send({
+        provider: 'forgejo',
+        headSha: 'a'.repeat(40),
+        marker,
+        body: `${marker}\n\n## Behavioral QA report\n\n**Verdict:** PASS`,
+      });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data).toMatchObject({ reviewId: 77, updated: false });
+    expect(GitProjectService.publishReviewReport).toHaveBeenCalledWith(
+      1, '42', {
+        provider: 'forgejo',
+        headSha: 'a'.repeat(40),
+        marker,
+        body: expect.stringContaining('Behavioral QA report'),
+      });
+  });
+
+  it('lets a granted reviewer runtime publish the QA report', async () => {
+    mockGrantedPoolNode(3, 'reviewer');
+    const marker = '<!-- vibecode-qa:44444444-4444-4444-8444-444444444444 -->';
+    GitProjectService.publishReviewReport.mockResolvedValue({ reviewId: 88, updated: true });
+
+    const res = await request(app)
+      .post('/api/v1/git/42/review/report')
+      .set('X-API-Key', 'at_node_token')
+      .set('X-Agent-Runtime', '5')
+      .send({
+        headSha: 'a'.repeat(40),
+        marker,
+        body: `${marker}\n\nreport`,
+      });
+
+    expect(res.statusCode).toBe(201);
+    expect(GitProjectService.publishReviewReport).toHaveBeenCalledWith(
+      1, '42', expect.objectContaining({
+        provider: null,
+        headSha: 'a'.repeat(40),
+        marker,
+      }));
+  });
+
+  it('rejects a malformed QA report body or marker', async () => {
+    const marker = '<!-- vibecode-qa:33333333-3333-4333-8333-333333333333 -->';
+    const mismatch = await auth(request(app).post('/api/v1/git/42/review/report'))
+      .send({ headSha: 'a'.repeat(40), marker, body: 'no marker prefix' });
+    expect(mismatch.statusCode).toBe(400);
+
+    const badMarker = await auth(request(app).post('/api/v1/git/42/review/report'))
+      .send({ headSha: 'a'.repeat(40), marker: 'plain', body: 'plain' });
+    expect(badMarker.statusCode).toBe(400);
+
+    const badSha = await auth(request(app).post('/api/v1/git/42/review/report'))
+      .send({ headSha: 'abc', marker, body: `${marker}\n\nreport` });
+    expect(badSha.statusCode).toBe(400);
+    expect(GitProjectService.publishReviewReport).not.toHaveBeenCalled();
   });
 
   it('rejects disconnect without the manage-members permission', async () => {

@@ -639,4 +639,48 @@ describe('fg-159 ticket status QA hooks', () => {
     expect(cancel).toHaveBeenCalledWith('t1', 'ticket_not_review');
     cancel.mockRestore();
   });
+
+  test('enqueues QA when PUT /tickets update enters review', async () => {
+    PermissionService.hasPermission.mockResolvedValue(true);
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'in_progress', archivedAt: null, ownerId: 100, projectId: 1,
+    });
+    Ticket.update.mockResolvedValue({ id: 't1', status: 'review' });
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    await TicketService.update('t1', { status: 'review' }, 100, 'member');
+    expect(Ticket.update).toHaveBeenCalledWith('t1', expect.objectContaining({
+      status: 'review',
+    }));
+    expect(enqueue).toHaveBeenCalledWith('t1');
+    enqueue.mockRestore();
+  });
+
+  test('enqueues/supersedes QA when a review ticket PR/head changes via update', async () => {
+    PermissionService.hasPermission.mockResolvedValue(true);
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'review', archivedAt: null, ownerId: 100, projectId: 1,
+    });
+    Ticket.update.mockResolvedValue({ id: 't1', status: 'review' });
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    await TicketService.update('t1', {
+      prUrl: 'https://github.com/acme/app/pull/10',
+    }, 100, 'member');
+    expect(enqueue).toHaveBeenCalledWith('t1');
+    enqueue.mockRestore();
+  });
+
+  test('cancels QA when PUT /tickets update moves a review ticket away', async () => {
+    PermissionService.hasPermission.mockResolvedValue(true);
+    Ticket.findById.mockResolvedValue({
+      id: 't1', status: 'review', archivedAt: null, ownerId: 100, projectId: 1,
+    });
+    Ticket.update.mockResolvedValue({ id: 't1', status: 'backlog' });
+    const cancel = jest.spyOn(QaVerificationService, 'cancelForTicket')
+      .mockResolvedValue([]);
+    await TicketService.update('t1', { status: 'backlog' }, 100, 'member');
+    expect(cancel).toHaveBeenCalledWith('t1', 'ticket_not_review');
+    cancel.mockRestore();
+  });
 });

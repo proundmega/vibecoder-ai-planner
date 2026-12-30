@@ -494,6 +494,9 @@ public class RepoProfile {
         if (qa == null) {
             return;
         }
+        if (qa.required() && !qa.enabled()) {
+            throw new IllegalArgumentException("profile qa.required requires qa.enabled");
+        }
         if (qa.exercise().size() > 10) {
             throw new IllegalArgumentException("profile qa.exercise has too many commands");
         }

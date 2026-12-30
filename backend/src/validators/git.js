@@ -150,6 +150,19 @@ const reviewRequestSchema = Joi.object({
   baseBranch: branchName.optional(),
 });
 
+const reviewReportSchema = Joi.object({
+  provider: provider.optional(),
+  headSha: headSha.required(),
+  marker: Joi.string().trim().min(1).max(200)
+    .pattern(/^<!-- vibecode-qa:[^<>]+ -->$/)
+    .required(),
+  body: Joi.string().min(1).max(70000).required(),
+}).custom((value, helpers) => (
+  value.body.startsWith(value.marker) ? value : helpers.error('any.invalid')
+)).messages({
+  'any.invalid': 'body must start with marker',
+});
+
 // fg-65: delivery audit page. `before` is an exclusive id cursor, so it
 // reuses the path-id schema: canonical positive bigint bounded to the
 // BIGSERIAL maximum, rejected as 400 before PostgreSQL can raise a cast error.
@@ -166,6 +179,7 @@ const webhookDeliveriesSchema = Joi.object({
 module.exports = {
   connectRepoSchema,
   reviewRequestSchema,
+  reviewReportSchema,
   updateBranchSchema,
   mergeReviewSchema,
   mergeQueueQuerySchema,

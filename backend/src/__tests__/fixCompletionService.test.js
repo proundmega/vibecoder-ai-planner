@@ -92,6 +92,9 @@ describe('FixCompletionService (fg-32d2a)', () => {
     const { client, calls } = fakeClient({ updated: completed });
     useClient(client);
     const service = new FixCompletionService();
+    const QaVerificationService = require('../services/QaVerificationService');
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
 
     const result = await service.complete(TICKET_ID, {
       runtimeId: RUNTIME_ID,
@@ -99,6 +102,9 @@ describe('FixCompletionService (fg-32d2a)', () => {
       requestId: REQUEST_ID,
       summary: 'filter fixed',
     });
+
+    expect(enqueue).toHaveBeenCalledWith(TICKET_ID);
+    enqueue.mockRestore();
 
     expect(result).toMatchObject({
       completed: true,

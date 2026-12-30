@@ -165,6 +165,9 @@ class QaTicketProcessorTest {
         assertTrue(outcome.commandOutcomes().stream()
             .anyMatch(row -> "setup".equals(row.get("phase"))
                 && Boolean.FALSE.equals(row.get("passed"))));
+        // Cleanup still runs even when setup fails early.
+        assertTrue(outcome.commandOutcomes().stream()
+            .anyMatch(row -> "test_data_cleanup".equals(row.get("phase"))));
         assertFalse(String.valueOf(outcome.commandOutcomes().get(0).get("output")).contains("ghp_"));
     }
 

@@ -447,6 +447,40 @@ public class GitHubService {
         }
     }
 
+    /**
+     * Update the body of an existing COMMENT review in place. Used by QA reruns
+     * so a changed verdict replaces the old PR report instead of leaving a
+     * stale comment behind.
+     */
+    public long updatePullRequestReview(int pullNumber, long reviewId, String body)
+        throws IOException {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("body", redactor.apply(body == null ? "" : body));
+        String bodyJson = objectMapper.writeValueAsString(payload);
+        RequestBody requestBody = RequestBody.create(
+            bodyJson, MediaType.get("application/json"));
+
+        Request request = new Request.Builder()
+            .url(apiBase + "/repos/" + owner + "/" + repo
+                + "/pulls/" + pullNumber + "/reviews/" + reviewId)
+            .header("Authorization", "token " + token())
+            .header("Accept", "application/vnd.github+json")
+            .put(requestBody)
+            .build();
+
+        try (Response response = executeWithAuth(request)) {
+            String responseBody = response.body() == null ? "" : response.body().string();
+            if (!response.isSuccessful()) {
+                throw new IOException(
+                    "Failed to update pull request review: " + response.code()
+                        + (responseBody.isBlank() ? "" : " " + redactor.apply(responseBody)));
+            }
+            JsonNode root = objectMapper.readTree(responseBody);
+            long id = root.path("id").asLong(0);
+            return id > 0 ? id : reviewId;
+        }
+    }
+
     public record PullRequestReview(
         long id,
         String commitId,

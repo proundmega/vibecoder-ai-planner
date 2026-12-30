@@ -395,6 +395,9 @@ function validateRepoProfile(value) {
       if (issue) issues.push(`${field}[${index}] ${issue}`);
     });
   }
+  if (validated.qa && validated.qa.required && !validated.qa.enabled) {
+    issues.push('qa.required requires qa.enabled');
+  }
   ((validated.qa && validated.qa.exercise) || []).forEach((command, index) => {
     const issue = commandIssue(command);
     if (issue) issues.push(`qa.exercise[${index}] ${issue}`);

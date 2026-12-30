@@ -237,6 +237,30 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
+     * fg-159: publish or update a marker-keyed QA report through the backend's
+     * provider-neutral Git path. Returns { reviewId, updated }.
+     */
+    public Map<String, Object> publishReviewReport(
+        long ticketId,
+        String headSha,
+        String marker,
+        String body
+    ) throws IOException {
+        String url = baseUrl + "/git/" + ticketId + "/review/report";
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("headSha", headSha);
+        payload.put("marker", marker);
+        payload.put("body", body);
+        ApiResponse<Map<String, Object>> response = executePost(
+            url, payload, new TypeReference<ApiResponse<Map<String, Object>>>() {});
+
+        if (response.hasError()) {
+            throw new IOException("Failed to publish review report: " + response.getError());
+        }
+        return response.getData() != null ? response.getData() : Collections.emptyMap();
+    }
+
+    /**
      * Persist a durable harness run before starting side effects (fg-33).
      */
     public Map<String, Object> startHarnessRun(

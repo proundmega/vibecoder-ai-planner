@@ -473,4 +473,43 @@ describe('RepoProfileEditor', () => {
     )
   })
 
+  it('prevents required QA without enabled QA', async () => {
+    const qaProfile = {
+      ...row.profile,
+      qa: {
+        enabled: true,
+        required: true,
+        exercise: ['npm run smoke'],
+        timeout_minutes: 20,
+      },
+    }
+    const qaRow = { ...row, profile: qaProfile }
+    vi.mocked(getRepoProfile).mockResolvedValueOnce({
+      active: null, latest: qaRow, versions: [qaRow],
+    } as never)
+
+    const wrapper = mount(RepoProfileEditor, {
+      props: { projectId: '1' },
+    })
+    await flushPromises()
+
+    const boxes = wrapper.findAll('label.checkbox input[type="checkbox"]')
+    expect(boxes.length).toBe(2)
+    expect((boxes[0].element as HTMLInputElement).checked).toBe(true)
+    expect((boxes[1].element as HTMLInputElement).checked).toBe(true)
+    await boxes[0].setValue(false)
+    expect(boxes[1].attributes('disabled')).toBeDefined()
+    expect((boxes[1].element as HTMLInputElement).checked).toBe(false)
+
+    await button(wrapper, 'Save draft')!.trigger('click')
+    await flushPromises()
+    expect(updateRepoProfile).toHaveBeenCalledWith(
+      '1',
+      'p1',
+      expect.objectContaining({
+        qa: expect.objectContaining({ enabled: false, required: false }),
+      }),
+    )
+  })
+
 })

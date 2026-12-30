@@ -232,6 +232,11 @@ public final class OpenCodeClient implements HarnessClient {
         return apiMode == ApiMode.V2 ? "/api" + path : path;
     }
 
+    private boolean readOnlyMode() {
+        return mode == OpenCodeConfigWriter.Mode.QA
+            || mode == OpenCodeConfigWriter.Mode.REVIEW;
+    }
+
     @Override
     public void start(Path workspace) throws IOException {
         if (externalServer) {
@@ -268,7 +273,7 @@ public final class OpenCodeClient implements HarnessClient {
         this.workspaceBridge = createdBridge;
         try {
             if (mode != OpenCodeConfigWriter.Mode.JUDGE) {
-                writeWorkspaceTools(home, apiMode == ApiMode.V2);
+                writeWorkspaceTools(home, apiMode == ApiMode.V2, readOnlyMode());
                 if (bridge != null) {
                     writeSandboxTool(home);
                 }
@@ -318,7 +323,7 @@ public final class OpenCodeClient implements HarnessClient {
         builder.redirectErrorStream(true);
 
         configureChildEnvironment(builder.environment(), home, configFile, password, bridge,
-            workspaceBridge);
+            workspaceBridge, readOnlyMode());
 
         Process started = builder.start();
         this.process = started;
@@ -1135,6 +1140,19 @@ public final class OpenCodeClient implements HarnessClient {
         SandboxBashBridge bridge,
         WorkspaceFileBridge workspaceBridge
     ) {
+        configureChildEnvironment(
+            environment, home, configFile, password, bridge, workspaceBridge, false);
+    }
+
+    static void configureChildEnvironment(
+        Map<String, String> environment,
+        Path home,
+        Path configFile,
+        String password,
+        SandboxBashBridge bridge,
+        WorkspaceFileBridge workspaceBridge,
+        boolean readOnly
+    ) {
         // The harness must not inherit planner credentials. The provider key is
         // injected through the temporary config instead.
         sanitizeEnvironment(environment);
@@ -1168,6 +1186,14 @@ public final class OpenCodeClient implements HarnessClient {
             environment.remove("VIBECODE_WORKSPACE_BRIDGE_URL");
             environment.remove("VIBECODE_WORKSPACE_BRIDGE_TOKEN");
         }
+        // The V2 plugin reads this to avoid registering write/edit tools for
+        // read-only QA/review sessions. The patched V1 tool directory simply
+        // omits those files.
+        if (readOnly) {
+            environment.put("VIBECODE_HARNESS_READ_ONLY", "1");
+        } else {
+            environment.remove("VIBECODE_HARNESS_READ_ONLY");
+        }
     }
 
     /**
@@ -1189,23 +1215,33 @@ public final class OpenCodeClient implements HarnessClient {
      * resolves paths with {@code toRealPath()} and rejects escapes.
      */
     static Path writeWorkspaceTools(Path home) throws IOException {
-        return writeWorkspaceTools(home, false);
+        return writeWorkspaceTools(home, false, false);
+    }
+
+    static Path writeWorkspaceTools(Path home, boolean v2) throws IOException {
+        return writeWorkspaceTools(home, v2, false);
     }
 
     /**
      * V2 loads plugins from {@code ~/.config/opencode/plugins}/, not the V1
      * {@code tools/} directory. The plugin registers the same guarded tools.
+     *
+     * @param readOnly omit the write/edit tool files and have the V2 plugin
+     *     register only the read-only guarded tools (QA/review sessions).
      */
-    static Path writeWorkspaceTools(Path home, boolean v2) throws IOException {
+    static Path writeWorkspaceTools(Path home, boolean v2, boolean readOnly)
+        throws IOException {
         Path tools = Files.createDirectories(home.resolve(".config/opencode/tools"));
         Files.writeString(tools.resolve("sandbox_read.ts"),
             workspaceReadToolSource(), StandardCharsets.UTF_8);
         Files.writeString(tools.resolve("sandbox_grep.ts"),
             workspaceGrepToolSource(), StandardCharsets.UTF_8);
-        Files.writeString(tools.resolve("sandbox_write.ts"),
-            workspaceWriteToolSource(), StandardCharsets.UTF_8);
-        Files.writeString(tools.resolve("sandbox_edit.ts"),
-            workspaceEditToolSource(), StandardCharsets.UTF_8);
+        if (!readOnly) {
+            Files.writeString(tools.resolve("sandbox_write.ts"),
+                workspaceWriteToolSource(), StandardCharsets.UTF_8);
+            Files.writeString(tools.resolve("sandbox_edit.ts"),
+                workspaceEditToolSource(), StandardCharsets.UTF_8);
+        }
         if (v2) {
             Path plugins = Files.createDirectories(
                 home.resolve(".config/opencode/plugins"));

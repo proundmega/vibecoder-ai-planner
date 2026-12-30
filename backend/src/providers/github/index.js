@@ -307,6 +307,58 @@ class GitHubProvider {
   }
 
   /**
+   * fg-159: publish or update one marker-keyed review report (COMMENT-only).
+   * A rerun reuses the existing review and updates its body so verdict changes
+   * replace the old comment instead of leaving a stale report behind.
+   */
+  async publishReviewReport(projectRepo, reviewNumber, { marker, headSha, body }) {
+    const parsed = this.constructor.parseRepoUrl(projectRepo.repoUrl);
+    const owner = parsed.owner;
+    const repo = parsed.repo;
+    const expected = String(headSha || '').trim().toLowerCase();
+    if (!marker || !body || !expected) {
+      throw new ValidationError('marker, body and headSha are required');
+    }
+    for (let page = 1; page <= 10; page += 1) {
+      const { data: reviews } = await this.api.retryWithBackoff(() =>
+        this.api.octokit.pulls.listReviews({
+          owner, repo, pull_number: reviewNumber, per_page: 100, page,
+        }));
+      if (!Array.isArray(reviews) || reviews.length === 0) break;
+      const existing = reviews.find((review) => (
+        review
+        && typeof review.body === 'string'
+        && review.body.startsWith(marker)
+        && String(review.commit_id || '').toLowerCase() === expected
+      ));
+      if (existing) {
+        const { data: updated } = await this.api.retryWithBackoff(() =>
+          this.api.octokit.pulls.updateReview({
+            owner, repo, pull_number: reviewNumber,
+            review_id: existing.id, body,
+          }));
+        return { reviewId: (updated && updated.id) || existing.id, updated: true };
+      }
+      if (reviews.length < 100) break;
+    }
+    const { data: pull } = await this.api.retryWithBackoff(() =>
+      this.api.octokit.pulls.get({
+        owner, repo, pull_number: reviewNumber,
+      }));
+    const head = pull && pull.head && pull.head.sha;
+    if (!head || String(head).trim().toLowerCase() !== expected) {
+      throw new ConflictError(
+        `Review head moved from ${expected} to ${head || 'unknown'}`);
+    }
+    const { data: created } = await this.api.retryWithBackoff(() =>
+      this.api.octokit.pulls.createReview({
+        owner, repo, pull_number: reviewNumber,
+        commit_id: expected, body, event: 'COMMENT',
+      }));
+    return { reviewId: created.id, updated: false };
+  }
+
+  /**
    * fg-36d2 (FR9): revert the merged review through a revert pull request.
    * The merge commit is pinned so a re-targeted PR is not reverted by mistake;
    * a non-merged or already-reverted review is a conflict.

@@ -1117,6 +1117,25 @@ describe('fg-159 QA lifecycle hooks', () => {
     enqueue.mockRestore();
   });
 
+  test('enqueues QA on an idempotent already-review reconciliation', async () => {
+    const enqueue = jest.spyOn(QaVerificationService, 'enqueueForTicket')
+      .mockResolvedValue(null);
+    const mockClient = {
+      query: jest.fn()
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: 'ticket-1', phase: 'review', status: 'review' }] })
+        .mockResolvedValueOnce({}), // COMMIT
+      release: jest.fn(),
+    };
+    require('../db').pool.connect.mockReturnValueOnce(mockClient);
+
+    const result = await phaseService.reconcileToReview('ticket-1', 'agent', 'agent-1');
+
+    expect(result).toMatchObject({ toPhase: 'review', idempotent: true });
+    expect(enqueue).toHaveBeenCalledWith('ticket-1');
+    enqueue.mockRestore();
+  });
+
   test('cancels queued QA when a ticket leaves review for human approval', async () => {
     const cancel = jest.spyOn(QaVerificationService, 'cancelForTicket')
       .mockResolvedValue([]);

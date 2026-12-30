@@ -74,16 +74,22 @@ public final class QaTicketProcessor {
         List<Map<String, Object>> setup = runPhase(job, "setup",
             job.profile().setup(), outcomes, deadlineNanos);
         if (!allPassed(setup)) {
-            return Outcome.completed(errorReport(
+            QaResultParser.Report failed = errorReport(
                 "QA setup failed: " + failedCommand(setup, "setup"),
-                "setup_failed", outcomes, baseReproduction), outcomes, baseReproduction);
+                "setup_failed", outcomes, baseReproduction);
+            return Outcome.completed(
+                finishCleanup(job, outcomes, deadlineNanos, failed),
+                outcomes, baseReproduction);
         }
         List<Map<String, Object>> testSetup = runPhase(job, "test_data_setup",
             job.profile().testData().setup(), outcomes, deadlineNanos);
         if (!allPassed(testSetup)) {
-            return Outcome.completed(errorReport(
+            QaResultParser.Report failed = errorReport(
                 "QA test-data setup failed: " + failedCommand(testSetup, "test_data_setup"),
-                "setup_failed", outcomes, baseReproduction), outcomes, baseReproduction);
+                "setup_failed", outcomes, baseReproduction);
+            return Outcome.completed(
+                finishCleanup(job, outcomes, deadlineNanos, failed),
+                outcomes, baseReproduction);
         }
         runPhase(job, "exercise", job.profile().qa().exercise(), outcomes, deadlineNanos);
 

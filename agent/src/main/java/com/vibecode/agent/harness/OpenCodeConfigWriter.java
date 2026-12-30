@@ -122,12 +122,13 @@ public final class OpenCodeConfigWriter {
                 && config.questionLoop() != null
                 && config.questionLoop().enabled(),
             effectiveMode));
-        if (effectiveMode == Mode.JUDGE) {
+        List<Map<String, String>> v2Permissions = v2Permissions(effectiveMode);
+        if (!v2Permissions.isEmpty()) {
             // V2 ignores the deprecated permission object for new actions;
-            // an explicit wildcard ruleset hard-denies every tool, including
-            // actions added after this list was written.
-            root.put("permissions", List.of(
-                Map.of("action", "*", "resource", "*", "effect", "deny")));
+            // an explicit ordered ruleset enforces the session policy. Rules
+            // are evaluated last-match-wins, so the catch-all deny comes first
+            // and the narrow allows follow it.
+            root.put("permissions", v2Permissions);
         }
 
         Map<String, Object> providers = new LinkedHashMap<>();
@@ -381,6 +382,38 @@ public final class OpenCodeConfigWriter {
         }
 
         return permission;
+    }
+
+    /**
+     * V2 ordered permission rules. The list is appended after OpenCode's
+     * default allow-all base policy, and the last matching rule wins: deny
+     * every action first, then allow only the guarded read-only QA/review
+     * tools. JUDGE has no allow rules at all.
+     */
+    private static List<Map<String, String>> v2Permissions(Mode mode) {
+        if (mode != Mode.QA && mode != Mode.JUDGE && mode != Mode.REVIEW) {
+            return List.of();
+        }
+        List<Map<String, String>> rules = new java.util.ArrayList<>();
+        rules.add(rule("*", "*", "deny"));
+        if (mode == Mode.JUDGE) {
+            return rules;
+        }
+        for (String action : List.of("glob", "todowrite", "sandbox_read", "sandbox_grep")) {
+            rules.add(rule(action, "*", "allow"));
+        }
+        if (mode == Mode.QA) {
+            rules.add(rule("sandbox_bash", "*", "allow"));
+        }
+        return rules;
+    }
+
+    private static Map<String, String> rule(String action, String resource, String effect) {
+        Map<String, String> rule = new LinkedHashMap<>();
+        rule.put("action", action);
+        rule.put("resource", resource);
+        rule.put("effect", effect);
+        return rule;
     }
 
     private static void restrictPermissions(Path file) {

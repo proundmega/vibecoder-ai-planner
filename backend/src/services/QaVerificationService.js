@@ -146,18 +146,75 @@ function enabledQaProfile(row) {
   return Boolean(qa && qa.enabled === true);
 }
 
-async function defaultFixHandoff(row, summary) {
+/**
+ * Resolve or create the completed review-attempt identity for a QA-driven fix
+ * handoff. Reusing a same-head reviewer attempt (e.g. the primary approval
+ * that could not cross the required-QA gate) keeps round/no-progress
+ * accounting on the normal reviewer path. If the QA failure wins the race
+ * before any reviewer attempt exists, record a QA-origin request_changes
+ * attempt for this SHA; the ticket moves to in_progress immediately so the
+ * reviewer cannot later complete a second primary attempt on the same SHA.
+ */
+async function ensureQaFixAttempt(db, row) {
+  const existing = await db.query(
+    `SELECT id
+       FROM ticket_review_attempts
+      WHERE ticket_id = $1
+        AND lower(reviewed_sha) = lower($2)
+        AND status = 'completed'
+      ORDER BY completed_at DESC NULLS LAST, created_at DESC, id DESC
+      LIMIT 1`,
+    [row.ticket_id, row.head_sha]
+  );
+  if (existing.rows[0]) return existing.rows[0].id;
+
+  const inserted = await db.query(
+    `INSERT INTO ticket_review_attempts
+       (ticket_id, reviewed_sha, status, round, verdict, provider, model,
+        reviewer_runtime_id, reviewer_kind, completed_at, verification)
+     SELECT t.id, $2, 'completed', GREATEST(COALESCE(t.review_round, 0), 0),
+            'request_changes', 'qa', 'behavioral-qa', $3, 'agent', NOW(),
+            jsonb_build_object('source', 'qa', 'qaVerificationId', $4::text)
+       FROM tickets t
+      WHERE t.id = $1
+     ON CONFLICT (ticket_id, reviewed_sha, review_pass)
+       WHERE status = 'completed' DO NOTHING
+     RETURNING id`,
+    [row.ticket_id, row.head_sha, row.claimed_by_runtime, row.id]
+  );
+  if (inserted.rows[0]) return inserted.rows[0].id;
+
+  const raced = await db.query(
+    `SELECT id
+       FROM ticket_review_attempts
+      WHERE ticket_id = $1
+        AND lower(reviewed_sha) = lower($2)
+        AND status = 'completed'
+      ORDER BY completed_at DESC NULLS LAST, created_at DESC, id DESC
+      LIMIT 1`,
+    [row.ticket_id, row.head_sha]
+  );
+  return raced.rows[0] ? raced.rows[0].id : null;
+}
+
+async function defaultFixHandoff(row, summary, db = pool) {
   const FixDispatchService = require('./FixDispatchService');
   const FixRequestService = require('./FixRequestService');
   try {
     await FixDispatchService.assertCanCreate(row.ticket_id, 'reviewer');
     const feedback = `Behavioral QA ${String(row.verdict || 'fail').toUpperCase()}: ${summary}`
       .slice(0, 8000);
+    const attemptId = await ensureQaFixAttempt(db, row);
+    if (!attemptId) {
+      throw new Error('Could not resolve a completed review attempt for QA');
+    }
     await FixRequestService.createOrEnsure(
       row.ticket_id,
-      { feedback },
+      { attemptId, feedback },
       {
         actorId: row.claimed_by_runtime,
+        allowAnyVerdict: true,
+        phaseSource: 'qa',
         phaseMetadata: {
           feedback,
           qaVerificationId: row.id,
@@ -179,7 +236,9 @@ class QaVerificationService {
     this.db = options.db || { pool };
     this.log = options.log || logger;
     this.events = options.events || null;
-    this.fixHandoff = options.fixHandoff || defaultFixHandoff;
+    this.fixHandoff = options.fixHandoff
+      || ((row, summary) => defaultFixHandoff(
+        row, summary, this.db.pool || this.db));
   }
 
   async _emit(type, row, payload = {}) {
@@ -399,6 +458,16 @@ class QaVerificationService {
     const prUrl = resolved.prUrl || ticket.pr_url || null;
     const baseRef = (profile.profile && profile.profile.base_branch) || null;
     const headRef = resolved.headRef || ticket.branch_name || null;
+    const active = await this.db.pool.query(
+      `SELECT status
+         FROM qa_verifications
+        WHERE ticket_id = $1 AND head_sha = $2`,
+      [id, headSha]
+    );
+    if (active.rows[0] && ['queued', 'claimed'].includes(active.rows[0].status)) {
+      throw new ConflictError(
+        'QA verification is already queued or claimed for this head SHA');
+    }
     await this._supersedeOtherShas(id, headSha);
     const updated = await this.db.pool.query(
       `INSERT INTO qa_verifications
@@ -421,12 +490,26 @@ class QaVerificationService {
              updated_at = NOW()
        WHERE qa_verifications.ticket_id = $2
          AND qa_verifications.head_sha = $6
+         AND qa_verifications.status IN ('completed', 'failed', 'cancelled')
        RETURNING *`,
       [ticket.project_id, id, prUrl, baseRef, headRef, headSha, profile.id]
     );
     if (updated.rows[0]) {
       await this._emit('qa.enqueued', updated.rows[0], { rerun: true });
       return mapRow(updated.rows[0]);
+    }
+    const existing = await this.db.pool.query(
+      `SELECT *
+         FROM qa_verifications
+        WHERE ticket_id = $1 AND head_sha = $2`,
+      [id, headSha]
+    );
+    if (existing.rows[0]) {
+      if (['queued', 'claimed'].includes(existing.rows[0].status)) {
+        throw new ConflictError(
+          'QA verification is already queued or claimed for this head SHA');
+      }
+      return mapRow(existing.rows[0]);
     }
     return this.getLatestForTicket(id);
   }
@@ -635,7 +718,7 @@ class QaVerificationService {
     );
     const row = ticket.rows[0];
     const qaConfig = row && row.profile && row.profile.qa;
-    if (!row || !qaConfig || qaConfig.required !== true) {
+    if (!row || !qaConfig || qaConfig.enabled !== true || qaConfig.required !== true) {
       return {
         required: false,
         passed: true,
@@ -701,4 +784,5 @@ module.exports.QaVerificationService = QaVerificationService;
 module.exports.mapRow = mapRow;
 module.exports.cleanEvidence = cleanEvidence;
 module.exports.normalizeVerdict = normalizeVerdict;
+module.exports.defaultFixHandoff = defaultFixHandoff;
 module.exports.MAX_EVIDENCE_BYTES = MAX_EVIDENCE_BYTES;
