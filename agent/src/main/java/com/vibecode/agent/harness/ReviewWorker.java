@@ -44,6 +44,10 @@ public final class ReviewWorker {
     private static final Duration VERIFICATION_TIMEOUT = Duration.ofMinutes(10);
     private static final Pattern REVIEW_NUMBER = Pattern.compile(
         "/(?:pull|pulls|merge_requests)/(\\d+)");
+    /** Route limit is 32768 bytes; keep a small serialization margin. */
+    private static final int MAX_ESCALATION_DETAIL_CHARS = 30_000;
+    private static final com.fasterxml.jackson.databind.ObjectMapper DETAIL_MAPPER =
+        new com.fasterxml.jackson.databind.ObjectMapper();
 
     private final ApiService apiService;
     private final GitService gitService;
@@ -458,23 +462,14 @@ public final class ReviewWorker {
                     "failed", redactor.redact(reason), decision, null);
                 return secondFailure(ticketId, headSha, primary, decision, reason);
             }
-            Completion completed = publishAndComplete(
-                ticketId, secondId, headSha, pullNumber, outcome);
-            if (completed.failure() != null) {
-                return secondFailure(
-                    ticketId, headSha, primary, decision, completed.failure().reason());
-            }
-            PassOutcome second = completed.pass();
-            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
-                "completed", second.verdict(), decision, null);
-
-            // fg-162 D7: enforce the caps locally around the completed runner
-            // too, so an aggregate outage cannot let a capped pass fall back
-            // to the primary verdict and auto-advance.
+            // fg-162 D7: enforce the caps locally on the completed outcome
+            // before any publish/completion side effect. A capped pass must not
+            // fall back to the primary verdict or retry the provider even when
+            // publishing or completion would fail.
             String localCap = localCapExceeded(outcome, decision);
-            Map<String, Object> aggregate = aggregate(
-                ticketId, primary.attemptId(), secondId, mode);
             if (localCap != null) {
+                failSecond(ticketId, secondId,
+                    "cost_capped:" + localCap + " after completion");
                 Map<String, Object> capDetail = new LinkedHashMap<>();
                 capDetail.put("capReason", localCap);
                 capDetail.put("durationMs", outcome.durationMs());
@@ -484,10 +479,28 @@ public final class ReviewWorker {
                 capDetail.put("maxDurationMinutes", decision.get("maxDurationMinutes"));
                 recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
                     "skipped", "cost_capped", decision, capDetail);
+                PassOutcome cappedSecond = new PassOutcome(
+                    secondId,
+                    outcome.result() == null ? null : outcome.result().verdict(),
+                    outcome.result() == null ? null : outcome.result().summary(),
+                    outcome.result(),
+                    outcome.verification(),
+                    outcome.durationMs());
                 return escalateCapExhausted(
-                    ticketId, headSha, primary, second, decision, aggregate,
+                    ticketId, headSha, primary, cappedSecond, decision, null,
                     capDetail, localCap);
             }
+            Completion completed = publishAndComplete(
+                ticketId, secondId, headSha, pullNumber, outcome);
+            if (completed.failure() != null) {
+                return secondFailure(
+                    ticketId, headSha, primary, decision, completed.failure().reason());
+            }
+            PassOutcome second = completed.pass();
+            recordSecondEvent(ticketId, secondId, primary.attemptId(), headSha,
+                "completed", second.verdict(), decision, null);
+            Map<String, Object> aggregate = aggregate(
+                ticketId, primary.attemptId(), secondId, mode);
             if (aggregate == null) {
                 return secondAggregateFailed(ticketId, headSha, primary, decision);
             }
@@ -829,7 +842,7 @@ public final class ReviewWorker {
                 row.put("severity", text(finding.get("severity")));
                 row.put("blocking", Boolean.TRUE.equals(finding.get("blocking")));
                 row.put("securitySensitive", Boolean.TRUE.equals(finding.get("securitySensitive")));
-                row.put("file", text(finding.get("file")));
+                row.put("file", bounded(text(finding.get("file")), 240));
                 row.put("line", finding.get("line"));
                 row.put("message", bounded(redactor.redact(text(finding.get("message"))), 300));
                 Object passes = finding.get("passes");
@@ -848,7 +861,7 @@ public final class ReviewWorker {
                         safe.put("attemptId", text(entry.get("attemptId")));
                         safe.put("severity", text(entry.get("severity")));
                         safe.put("blocking", Boolean.TRUE.equals(entry.get("blocking")));
-                        safe.put("file", text(entry.get("file")));
+                        safe.put("file", bounded(text(entry.get("file")), 240));
                         safe.put("line", entry.get("line"));
                         safe.put("message", bounded(
                             redactor.redact(text(entry.get("message"))), 300));
@@ -873,7 +886,36 @@ public final class ReviewWorker {
                 ? "cost_capped" : "unavailable");
             details.put("second", secondState);
         }
+        boundEscalationDetails(details);
         return details;
+    }
+
+    /**
+     * Keep the escalation payload under the route's 32 KB limit. Findings are
+     * dropped from the tail until the serialized object fits; fields within a
+     * finding are already bounded.
+     */
+    private static void boundEscalationDetails(Map<String, Object> details) {
+        while (encodedLength(details) > MAX_ESCALATION_DETAIL_CHARS) {
+            Object raw = details.get("findings");
+            if (!(raw instanceof java.util.List<?> findings) || findings.isEmpty()) {
+                break;
+            }
+            java.util.List<Object> trimmed = new ArrayList<>(findings);
+            trimmed.remove(trimmed.size() - 1);
+            details.put("findings", trimmed);
+        }
+        if (encodedLength(details) > MAX_ESCALATION_DETAIL_CHARS) {
+            details.remove("findings");
+        }
+    }
+
+    private static int encodedLength(Map<String, Object> details) {
+        try {
+            return DETAIL_MAPPER.writeValueAsString(details).length();
+        } catch (IOException error) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     private CycleOutcome escalateCapExhausted(
@@ -917,7 +959,7 @@ public final class ReviewWorker {
             if (findings.size() >= 20) break;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("severity", finding.severity());
-            row.put("file", finding.file());
+            row.put("file", bounded(finding.file(), 240));
             row.put("line", finding.line());
             row.put("message", bounded(redactor.redact(finding.message()), 300));
             row.put("pass", passName);

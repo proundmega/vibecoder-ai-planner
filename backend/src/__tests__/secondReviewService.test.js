@@ -254,6 +254,42 @@ describe('fg-47 SecondReviewService.decide', () => {
     );
   }));
 
+  test('fg-162 FR2 turning the feature off after a capped attempt keeps mode_off behavior', () => withEnv({
+    SECOND_REVIEW_MODE: 'off',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) {
+        return Promise.resolve({ rows: [] });
+      }
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return Promise.resolve({
+          rows: [{
+            id: SECOND_ID,
+            status: 'failed',
+            verdict: null,
+            failure_reason: 'cost_capped:duration_cap',
+          }],
+        });
+      }
+      return Promise.resolve({ rows: [eventRow({ event: 'skipped', reason: 'mode_off' })] });
+    });
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision).toMatchObject({
+      run: false,
+      reason: 'mode_off',
+      mode: 'off',
+    });
+    expect(decision.costCapped).toBe(false);
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO ticket_review_pass_events'),
+      expect.arrayContaining([TICKET_ID, PRIMARY_ID, 'skipped', 'mode_off'])
+    );
+  }));
+
   test('fg-162 FR2 a cost-capped failed second attempt never selects another provider call', () => withEnv({
     SECOND_REVIEW_MODE: 'blocking',
     SECOND_REVIEW_MODEL: 'other-model',
@@ -470,11 +506,21 @@ describe('fg-162 SecondReviewService.providerConfig', () => {
     });
   });
 
+  function mockSelected(selected = true, finalized = false) {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('AS selected')) {
+        return Promise.resolve({ rows: [{ selected, finalized }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+  }
+
   test('resolves the configured cross-provider credential for a completed primary', () => withEnv({
     SECOND_REVIEW_MODE: 'advisory',
     SECOND_REVIEW_PROVIDER: 'openai',
     SECOND_REVIEW_MODEL: 'gpt-second',
   }, async () => {
+    mockSelected(true, false);
     const config = await SecondReviewService.providerConfig(
       TICKET_ID, PRIMARY_ID, { runtimeId: 3 });
 
@@ -497,11 +543,68 @@ describe('fg-162 SecondReviewService.providerConfig', () => {
     );
   }));
 
+  test('refuses the credential when SECOND_REVIEW_MODE is off', () => withEnv({
+    SECOND_REVIEW_MODE: 'off',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        code: 'SECOND_REVIEW_DISABLED',
+      });
+    expect(SecondReviewProviderService.decryptConfig).not.toHaveBeenCalled();
+    expect(SecondReviewProviderService.auditRead).not.toHaveBeenCalled();
+  }));
+
+  test('refuses the credential when the trigger is off', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_TRIGGER: 'off',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        code: 'SECOND_REVIEW_DISABLED',
+      });
+    expect(SecondReviewProviderService.decryptConfig).not.toHaveBeenCalled();
+  }));
+
+  test('refuses the credential when the pass was not selected for this attempt', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    mockSelected(false, false);
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        code: 'SECOND_REVIEW_NOT_SELECTED',
+      });
+    expect(SecondReviewProviderService.decryptConfig).not.toHaveBeenCalled();
+  }));
+
+  test('refuses the credential after the pass was finalized', () => withEnv({
+    SECOND_REVIEW_MODE: 'advisory',
+    SECOND_REVIEW_PROVIDER: 'openai',
+    SECOND_REVIEW_MODEL: 'gpt-second',
+  }, async () => {
+    mockSelected(true, true);
+    await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))
+      .rejects.toMatchObject({
+        statusCode: 409,
+        code: 'SECOND_REVIEW_NOT_SELECTED',
+      });
+    expect(SecondReviewProviderService.decryptConfig).not.toHaveBeenCalled();
+  }));
+
   test('returns SECOND_PROVIDER_UNAVAILABLE when no credential/model matches', () => withEnv({
     SECOND_REVIEW_MODE: 'advisory',
     SECOND_REVIEW_PROVIDER: 'openai',
     SECOND_REVIEW_MODEL: 'gpt-second',
   }, async () => {
+    mockSelected(true, false);
     SecondReviewProviderService.decryptConfig.mockResolvedValue(null);
 
     await expect(SecondReviewService.providerConfig(TICKET_ID, PRIMARY_ID))

@@ -124,13 +124,21 @@ class ReviewWorkerTest {
         ReviewWorker.ReviewRunner primary,
         ReviewWorker.ReviewRunner second
     ) {
+        return workerWithSecond(primary, second, publisher());
+    }
+
+    private ReviewWorker workerWithSecond(
+        ReviewWorker.ReviewRunner primary,
+        ReviewWorker.ReviewRunner second,
+        ReviewWorker.ReviewPublisher reviewPublisher
+    ) {
         return new ReviewWorker(
             api,
             GitService.branchOnly("github", "https://github.com/owner/repo.git", "repo"),
             ticketId -> List.of("=== 00_ARCHITECT_CHECKLIST.md ===\nscope"),
             primary,
             (ticketId, headRef, headSha) -> ReviewWorker.session(workspace),
-            publisher(),
+            reviewPublisher,
             reconciler,
             SecretRedactor.patternsOnly(),
             (ticketId, parentAttemptId, provider, model) ->
@@ -1052,6 +1060,140 @@ class ReviewWorkerTest {
         assertEquals("token_cap", details.getValue().get("capReason"));
         assertEquals(110L, details.getValue().get("tokens"));
         verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void fg162D7CappedPassNeverPublishesOrFallsBackWhenPublishWouldFail()
+        throws IOException {
+        stubReview();
+        Map<String, Object> decision = decision("advisory", true);
+        decision.put("maxTokens", 100);
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision);
+        when(api.startSecondReviewAttempt(
+            eq(42L), eq(SHA), eq(ATTEMPT_ID), eq("opencode-go"), eq("other-model"),
+            eq("high_risk"), eq("v1")))
+            .thenReturn(Map.of("completed", false, "attempt", Map.of("id", SECOND_ATTEMPT_ID)));
+        ReviewTicketProcessor.Outcome overCap = new ReviewTicketProcessor.Outcome(
+            ReviewTicketProcessor.Status.COMPLETED,
+            null,
+            SHA,
+            completed("comment").result(),
+            completed("comment").verification(),
+            1234,
+            80L,
+            30L);
+        List<String> published = new ArrayList<>();
+        ReviewWorker.ReviewPublisher publisher = (pullNumber, sha, attemptId, result) -> {
+            published.add(attemptId);
+            if (SECOND_ATTEMPT_ID.equals(attemptId)) {
+                throw new IOException("publish down for capped pass");
+            }
+            return new GitHubReviewService.PublishResult(77L, false);
+        };
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"), job -> overCap, publisher).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals("second_review_cost_capped", outcome.reason());
+        assertEquals(0, phases.approveCalls);
+        assertEquals(List.of(ATTEMPT_ID), published,
+            "a capped pass must not be published after the cap is enforced");
+        verify(api).failReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID),
+            argThat(reason -> String.valueOf(reason).startsWith("cost_capped:token_cap")));
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), details.capture());
+        assertEquals("token_cap", details.getValue().get("capReason"));
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void fg162D7CappedPassInBlockingModeEscalatesInsteadOfRetryingTheProvider()
+        throws IOException {
+        stubSecondReview();
+        Map<String, Object> decision = decision("blocking", true);
+        decision.put("maxTokens", 100);
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(decision);
+        when(api.completeReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID), anyMap()))
+            .thenThrow(new IOException("completion down"));
+        ReviewTicketProcessor.Outcome overCap = new ReviewTicketProcessor.Outcome(
+            ReviewTicketProcessor.Status.COMPLETED,
+            null,
+            SHA,
+            completed("comment").result(),
+            completed("comment").verification(),
+            1234,
+            80L,
+            30L);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"), job -> overCap).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals("second_review_cost_capped", outcome.reason());
+        assertEquals(0, phases.approveCalls);
+        assertEquals(ATTEMPT_ID, publishedAttempt.get());
+        verify(api).failReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID),
+            argThat(reason -> String.valueOf(reason).startsWith("cost_capped:token_cap")));
+        verify(api).escalateFix(eq(42L), eq("second_review_cost_capped"), anyMap());
+        verify(api, never()).completeReviewAttempt(eq(42L), eq(SECOND_ATTEMPT_ID), anyMap());
+    }
+
+    @Test
+    void fg162D9EscalationDetailsStayWithinTheRouteByteLimit() throws IOException {
+        stubSecondReview();
+        Map<String, Object> result = aggregate(true, false);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> decisionMap = (Map<String, Object>) result.get("decision");
+        decisionMap.put("escalate", true);
+        decisionMap.put("escalationReasons", List.of("security_sensitive"));
+        List<Map<String, Object>> findings = new ArrayList<>();
+        for (int i = 0; i < 20; i += 1) {
+            String longFile = "backend/src/" + "x".repeat(500) + "-" + i;
+            String longMessage = "message-" + "y".repeat(900);
+            List<Map<String, Object>> evidence = new ArrayList<>();
+            for (int j = 0; j < 4; j += 1) {
+                evidence.add(Map.of(
+                    "pass", j % 2 == 0 ? "primary" : "second",
+                    "attemptId", j % 2 == 0 ? ATTEMPT_ID : SECOND_ATTEMPT_ID,
+                    "severity", "critical",
+                    "blocking", true,
+                    "file", longFile,
+                    "line", i + 1,
+                    "message", longMessage));
+            }
+            findings.add(Map.of(
+                "key", "finding-" + i,
+                "severity", "critical",
+                "blocking", true,
+                "securitySensitive", true,
+                "file", longFile,
+                "line", i + 1,
+                "message", longMessage,
+                "passes", List.of("primary", "second"),
+                "evidence", evidence));
+        }
+        result.put("findings", findings);
+        when(api.aggregateReviewPasses(42L, ATTEMPT_ID, SECOND_ATTEMPT_ID, "blocking"))
+            .thenReturn(result);
+
+        workerWithSecond(completedRunner("approve"), job -> completed("comment"))
+            .processTicket(ticket());
+
+        ArgumentCaptor<Map<String, Object>> details = ArgumentCaptor.forClass(Map.class);
+        verify(api).escalateFix(eq(42L), eq("second_review_security_sensitive"), details.capture());
+        String encoded = new com.fasterxml.jackson.databind.ObjectMapper()
+            .writeValueAsString(details.getValue());
+        assertTrue(encoded.length() <= 32768,
+            "escalation details exceeded 32KB: " + encoded.length());
+        List<?> sent = (List<?>) details.getValue().get("findings");
+        assertFalse(sent.isEmpty());
+        for (Object item : sent) {
+            Map<?, ?> row = (Map<?, ?>) item;
+            assertTrue(String.valueOf(row.get("file")).length() <= 300);
+        }
     }
 
     @Test

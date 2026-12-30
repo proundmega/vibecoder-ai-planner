@@ -256,8 +256,12 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
   // fg-162 D7/D9: a pass that already exhausted its token/time cap must not
   // start another provider call. The failed attempt keeps the cap reason; the
   // decision records `cost_capped` and the runner escalates instead of
-  // falling through to the primary verdict.
-  const priorCap = second
+  // falling through to the primary verdict. A disabled feature (mode or
+  // trigger off) keeps its normal mode_off/trigger_off behavior even when an
+  // earlier capped attempt exists.
+  const priorCap = decision.mode !== 'off'
+    && decision.trigger !== 'off'
+    && second
     && second.status === 'failed'
     && String(second.failure_reason || '').startsWith('cost_capped');
   const priorCapReason = priorCap
@@ -440,8 +444,37 @@ async function providerConfig(ticketId, primaryAttemptId, options = {}) {
     primaryProvider: primary.provider,
     primaryModel: primary.model,
   });
+  if (!pass.enabled) {
+    const error = new ConflictError('SecondReview is disabled');
+    error.code = 'SECOND_REVIEW_DISABLED';
+    throw error;
+  }
   if (!pass.independent) {
     throw new ConflictError('SecondReview provider is not configured as an independent pass');
+  }
+  // The credential is only handed out for a pass the backend already selected
+  // for this primary attempt and that has not been finalized. This keeps the
+  // default-off feature from exposing another provider's key on demand.
+  const selection = await pool.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM ticket_review_pass_events
+          WHERE ticket_id = $1 AND reviewed_sha = $2 AND review_pass = 'second'
+            AND event = 'selected' AND attempt_id = $3
+       ) AS selected,
+       EXISTS (
+         SELECT 1 FROM ticket_review_pass_events
+          WHERE ticket_id = $1 AND reviewed_sha = $2 AND review_pass = 'second'
+            AND event = 'finalized'
+       ) AS finalized`,
+    [id, primary.reviewed_sha, primary.id]
+  );
+  const state = selection.rows?.[0] || {};
+  if (state.selected !== true || state.finalized === true) {
+    const error = new ConflictError(
+      'SecondReview pass is not selected for this primary attempt');
+    error.code = 'SECOND_REVIEW_NOT_SELECTED';
+    throw error;
   }
   const config = await SecondReviewProviderService.decryptConfig(id, {
     provider: pass.provider,

@@ -181,6 +181,9 @@ function resolvePass({ primaryProvider = null, primaryModel = null } = {}) {
     provider: cfg.provider,
     model: cfg.model,
     promptVersion: cfg.promptVersion,
+    mode: cfg.mode,
+    trigger: cfg.trigger,
+    enabled: cfg.mode !== 'off' && cfg.trigger !== 'off',
     independent,
     fallback,
   };

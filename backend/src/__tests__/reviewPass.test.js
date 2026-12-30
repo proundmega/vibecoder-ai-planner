@@ -230,6 +230,31 @@ describe('SecondReviewPolicy decide', () => {
 });
 
 describe('SecondReviewPolicy resolvePass and caps', () => {
+  test('reports whether the configured mode and trigger enable a pass', () => {
+    withEnv({ SECOND_REVIEW_MODE: 'off', SECOND_REVIEW_PROVIDER: 'p', SECOND_REVIEW_MODEL: 'm' }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: false, mode: 'off', independent: true });
+    });
+    withEnv({
+      SECOND_REVIEW_MODE: 'advisory',
+      SECOND_REVIEW_TRIGGER: 'off',
+      SECOND_REVIEW_PROVIDER: 'p',
+      SECOND_REVIEW_MODEL: 'm',
+    }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: false, trigger: 'off' });
+    });
+    withEnv({
+      SECOND_REVIEW_MODE: 'advisory',
+      SECOND_REVIEW_TRIGGER: 'high_risk',
+      SECOND_REVIEW_PROVIDER: 'p',
+      SECOND_REVIEW_MODEL: 'm',
+    }, () => {
+      expect(SecondReviewPolicy.resolvePass({ primaryProvider: 'a', primaryModel: 'x' }))
+        .toMatchObject({ enabled: true, mode: 'advisory', trigger: 'high_risk' });
+    });
+  });
+
   test('records an independent pair only when provider/model differ from the primary', () => {
     withEnv({
       SECOND_REVIEW_PROVIDER: 'provider-b',
