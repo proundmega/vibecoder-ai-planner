@@ -67,6 +67,7 @@ public final class Supervisor implements AutoCloseable {
     private final int heapMb;
     private final ChildLauncher launcher;
     private volatile Map<String, Long> runtimeIds;
+    private volatile String nodeId;
     private volatile java.util.Set<String> suspendedSections = java.util.Set.of();
     private volatile java.util.Set<String> hardSuspendedSections = java.util.Set.of();
     private final Duration stopTimeout;
@@ -862,9 +863,16 @@ public final class Supervisor implements AutoCloseable {
     }
 
     private Map<String, String> buildEnvironment(RuntimeConfig.RuntimeSlot slot, Long runtimeId) {
+        return buildEnvironment(slot, runtimeId, System.getenv(), this.nodeId);
+    }
+
+    Map<String, String> buildEnvironment(RuntimeConfig.RuntimeSlot slot, Long runtimeId,
+                                         Map<String, String> hostEnv, String resolvedNodeId) {
+        Map<String, String> source = hostEnv == null ? Map.of() : hostEnv;
         Map<String, String> env = new LinkedHashMap<>();
-        putIfPresent(env, "BACKEND_URL", System.getenv("BACKEND_URL"));
-        putIfPresent(env, "AGENT_CREDENTIALS_FILE", System.getenv("AGENT_CREDENTIALS_FILE"));
+        putIfPresent(env, "BACKEND_URL", source.get("BACKEND_URL"));
+        putIfPresent(env, "AGENT_NODE_ID",
+            resolvedNodeId != null ? resolvedNodeId : source.get("AGENT_NODE_ID"));
         env.put("AGENT_RUNTIME_NAME", slot.runtimeName());
         env.put("AGENT_ROLE", slot.role().wireName());
         env.put("AGENT_LLM_MODEL", slot.modelRef());
@@ -876,16 +884,40 @@ public final class Supervisor implements AutoCloseable {
         }
         if (runtimeId != null) {
             env.put("AGENT_RUNTIME_ID", String.valueOf(runtimeId));
+            // Pass only the 0600 credential file path (never the token) to the
+            // child; this is what makes its runtime calls authenticatable as
+            // that exact runtime (fg-177). When runtime credentials are active
+            // the node credential file env is intentionally omitted: the child
+            // must not load or reuse the supervisor's shared node credential.
+            boolean runtimeCredentialsEnabled = RuntimeCredentialManager.enabled(source);
+            java.nio.file.Path credentialFile =
+                RuntimeCredentialManager.existingCredentialFile(
+                    RuntimeCredentialManager.directory(source), runtimeId,
+                    runtimeCredentialsEnabled);
+            if (credentialFile != null) {
+                env.put("AGENT_RUNTIME_CREDENTIAL_FILE", credentialFile.toString());
+            } else {
+                // Legacy fallback or explicit rollback (disabled kill switch):
+                // the child uses the node credential + runtime header.
+                putIfPresent(env, "AGENT_CREDENTIALS_FILE", source.get("AGENT_CREDENTIALS_FILE"));
+            }
+        } else {
+            putIfPresent(env, "AGENT_CREDENTIALS_FILE", source.get("AGENT_CREDENTIALS_FILE"));
         }
         env.put("AGENT_RUNTIME_CONCURRENCY", String.valueOf(concurrencyFor(slot.runtimeName())));
         env.put("AGENT_RUNTIME_STOP_FILE", stopMarkerPath(slot.runtimeName()).toString());
         String baseRoot = repoBase().toString();
         String runtimeKey = runtimeId == null ? slot.name() : String.valueOf(runtimeId);
         env.put("REPO_CLONE_DIR", baseRoot.replaceAll("/+$", "") + "/runtimes/" + runtimeKey);
-        putIfPresent(env, "AGENT_DISK_BUDGET_GB", System.getenv("AGENT_DISK_BUDGET_GB"));
+        putIfPresent(env, "AGENT_DISK_BUDGET_GB", source.get("AGENT_DISK_BUDGET_GB"));
         putIfPresent(env, "HARNESS_WORKSPACE_RETENTION_HOURS",
-            System.getenv("HARNESS_WORKSPACE_RETENTION_HOURS"));
+            source.get("HARNESS_WORKSPACE_RETENTION_HOURS"));
         return env;
+    }
+
+    /** Node id (non-secret) passed to children for provider-config paths. */
+    public void setNodeId(String nodeId) {
+        this.nodeId = nodeId == null || nodeId.isBlank() ? null : nodeId;
     }
 
     private int concurrencyFor(String runtimeName) {
@@ -1081,6 +1113,11 @@ public final class Supervisor implements AutoCloseable {
         Map<String, String> overrides
     ) {
         Map<String, String> env = new LinkedHashMap<>(inherited);
+        // Never leak supervisor credential-file paths through inherited env.
+        // Legacy fallback/rollback adds AGENT_CREDENTIALS_FILE explicitly in
+        // overrides; runtime-credential children only get the runtime file.
+        env.remove("AGENT_CREDENTIALS_FILE");
+        env.remove("AGENT_RUNTIME_CREDENTIAL_FILE");
         if (overrides != null) {
             env.putAll(overrides);
         }

@@ -73,6 +73,12 @@ public final class SupervisorMain {
         DeclarationResult declared =
             declareRequired(api, desired, DECLARE_ATTEMPTS, bootSuspended);
         Map<String, Long> runtimeIds = declared.runtimeIds();
+        // Drop stale runtime credential files for sections that are stopped or
+        // denied at boot so resuming them later must reissue a fresh token.
+        Map<String, Long> bootConfigIds = mapSectionRuntimeIdsFromConfig(desired, bootConfig);
+        RuntimeCredentialManager.invalidateSuspended(
+            RuntimeCredentialManager.directory(), bootConfigIds, bootSuspended);
+        RuntimeCredentialManager.sync(api, runtimeIds, RuntimeCredentialManager.directory());
         int heapMb = childHeapMb(desired);
         log.info("Host capacity guard: declaredSlots={} maxRuntimes={} heapMb={}",
             desired.expandedSlots().size(), hostMaxRuntimes, heapMb);
@@ -88,6 +94,7 @@ public final class SupervisorMain {
             runtimeIds,
             stopTimeout,
             POLL_INTERVAL);
+        supervisor.setNodeId(auth.getNodeId());
         java.util.Set<String> initiallySuspended = new java.util.LinkedHashSet<>(declared.suspendedSections());
         initiallySuspended.addAll(declared.unresolvedSections());
         supervisor.updateSuspendedSections(initiallySuspended);
@@ -168,6 +175,27 @@ public final class SupervisorMain {
                         supervisor.clearStopMarker(section);
                     }
                 }
+                // Keep per-runtime credentials fresh before spawning or
+                // restarting children (rotation/expiry is bounded). Suspended
+                // sections (admin stop/drain or revoked grant) are not issued
+                // and their stale files are removed so a resume reissues.
+                Map<String, Long> allIdsForCredentials =
+                    new java.util.LinkedHashMap<>(supervisor.runtimeIdsSnapshot());
+                Map<String, Long> configIds =
+                    mapSectionRuntimeIdsFromConfig(desiredRef.get(), config);
+                for (Map.Entry<String, Long> entry : configIds.entrySet()) {
+                    allIdsForCredentials.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+                java.util.Set<String> invalidatedSections =
+                    new java.util.LinkedHashSet<>(suspended);
+                invalidatedSections.addAll(hardSuspended);
+                Path credentialDir = RuntimeCredentialManager.directory();
+                RuntimeCredentialManager.invalidateSuspended(
+                    credentialDir, allIdsForCredentials, invalidatedSections);
+                Map<String, Long> credentialIds =
+                    new java.util.LinkedHashMap<>(supervisor.runtimeIdsSnapshot());
+                credentialIds.keySet().removeAll(suspended);
+                RuntimeCredentialManager.sync(api, credentialIds, credentialDir);
                 RuntimeConfig current = desiredRef.get();
                 supervisor.reconcile(current);
                 if (declaration != null && declaration.terminal()) {
@@ -454,9 +482,15 @@ public final class SupervisorMain {
                 log.error("SIGHUP reload rejected: runtime declaration failed; keeping the current fleet");
                 return null;
             }
+            Map<String, Long> previousIds = supervisor.runtimeIdsSnapshot();
             supervisor.updateRuntimeIds(declared.runtimeIds());
             java.util.Set<String> reloadSuspended = new java.util.LinkedHashSet<>(declared.suspendedSections());
             reloadSuspended.addAll(declared.unresolvedSections());
+            reloadSuspended.addAll(supervisor.hardSuspendedSectionsSnapshot());
+            RuntimeCredentialManager.invalidateSuspended(
+                RuntimeCredentialManager.directory(), previousIds, reloadSuspended);
+            RuntimeCredentialManager.sync(
+                api, declared.runtimeIds(), RuntimeCredentialManager.directory());
             supervisor.updateSuspendedSections(reloadSuspended);
             desiredRef.set(reloaded);
             log.info("SIGHUP: reloading {} runtime declaration(s)", reloaded.runtimes().size());

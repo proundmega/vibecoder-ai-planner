@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const AgentNodeService = require('../services/AgentNodeService');
+const AgentRuntimeCredentialService = require('../services/AgentRuntimeCredentialService');
 const PoolLeaseService = require('../services/PoolLeaseService');
 const UserApiTokenService = require('../services/UserApiTokenService');
 const { recordAuthEvent } = require('./agentRole');
@@ -267,6 +268,18 @@ async function requireNodeRuntime(agent, req, res) {
 }
 
 function agentAuthFailure(agent) {
+  if (agent._tokenKind === 'runtime_credential') {
+    if (agent._revoked) {
+      return {
+        code: agent._runtimeCredentialCode || 'RUNTIME_CREDENTIAL_REVOKED',
+        message: 'Runtime credential has been revoked',
+      };
+    }
+    return {
+      code: agent._runtimeCredentialCode || 'RUNTIME_CREDENTIAL_EXPIRED',
+      message: 'Runtime credential expired; rotate the runtime credential',
+    };
+  }
   if (agent._revoked) {
     return {
       code: 'TOKEN_REVOKED',
@@ -280,7 +293,77 @@ function agentAuthFailure(agent) {
   };
 }
 
-async function authenticateAgentByApiKey(apiKey, { mock = true, runtimeId = null } = {}) {
+/**
+ * fg-177: a runtime credential authenticated as one runtime cannot select
+ * another runtime with the shared node header/path.
+ */
+async function rejectRuntimeMismatch(req, res, agent) {
+  const credentialRuntime = agent && agent._runtime ? agent._runtime : null;
+  const requested = req.headers ? req.headers['x-agent-runtime'] : null;
+  await recordAuthEvent({
+    nodeId: agent && agent._nodeRecord ? agent._nodeRecord.id : null,
+    projectId: credentialRuntime ? credentialRuntime.current_project_id : null,
+    eventType: 'auth.runtime_mismatch',
+    actorType: 'runtime',
+    actorId: credentialRuntime ? credentialRuntime.id : null,
+    ip: req.ip || null,
+    metadata: {
+      requested_runtime_id: requested == null ? null : String(requested),
+      credential_runtime_id: credentialRuntime ? credentialRuntime.id : null,
+      path: String(req.originalUrl || req.path || '').slice(0, 300),
+    },
+  });
+  res.status(403).json({
+    success: false,
+    error: {
+      code: 'RUNTIME_MISMATCH',
+      message: 'Runtime credential is bound to a different runtime',
+    },
+  });
+  return true;
+}
+
+/**
+ * fg-177: when enforcement is enabled, runtime-scoped routes reject the shared
+ * node credential (and legacy mock agent keys) even when `X-Agent-Runtime` is
+ * supplied. Pool lease tokens are already per-lease/runtime bound and stay
+ * valid. Returns true when the response was sent.
+ */
+async function enforceRuntimeCredential(agent, req, res) {
+  if (!AgentRuntimeCredentialService.isEnforcementEnabled()) return false;
+  if (!agent || agent._poolLease || agent._runtimeCredential) return false;
+  if (agent._tokenKind !== 'access' && !agent._mock) return false;
+  const node = agent._nodeRecord || (agent._node ? agent : null);
+  await recordAuthEvent({
+    nodeId: node && node.id ? node.id : (agent.node_id || agent.id || null),
+    eventType: 'auth.runtime_credential_required',
+    actorType: node ? 'node' : 'agent',
+    actorId: agent.node_id || agent.id || null,
+    ip: req.ip || null,
+    metadata: {
+      path: String(req.originalUrl || req.path || '').slice(0, 300),
+      method: req.method,
+    },
+  });
+  res.status(403).json({
+    success: false,
+    error: {
+      code: 'RUNTIME_CREDENTIAL_REQUIRED',
+      message: 'A per-runtime credential is required for this route',
+    },
+  });
+  return true;
+}
+
+exports.rejectRuntimeMismatch = rejectRuntimeMismatch;
+exports.enforceRuntimeCredential = enforceRuntimeCredential;
+
+async function authenticateAgentByApiKey(apiKey, {
+  mock = true,
+  runtimeId = null,
+  ip = null,
+  path = null,
+} = {}) {
   // Mock validation for test keys (unit tests only; never in a deployment).
   if (mock && process.env.NODE_ENV === 'test') {
     if (apiKey === 'agent-key') {
@@ -301,6 +384,64 @@ async function authenticateAgentByApiKey(apiKey, { mock = true, runtimeId = null
         _mock: true,
       };
     }
+  }
+
+  // fg-177: backend-issued per-runtime credentials (`rt_…`). The credential
+  // authenticates the exact runtime; an explicit header may only repeat it.
+  // Routed by prefix so a malformed `rt_` shape is still audited as an
+  // invalid runtime credential instead of falling through to node lookup.
+  if (AgentRuntimeCredentialService.isRuntimeToken(apiKey)
+      || (typeof apiKey === 'string' && apiKey.startsWith('rt_'))) {
+    let result;
+    try {
+      result = await AgentRuntimeCredentialService.authenticate(apiKey, { ip, path });
+    } catch {
+      result = { status: 'invalid' };
+    }
+    if (result.status === 'ok') {
+      const { runtime, node, credential } = result;
+      if (runtimeId != null && String(runtimeId) !== String(runtime.id)) {
+        return {
+          _tokenKind: 'runtime_credential',
+          _runtimeMismatch: true,
+          _nodeRecord: node,
+          _runtime: runtime,
+          _credentialId: credential.id,
+        };
+      }
+      return {
+        id: runtime.id,
+        owner_id: node.owner_id,
+        name: `runtime-${runtime.id}`,
+        project_id: runtime.current_project_id,
+        node_id: node.id,
+        runtime_id: runtime.id,
+        _node: true,
+        _nodeRecord: node,
+        _runtime: runtime,
+        _runtimeCredential: true,
+        _credentialId: credential.id,
+        _tokenKind: 'runtime_credential',
+      };
+    }
+    if (result.status === 'expired') {
+      authFailureCounter.inc({ reason: 'expired' });
+      return {
+        _tokenKind: 'runtime_credential',
+        _expired: true,
+        _runtimeCredentialCode: result.code || 'RUNTIME_CREDENTIAL_EXPIRED',
+      };
+    }
+    if (result.status === 'revoked') {
+      authFailureCounter.inc({ reason: 'revoked' });
+      return {
+        _tokenKind: 'runtime_credential',
+        _revoked: true,
+        _runtimeCredentialCode: result.code || 'RUNTIME_CREDENTIAL_REVOKED',
+      };
+    }
+    authFailureCounter.inc({ reason: 'invalid' });
+    return null;
   }
 
   // fg-155: short-lived ephemeral pool lease credentials.
@@ -422,9 +563,15 @@ exports.agentAuth = async (req, res, next) => {
 
     const agent = await authenticateAgentByApiKey(apiKey, {
       runtimeId: req.headers['x-agent-runtime'] || null,
+      ip: req.ip || null,
+      path: req.originalUrl || req.path || null,
     });
     if (!agent) {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } });
+    }
+    if (agent._runtimeMismatch) {
+      await rejectRuntimeMismatch(req, res, agent);
+      return;
     }
 
     if (agent._leaseDenied) {
@@ -443,6 +590,7 @@ exports.agentAuth = async (req, res, next) => {
       return res.status(401).json({ success: false, error: agentAuthFailure(agent) });
     }
 
+    if (await enforceRuntimeCredential(agent, req, res)) return;
     if (!(await requireNodeRuntime(agent, req, res))) return;
 
     req.agent = agent;
@@ -517,9 +665,15 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
   try {
     const agent = await authenticateAgentByApiKey(apiKey, {
       runtimeId: req.headers['x-agent-runtime'] || null,
+      ip: req.ip || null,
+      path: req.originalUrl || req.path || null,
     });
     if (!agent) {
       return res.status(401).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } });
+    }
+    if (agent._runtimeMismatch) {
+      await rejectRuntimeMismatch(req, res, agent);
+      return;
     }
 
     if (agent._leaseDenied) {
@@ -538,6 +692,7 @@ exports.verifyTokenOrAgent = async (req, res, next) => {
       return res.status(401).json({ success: false, error: agentAuthFailure(agent) });
     }
 
+    if (await enforceRuntimeCredential(agent, req, res)) return;
     if (!(await requireNodeRuntime(agent, req, res))) return;
 
     req.agent = agent;

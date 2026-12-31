@@ -442,6 +442,17 @@ class AgentNodeService {
         [nodeId]
       );
       await revokeFamily(db, nodeId);
+      // fg-177: revoke per-runtime credentials with the node credential so a
+      // revoked host cannot keep acting through a child runtime token.
+      await db.query(
+        `UPDATE agent_runtime_credentials c
+            SET revoked_at = NOW()
+           FROM agent_runtimes r
+          WHERE r.id = c.runtime_id
+            AND r.node_id = $1
+            AND c.revoked_at IS NULL`,
+        [nodeId]
+      );
       await audit(db, {
         nodeId,
         eventType: 'node.revoked',

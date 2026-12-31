@@ -35,6 +35,49 @@ class AgentConfigTest {
         assertTrue(output.contains("REVIEW_WORKER_ONLY"), output);
     }
 
+    private static String probeRuntimeCredentialEnv(String runtimeFile,
+                                                    String nodeFile,
+                                                    String enabled) throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        String classpath = System.getProperty(
+            "surefire.test.class.path", System.getProperty("java.class.path"));
+        ProcessBuilder builder = new ProcessBuilder(
+            javaBin, "-cp", classpath,
+            RuntimeCredentialEnvProbe.class.getName());
+        builder.environment().remove("AGENT_CREDENTIALS_FILE");
+        builder.environment().remove("ENROLLMENT_TOKEN");
+        builder.environment().remove("AGENT_RUNTIME_CREDENTIAL_FILE");
+        builder.environment().remove("AGENT_RUNTIME_CREDENTIALS_ENABLED");
+        if (nodeFile != null) builder.environment().put("AGENT_CREDENTIALS_FILE", nodeFile);
+        if (runtimeFile != null) builder.environment().put("AGENT_RUNTIME_CREDENTIAL_FILE", runtimeFile);
+        if (enabled != null) builder.environment().put("AGENT_RUNTIME_CREDENTIALS_ENABLED", enabled);
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String output = new String(
+            process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean exited = process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(exited, "runtime credential env probe did not finish: " + output);
+        assertEquals(0, process.exitValue(), output);
+        return output;
+    }
+
+    @Test
+    void runtimeCredentialChildStartsWithoutNodeCredentialFile() throws Exception {
+        String output = probeRuntimeCredentialEnv("/runtime/3.json", null, "true");
+        assertTrue(output.contains("runtime=/runtime/3.json"), output);
+        assertTrue(output.contains("uses=true"), output);
+        assertTrue(output.contains("cred=null"), output);
+    }
+
+    @Test
+    void disabledRuntimeCredentialsIgnoreStaleFileAndUseNodeCredential() throws Exception {
+        String output = probeRuntimeCredentialEnv("/runtime/3.json", "/node.json", "false");
+        assertTrue(output.contains("runtime=null"), output);
+        assertTrue(output.contains("enabled=false"), output);
+        assertTrue(output.contains("uses=false"), output);
+        assertTrue(output.contains("cred=/node.json"), output);
+    }
+
     @Test
     void testGetGitHubBranchName() {
         AgentConfig config = new AgentConfig();

@@ -37,7 +37,8 @@ public final class PlanningDocFetcher {
                 .url(url)
                 .header("X-API-Key", apiService.currentAccessToken())
                 .header("Accept", "application/json");
-            if (config.getRuntimeId() != null && !config.getRuntimeId().isBlank()) {
+            if (!apiService.usesRuntimeCredential()
+                    && config.getRuntimeId() != null && !config.getRuntimeId().isBlank()) {
                 builder.header("X-Agent-Runtime", config.getRuntimeId());
             }
             Request request = builder.get().build();

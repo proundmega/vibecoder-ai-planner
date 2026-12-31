@@ -40,6 +40,7 @@ public class ApiService implements QuestionBridge.Transport {
     private final AgentConfig config;
     private final AgentAuthManager authManager;
     private final String baseUrl;
+    private final java.nio.file.Path runtimeCredentialFile;
     private volatile Map<String, Object> lastBudgetPolicy;
     private volatile Map<String, Object> lastPrivacyPolicy;
     private volatile String providerBaseUrlContext;
@@ -53,6 +54,10 @@ public class ApiService implements QuestionBridge.Transport {
         this.config = config;
         this.authManager = authManager;
         this.baseUrl = config.getApiUrl();
+        String credentialPath = config.getRuntimeCredentialFile();
+        this.runtimeCredentialFile = credentialPath == null || credentialPath.isBlank()
+            ? null
+            : java.nio.file.Path.of(credentialPath);
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
         this.httpClient = new OkHttpClient.Builder()
@@ -73,31 +78,56 @@ public class ApiService implements QuestionBridge.Transport {
     }
 
     /**
-     * Injects the current node credential and retries once after a 401 when a
-     * refresh token is available. Legacy static keys keep the old behavior.
+     * Injects the current credential and retries once after a 401.
+     *
+     * <p>When a per-runtime credential file is configured, runtime-scoped
+     * calls use that credential (fg-177) and no {@code X-Agent-Runtime} header
+     * is needed; a 401 reloads the file so a supervisor rotation is picked up.
+     * Otherwise the legacy node credential + runtime header is sent and a 401
+     * refreshes the node token. A configured-but-unreadable/mismatched runtime
+     * credential fails closed and never falls back to the shared node token.</p>
      */
     private final class AgentAuthInterceptor implements Interceptor {
         @Override
         public Response intercept(Chain chain) throws IOException {
+            boolean runtimeCredential = usesRuntimeCredential();
             String token = currentAccessToken();
             if (token == null || token.isBlank()) {
                 throw new IOException("Agent credential is not initialized");
             }
             Request request = withRuntime(chain.request().newBuilder()
-                .header("X-API-Key", token));
+                .header("X-API-Key", token), runtimeCredential);
             Response response = chain.proceed(request);
+            if (response.code() == 401 && runtimeCredential) {
+                response.close();
+                String rotated = currentAccessToken();
+                Response retry = chain.proceed(withRuntime(chain.request().newBuilder()
+                    .header("X-API-Key", rotated), true));
+                if (retry.code() == 401) {
+                    // Terminal denial (revoked/expired): remove the local file
+                    // so the supervisor reissues on its next sync instead of
+                    // this child crash-looping with the same dead token.
+                    invalidateRuntimeCredentialFile();
+                }
+                return retry;
+            }
             if (response.code() == 401 && authManager != null && !config.isPoolLeaseMode()) {
                 response.close();
                 authManager.refreshAfterUnauthorized(token);
                 String refreshed = authManager.ensureValidAccessToken();
                 Response retry = chain.proceed(withRuntime(chain.request().newBuilder()
-                    .header("X-API-Key", refreshed)));
+                    .header("X-API-Key", refreshed), false));
                 return retry;
             }
             return response;
         }
 
-        private Request withRuntime(Request.Builder builder) {
+        private Request withRuntime(Request.Builder builder, boolean runtimeCredential) {
+            if (runtimeCredential) {
+                // The runtime credential identifies the runtime; do not select
+                // a runtime through the shared header.
+                return builder.build();
+            }
             String runtimeId = config.getRuntimeId();
             if (runtimeId != null && !runtimeId.isBlank()) {
                 builder.header("X-Agent-Runtime", runtimeId);
@@ -106,10 +136,48 @@ public class ApiService implements QuestionBridge.Transport {
         }
     }
 
-    /** Current node or pool-lease access token. Pool lease tokens are never refreshed. */
+    /** True when this process has a per-runtime credential file configured. */
+    public boolean usesRuntimeCredential() {
+        return runtimeCredentialFile != null;
+    }
+
+    private void invalidateRuntimeCredentialFile() {
+        if (runtimeCredentialFile != null) {
+            new RuntimeCredentialStore(runtimeCredentialFile).invalidate();
+        }
+    }
+
+    /**
+     * Read the fresh per-runtime credential file. Always re-reads so a
+     * supervisor rotation is observed without restarting the child. Rejects a
+     * file bound to another runtime id.
+     */
+    private String runtimeCredentialToken() throws IOException {
+        RuntimeCredentialStore.Credential credential =
+            new RuntimeCredentialStore(runtimeCredentialFile).load();
+        String expectedRuntimeId = config.getRuntimeId();
+        if (expectedRuntimeId != null && !expectedRuntimeId.isBlank()
+                && !expectedRuntimeId.equals(credential.runtimeId())) {
+            throw new IOException("Runtime credential file belongs to a different runtime");
+        }
+        if (credential.token() == null || credential.token().isBlank()) {
+            throw new IOException("Runtime credential file has no token");
+        }
+        RedactionRegistry.register(credential.token());
+        return credential.token();
+    }
+
+    /**
+     * Current API credential: pool lease token in ephemeral mode, otherwise
+     * the per-runtime credential when configured, otherwise the node access
+     * token.
+     */
     public String currentAccessToken() throws IOException {
         if (config.isPoolLeaseMode()) {
             return config.getPoolLeaseToken();
+        }
+        if (runtimeCredentialFile != null) {
+            return runtimeCredentialToken();
         }
         return authManager != null ? authManager.ensureValidAccessToken() : null;
     }
@@ -1431,10 +1499,11 @@ public class ApiService implements QuestionBridge.Transport {
             }
             url = baseUrl + "/pool/leases/current/provider-config";
         } else {
-            if (authManager == null || authManager.getNodeId() == null || config.getRuntimeId() == null) {
+            String nodeId = authManager != null ? authManager.getNodeId() : config.getNodeId();
+            if (nodeId == null || config.getRuntimeId() == null) {
                 throw new IOException("Node/runtime credential is not initialized");
             }
-            url = baseUrl + "/agent-nodes/" + authManager.getNodeId()
+            url = baseUrl + "/agent-nodes/" + nodeId
                 + "/runtimes/" + config.getRuntimeId() + "/provider-config";
         }
         ApiResponse<Map<String, Object>> response = executeGet(url, new TypeReference<ApiResponse<Map<String, Object>>>() {});

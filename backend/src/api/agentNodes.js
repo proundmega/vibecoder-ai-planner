@@ -2,10 +2,15 @@ const express = require('express');
 const { pool } = require('../db');
 const { decrypt } = require('../utils/crypto');
 const AgentNodeService = require('../services/AgentNodeService');
+const AgentRuntimeCredentialService = require('../services/AgentRuntimeCredentialService');
 const { verifyToken } = require('../middleware/auth');
 const { requireAnyPermission } = require('../middleware/permissions');
 const { validate } = require('../middleware/validate');
-const { agentNodeAuth, bindNode } = require('../middleware/agentNodeAuth');
+const {
+  agentNodeAuth,
+  agentRuntimeOrNodeAuth,
+  bindNode,
+} = require('../middleware/agentNodeAuth');
 const { agentRuntimeAuth } = require('../middleware/agentRuntimeAuth');
 const {
   loadNode,
@@ -265,10 +270,140 @@ router.post(
   }
 );
 
-router.get(
-  '/agent-nodes/:id/runtimes/:runtimeId/provider-config',
+/**
+ * @openapi
+ * /agent-nodes/{id}/runtimes/{runtimeId}/credential:
+ *   post:
+ *     tags: [Agent Nodes]
+ *     summary: Issue or rotate a per-runtime credential (secret returned once)
+ *     description: >
+ *       Node-credential-only control-plane route. Revokes the previous active
+ *       credential for the runtime in the same transaction and returns the new
+ *       bearer token once; only its SHA-256 hash and prefix are stored. The
+ *       response is no-store and the secret is never logged or audited.
+ *     security:
+ *       - ApiKeyAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: runtimeId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       201:
+ *         description: Issued runtime credential (plaintext token returned once)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   required: [id, runtime_id, token, token_prefix, expires_at, rotated]
+ *                   properties:
+ *                     id: { type: integer }
+ *                     runtime_id: { type: integer }
+ *                     token: { type: string, description: 'One-time secret (`rt_…`); never returned again' }
+ *                     token_prefix: { type: string }
+ *                     expires_at: { type: string, format: date-time }
+ *                     rotated: { type: boolean }
+ *       401:
+ *         description: Missing/invalid node credential
+ *       404:
+ *         description: Runtime does not belong to the node
+ *       409:
+ *         description: Node revoked or runtime stopped
+ */
+router.post(
+  '/agent-nodes/:id/runtimes/:runtimeId/credential',
   agentNodeAuth,
   bindNode('id'),
+  async (req, res, next) => {
+    try {
+      const data = await AgentRuntimeCredentialService.issueForRuntime(
+        req.node.id,
+        req.params.runtimeId,
+        { ip: req.ip }
+      );
+      res.set('Cache-Control', 'no-store');
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      if (error.status) return fail(res, error);
+      next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /agent-nodes/{id}/runtimes/{runtimeId}/credential:
+ *   delete:
+ *     tags: [Agent Nodes]
+ *     summary: Revoke the active per-runtime credential
+ *     security:
+ *       - ApiKeyAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: runtimeId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Active credential(s) revoked
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     runtime_id: { type: integer }
+ *                     revoked: { type: integer }
+ *       401:
+ *         description: Missing/invalid node credential
+ *       404:
+ *         description: Runtime does not belong to the node
+ */
+router.delete(
+  '/agent-nodes/:id/runtimes/:runtimeId/credential',
+  agentNodeAuth,
+  bindNode('id'),
+  async (req, res, next) => {
+    try {
+      const data = await AgentRuntimeCredentialService.revokeForRuntime(
+        req.node.id,
+        req.params.runtimeId,
+        { ip: req.ip }
+      );
+      res.set('Cache-Control', 'no-store');
+      res.json({ success: true, data });
+    } catch (error) {
+      if (error.status) return fail(res, error);
+      next(error);
+    }
+  }
+);
+
+router.get(
+  '/agent-nodes/:id/runtimes/:runtimeId/provider-config',
+  agentRuntimeOrNodeAuth,
+  bindNode('id'),
+  agentRuntimeAuth({
+    runtimeParam: 'runtimeId',
+    requireHeaderForNode: false,
+    resolveNodeRuntime: false,
+  }),
   async (req, res, next) => {
     try {
       const result = await pool.query(
@@ -292,14 +427,23 @@ router.get(
       ) {
         return res.status(404).json(errorBody('RUNTIME_NOT_FOUND', 'Runtime not found'));
       }
+      const runtimeCredential = Boolean(
+        req.agent && (req.agent._runtimeCredential
+          || req.agent._tokenKind === 'runtime_credential')
+      );
       await pool.query(
         `INSERT INTO agent_node_auth_events
            (node_id, event_type, actor_type, actor_id, metadata)
-         VALUES ($1, 'provider_config.read', 'node', $2, $3::jsonb)`,
+         VALUES ($1, 'provider_config.read', $2, $3, $4::jsonb)`,
         [
           req.node.id,
-          String(req.node.id),
-          JSON.stringify({ runtime_id: row.id, credential_id: row.credential_id || null }),
+          runtimeCredential ? 'runtime' : 'node',
+          String(runtimeCredential && req.runtime ? req.runtime.id : req.node.id),
+          JSON.stringify({
+            runtime_id: row.id,
+            credential_id: row.credential_id || null,
+            auth_kind: runtimeCredential ? 'runtime_credential' : 'node',
+          }),
         ]
       );
       res.set('Cache-Control', 'no-store');
@@ -327,10 +471,47 @@ router.get(
 // Runtime heartbeat and admin patch
 // ---------------------------------------------------------------------------
 
+/**
+ * @openapi
+ * /agent-runtimes/{id}/heartbeat:
+ *   post:
+ *     tags: [Agent Nodes]
+ *     summary: Report runtime heartbeat
+ *     description: >
+ *       Accepts a per-runtime credential (`rt_…`) or, unless runtime credential
+ *       enforcement is enabled, a node credential plus matching
+ *       `X-Agent-Runtime`. The credential runtime must match the path id.
+ *     security:
+ *       - ApiKeyAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               status: { type: string, enum: [pending, running, draining, stopped] }
+ *               currentProjectId: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Heartbeat recorded
+ *       400:
+ *         description: Missing runtime identity
+ *       401:
+ *         description: Invalid, expired or revoked credential
+ *       403:
+ *         description: RUNTIME_MISMATCH or RUNTIME_CREDENTIAL_REQUIRED
+ *       404:
+ *         description: Runtime not found
+ */
 router.post(
   '/agent-runtimes/:id/heartbeat',
-  agentNodeAuth,
-  agentRuntimeAuth,
+  agentRuntimeOrNodeAuth,
+  agentRuntimeAuth({ runtimeParam: 'id' }),
   validate(heartbeatSchema),
   async (req, res, next) => {
     try {
@@ -380,6 +561,15 @@ router.patch(
          RETURNING *`,
         [req.params.id, req.body.effort, req.body.concurrency, req.body.status, hasEffort]
       );
+      if (req.body.status === 'stopped') {
+        await AgentRuntimeCredentialService.revokeByRuntimeId(runtime.rows[0].id, {
+          nodeId: runtime.rows[0].node_id,
+          actorType: 'user',
+          actorId: req.user.userId,
+          ip: req.ip,
+          reason: 'runtime_stopped',
+        });
+      }
       await pool.query(
         `INSERT INTO agent_node_auth_events
            (node_id, event_type, actor_type, actor_id, metadata)

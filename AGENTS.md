@@ -277,6 +277,31 @@ system SSH config), `StrictHostKeyChecking=yes`, `IdentitiesOnly=yes`,
 and `GlobalKnownHostsFile=/dev/null`, and refuses SSH when the known-hosts file
 is missing. The agent image includes `openssh-client`.
 
+Per-runtime credentials (fg-177, addresses fg-54 D2): node credentials remain
+the supervisor control plane. Runtime-scoped routes accept backend-issued `rt_`
+credentials (`POST/DELETE /api/v1/agent-nodes/:id/runtimes/:runtimeId/credential`
+under node auth) and bind to the exact runtime; mismatched header/path,
+cross-project, expired/revoked and malformed `rt_` calls fail closed and audit.
+`AGENT_RUNTIME_CREDENTIALS_ENFORCE=false` (default) preserves legacy node
+credential + `X-Agent-Runtime`; `true` rejects node credentials on
+runtime-scoped routes with `RUNTIME_CREDENTIAL_REQUIRED`. TTL is
+`AGENT_RUNTIME_CREDENTIAL_TTL_SECONDS` (default 86400, clamped 300..604800).
+The supervisor stores one 0600 file per runtime under
+`AGENT_RUNTIME_CREDENTIAL_DIR` (default sibling `runtime-credentials/` of
+`AGENT_CREDENTIALS_FILE`), refreshes near expiry
+(`AGENT_RUNTIME_CREDENTIAL_REFRESH_MARGIN_SECONDS`, default 600), invalidates
+files for stopped/suspended runtimes, and passes only
+`AGENT_RUNTIME_CREDENTIAL_FILE` plus non-secret `AGENT_NODE_ID` to a
+runtime-credential child (omitting `AGENT_CREDENTIALS_FILE`). A terminal 401
+deletes the child's local file so the supervisor reissues on resume/respawn.
+`AGENT_RUNTIME_CREDENTIALS_ENABLED=false` rolls back: stale runtime files are
+removed/ignored and children use legacy node credentials. Raw tokens are never
+logged, audited, put in argv/prompts or passed in child env. The supervisor
+and children still share one uid/filesystem, so a compromised child with
+filesystem access could read the node credential path; true host-local
+isolation is deferred to fg-177 D4, and scheduled cleanup of old credential
+rows to D5.
+
 Sandbox: `SANDBOX_MODE` (`host` legacy, `docker` sandboxes install/verification
 and model-driven shell commands), `SANDBOX_IMAGE`, `SANDBOX_PROXY_IMAGE`,
 `SANDBOX_REQUIRE`, `SANDBOX_CPUS`,

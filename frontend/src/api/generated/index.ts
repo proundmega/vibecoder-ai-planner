@@ -31,6 +31,7 @@ export { Ticket } from './models/Ticket';
 export { User } from './models/User';
 export { WorkApproval } from './models/WorkApproval';
 
+export { AgentNodesService } from './services/AgentNodesService';
 export { ApprovalsService } from './services/ApprovalsService';
 export { AttachmentsService } from './services/AttachmentsService';
 export { AuthService } from './services/AuthService';

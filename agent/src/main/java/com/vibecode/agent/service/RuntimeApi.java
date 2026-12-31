@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,9 +22,14 @@ import java.util.Map;
 /**
  * Node/runtime API for fg-54.
  *
- * <p>Every call authenticates with the node credential. Runtime-scoped calls
- * also send {@code X-Agent-Runtime}; the backend binds the header to a runtime
- * owned by the presented node. No project or role is asserted by the client.</p>
+ * <p>Supervisor control-plane calls authenticate with the node credential.
+ * Per-runtime credentials are issued here and used by the child agent's
+ * {@link ApiService} on runtime-scoped calls (fg-177); with a runtime
+ * credential file configured the supervisor does not pass
+ * {@code AGENT_CREDENTIALS_FILE} to that child, so the child neither loads the
+ * node credential nor can mint sibling credentials through this client. (The
+ * host-local filesystem/uid boundary between supervisor and child is still
+ * deferred: fg-177 D4.) No project or role is asserted by the client.</p>
  */
 public class RuntimeApi {
 
@@ -87,6 +93,61 @@ public class RuntimeApi {
             return rows;
         }
         return Collections.emptyList();
+    }
+
+    /**
+     * POST /agent-nodes/:id/runtimes/:runtimeId/credential — issue or rotate a
+     * per-runtime credential with the node credential. The raw token is
+     * returned once; the caller must persist it in a 0600 file and never log
+     * it.
+     */
+    public IssuedRuntimeCredential issueRuntimeCredential(String runtimeId) throws IOException {
+        String nodeId = requireNodeId();
+        Map<String, Object> body = new LinkedHashMap<>();
+        Request request = new Request.Builder()
+            .url(config.getApiUrl() + "/agent-nodes/" + encode(nodeId)
+                + "/runtimes/" + encode(runtimeId) + "/credential")
+            .post(jsonBody(body))
+            .build();
+        Map<String, Object> data = execute(request, new TypeReference<Map<String, Object>>() {});
+        String token = stringValue(data, "token");
+        if (token == null || token.isBlank()) {
+            throw new IOException("Runtime credential response did not include a token");
+        }
+        String returnedRuntime = stringValue(data, "runtime_id", "runtimeId");
+        Instant expiresAt = instantValue(data, "expires_at", "expiresAt");
+        return new IssuedRuntimeCredential(
+            returnedRuntime != null ? returnedRuntime : runtimeId, token, expiresAt);
+    }
+
+    /** One-time secret returned by the runtime credential control route. */
+    public record IssuedRuntimeCredential(String runtimeId, String token, Instant expiresAt) {
+        @Override
+        public String toString() {
+            return "IssuedRuntimeCredential[runtimeId=" + runtimeId
+                + ", token=<redacted>, expiresAt=" + expiresAt + "]";
+        }
+    }
+
+    private static String stringValue(Map<String, Object> map, String... keys) {
+        if (map == null) return null;
+        for (String key : keys) {
+            Object value = map.get(key);
+            if (value != null && !String.valueOf(value).isBlank()) {
+                return String.valueOf(value);
+            }
+        }
+        return null;
+    }
+
+    private static Instant instantValue(Map<String, Object> map, String... keys) {
+        String value = stringValue(map, keys);
+        if (value == null) return null;
+        try {
+            return Instant.parse(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
