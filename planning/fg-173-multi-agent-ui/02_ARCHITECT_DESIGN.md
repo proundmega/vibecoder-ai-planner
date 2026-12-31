@@ -9,7 +9,7 @@
 
 | Area | Exists? | Where | Gap |
 |---|---|---|---|
-| Backend route/controller/service | Yes, partial | `backend/src/api/work.js`, `backend/src/services/WorkPlanService.js` | Ticket/project status/plans/tasks/handoffs and approval POSTs exist; no bounded approvals-history GET and integration plan status does not expose the pending approval head/hits already emitted on `work.approval_required`. |
+| Backend route/controller/service | Yes, partial | `backend/src/api/work.js`, `backend/src/services/WorkPlanService.js`, `backend/src/services/WorkIntegrationService.js` | Ticket/project status/plans/tasks/handoffs and approval POSTs exist; no bounded approvals-history GET, integration plan status does not expose the pending approval head/hits, and the `work.approval_required` integration event omitted bounded hits. |
 | Database table/column | Yes | `backend/src/migrations/098_work_orchestration.sql`, `051_harness_events.sql` | `work_task_approvals` and `harness_events` (with ticket/type/created indexes) already support bounded reads; no migration needed. |
 | Frontend API client | Partial | `frontend/src/api/generated/services/WorkService.ts`, `frontend/src/api/validator.ts` | Generated methods return `any` and several existing JSDoc methods lack path params; no typed domain wrapper or approval validator. |
 | Frontend view/component/route | Yes, generic panels | `frontend/src/views/TicketDetail.vue`, `ProjectDetail.vue`, `frontend/src/router/index.ts` | No work operations panel/view/route; no TicketDetail/ProjectDetail entry for work operations. |
@@ -28,10 +28,12 @@ newest-first ordering. Add `GET /tickets/:ticketId/work/approvals` with
 `approvalsQuerySchema` Joi query validation and the existing `projectForTicket`
 + `assertHumanProject` membership check. Extend `getStatus` with
 `pendingApproval` only when the plan is `integrating` with
-`INTEGRATION_APPROVAL_REQUIRED`: read the latest scoped `work.approval_required`
-event for that ticket/plan and return only `{ scopeType, headSha, hits }`
-(bounded path/category strings). Add `WorkApproval` OpenAPI schema and
-regenerate spec/client.
+`INTEGRATION_APPROVAL_REQUIRED`: the integration producer includes bounded
+sanitized `hits` (max 50; path 512 / category 64 chars) in its
+`work.approval_required` event, and status reads the latest scoped event for
+that ticket/plan and returns only `{ scopeType, headSha, hits }` (bounded
+path/category strings). Add the bounded `WorkApproval` OpenAPI schema and
+approval response reference, then regenerate spec/client.
 
 Frontend: create `frontend/src/api/work.ts` using the existing native-fetch
 client wrappers; map raw snake_case rows and validated handoff payloads into
@@ -48,9 +50,12 @@ the caller passes `canApprove` (computed from `TICKET_UPDATE`/`PROJECT_UPDATE`
 or super-admin in the host views). Task approvals require a rationale; awaiting
 head approvals require a valid SHA (prefilled from the latest handoff); plan
 rejections require a rationale; integration approvals require a valid head SHA
-and rationale; actor context comes from the auth store. Actions call only the
-existing human approval endpoints and reload on success; API errors remain
-visible. The host views link to the new project `/projects/:id/work` route
+and rationale and their form is shown only for the latest plan when the status
+response carries an event-derived `pendingApproval` (task-head escalations
+without an integration event show a distinct notice pointing at task approval
+instead, and stale integration head SHAs are cleared on plan switch/reload);
+actor context comes from the auth store. Actions call only the existing human
+approval endpoints and reload on success; API errors remain visible. The host views link to the new project `/projects/:id/work` route
 (`ProjectWork.vue`), which lists bounded project plans with ticket and PR links.
 
 ## Alternatives considered
@@ -87,7 +92,7 @@ still relies on backend validation/authorization.
 | Non-member or agent reads approval history | Missing membership/agent key | 403/401 route tests | `workRoutes.test.js` membership/agent tests | Authenticate as human project member |
 | Invalid/oversized approval query | `limit` >200 or invalid `taskId` | 400 from Joi | Route validation test; service rejects bad UUID | Fix query |
 | Approvals status read fails | Backend/DB error | UI error state with Retry; plan state not cleared | Component error test; load guards late responses | Retry / inspect backend |
-| Pending integration head missing/tampered | Event missing or malformed payload | `getPendingIntegrationApproval` returns null / filters invalid SHA | Service test; manual valid-SHA input still required before approval | Read integration head from event/runbook and enter exact SHA |
+| Pending integration head missing/tampered | Event missing or malformed payload | `getPendingIntegrationApproval` returns null / filters invalid SHA; UI gates the form on `pendingApproval` and distinguishes task-head escalation | Service/producer tests for bounded hits, task-head no-event case and UI form gating; missing/malformed head SHA still requires manual valid-SHA entry when an event is pending | Refresh/re-run integration or approve the awaiting task; read integration head and enter exact SHA when `pendingApproval` exists |
 | UI tries approval while disabled or unauthorized | Flag off or missing update permission | `canAct` false; buttons hidden/disabled; backend still rejects | Component default-off/permission tests; backend disabled/authorization tests | Enable orchestration / ask project admin |
 | Empty rationale or invalid SHA | Missing/typo input | Client-side validation error, no API call | Component tests assert no call and visible error | Correct rationale/head |
 | Backend rejects approval | Disabled flag, conflict, non-member, stale head | API error surfaced in `work-action-error`; plan remains | Component API-error test; backend route tests | Refresh, review state and retry |
@@ -110,7 +115,9 @@ still relies on backend validation/authorization.
   service already validates/redacts payloads. Approval/status responses expose
   bounded actor ids, reasons, SHAs, checksums and paths only.
 - Audit: approval writes continue using existing fg-40 append-only
-  `work_task_approvals` and `work.*` harness events; no new audit surface.
+  `work_task_approvals` and `work.*` harness events; the integration
+  `work.approval_required` payload adds only bounded path/category hits (no raw
+  commands, prompts or secrets).
 - Default-off/gates: `WORK_ORCHESTRATION_ENABLED=false` behavior unchanged,
   UI shows disabled banner and disables actions; review/merge/autonomy gates
   untouched; no schema migration.
