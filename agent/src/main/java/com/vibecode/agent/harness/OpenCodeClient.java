@@ -539,6 +539,16 @@ public final class OpenCodeClient implements HarnessClient {
     }
 
     @Override
+    public void unsubscribe(String sessionId, Consumer<HarnessEvent> listener) {
+        if (listener == null) {
+            return;
+        }
+        subscriptions.removeIf(subscription ->
+            java.util.Objects.equals(subscription.sessionId, sessionId)
+                && subscription.listener == listener);
+    }
+
+    @Override
     public DiffSummary getDiff(String sessionId) throws IOException {
         try {
             JsonNode root = getJson(apiPath("/session/" + sessionId + "/diff"));

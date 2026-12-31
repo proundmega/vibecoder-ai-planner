@@ -6,6 +6,7 @@ const WorkConflictService = require('./WorkConflictService');
 const WorkHandoffService = require('./WorkHandoffService');
 const WorkOrchestratorService = require('./WorkOrchestratorService');
 const { phaseForStatusSql } = require('../constants/ticketPhases');
+const { redactText } = require('../utils/harnessRedaction');
 const { ValidationError, ConflictError, ForbiddenError, NotFoundError } = require('../errors/HttpError');
 
 /**
@@ -119,6 +120,9 @@ class WorkIntegrationService {
     // undefined = lazily create the provider review request via
     // GitProjectService; null = skip; function = test/deployment seam.
     reviewHandoff = undefined,
+    // undefined = lazily use QaVerificationService; null = skip;
+    // object/function = test/deployment seam (fg-166 FR2).
+    qaVerification = undefined,
   } = {}) {
     this.db = db;
     this.planService = planService;
@@ -129,6 +133,83 @@ class WorkIntegrationService {
     this._gitDriver = gitDriver;
     this._verificationDriver = verificationDriver;
     this._reviewHandoff = reviewHandoff;
+    this._qaVerification = qaVerification;
+  }
+
+  /**
+   * fg-166 FR2: enqueue behavioral QA (fg-159) for the integrated head SHA.
+   * Best-effort and isolated: QA failure never blocks or rolls back a
+   * completed integration, and a missing PR URL/head never creates a job.
+   */
+  async _enqueueBehavioralQa({
+    plan,
+    headSha,
+    prUrl,
+    headRef,
+    baseRef,
+  }) {
+    if (!headSha) {
+      return { status: 'skipped', reason: 'NO_HEAD_SHA' };
+    }
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(String(headSha))) {
+      return { status: 'skipped', reason: 'INVALID_HEAD_SHA' };
+    }
+    if (!prUrl) {
+      return { status: 'skipped', reason: 'NO_PR_URL' };
+    }
+    let service = this._qaVerification;
+    if (service === undefined) {
+      try {
+        service = require('./QaVerificationService');
+      } catch (error) {
+        const reason = this._boundedQaError(error);
+        await emitAudit('work.qa_enqueue_failed', {
+          projectId: plan.project_id,
+          ticketId: plan.ticket_id,
+          payload: { planId: plan.id, reason },
+        });
+        return { status: 'error', error: reason };
+      }
+    }
+    if (service === null) {
+      return { status: 'skipped', reason: 'DISABLED' };
+    }
+    const options = {
+      headSha,
+      prUrl,
+      headRef,
+      baseRef,
+    };
+    try {
+      const job = typeof service === 'function'
+        ? await service({
+          ticketId: plan.ticket_id,
+          projectId: plan.project_id,
+          planId: plan.id,
+          ...options,
+        })
+        : await service.enqueueForTicket(plan.ticket_id, options);
+      if (!job) return { status: 'not_enqueued' };
+      const evidence = {
+        status: String(job.status || 'queued').slice(0, 20),
+        headSha: String(headSha).toLowerCase(),
+      };
+      if (job.id) evidence.qaId = String(job.id).slice(0, 64);
+      return evidence;
+    } catch (error) {
+      const reason = this._boundedQaError(error);
+      await emitAudit('work.qa_enqueue_failed', {
+        projectId: plan.project_id,
+        ticketId: plan.ticket_id,
+        payload: { planId: plan.id, reason },
+      });
+      return { status: 'error', error: reason };
+    }
+  }
+
+  _boundedQaError(error) {
+    const raw = error && error.message ? error.message : String(error || 'qa enqueue failed');
+    return redactText(String(raw)).slice(0, 300);
   }
 
   getGitDriver() {
@@ -888,19 +969,9 @@ class WorkIntegrationService {
       actorId: actorId == null ? null : String(actorId),
       actorType: actorType === 'human' ? 'human' : 'service',
     };
-    const graph = plan.graph || { tasks: [] };
-    const updatedGraph = { ...graph, integration: integrationEvidence };
-    await db.query(
-      `UPDATE work_plans
-          SET status = 'completed',
-              graph = $2::jsonb,
-              error_code = NULL,
-              error_message = NULL,
-              updated_at = NOW()
-        WHERE id = $1
-          AND status NOT IN ('cancelled', 'rejected')`,
-      [plan.id, JSON.stringify(updatedGraph)]
-    );
+    // Move the ticket onto the integration branch/review state first so the
+    // fg-159 QA enqueue sees the review status and PR URL, then persist the
+    // completed plan with bounded QA evidence. QA failures stay isolated.
     await db.query(
       `UPDATE tickets
           SET branch_name = $2,
@@ -927,6 +998,27 @@ class WorkIntegrationService {
         [plan.ticket_id, prUrl]
       );
     }
+    const qaEvidence = await this._enqueueBehavioralQa({
+      plan,
+      headSha: integrationHeadPrecomputed,
+      prUrl,
+      headRef: integrationBranch,
+      baseRef: baseBranch,
+    });
+    integrationEvidence.qa = qaEvidence;
+    const graph = plan.graph || { tasks: [] };
+    const updatedGraph = { ...graph, integration: integrationEvidence };
+    await db.query(
+      `UPDATE work_plans
+          SET status = 'completed',
+              graph = $2::jsonb,
+              error_code = NULL,
+              error_message = NULL,
+              updated_at = NOW()
+        WHERE id = $1
+          AND status NOT IN ('cancelled', 'rejected')`,
+      [plan.id, JSON.stringify(updatedGraph)]
+    );
     await emitAudit('work.integration_completed', {
       projectId: plan.project_id,
       ticketId: plan.ticket_id,
@@ -937,6 +1029,7 @@ class WorkIntegrationService {
         prUrl: prUrl || null,
         reviewReady: Boolean(prUrl),
         taskCount: tasks.length,
+        qa: qaEvidence,
       },
     });
     return {

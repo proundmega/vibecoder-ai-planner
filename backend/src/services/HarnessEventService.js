@@ -67,6 +67,7 @@ const KNOWN_EVENT_TYPES = Object.freeze(new Set([
   'work.approval_required',
   'work.integration_completed',
   'work.integration_failed',
+  'work.qa_enqueue_failed',
   'work.conflict_escalated',
 ]));
 const AUDIT_TYPES = Object.freeze(new Set([
