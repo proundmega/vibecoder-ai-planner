@@ -1,3 +1,4 @@
+// FR2 (fg-170)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import RepoProfileEditor from '../components/RepoProfileEditor.vue'
@@ -468,7 +469,65 @@ describe('RepoProfileEditor', () => {
           required: true,
           exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
           timeout_minutes: 30,
+          max_retries: 0,
+          retry_backoff_seconds: 30,
+          quarantine_threshold: 3,
+          quarantine_ttl_minutes: 60,
         },
+      }),
+    )
+  })
+
+  it('round-trips bounded QA retry and quarantine policy (fg-170 D3)', async () => {
+    const qaProfile = {
+      ...row.profile,
+      qa: {
+        enabled: true,
+        required: false,
+        exercise: ['npm run smoke'],
+        timeout_minutes: 20,
+        max_retries: 2,
+        retry_backoff_seconds: 120,
+        quarantine_threshold: 5,
+        quarantine_ttl_minutes: 240,
+      },
+    }
+    const qaRow = { ...row, profile: qaProfile }
+    vi.mocked(getRepoProfile).mockResolvedValueOnce({
+      active: null, latest: qaRow, versions: [qaRow],
+    } as never)
+
+    const wrapper = mount(RepoProfileEditor, {
+      props: { projectId: '1' },
+    })
+    await flushPromises()
+
+    const maxRetries = wrapper.find('[data-testid="qa-max-retries"]')
+    const backoff = wrapper.find('[data-testid="qa-retry-backoff"]')
+    const threshold = wrapper.find('[data-testid="qa-quarantine-threshold"]')
+    const ttl = wrapper.find('[data-testid="qa-quarantine-ttl"]')
+    expect((maxRetries.element as HTMLInputElement).value).toBe('2')
+    expect((backoff.element as HTMLInputElement).value).toBe('120')
+    expect((threshold.element as HTMLInputElement).value).toBe('5')
+    expect((ttl.element as HTMLInputElement).value).toBe('240')
+
+    await maxRetries.setValue('1')
+    await backoff.setValue('45')
+    await threshold.setValue('4')
+    await ttl.setValue('90')
+    await button(wrapper, 'Save draft')!.trigger('click')
+    await flushPromises()
+
+    expect(updateRepoProfile).toHaveBeenCalledWith(
+      '1',
+      'p1',
+      expect.objectContaining({
+        qa: expect.objectContaining({
+          max_retries: 1,
+          retry_backoff_seconds: 45,
+          quarantine_threshold: 4,
+          quarantine_ttl_minutes: 90,
+        }),
       }),
     )
   })

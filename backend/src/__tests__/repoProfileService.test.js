@@ -1324,6 +1324,10 @@ describe('fg-159 repo profile QA block', () => {
       required: false,
       exercise: [],
       timeout_minutes: 20,
+      max_retries: 0,
+      retry_backoff_seconds: 30,
+      quarantine_threshold: 3,
+      quarantine_ttl_minutes: 60,
     });
   });
 
@@ -1342,6 +1346,10 @@ describe('fg-159 repo profile QA block', () => {
       required: true,
       exercise: ['npm run smoke', 'curl -fsS http://localhost:3000/health'],
       timeout_minutes: 30,
+      max_retries: 0,
+      retry_backoff_seconds: 30,
+      quarantine_threshold: 3,
+      quarantine_ttl_minutes: 60,
     });
   });
 
@@ -1367,6 +1375,30 @@ describe('fg-159 repo profile QA block', () => {
     }));
     expect(deadlock.error).toBeDefined();
     expect(deadlock.error.message).toMatch(/qa\.required requires qa\.enabled/);
+  });
+
+  test('validates bounded QA retry and quarantine policy (fg-170 D3)', () => {
+    const configured = validateRepoProfile(validProfile({
+      qa: {
+        enabled: true,
+        max_retries: 2,
+        retry_backoff_seconds: 120,
+        quarantine_threshold: 5,
+        quarantine_ttl_minutes: 240,
+      },
+    }));
+    expect(configured.error).toBeUndefined();
+    expect(configured.value.qa).toMatchObject({
+      max_retries: 2,
+      retry_backoff_seconds: 120,
+      quarantine_threshold: 5,
+      quarantine_ttl_minutes: 240,
+    });
+    expect(validateRepoProfile(validProfile({ qa: { enabled: true, max_retries: 3 } })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({ qa: { enabled: true, retry_backoff_seconds: 3601 } })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({ qa: { enabled: true, quarantine_threshold: 11 } })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({ qa: { enabled: true, quarantine_ttl_minutes: 0 } })).error).toBeDefined();
+    expect(validateRepoProfile(validProfile({ qa: { enabled: true, unknown_policy: true } })).error).toBeDefined();
   });
 
   test('redacts legacy qa exercise commands at read time', () => {

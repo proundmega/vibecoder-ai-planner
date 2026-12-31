@@ -63,6 +63,10 @@ const qaEnabled = ref(false)
 const qaRequired = ref(false)
 const qaExerciseText = ref('')
 const qaTimeoutMinutes = ref(20)
+const qaMaxRetries = ref(0)
+const qaRetryBackoffSeconds = ref(30)
+const qaQuarantineThreshold = ref(3)
+const qaQuarantineTtlMinutes = ref(60)
 watch(qaEnabled, (enabled) => {
   if (!enabled) qaRequired.value = false
 })
@@ -188,6 +192,10 @@ function populate(row: RepoProfileRow | null) {
   qaRequired.value = Boolean(profile?.qa?.required && profile?.qa?.enabled)
   qaExerciseText.value = (profile?.qa?.exercise || []).join('\n')
   qaTimeoutMinutes.value = profile?.qa?.timeout_minutes ?? 20
+  qaMaxRetries.value = profile?.qa?.max_retries ?? 0
+  qaRetryBackoffSeconds.value = profile?.qa?.retry_backoff_seconds ?? 30
+  qaQuarantineThreshold.value = profile?.qa?.quarantine_threshold ?? 3
+  qaQuarantineTtlMinutes.value = profile?.qa?.quarantine_ttl_minutes ?? 60
   envRows.value = toEnvRows(profile?.env)
   services.value = (profile?.services || []).map(toServiceRow)
   setupMinutes.value = profile?.timeouts?.setup_minutes || 15
@@ -244,6 +252,10 @@ function buildProfile(): RepoProfile {
       required: Boolean(qaEnabled.value && qaRequired.value),
       exercise: splitLines(qaExerciseText.value),
       timeout_minutes: Number(qaTimeoutMinutes.value) || 20,
+      max_retries: Math.max(0, Math.min(2, Math.trunc(Number(qaMaxRetries.value) || 0))),
+      retry_backoff_seconds: Math.max(0, Math.min(3600, Math.trunc(Number(qaRetryBackoffSeconds.value) || 0))),
+      quarantine_threshold: Math.max(0, Math.min(10, Math.trunc(Number(qaQuarantineThreshold.value) || 0))),
+      quarantine_ttl_minutes: Math.max(1, Math.min(10080, Math.trunc(Number(qaQuarantineTtlMinutes.value) || 60))),
     },
   }
   if (egressText.value.trim()) {
@@ -604,6 +616,22 @@ onBeforeUnmount(() => {
         <label>QA timeout minutes (1-60)
           <input v-model.number="qaTimeoutMinutes" type="number" min="1" max="60" />
         </label>
+        <div class="grid two">
+          <label>QA automatic retries (0-2)
+            <input v-model.number="qaMaxRetries" type="number" min="0" max="2" data-testid="qa-max-retries" />
+          </label>
+          <label>Retry backoff seconds (0-3600)
+            <input v-model.number="qaRetryBackoffSeconds" type="number" min="0" max="3600" data-testid="qa-retry-backoff" />
+          </label>
+        </div>
+        <div class="grid two">
+          <label>Quarantine failure threshold (0 disables, max 10)
+            <input v-model.number="qaQuarantineThreshold" type="number" min="0" max="10" data-testid="qa-quarantine-threshold" />
+          </label>
+          <label>Quarantine TTL minutes (1-10080)
+            <input v-model.number="qaQuarantineTtlMinutes" type="number" min="1" max="10080" data-testid="qa-quarantine-ttl" />
+          </label>
+        </div>
 
         <div class="grid three">
           <label>Setup minutes

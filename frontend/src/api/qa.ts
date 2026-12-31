@@ -48,6 +48,10 @@ export interface QaVerification {
   }
   claimedByRuntime: number | null
   attempts: number
+  retryCount?: number
+  failureStreak?: number
+  nextAttemptAt?: string | null
+  lastFailureKind?: string | null
   errorCode: string | null
   createdAt: string | null
   updatedAt: string | null

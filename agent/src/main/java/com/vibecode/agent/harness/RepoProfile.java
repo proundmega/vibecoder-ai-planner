@@ -115,6 +115,14 @@ public class RepoProfile {
         private List<String> exercise = List.of();
         @JsonProperty("timeout_minutes")
         private int timeoutMinutes = 20;
+        @JsonProperty("max_retries")
+        private int maxRetries = 0;
+        @JsonProperty("retry_backoff_seconds")
+        private int retryBackoffSeconds = 30;
+        @JsonProperty("quarantine_threshold")
+        private int quarantineThreshold = 3;
+        @JsonProperty("quarantine_ttl_minutes")
+        private int quarantineTtlMinutes = 60;
 
         public boolean enabled() {
             return enabled;
@@ -130,6 +138,22 @@ public class RepoProfile {
 
         public int timeoutMinutes() {
             return timeoutMinutes;
+        }
+
+        public int maxRetries() {
+            return maxRetries;
+        }
+
+        public int retryBackoffSeconds() {
+            return retryBackoffSeconds;
+        }
+
+        public int quarantineThreshold() {
+            return quarantineThreshold;
+        }
+
+        public int quarantineTtlMinutes() {
+            return quarantineTtlMinutes;
         }
     }
 
@@ -503,6 +527,21 @@ public class RepoProfile {
         validateCommands(qa.exercise(), "qa.exercise");
         if (qa.timeoutMinutes() < 1 || qa.timeoutMinutes() > 60) {
             throw new IllegalArgumentException("profile qa.timeout_minutes must be 1-60");
+        }
+        if (qa.maxRetries() < 0 || qa.maxRetries() > 2) {
+            throw new IllegalArgumentException("profile qa.max_retries must be 0-2");
+        }
+        if (qa.retryBackoffSeconds() < 0 || qa.retryBackoffSeconds() > 3600) {
+            throw new IllegalArgumentException(
+                "profile qa.retry_backoff_seconds must be 0-3600");
+        }
+        if (qa.quarantineThreshold() < 0 || qa.quarantineThreshold() > 10) {
+            throw new IllegalArgumentException(
+                "profile qa.quarantine_threshold must be 0-10");
+        }
+        if (qa.quarantineTtlMinutes() < 1 || qa.quarantineTtlMinutes() > 10080) {
+            throw new IllegalArgumentException(
+                "profile qa.quarantine_ttl_minutes must be 1-10080");
         }
     }
 

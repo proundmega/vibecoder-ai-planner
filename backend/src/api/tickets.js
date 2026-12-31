@@ -60,6 +60,8 @@ const traceabilityController = require('../controllers/traceabilityController');
  *                 type: object
  *                 properties:
  *                   reason: { type: string, minLength: 10 }
+ *               isBugFix: { type: boolean, nullable: true }
+ *               is_bug_fix: { type: boolean, nullable: true }
  *     responses:
  *       201:
  *         description: Ticket created as a draft (readiness is enforced at execution, not creation)
@@ -159,6 +161,8 @@ router.get('/:ticketId', verifyTokenOrAgent, forTicketParam(), validatePathParam
  *                   oneOf:
  *                     - { type: integer }
  *                     - { type: string, pattern: '^[0-9]+$' }
+ *               isBugFix: { type: boolean, nullable: true }
+ *               is_bug_fix: { type: boolean, nullable: true }
  *     responses:
  *       200:
  *         description: Ticket updated

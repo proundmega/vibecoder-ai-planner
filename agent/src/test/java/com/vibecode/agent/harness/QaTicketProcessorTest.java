@@ -1,3 +1,4 @@
+// FR1 (fg-170)
 package com.vibecode.agent.harness;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -264,6 +265,63 @@ class QaTicketProcessorTest {
         assertEquals("partial", outcome.report().verdict());
         assertTrue(outcome.report().limitations().stream()
             .anyMatch(item -> item.contains("did not reproduce")));
+    }
+
+    @Test
+    void explicitBugFixTrueRunsBaseReproductionEvenWithNeutralTitle() {
+        ticket.setTitle("Add filtering");
+        ticket.setDescription("No keywords here");
+        ticket.setIsBugFix(true);
+        AtomicReference<Boolean> called = new AtomicReference<>(false);
+        QaTicketProcessor.BaseReproducer reproducer = (t, profile, baseRef, timeout) -> {
+            called.set(true);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("attempted", true);
+            result.put("reproduced", true);
+            result.put("base_ref", baseRef);
+            result.put("reason", "explicit bug-fix signal reproduced");
+            return result;
+        };
+
+        QaTicketProcessor.Outcome outcome = processor(reproducer).process(job(reproducer));
+
+        assertTrue(called.get());
+        assertEquals("pass", outcome.report().verdict());
+        assertEquals(true, outcome.report().baseReproduction().get("reproduced"));
+    }
+
+    @Test
+    void explicitBugFixFalseOverridesKeywordHeuristic() {
+        ticket.setTitle("Fix login crash regression bug");
+        ticket.setDescription("broken failing login");
+        ticket.setIsBugFix(false);
+        AtomicReference<Boolean> called = new AtomicReference<>(false);
+        QaTicketProcessor.BaseReproducer reproducer = (t, profile, baseRef, timeout) -> {
+            called.set(true);
+            throw new AssertionError("base reproducer must not run for explicit false");
+        };
+
+        QaTicketProcessor.Outcome outcome = processor(reproducer).process(job(reproducer));
+
+        assertFalse(called.get());
+        assertEquals("pass", outcome.report().verdict());
+        assertEquals(false, outcome.report().baseReproduction().get("attempted"));
+        assertEquals(null, outcome.report().baseReproduction().get("reproduced"));
+    }
+
+    @Test
+    void absentBugFixSignalFallsBackToBoundedKeywordHeuristic() {
+        ticket.setTitle("Add filtering");
+        ticket.setDescription("Users filter tickets by status");
+        ticket.setIsBugFix(null);
+        QaTicketProcessor.Outcome outcome = processor(null).process(job(null));
+        assertEquals("pass", outcome.report().verdict());
+
+        ticket.setTitle("Fix login crash");
+        QaTicketProcessor.Outcome bug = processor(null).process(job(null));
+        assertEquals("partial", bug.report().verdict());
+        assertTrue(bug.report().limitations().stream()
+            .anyMatch(item -> item.toLowerCase().contains("base")));
     }
 
     @Test

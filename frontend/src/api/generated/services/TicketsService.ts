@@ -25,6 +25,8 @@ export class TicketsService {
             smallFix?: {
                 reason?: string;
             };
+            isBugFix?: boolean | null;
+            is_bug_fix?: boolean | null;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
@@ -114,6 +116,8 @@ export class TicketsService {
             milestoneId?: string | null;
             estimate?: number | null;
             dependsOn?: Array<(number | string)>;
+            isBugFix?: boolean | null;
+            is_bug_fix?: boolean | null;
         },
     ): CancelablePromise<{
         success?: boolean;

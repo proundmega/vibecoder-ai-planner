@@ -313,6 +313,34 @@ describe('behavioral QA verifications — PostgreSQL integration (fg-159)', () =
       claimed_by_runtime: 'bigint',
       lease_expires_at: 'timestamp with time zone',
       attempts: 'integer',
+      retry_count: 'integer',
+      failure_streak: 'integer',
+      next_attempt_at: 'timestamp with time zone',
+      last_failure_kind: 'character varying',
     });
+
+    const quarantine = await pool.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'qa_quarantines'`
+    );
+    expect(quarantine.rows.map((row) => row.column_name)).toEqual(
+      expect.arrayContaining(['ticket_id', 'head_sha', 'expires_at', 'released_at']));
+  });
+
+  test('round-trips the tri-state ticket bug-fix signal (fg-170 D4)', async () => {
+    const roundTrip = async (value) => {
+      await pool.query(
+        'UPDATE tickets SET is_bug_fix = $2 WHERE id = $1',
+        [ticketId, value]
+      );
+      const row = await pool.query(
+        'SELECT is_bug_fix FROM tickets WHERE id = $1',
+        [ticketId]
+      );
+      return row.rows[0].is_bug_fix;
+    };
+    expect(await roundTrip(true)).toBe(true);
+    expect(await roundTrip(false)).toBe(false);
+    expect(await roundTrip(null)).toBeNull();
   });
 });

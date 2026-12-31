@@ -1,0 +1,45 @@
+# 03 — Implementation (fg-170)
+
+## Plan
+
+1. Add migration 102, shared QA signal helpers, ticket field/API/model/controller/validator/frontend store and tests — verify targeted backend/frontend tests.
+2. Extend backend+agent profile QA policy schema, QA service retry/quarantine lifecycle/events/migration tests, and agent bug-fix processing — verify targeted backend/agent tests.
+3. Update frontend profile editor QA policy controls and **API client/OpenAPI artifacts** — verify frontend tests/typecheck/build.
+4. Run planning checks, `scripts/verify-local.sh`, matrix, `git diff --check`; record results and open PR.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/migrations/102_qa_signals.sql`, `102_qa_signals_rollback.sql`, `backend/src/migrations/apply.js` | CREATE/MODIFY | Additive `tickets.is_bug_fix`, QA retry/quarantine columns, `qa_quarantines` table/indexes; register after 098; rollback. |
+| `backend/src/utils/qaSignals.js` | CREATE | Bug-fix alias extractor, QA policy defaults/bounds normalization, backoff helper, retryable error code set. |
+| `backend/src/models/ticket.js`, `services/TicketService.js`, `controllers/ticketController.js`, `controllers/projectController.js`, `validators/tickets.js`, `api/openapi-spec.js`, `api/tickets.js` | MODIFY | Tri-state bug-fix create/update/fromRow/API validator/controller/OpenAPI support. |
+| `backend/src/services/QaVerificationService.js`, `services/HarnessEventService.js` | MODIFY | Retry scheduling/backoff, failure streak, quarantine upsert/release/expiry, rerun block/reset, claim filtering, retry/quarantine events, mapRow metadata. |
+| `backend/src/validators/repoProfiles.js` | MODIFY | Bounded QA policy schema/defaults. |
+| `agent/src/main/java/com/vibecode/agent/model/Ticket.java`, `harness/QaTicketProcessor.java`, `harness/QaJob.java`, `harness/RepoProfile.java` | MODIFY | Strict bug-fix field parsing, explicit true/false/absent fallback, job retry metadata, strict bounded QA policy mirror. |
+| `frontend/src/api/tickets.ts`, `api/qa.ts`, `api/repoProfiles.ts`, `components/TicketEditModal.vue`, `components/RepoProfileEditor.vue` | MODIFY | Tri-state bug-fix edit field/type; visible/editable QA retry/quarantine policy; QA metadata type. |
+| `backend/src/__tests__/qaSignals.test.js`, `qaSignalsService.test.js`, `qaSignalsMigration.test.js`, `qaRetryPolicy.test.js`, `qaVerificationService.test.js`, `repoProfileService.test.js`, `ticketController.test.js`, `qaVerificationMigration.test.js`, `qaRoutes.test.js` | CREATE/MODIFY | FR1/FR2/NFR1 backend coverage. |
+| `agent/src/test/java/com/vibecode/agent/model/TicketTest.java`, `agent/src/test/java/com/vibecode/agent/harness/QaTicketProcessorTest.java`, `RepoProfileTest.java` | MODIFY | FR1/FR2 agent true/false/absent and strict policy tests. |
+| `frontend/src/__tests__/ticketEditModal.test.ts`, `tickets.test.js`, `repoProfileEditor.test.ts` | MODIFY | FR1/FR2 frontend round-trip/edit/payload tests. |
+| `planning/fg-170-qa-signals/`, `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | CREATE/MODIFY | Full planning suite and index rows. |
+| `backend/src/api/openapi-generated.json`, `frontend/src/api/generated/**` | MODIFY | Regenerated API artifacts for ticket bug-fix field. |
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend + Frontend + Agent | `backend/src/__tests__/qaSignals.test.js`, `backend/src/__tests__/qaSignalsService.test.js`, `backend/src/__tests__/qaSignalsMigration.test.js`, `backend/src/__tests__/ticketController.test.js`, `frontend/src/__tests__/ticketEditModal.test.ts`, `frontend/src/__tests__/tickets.test.js`, `agent/src/test/java/com/vibecode/agent/model/TicketTest.java`, `agent/src/test/java/com/vibecode/agent/harness/QaTicketProcessorTest.java` | True/false/absent tri-state aliases, migration add/rollback, model/service/API/UI round-trip, agent explicit false overrides keywords and absent falls back | `cd backend && npx jest --runInBand src/__tests__/qaSignals.test.js src/__tests__/qaSignalsService.test.js src/__tests__/qaSignalsMigration.test.js src/__tests__/ticketController.test.js` `cd frontend && npx vitest run src/__tests__/ticketEditModal.test.ts src/__tests__/tickets.test.js` `cd agent && mvn -B test` |
+| FR2 | Backend + Frontend + Agent | `backend/src/__tests__/qaRetryPolicy.test.js`, `backend/src/__tests__/qaVerificationService.test.js`, `backend/src/__tests__/repoProfileService.test.js`, `backend/src/__tests__/qaSignals.test.js`, `frontend/src/__tests__/repoProfileEditor.test.ts`, `agent/src/test/java/com/vibecode/agent/harness/RepoProfileTest.java` | Default off behavior, bounded policy validation/editor/agent mirror, retry scheduling/backoff, cap/terminal failure, quarantine insert + rerun block + expiry release/reset, gate non-pass | `cd backend && npx jest --runInBand src/__tests__/qaRetryPolicy.test.js src/__tests__/qaVerificationService.test.js src/__tests__/repoProfileService.test.js src/__tests__/qaSignals.test.js` `cd frontend && npx vitest run src/__tests__/repoProfileEditor.test.ts` `cd agent && mvn -B test` |
+| NFR1 | Full local verification | `backend/src/__tests__/qaSignalsMigration.test.js`, `backend/src/__tests__/qaRetryPolicy.test.js` | No unbounded loops/unknown event types, additive rollback, QA-disabled/review gates unchanged, OpenAPI/client fresh, planning checks clean | `bash scripts/verify-local.sh` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author self-check | pending independent review | — | pending |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-30 | pending | pending | pending |

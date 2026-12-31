@@ -1,3 +1,4 @@
+// FR2 (fg-170)
 package com.vibecode.agent.harness;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -458,6 +459,10 @@ class RepoProfileTest {
         assertTrue(!absent.qaEnabled());
         assertEquals(20, absent.qa().timeoutMinutes());
         assertEquals(List.of(), absent.qa().exercise());
+        assertEquals(0, absent.qa().maxRetries());
+        assertEquals(30, absent.qa().retryBackoffSeconds());
+        assertEquals(3, absent.qa().quarantineThreshold());
+        assertEquals(60, absent.qa().quarantineTtlMinutes());
 
         RepoProfile profile = parse("""
             {
@@ -467,7 +472,11 @@ class RepoProfileTest {
                 "enabled":true,
                 "required":true,
                 "exercise":["npm run smoke","curl -fsS http://localhost:3000/health"],
-                "timeout_minutes":30
+                "timeout_minutes":30,
+                "max_retries":2,
+                "retry_backoff_seconds":120,
+                "quarantine_threshold":5,
+                "quarantine_ttl_minutes":240
               }
             }
             """);
@@ -476,6 +485,10 @@ class RepoProfileTest {
         assertEquals(30, profile.qa().timeoutMinutes());
         assertEquals(List.of("npm run smoke", "curl -fsS http://localhost:3000/health"),
             profile.qa().exercise());
+        assertEquals(2, profile.qa().maxRetries());
+        assertEquals(120, profile.qa().retryBackoffSeconds());
+        assertEquals(5, profile.qa().quarantineThreshold());
+        assertEquals(240, profile.qa().quarantineTtlMinutes());
     }
 
     @Test
@@ -499,6 +512,21 @@ class RepoProfileTest {
             """));
         assertThrows(IllegalArgumentException.class, () -> parse("""
             {"schema_version":1,"verify":["npm test"],"qa":{"enabled":false,"required":true}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"max_retries":3}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"retry_backoff_seconds":3601}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"quarantine_threshold":11}}
+            """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"quarantine_ttl_minutes":0}}
+            """));
+        assertThrows(Exception.class, () -> parse("""
+            {"schema_version":1,"verify":["npm test"],"qa":{"unknown_policy":1}}
             """));
     }
 

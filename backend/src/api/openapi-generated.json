@@ -170,6 +170,10 @@
               "pattern": "^[0-9]+$"
             }
           },
+          "isBugFix": {
+            "type": "boolean",
+            "nullable": true
+          },
           "ready": {
             "type": "boolean"
           },
@@ -2338,6 +2342,14 @@
                         "minLength": 10
                       }
                     }
+                  },
+                  "isBugFix": {
+                    "type": "boolean",
+                    "nullable": true
+                  },
+                  "is_bug_fix": {
+                    "type": "boolean",
+                    "nullable": true
                   }
                 }
               }
@@ -2516,6 +2528,14 @@
                         }
                       ]
                     }
+                  },
+                  "isBugFix": {
+                    "type": "boolean",
+                    "nullable": true
+                  },
+                  "is_bug_fix": {
+                    "type": "boolean",
+                    "nullable": true
                   }
                 }
               }

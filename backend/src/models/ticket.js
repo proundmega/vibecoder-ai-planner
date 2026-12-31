@@ -36,17 +36,21 @@ class Ticket {
     this.intakeProposalId = data.intakeProposalId ?? data.intake_proposal_id ?? null;
     this.intakeItemIndex = data.intakeItemIndex ?? data.intake_item_index ?? null;
     this.archivedAt = data.archivedAt ?? data.archived_at ?? null;
+    this.isBugFix = data.isBugFix !== undefined
+      ? data.isBugFix
+      : (data.is_bug_fix !== undefined ? data.is_bug_fix : null);
     this.createdAt = data.createdAt;
     this.updatedAt = data.updatedAt;
   }
 
-  static async create(projectId, title, description, priority, ownerId, db = pool) {
+  static async create(projectId, title, description, priority, ownerId, db = pool, options = {}) {
+    const isBugFix = options && options.isBugFix !== undefined ? options.isBugFix : null;
     const result = await db.query(
-      `INSERT INTO tickets 
-       (project_id, title, description, status, priority, owner_id, phase) 
-       VALUES ($1, $2, $3, 'backlog', $4, $5, 'draft')
+      `INSERT INTO tickets
+       (project_id, title, description, status, priority, owner_id, phase, is_bug_fix)
+       VALUES ($1, $2, $3, 'backlog', $4, $5, 'draft', $6)
        RETURNING *`,
-      [projectId, title, description, priority || 'medium', ownerId]
+      [projectId, title, description, priority || 'medium', ownerId, isBugFix]
     );
     return this.fromRow(result.rows[0]);
   }
@@ -129,12 +133,14 @@ class Ticket {
       intake_item_index: row.intake_item_index,
       archived_at: row.archived_at,
       archivedAt: row.archived_at,
+      is_bug_fix: row.is_bug_fix,
+      isBugFix: row.is_bug_fix,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     });
   }
 
-  static async update(id, { title, description, status, priority, assigneeId, prUrl, milestoneId, estimate, dependsOn }, db = pool) {
+  static async update(id, { title, description, status, priority, assigneeId, prUrl, milestoneId, estimate, dependsOn, isBugFix }, db = pool) {
     // Fetch current ticket to validate transitions
     const current = await Ticket.findById(id, db);
     if (current?.archivedAt) {
@@ -207,6 +213,11 @@ class Ticket {
     if (dependsOn !== undefined) {
       sets.push(`depends_on = $${idx}`);
       vals.push(dependsOn);
+      idx++;
+    }
+    if (isBugFix !== undefined) {
+      sets.push(`is_bug_fix = $${idx}`);
+      vals.push(isBugFix);
       idx++;
     }
 

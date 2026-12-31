@@ -27,6 +27,8 @@ export interface Ticket {
   templateSchema?: string | null
   phase?: string
   reviewedSha?: string | null
+  /** fg-170 D4: explicit tri-state bug-fix signal (null/absent = legacy heuristic). */
+  isBugFix?: boolean | null
   externalMerge?: boolean
   archivedAt?: string | null
   createdAt?: string
@@ -88,6 +90,7 @@ export interface CreateTicketOptions {
   template?: string
   acceptanceCriteria?: string[]
   smallFix?: { reason: string }
+  isBugFix?: boolean | null
 }
 
 export function createTicket(
@@ -103,6 +106,7 @@ export function createTicket(
     body.acceptanceCriteria = options.acceptanceCriteria
   }
   if (options.smallFix?.reason) body.smallFix = options.smallFix
+  if (options.isBugFix !== undefined) body.isBugFix = options.isBugFix
   return post<Ticket>('/api/v1/tickets', body)
 }
 
