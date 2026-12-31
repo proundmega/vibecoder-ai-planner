@@ -29,7 +29,8 @@ legacy tickets behave as before.
    `quarantine_ttl_minutes` (1–10080, default 60), validated in backend Joi and
    agent strict `RepoProfile.Qa`, normalized defensively by the service, and
    editable in the profile editor.
-3. **Retry/quarantine lifecycle.** Add QA columns `retry_count`,
+3. **Project-scoped ticket create.** Reuse the ticket-create validator (optional body `projectId` version) on `POST /projects/:id/tickets` and forward the same tri-state bug-fix signal extraction into `TicketService.create` options.
+4. **Retry/quarantine lifecycle.** Add QA columns `retry_count`,
    `failure_streak`, `next_attempt_at`, `last_failure_kind` and
    `qa_quarantines` (unique ticket/head, active/released/expiry fields).
    Retryable outcomes are completed `error` verdicts and failed jobs with
@@ -37,7 +38,7 @@ legacy tickets behave as before.
    `qa_session_failed`, `publish_failed`, `lease_expired`). On failure:
    increment `failure_streak`; if threshold is reached, terminal `failed`
    (`error_code=quarantined`) and upsert quarantine with expiry; else if
-   `retry_count < max_retries`, atomically requeue with `next_attempt_at` using
+   `retry_count < max_retries` and `attempts < MAX_ATTEMPTS`, atomically requeue with `next_attempt_at` using
    capped exponential backoff (`base * 2^retry_count`, cap 3600s) and emit
    `qa.retry_scheduled`; else terminal failed (`retry_exhausted` when retries
    configured) or the existing completed/error behavior. `claimNext` only
