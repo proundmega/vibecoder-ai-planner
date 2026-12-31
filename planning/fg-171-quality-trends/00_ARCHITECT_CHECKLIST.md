@@ -1,7 +1,7 @@
 ---
 id: "fg-171"
 title: "Quality Trends & Evaluations Dashboard (fg-37 D1 / fg-161 D1)"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 660
 branch: "feat/fg-171-quality-trends"
 depends_on: ["fg-37", "fg-161", "fg-159", "fg-41"]
 ---
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan | `01`–`03` in this implementation PR | ☑ |
-| Implementation | pending | ☐ |
-| Verification results | `03` Results | ☐ |
+| Plan | `01`–`03` in PR #660 | ☑ |
+| Implementation | PR #660 (`e2faeb78`) | ☑ |
+| Verification results | `03` Results — full local verification plus matrix run | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.

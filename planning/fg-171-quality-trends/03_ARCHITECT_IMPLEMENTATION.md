@@ -59,10 +59,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author self-review | none | Targeted backend/frontend tests, OpenAPI/client regeneration and matrix added | pending independent reviewer |
+| 0 | author self-review | none | Targeted backend/frontend tests, OpenAPI/client regeneration and matrix added; PR #660 opened for independent review | pending independent reviewer |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | working tree | targeted backend 12 tests, frontend targeted 10 tests; full verification pending | implementation in progress |
+| 2026-12-30 | `e2faeb78` (PR #660) | `bash scripts/verify-local.sh`: backend 295 suites / 3936 tests; backend coverage 80.97% stmts / 69.93% branch / 83.53% funcs / 83.28% lines; frontend 96 files / 919 tests; frontend coverage 92.57/78.35/77.27/92.57; API contract 46; agent 1773 tests (10 skipped); generated API and planning checks pass | Passed local verification gate; `verify-matrix --suite fg-171` executed after docs/index sync |
