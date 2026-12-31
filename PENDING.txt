@@ -301,6 +301,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 |----|-----------|----------|------------|-------------|
 | **fg-164** | `fg-164-autonomy-calibration-dashboard` | P2 | fg-52, fg-156 | **In review (#650)** — Frontend-only project autonomy calibration/outcome dashboard with bounded date/tier/template/model filters, calibration rates, pending audit-sample summary and sorted top-8 breakdowns over the existing metrics endpoint. Closes the fg-52 D12 dashboard UI need. |
 
+## Quality trends dashboard (fg-171)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-171** | `fg-171-quality-trends` | P2 | fg-37, fg-161, fg-159, fg-41 | **In review (#660)** — Implement the fg-37 D1 / fg-161 D1 quality trends dashboard: additive project-scoped read-only aggregation over existing eval/calibration, completion-judge and behavioral QA storage, typed frontend view/route/nav with project/window filters and explicit empty/error/not-instrumented states, redacted and bounded payloads; no new model calls or migrations. Issue-category judge scoring remains deferred in the suite register. |
+
 ## Artifact retention (fg-167)
 
 | ID | Directory | Priority | Depends on | Description |
