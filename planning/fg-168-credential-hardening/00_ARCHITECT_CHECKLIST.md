@@ -1,7 +1,7 @@
 ---
 id: "fg-168"
 title: "Credential Hardening: Project Membership Scoping and Legacy Repo-Profile Scrubbing"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 661
 branch: "feat/fg-168-credential-hardening"
 depends_on: ["fg-39", "fg-53"]
 ---
@@ -41,8 +41,8 @@ registers receive reconciliation notes.
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Implementation in review | PR pending creation | ☐ |
-| Verification results | `03_ARCHITECT_IMPLEMENTATION.md` | ☐ |
+| Implementation in review | PR #661 | ☑ |
+| Verification results | `03_ARCHITECT_IMPLEMENTATION.md` | ☑ |
 
 ## Deferred register (canonical)
 

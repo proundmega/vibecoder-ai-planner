@@ -331,7 +331,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
 | ~~**fg-53**~~ | `DONE/fg-53-agent-enrollment` | P1 | none | ✅ **Merged (#174, #175)** — One-time project-scoped join tokens, `POST /agent-enrollment/enroll`, and short-lived agent access tokens with rotating refresh tokens. First-boot enrollment and a 0600 credential store in the Java agent; uniform expiry/revocation (including heartbeat); admin mint/list/revoke API + minimal UI. Enables true self-registration for remote workers and closes `AGENT-1`/`AGENT-2`/`AUTH-1`/`AUTH-3`. User PATs remain deferred (`00` D1). Plan merged in PR #173; implementation #174 and follow-up #175 merged. |
-| **fg-168** | `fg-168-credential-hardening` | P1 | fg-39, fg-53 | **In progress** — Closes fg-53 D13 (project membership/ownership scoping on credential decrypt/list/mutations, project-scoped delete/rotate, agent rejection) and fg-39 D15 (idempotent batched data migration scrubbing legacy literal credentials from repo-profile and validation snapshots with counts-only logging and real-PG coverage). |
+| **fg-168** | `fg-168-credential-hardening` | P1 | fg-39, fg-53 | **In review (#661)** — Closes fg-53 D13 (project membership/ownership scoping on credential decrypt/list/mutations, project-scoped delete/rotate, agent rejection) and fg-39 D15 (idempotent batched data migration scrubbing legacy literal credentials from repo-profile and validation snapshots with counts-only logging and real-PG coverage). |
 
 ## Agent Fleet and Model Registry (fg-54)
 
