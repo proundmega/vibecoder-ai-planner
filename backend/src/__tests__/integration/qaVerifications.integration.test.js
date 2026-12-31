@@ -498,6 +498,79 @@ describe('behavioral QA verifications — PostgreSQL integration (fg-159)', () =
       });
     });
 
+    test('expired lease attempts cannot dead-end a queued retry', async () => {
+      await setQaPolicy({
+        max_retries: 2,
+        retry_backoff_seconds: 0,
+        quarantine_threshold: 3,
+        quarantine_ttl_minutes: 60,
+      });
+      const events = [];
+      const svc = new QaVerificationService({
+        db: { pool },
+        events: { emit: async (event) => { events.push(event); } },
+        fixHandoff: async () => {},
+        log: { warn: () => {} },
+      });
+      const sha = '4'.repeat(40);
+      const qaTicket = await createReviewTicket('QA expired lease retry', 'feature/lease-retry');
+      const queued = await svc.enqueueForTicket(qaTicket, { headSha: sha });
+      expect(queued.status).toBe('queued');
+
+      const claim1 = await svc.claimNext(projectId, runtimeId, 60);
+      expect(claim1.id).toBe(queued.id);
+      expect(claim1.attempts).toBe(1);
+      await pool.query(
+        `UPDATE qa_verifications
+            SET lease_expires_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [queued.id]
+      );
+      const claim2 = await svc.claimNext(projectId, runtimeId, 60);
+      expect(claim2.id).toBe(queued.id);
+      expect(claim2.attempts).toBe(2);
+
+      const first = await svc.complete(claim2.id, runtimeId, {
+        verdict: 'error', summary: 'transient timeout', evidence: {},
+      });
+      expect(first).toMatchObject({
+        status: 'queued', verdict: null, attempts: 2, retryCount: 1, failureStreak: 1,
+      });
+
+      await pool.query(
+        `UPDATE qa_verifications
+            SET next_attempt_at = NOW() - INTERVAL '1 second'
+          WHERE id = $1`,
+        [queued.id]
+      );
+      const claim3 = await svc.claimNext(projectId, runtimeId, 60);
+      expect(claim3.id).toBe(queued.id);
+      expect(claim3.attempts).toBe(3);
+
+      const exhausted = await svc.complete(claim3.id, runtimeId, {
+        verdict: 'error', summary: 'still timing out', evidence: {},
+      });
+      expect(exhausted).toMatchObject({
+        status: 'failed',
+        verdict: 'error',
+        attempts: 3,
+        retryCount: 1,
+        failureStreak: 2,
+        errorCode: 'retry_exhausted',
+        lastFailureKind: 'error_verdict',
+        nextAttemptAt: null,
+        completedAt: expect.any(Date),
+      });
+      expect(await svc.claimNext(projectId, runtimeId, 60)).toBeNull();
+      expect(events.some((event) =>
+        event.type === 'qa.failed' && event.payload.errorCode === 'retry_exhausted')).toBe(true);
+      const quarantineRows = await pool.query(
+        'SELECT id FROM qa_quarantines WHERE ticket_id = $1 AND head_sha = $2',
+        [qaTicket, sha]
+      );
+      expect(quarantineRows.rows).toHaveLength(0);
+    });
+
     test('quarantine blocks rerun until TTL expiry releases it and resets streak', async () => {
       await setQaPolicy({
         max_retries: 2,

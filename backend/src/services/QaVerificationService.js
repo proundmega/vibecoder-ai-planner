@@ -851,24 +851,24 @@ class QaVerificationService {
       `UPDATE qa_verifications
           SET status = CASE
                 WHEN ($5::int > 0 AND failure_streak + 1 >= $5::int)
-                  OR ($6::int > 0 AND retry_count >= $6::int)
+                  OR ($6::int > 0 AND (retry_count >= $6::int OR attempts >= $9::int))
                 THEN 'failed'
-                WHEN $6::int > 0 AND retry_count < $6::int THEN 'queued'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN 'queued'
                 ELSE 'completed'
               END,
               verdict = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE 'error' END,
               summary = $3,
               evidence = $4::jsonb,
               failure_streak = failure_streak + 1,
               retry_count = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN retry_count + 1 ELSE retry_count END,
               next_attempt_at = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NOW() + (LEAST($8::int, $7::int * (1 << LEAST(retry_count, 10)))
                   * INTERVAL '1 second')
@@ -876,13 +876,13 @@ class QaVerificationService {
               last_failure_kind = 'error_verdict',
               error_code = CASE
                 WHEN $5::int > 0 AND failure_streak + 1 >= $5::int THEN 'quarantined'
-                WHEN $6::int > 0 AND retry_count < $6::int THEN NULL
-                WHEN $6::int > 0 AND retry_count >= $6::int THEN 'retry_exhausted'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN NULL
+                WHEN $6::int > 0 THEN 'retry_exhausted'
                 ELSE error_code
               END,
               lease_expires_at = NULL,
               completed_at = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE NOW() END,
               updated_at = NOW()
@@ -894,7 +894,7 @@ class QaVerificationService {
         RETURNING *`,
       [id, runtime, summary, JSON.stringify(evidence),
         policy.quarantine_threshold, policy.max_retries,
-        policy.retry_backoff_seconds, RETRY_BACKOFF_CAP_SECONDS]
+        policy.retry_backoff_seconds, RETRY_BACKOFF_CAP_SECONDS, MAX_ATTEMPTS]
     );
     if (updated.rows[0]) {
       await this._afterRetryableFailure(updated.rows[0], 'error_verdict', policy);
@@ -923,23 +923,23 @@ class QaVerificationService {
       `UPDATE qa_verifications
           SET status = CASE
                 WHEN ($5::int > 0 AND failure_streak + 1 >= $5::int)
-                  OR ($6::int > 0 AND retry_count >= $6::int)
+                  OR ($6::int > 0 AND (retry_count >= $6::int OR attempts >= $9::int))
                 THEN 'failed'
-                WHEN $6::int > 0 AND retry_count < $6::int THEN 'queued'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN 'queued'
                 ELSE 'failed'
               END,
               verdict = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE 'error' END,
               summary = $4,
               failure_streak = failure_streak + 1,
               retry_count = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN retry_count + 1 ELSE retry_count END,
               next_attempt_at = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NOW() + (LEAST($8::int, $7::int * (1 << LEAST(retry_count, 10)))
                   * INTERVAL '1 second')
@@ -947,13 +947,13 @@ class QaVerificationService {
               last_failure_kind = 'failed_job',
               error_code = CASE
                 WHEN $5::int > 0 AND failure_streak + 1 >= $5::int THEN 'quarantined'
-                WHEN $6::int > 0 AND retry_count < $6::int THEN NULL
-                WHEN $6::int > 0 AND retry_count >= $6::int THEN 'retry_exhausted'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN NULL
+                WHEN $6::int > 0 THEN 'retry_exhausted'
                 ELSE $3
               END,
               lease_expires_at = NULL,
               completed_at = CASE
-                WHEN $6::int > 0 AND retry_count < $6::int
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
                   AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE NOW() END,
               updated_at = NOW()
@@ -965,7 +965,7 @@ class QaVerificationService {
         RETURNING *`,
       [id, runtime, errorCode, summary, policy.quarantine_threshold,
         policy.max_retries, policy.retry_backoff_seconds,
-        RETRY_BACKOFF_CAP_SECONDS]
+        RETRY_BACKOFF_CAP_SECONDS, MAX_ATTEMPTS]
     );
     if (updated.rows[0]) {
       await this._afterRetryableFailure(updated.rows[0], 'failed_job', policy);

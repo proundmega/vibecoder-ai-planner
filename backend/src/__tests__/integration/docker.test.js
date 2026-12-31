@@ -241,6 +241,28 @@ describe('Vibecode Integration (PostgreSQL)', () => {
       expect(res.body.data.priority).toBe('high');
     });
 
+    test('POST /api/v1/projects/:id/tickets round-trips bug-fix signals', async () => {
+      const snake = await request(app)
+        .post(`/api/v1/projects/${projectId}/tickets`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Bug Fix signal', is_bug_fix: false });
+      expect(snake.status).toBe(201);
+      expect(snake.body.data.isBugFix).toBe(false);
+
+      const explicitNull = await request(app)
+        .post(`/api/v1/projects/${projectId}/tickets`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Bug Fix null', bug_fix: null });
+      expect(explicitNull.status).toBe(201);
+      expect(explicitNull.body.data.isBugFix).toBeNull();
+
+      const invalid = await request(app)
+        .post(`/api/v1/projects/${projectId}/tickets`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Bad signal', isBugFix: 'maybe' });
+      expect(invalid.status).toBe(400);
+    });
+
     test('POST /api/v1/projects/:id/tickets/:ticketId/status transitions to in_progress', async () => {
       const ticketRes = await request(app)
         .post(`/api/v1/projects/${projectId}/tickets`)

@@ -6355,6 +6355,18 @@
                       "critical",
                       "urgent"
                     ]
+                  },
+                  "isBugFix": {
+                    "type": "boolean",
+                    "nullable": true
+                  },
+                  "is_bug_fix": {
+                    "type": "boolean",
+                    "nullable": true
+                  },
+                  "bug_fix": {
+                    "type": "boolean",
+                    "nullable": true
                   }
                 }
               }

@@ -146,7 +146,7 @@ describe('fg-170 D3 QA retry/quarantine policy', () => {
     const update = db.query.mock.calls.find(([sql]) => sql.includes('SET status = CASE'));
     expect(update[0]).toContain('next_attempt_at');
     expect(update[0]).toContain('retry_count + 1');
-    expect(update[1].slice(4)).toEqual([0, 2, 30, 3600]);
+    expect(update[1].slice(4)).toEqual([0, 2, 30, 3600, 3]);
     // Regression (fg-170 Round 1): every bound parameter must be referenced
     // by the SQL so PostgreSQL can infer its type (unused $3 failed in PG).
     const placeholders = [...update[0].matchAll(/\$(\d+)/g)]
@@ -157,6 +157,36 @@ describe('fg-170 D3 QA retry/quarantine policy', () => {
       .toEqual(['qa.retry_scheduled']);
     expect(events.emit.mock.calls[0][0].payload).toMatchObject({
       failureKind: 'error_verdict', retryCount: 1,
+    });
+  });
+
+  test('exhausted attempts prevent a queued retry dead-end', async () => {
+    const failed = qaRow({
+      status: 'failed', verdict: 'error', attempts: 3, retry_count: 1, failure_streak: 2,
+      error_code: 'retry_exhausted', last_failure_kind: 'error_verdict',
+      summary: 'still timing out', completed_at: '2026-12-30T10:05:00Z',
+    });
+    const { service, db, events } = serviceWith({
+      'JOIN repo_profiles p': {
+        rows: [profileRow({ max_retries: 2, quarantine_threshold: 3 })],
+      },
+      'SET status = CASE': { rows: [failed] },
+    });
+
+    const result = await service.complete(QA_ID, 3, {
+      verdict: 'error', summary: 'still timing out', evidence: {},
+    });
+
+    expect(result).toMatchObject({
+      status: 'failed', verdict: 'error', errorCode: 'retry_exhausted',
+      attempts: 3, retryCount: 1, failureStreak: 2,
+    });
+    const update = db.query.mock.calls.find(([sql]) => sql.includes('SET status = CASE'));
+    expect(update[0]).toContain('attempts < $9::int');
+    expect(update[1][8]).toBe(3);
+    expect(events.emit.mock.calls[0][0]).toMatchObject({
+      type: 'qa.failed',
+      payload: expect.objectContaining({ errorCode: 'retry_exhausted', retriesExhausted: true }),
     });
   });
 

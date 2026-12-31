@@ -150,6 +150,9 @@ export class ProjectsService {
             title: string;
             description?: string;
             priority?: 'low' | 'medium' | 'high' | 'critical' | 'urgent';
+            isBugFix?: boolean | null;
+            is_bug_fix?: boolean | null;
+            bug_fix?: boolean | null;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {

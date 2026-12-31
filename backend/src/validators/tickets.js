@@ -29,6 +29,13 @@ const createTicketSchema = Joi.object({
   bug_fix: Joi.boolean().allow(null).optional(),
 });
 
+// Project-scoped creation reuses the canonical create fields without the body
+// projectId (the route path supplies it).
+const createProjectTicketSchema = createTicketSchema.fork(
+  ['projectId'],
+  schema => schema.optional()
+);
+
 const updateTicketSchema = Joi.object({
   title: Joi.string().min(1).max(500).optional(),
   description: Joi.string().max(10000).allow('').optional(),
@@ -150,6 +157,7 @@ const criterionSchema = Joi.object({
 
 module.exports = {
   createTicketSchema,
+  createProjectTicketSchema,
   updateTicketSchema,
   statusTransitionSchema,
   commentSchema,

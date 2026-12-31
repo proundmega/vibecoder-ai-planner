@@ -6,7 +6,7 @@ const { forProjectParam, forbidPoolLease } = require('../middleware/agentProject
 const { requireRuntime, requireProjectGrant } = require('../middleware/agentRole');
 const { validate } = require('../middleware/validate');
 const { createProjectSchema, updateProjectSchema } = require('../validators/projects');
-const { updateTicketSchema } = require('../validators/tickets');
+const { createProjectTicketSchema, updateTicketSchema } = require('../validators/tickets');
 const projectController = require('../controllers/projectController');
 
 // Deprecation stubs for old per-project provider routes
@@ -229,11 +229,14 @@ router.get('/:id/users', verifyToken, projectController.getProjectUsers);
  *               title: { type: string }
  *               description: { type: string }
  *               priority: { type: string, enum: [low, medium, high, critical, urgent] }
+ *               isBugFix: { type: boolean, nullable: true }
+ *               is_bug_fix: { type: boolean, nullable: true }
+ *               bug_fix: { type: boolean, nullable: true }
  *     responses:
  *       201:
  *         description: Ticket created
  */
-router.post('/:id/tickets', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), forProjectParam('id'), requireProjectGrant('worker'), requireAnyPermission('TICKET_CREATE'), projectController.createProjectTicket);
+router.post('/:id/tickets', verifyTokenOrAgent, forbidPoolLease, requireRuntime('running'), forProjectParam('id'), requireProjectGrant('worker'), requireAnyPermission('TICKET_CREATE'), validate(createProjectTicketSchema), projectController.createProjectTicket);
 
 /**
  * @openapi

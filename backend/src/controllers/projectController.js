@@ -149,7 +149,10 @@ async function getProjectUsers(req, res, next) {
 async function createProjectTicket(req, res, next) {
   try {
     const { title, description, priority } = req.body;
-    const ticket = await TicketService.create(req.params.id, title, description, priority, req.user.userId);
+    const bugFix = extractBugFixSignal(req.body);
+    const options = bugFix.present ? { isBugFix: bugFix.value } : {};
+    const ticket = await TicketService.create(
+      req.params.id, title, description, priority, req.user.userId, options);
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
     next(error);
