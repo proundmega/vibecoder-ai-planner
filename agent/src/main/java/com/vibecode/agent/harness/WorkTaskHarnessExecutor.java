@@ -154,7 +154,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             || heartbeatInterval.isZero() ? DEFAULT_HEARTBEAT_INTERVAL : heartbeatInterval;
         this.usageInterval = usageInterval == null || usageInterval.isNegative()
             || usageInterval.isZero() ? DEFAULT_USAGE_INTERVAL : usageInterval;
-        this.redactor = new SecretRedactor(redactionSecrets(provider));
+        this.redactor = new SecretRedactor(redactionSecrets(provider, agentConfig));
         this.goalJudgePromptBuilder = new GoalJudgePromptBuilder(redactor);
         this.judgeRunner = new GoalJudgeRunner(
             (judgeTemp, judgeWorkspace, judgeConfig) -> new OpenCodeClient(
@@ -169,14 +169,33 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         this.judgeRunner = runner;
     }
 
-    private static List<String> redactionSecrets(ProviderSettings provider) {
+    /** Test seam exposing the executor's configured known-secret redactor. */
+    SecretRedactor redactorForTest() {
+        return redactor;
+    }
+
+    private static List<String> redactionSecrets(
+        ProviderSettings provider,
+        AgentConfig agentConfig
+    ) {
         List<String> secrets = new ArrayList<>();
         if (provider != null) {
             secrets.add(provider.apiKey());
         }
+        if (agentConfig != null) {
+            secrets.add(agentConfig.getAiApiKey());
+            secrets.add(agentConfig.getEnrollmentToken());
+            secrets.add(agentConfig.getPoolLeaseToken());
+            secrets.add(agentConfig.getGitHubToken());
+            secrets.add(agentConfig.getGitToken());
+            secrets.add(agentConfig.getGitSshKeyPem());
+            secrets.add(agentConfig.getGitSshKeyFile());
+        }
         secrets.add(System.getenv("AI_API_KEY"));
         secrets.add(System.getenv("GITHUB_TOKEN"));
+        secrets.add(System.getenv("GIT_TOKEN"));
         secrets.add(System.getenv("ENROLLMENT_TOKEN"));
+        secrets.add(System.getenv("POOL_LEASE_TOKEN"));
         return secrets;
     }
 

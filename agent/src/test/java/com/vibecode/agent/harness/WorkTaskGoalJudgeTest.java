@@ -527,7 +527,7 @@ class WorkTaskGoalJudgeTest {
         FakeVerificationRunner verifier
     ) {
         return new WorkTaskHarnessExecutor(
-            null,
+            config,
             api,
             provider(),
             harnessConfig,
@@ -865,6 +865,47 @@ class WorkTaskGoalJudgeTest {
         assertEquals(List.of("check-hello"), verifier.commands);
         assertTrue(GoalJudgeConfig.from(key -> null).enabled() == false);
         assertTrue(HarnessConfig.from(key -> null).goalJudge().enabled() == false);
+    }
+
+    @Test
+    void NFR1_judgePromptRedactsConfiguredLeaseEnrollmentGithubAndConfigSecrets() throws Exception {
+        final String leaseSecret = "pl_lease_secret_12345678901234567890";
+        final String enrollmentSecret = "enr_secret_12345678901234567890";
+        final String githubSecret = "github_cfg_secret_12345678901234567890";
+        final String aiSecret = "ai_key_secret_12345678901234567890";
+        final String sshSecret = "ssh_key_secret_12345678901234567890";
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**")) {
+            @Override public String getPoolLeaseToken() { return leaseSecret; }
+            @Override public String getEnrollmentToken() { return enrollmentSecret; }
+            @Override public String getGitHubToken() { return githubSecret; }
+            @Override public String getGitToken() { return githubSecret; }
+            @Override public String getAiApiKey() { return aiSecret; }
+            @Override public String getGitSshKeyPem() { return sshSecret; }
+        };
+        WorkerHarness worker = new WorkerHarness(workspace, List.of("Done"), null);
+        JudgeHarness judge = new JudgeHarness();
+        judge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        FakeApi api = new FakeApi(config, backendContext(
+            "Implement feature " + leaseSecret + " " + enrollmentSecret,
+            "Task description " + githubSecret + " " + aiSecret + " " + sshSecret));
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
+        WorkTaskHarnessExecutor executor = executor(
+            config, api, harnessConfig(new GoalJudgeConfig(true, 2, null)), worker, verifier);
+        executor.setGoalJudgeRunner(judgeRunner(
+            new ArrayDeque<>(List.of(judge)), executor.redactorForTest(), Duration.ofSeconds(2)));
+
+        WorkTaskProcessor.TaskExecution result = executor.execute(
+            context(config, workspace, RUN_ID, defaultRunData()));
+
+        assertTrue(result.isSucceeded());
+        String prompt = judge.prompts.get(0);
+        assertFalse(prompt.contains(leaseSecret));
+        assertFalse(prompt.contains(enrollmentSecret));
+        assertFalse(prompt.contains(githubSecret));
+        assertFalse(prompt.contains(aiSecret));
+        assertFalse(prompt.contains(sshSecret));
+        assertTrue(prompt.contains("[REDACTED]"));
     }
 
     @Test
