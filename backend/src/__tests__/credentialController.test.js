@@ -1,9 +1,14 @@
 const credentialController = require('../controllers/credentialController');
 const CredentialService = require('../services/CredentialService');
+const ProjectAccessService = require('../services/ProjectAccessService');
 const Project = require('../models/project');
 const { encrypt, decrypt, maskToken } = require('../utils/crypto');
 
 jest.mock('../services/CredentialService');
+jest.mock('../services/ProjectAccessService', () => ({
+  assertProjectMember: jest.fn(),
+  actorUserId: jest.fn((user) => user?.userId ?? user?.id ?? null),
+}));
 jest.mock('../models/project', () => ({
   findById: jest.fn(),
 }));
@@ -24,6 +29,7 @@ describe('Credential Controller', () => {
       query: {},
       user: { userId: 1, role: 'project_admin' },
     };
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 1 });
     encrypt.mockReturnValue('encrypted-key');
     decrypt.mockReturnValue('decrypted-key');
     maskToken.mockImplementation((key) => '••••' + key.slice(-4));
@@ -31,7 +37,7 @@ describe('Credential Controller', () => {
 
   describe('addCredential', () => {
     it('should add a credential with 201 status', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.addCredential.mockResolvedValue({
         id: 1,
         project_id: 1,
@@ -66,7 +72,7 @@ describe('Credential Controller', () => {
     });
 
     it('should return 400 if required fields missing', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
 
       mockReq.params.id = '1';
       mockReq.body = { name: 'Test', type: 'anthropic' };
@@ -79,7 +85,7 @@ describe('Credential Controller', () => {
 
   describe('listCredentials', () => {
     it('should list all credentials for a project', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.listCredentials.mockResolvedValue([
         {
           id: 1,
@@ -114,7 +120,7 @@ describe('Credential Controller', () => {
 
   describe('updateCredential', () => {
     it('should update a credential', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.getCredential.mockResolvedValue({ id: 1, project_id: 1 });
       CredentialService.updateCredential.mockResolvedValue({
         id: 1,
@@ -146,7 +152,7 @@ describe('Credential Controller', () => {
 
   describe('deleteCredential', () => {
     it('should deactivate a credential', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.deleteCredential.mockResolvedValue({
         id: 1,
         project_id: 1,
@@ -167,7 +173,7 @@ describe('Credential Controller', () => {
 
   describe('rotateCredential', () => {
     it('should rotate a credential with new key', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.rotateCredential.mockResolvedValue({
         id: 2,
         project_id: 1,
@@ -198,7 +204,7 @@ describe('Credential Controller', () => {
 
   describe('getDecryptedKey', () => {
     it('should return decrypted key for agent use', async () => {
-      Project.findById.mockResolvedValue({ id: 1 });
+      ProjectAccessService.assertProjectMember.mockResolvedValue(undefined);
       CredentialService.getDecryptedKey.mockResolvedValue('sk-ant-api03-decrypted');
 
       mockReq.params.id = '1';

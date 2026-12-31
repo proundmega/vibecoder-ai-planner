@@ -20,6 +20,10 @@ const { addCredentialSchema, updateCredentialSchema } = require('../validators/c
  *     responses:
  *       200:
  *         description: List of credentials
+ *       403:
+ *         description: Caller is not a member of the project
+ *       404:
+ *         description: Project not found
  */
 router.get('/:projectId/credentials', verifyToken, credentialController.listCredentials);
 
@@ -132,7 +136,13 @@ router.post('/:projectId/credentials/:credentialId/rotate', verifyToken, require
  *         schema: { $ref: '#/components/schemas/NumericId' }
  *     responses:
  *       200:
- *         description: Decrypted key
+ *         description: Decrypted key (project owner/member or super admin only)
+ *       400:
+ *         description: Missing credential type
+ *       403:
+ *         description: Caller is not a member of the project
+ *       404:
+ *         description: Project or active credential not found
  */
 router.get('/:projectId/credentials/decrypt', verifyToken, credentialController.getDecryptedKey);
 

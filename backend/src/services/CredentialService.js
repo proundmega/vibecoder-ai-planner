@@ -84,12 +84,12 @@ class CredentialService {
     return result.rows[0];
   }
 
-  static async deleteCredential(credentialId) {
+  static async deleteCredential(projectId, credentialId) {
     const result = await pool.query(
       `UPDATE project_credentials SET is_active = false, updated_at = NOW()
-       WHERE id = $1 AND is_active = true
+       WHERE id = $1 AND project_id = $2 AND is_active = true
        RETURNING *`,
-      [credentialId]
+      [credentialId, projectId]
     );
 
     if (result.rows.length === 0) return null;
@@ -101,16 +101,17 @@ class CredentialService {
     const encrypted = encrypt(newKey);
 
     await pool.query(
-      `UPDATE project_credentials SET is_active = false, updated_at = NOW() WHERE id = $1`,
-      [credentialId]
+      `UPDATE project_credentials SET is_active = false, updated_at = NOW()
+       WHERE id = $1 AND project_id = $2`,
+      [credentialId, projectId]
     );
 
     const result = await pool.query(
       `INSERT INTO project_credentials (project_id, name, credential_type, key_encrypted, key_masked, created_by)
        SELECT project_id, name, credential_type, $2, $3, $4
-       FROM project_credentials WHERE id = $1
+       FROM project_credentials WHERE id = $1 AND project_id = $5
        RETURNING *`,
-      [credentialId, encrypted, masked, userId]
+      [credentialId, encrypted, masked, userId, projectId]
     );
 
     if (result.rows.length === 0) return null;

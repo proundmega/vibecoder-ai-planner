@@ -163,16 +163,20 @@ describe('CredentialService', () => {
         }],
       });
 
-      const result = await CredentialService.deleteCredential(1);
+      const result = await CredentialService.deleteCredential(1, 1);
 
       expect(result).not.toBeNull();
       expect(result.is_active).toBe(false);
+      expect(pool.query).toHaveBeenCalledWith(
+        expect.stringContaining('AND project_id = $2'),
+        [1, 1]
+      );
     });
 
     it('should return null if credential already inactive', async () => {
       pool.query.mockResolvedValueOnce({ rows: [] });
 
-      const result = await CredentialService.deleteCredential(999);
+      const result = await CredentialService.deleteCredential(1, 999);
 
       expect(result).toBeNull();
     });
@@ -201,8 +205,12 @@ describe('CredentialService', () => {
 
       const result = await CredentialService.rotateCredential(1, 1, 'sk-ant-api03-rotated', 1);
 
-     expect(result.id).toBe(2);
+      expect(result.id).toBe(2);
       expect(result.key_masked).toBe('••••ated');
+      expect(pool.query.mock.calls[0][0]).toContain('AND project_id = $2');
+      expect(pool.query.mock.calls[0][1]).toEqual([1, 1]);
+      expect(pool.query.mock.calls[1][0]).toContain('AND project_id = $5');
+      expect(pool.query.mock.calls[1][1][4]).toBe(1);
     });
   });
 
