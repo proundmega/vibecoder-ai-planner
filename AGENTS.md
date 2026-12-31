@@ -218,13 +218,19 @@ Storage lifecycle (fg-44/fg-58): `AGENT_IDLE_REFRESH_MS` (2h),
 `AGENT_STORAGE_METER_SECONDS` (300), `AGENT_STORAGE_MAX_INODES` (0 = off),
 `AGENT_STORAGE_WARN_PCT`/`STOP_PCT`/`CLEAN_PCT`/`RECYCLE_PCT`/`MANUAL_PCT`
 (70/80/85/90/95), `AGENT_ORPHAN_TTL_HOURS` (24),
-`AGENT_IMAGE_PRUNE_ENABLED` (Docker mode only), `AGENT_IMAGE_PRUNE_TIMEOUT_SECONDS` (30).
-The supervisor refreshes idle runtimes, samples disk plus inodes, measures the
-runtime root (including cache) for budgets, sweeps runtime/legacy/temp roots
-into `/repos/orphans/` on every tick, treats stale `.active` markers as
-recoverable, prunes dangling images weekly off the reconcile lock only in Docker
-mode and emits `storage.*` events; `agent/scripts/host-storage.sh` is
-the stopped-supervisor recovery path (including `--orphans`).
+`AGENT_IMAGE_PRUNE_ENABLED` (Docker mode only), `AGENT_IMAGE_PRUNE_TIMEOUT_SECONDS` (30),
+`AGENT_DOCKER_INVENTORY_ENABLED` (Docker mode only), `AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS` (300),
+`AGENT_DOCKER_INVENTORY_TIMEOUT_SECONDS` (5), `AGENT_DOCKER_INVENTORY_MAX_ENTRIES` (500),
+`AGENT_DOCKER_LOG_DIR` (`/var/lib/docker/containers`).
+The supervisor refreshes idle runtimes, samples bounded disk/inode metrics plus
+host free bytes/inodes, measures the runtime root (including cache) for budgets,
+sweeps runtime/legacy/temp roots into `/repos/orphans/` on every tick, treats
+stale `.active` markers as recoverable, prunes dangling images weekly off the
+reconcile lock only in Docker mode, emits `storage.*` events with cumulative
+refresh/cleanup/orphan `counters` (plus `storage.sample_failed` and bounded
+read-only `storage.inventory`), and fails closed on unknown host pressure;
+`agent/scripts/host-storage.sh` is the stopped-supervisor recovery path
+(including `--orphans` and bounded `--inventory`).
 Budgets/routing (fg-38): `HARNESS_DEFAULT_MAX_DURATION_MINUTES`,
 `HARNESS_DEFAULT_MAX_INPUT_TOKENS`, `HARNESS_DEFAULT_MAX_OUTPUT_TOKENS`,
 `HARNESS_DEFAULT_MAX_COST_USD`, `HARNESS_DEFAULT_MAX_TOOL_CALLS`,

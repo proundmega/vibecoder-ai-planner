@@ -236,10 +236,18 @@ agent/scripts/host-storage.sh --apply            # refuses live PID/.active
 agent/scripts/host-storage.sh --apply --legacy   # old /repos/<8hex>-* and temp dirs
 agent/scripts/host-storage.sh --apply --orphans  # /repos/orphans after the orphan TTL
 agent/scripts/host-storage.sh --dry-run --images
+agent/scripts/host-storage.sh --dry-run --inventory   # bounded read-only Docker/log inventory (--json supported)
 ```
 
 Dangling-image pruning runs weekly only when the sandbox uses Docker, or when
-`AGENT_IMAGE_PRUNE_ENABLED=true` is set explicitly.
+`AGENT_IMAGE_PRUNE_ENABLED=true` is set explicitly. Live Docker image,
+container and container-log usage is also collected read-only (never pruned):
+the supervisor emits `storage.inventory` on `AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS`
+when inventory is enabled, and `host-storage.sh --inventory` exposes the same
+bounded view for operators. Inventory defaults to Docker sandbox mode (same as
+prune) and is opt-in in host mode. Commands have `AGENT_DOCKER_INVENTORY_TIMEOUT_SECONDS`
+and `AGENT_DOCKER_INVENTORY_MAX_ENTRIES` bounds; Docker/log unavailability or
+truncation degrades to a `warning`/`truncated` flag with zero fabricated counts.
 
 A runtime-level `.active` marker is written at ticket pickup and cleared at the
 end, so an idle refresh cannot claim a runtime before the ticket marker exists.
@@ -248,9 +256,20 @@ per-child markers are tracked as fg-59 D4.
 
 Storage events (`storage.workspace`, `storage.cleanup`,
 `storage.cleanup_failed`, `storage.refresh`, `storage.refresh_failed`,
-`storage.watermark`, `storage.budget_exceeded`, `storage.orphan`,
-`storage.image_prune`, `storage.log_bytes`) go through the existing event
-sink/structured logs. Dangling images are pruned weekly.
+`storage.watermark`, `storage.sample_failed`, `storage.budget_exceeded`,
+`storage.orphan`, `storage.image_prune`, `storage.inventory`,
+`storage.log_bytes`) go through the existing event sink/structured logs.
+Every `storage.*` event carries cumulative `counters` (`refresh`,
+`refreshFailed`, `cleanup`, `cleanupFailed`, `orphanRemoved`); counters are
+per emitter process, so supervisor events count refresh/orphan work and worker
+events count cleanup work. Supervisor storage events also include host
+`freeBytes`/`freeInodes` when the bounded `df` probe succeeds. A
+failed/invalid/timed-out probe emits
+`storage.sample_failed` with `diskAvailable`/`inodeAvailable`/`warning`, keeps
+the previous pressure values (never clears known pressure), fails closed by
+blocking new spawns until a complete sample has succeeded, and never crashes
+the tick; payload strings are redacted and bounded. Dangling images are pruned
+weekly; inventory is read-only and never invokes prune/rm.
 
 ## Supervisor lifecycle
 
@@ -364,6 +383,11 @@ with its explanation and default — lives in `agent/.env.example`.
 | `AGENT_STORAGE_MAX_INODES` | Optional runtime-wide inode cap (0 = off) | `0` |
 | `AGENT_IMAGE_PRUNE_ENABLED` | Weekly dangling-image prune | `true` in Docker mode, `false` in host mode |
 | `AGENT_IMAGE_PRUNE_TIMEOUT_SECONDS` | Image prune timeout | `30` |
+| `AGENT_DOCKER_INVENTORY_ENABLED` | Read-only Docker image/container/log inventory (never prunes) | `true` in Docker mode, `false` in host mode |
+| `AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS` | Inventory cadence | `300` |
+| `AGENT_DOCKER_INVENTORY_TIMEOUT_SECONDS` | Per Docker inventory command timeout (1–60) | `5` |
+| `AGENT_DOCKER_INVENTORY_MAX_ENTRIES` | Inventory/command line cap (1–5000) | `500` |
+| `AGENT_DOCKER_LOG_DIR` | Container `*-json.log` directory scanned read-only | `/var/lib/docker/containers` |
 | `AGENT_TMPDIR` | Host temp root scanned by `host-storage.sh --legacy` | `${TMPDIR:-/tmp}` |
 | `SUPERVISOR_MEMORY_BUDGET_MB` | Host budget shared across children (`0` = off) | `0` |
 | `SUPERVISOR_STOP_TIMEOUT_SECONDS` | Graceful drain budget | `10` |

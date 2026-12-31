@@ -68,6 +68,18 @@ const KNOWN_EVENT_TYPES = Object.freeze(new Set([
   'work.integration_completed',
   'work.integration_failed',
   'work.conflict_escalated',
+  'storage.workspace',
+  'storage.cleanup',
+  'storage.cleanup_failed',
+  'storage.refresh',
+  'storage.refresh_failed',
+  'storage.watermark',
+  'storage.sample_failed',
+  'storage.log_bytes',
+  'storage.budget_exceeded',
+  'storage.orphan',
+  'storage.image_prune',
+  'storage.inventory',
 ]));
 const AUDIT_TYPES = Object.freeze(new Set([
   'audit.publish',

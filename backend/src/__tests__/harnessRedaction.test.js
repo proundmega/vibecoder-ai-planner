@@ -108,4 +108,42 @@ describe('harnessRedaction', () => {
     expect(containsSecret('token=abcdefghijklmnop')).toBe(true);
     expect(containsSecret('an ordinary sentence')).toBe(false);
   });
+
+  it('FR5: preserves storage inventory counters/bytes while redacting warnings', () => {
+    const result = redactPayload({
+      dockerAvailable: true,
+      imageCount: 2,
+      imageBytes: 2048,
+      containerCount: 1,
+      containerBytes: 512,
+      logBytes: 99,
+      logsAvailable: true,
+      truncated: false,
+      freeBytes: 1000,
+      freeInodes: 200,
+      counters: {
+        refresh: 1,
+        refreshFailed: 0,
+        cleanup: 2,
+        cleanupFailed: 0,
+        orphanRemoved: 3,
+      },
+      warning: 'failed with ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    });
+
+    expect(result.payload.imageCount).toBe(2);
+    expect(result.payload.imageBytes).toBe(2048);
+    expect(result.payload.logBytes).toBe(99);
+    expect(result.payload.freeBytes).toBe(1000);
+    expect(result.payload.freeInodes).toBe(200);
+    expect(result.payload.counters).toEqual({
+      refresh: 1,
+      refreshFailed: 0,
+      cleanup: 2,
+      cleanupFailed: 0,
+      orphanRemoved: 3,
+    });
+    expect(result.payload.warning).not.toContain('ghp_');
+    expect(result.secretFlagged).toBe(true);
+  });
 });

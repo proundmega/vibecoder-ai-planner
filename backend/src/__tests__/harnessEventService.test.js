@@ -350,5 +350,24 @@ describe('HarnessEventService', () => {
         expect(HarnessEventService.isKnownType(type)).toBe(true);
       }
     });
+
+    it('FR5: registers fg-180 storage event types including inventory and sample failures', () => {
+      for (const type of [
+        'storage.workspace',
+        'storage.cleanup',
+        'storage.cleanup_failed',
+        'storage.refresh',
+        'storage.refresh_failed',
+        'storage.watermark',
+        'storage.sample_failed',
+        'storage.log_bytes',
+        'storage.budget_exceeded',
+        'storage.orphan',
+        'storage.image_prune',
+        'storage.inventory',
+      ]) {
+        expect(HarnessEventService.isKnownType(type)).toBe(true);
+      }
+    });
   });
 });

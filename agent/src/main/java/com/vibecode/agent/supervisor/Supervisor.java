@@ -79,10 +79,18 @@ public final class Supervisor implements AutoCloseable {
     private volatile java.util.function.BooleanSupplier healthGate = () -> true;
     private volatile StoragePolicy storagePolicy = StoragePolicy.fromEnv(System.getenv());
     private volatile StoragePolicy.Usage storageUsage = new StoragePolicy.Usage(0, 0);
+    private volatile StorageUsage lastStorageSample;
+    private volatile boolean storageMetricsKnown;
+    private volatile java.util.function.Supplier<StorageUsage> storageUsageSampler;
+    private final StorageCounters storageCounters = new StorageCounters();
     private volatile long lastStorageCheckMs;
     private volatile long lastImagePruneMs = System.currentTimeMillis();
     private final java.util.concurrent.atomic.AtomicBoolean imagePruneRunning =
         new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile long lastDockerInventoryMs;
+    private final java.util.concurrent.atomic.AtomicBoolean dockerInventoryRunning =
+        new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean dockerInventoryEnabled = dockerInventoryDefault(System.getenv());
     private volatile boolean manualRecovery;
     private volatile boolean imagePruneEnabled = imagePruneDefault(System.getenv());
     private volatile StorageEventSink storageEventSink = (type, payload) ->
@@ -203,6 +211,9 @@ public final class Supervisor implements AutoCloseable {
 
     private boolean storageAllowsSpawn() {
         if (manualRecovery) return false;
+        // fg-180: before the first complete host sample, unknown pressure fails
+        // closed instead of assuming a free disk.
+        if (!storageMetricsKnown) return false;
         StoragePolicy.Usage usage = storageUsage;
         if (usage == null) return true;
         double worst = Math.max(usage.usedPct(), usage.inodePct());
@@ -218,10 +229,31 @@ public final class Supervisor implements AutoCloseable {
         lastStorageCheckMs = now;
         try {
             Path repoBase = repoBase();
-            StorageUsage sample = StorageUsage.sample(repoBase);
-            StoragePolicy.Usage usage = new StoragePolicy.Usage(
-                sample.diskPct(), sample.inodePct());
+            StorageUsage sample = sampleStorageUsage(repoBase);
+            lastStorageSample = sample;
+            if (sample.available()) {
+                storageMetricsKnown = true;
+            }
+            // fg-180: a failed probe must never clear known pressure. Retain the
+            // previous value for each unavailable metric and report degraded
+            // observability through a bounded warning event.
+            StoragePolicy.Usage previous = storageUsage;
+            double diskPct = sample.diskAvailable() ? sample.diskPct() : previous.usedPct();
+            double inodePct = sample.inodeAvailable() ? sample.inodePct() : previous.inodePct();
+            StoragePolicy.Usage usage = new StoragePolicy.Usage(diskPct, inodePct);
             setStorageUsage(usage);
+            if (!sample.available()) {
+                log.warn("storage.sample_failed source=host_df diskAvailable={} inodeAvailable={} warning={}",
+                    sample.diskAvailable(), sample.inodeAvailable(), sample.warning());
+                java.util.Map<String, Object> failed = new LinkedHashMap<>();
+                failed.put("source", "host_df");
+                failed.put("diskAvailable", sample.diskAvailable());
+                failed.put("inodeAvailable", sample.inodeAvailable());
+                if (sample.warning() != null && !sample.warning().isBlank()) {
+                    failed.put("warning", sample.warning());
+                }
+                emitStorage("storage.sample_failed", failed);
+            }
             StoragePolicy.StorageAction action = storagePolicy.evaluate(usage,
                 new StoragePolicy.RuntimeState(
                     "worker", 0, false, false, false, false, Instant.now(), Instant.now()));
@@ -229,12 +261,23 @@ public final class Supervisor implements AutoCloseable {
             if (action != StoragePolicy.StorageAction.OK) {
                 log.warn("storage.watermark action={} diskPct={} inodePct={}",
                     action,
-                    String.format(java.util.Locale.ROOT, "%.1f", sample.diskPct()),
-                    String.format(java.util.Locale.ROOT, "%.1f", sample.inodePct()));
+                    String.format(java.util.Locale.ROOT, "%.1f", diskPct),
+                    String.format(java.util.Locale.ROOT, "%.1f", inodePct));
                 java.util.Map<String, Object> watermark = new LinkedHashMap<>();
                 watermark.put("level", action.name());
-                watermark.put("diskPct", sample.diskPct());
-                watermark.put("inodePct", sample.inodePct());
+                watermark.put("diskPct", diskPct);
+                watermark.put("inodePct", inodePct);
+                watermark.put("diskAvailable", sample.diskAvailable());
+                watermark.put("inodeAvailable", sample.inodeAvailable());
+                if (sample.diskAvailable() && sample.freeBytes() >= 0) {
+                    watermark.put("freeBytes", sample.freeBytes());
+                }
+                if (sample.inodeAvailable() && sample.freeInodes() >= 0) {
+                    watermark.put("freeInodes", sample.freeInodes());
+                }
+                if (sample.warning() != null && !sample.warning().isBlank()) {
+                    watermark.put("warning", sample.warning());
+                }
                 emitStorage("storage.watermark", watermark);
             }
             if (action == StoragePolicy.StorageAction.MANUAL_RECOVERY) {
@@ -244,9 +287,27 @@ public final class Supervisor implements AutoCloseable {
             // fg-58: the sweep is periodic, independent of the watermark level.
             sweepStorage();
             maybePruneImages();
+            maybeInventoryDocker();
         } catch (RuntimeException e) {
             log.debug("Storage watermark sample skipped: {}", e.getMessage());
         }
+    }
+
+    private StorageUsage sampleStorageUsage(Path repoBase) {
+        try {
+            java.util.function.Supplier<StorageUsage> sampler = storageUsageSampler;
+            StorageUsage sample = sampler == null
+                ? StorageUsage.sample(repoBase)
+                : sampler.get();
+            return sample == null ? StorageUsage.unavailable("metrics unavailable") : sample;
+        } catch (RuntimeException e) {
+            return StorageUsage.unavailable("metrics unavailable");
+        }
+    }
+
+    /** fg-180 test seam: inject the bounded host sampler. */
+    void setStorageUsageSampler(java.util.function.Supplier<StorageUsage> sampler) {
+        this.storageUsageSampler = sampler;
     }
 
     /** fg-58: perform the 85/90/95 actions, not just report them. */
@@ -278,6 +339,7 @@ public final class Supervisor implements AutoCloseable {
         for (TrackedChild child : idle) {
             if (stopped >= limit) break;
             Path root = runtimeRoot(child);
+            storageCounters.incrementRefresh();
             emitStorage("storage.refresh", Map.of(
                 "runtime", child.name,
                 "reason", reason));
@@ -290,6 +352,7 @@ public final class Supervisor implements AutoCloseable {
                 } catch (IOException e) {
                     log.warn("storage.refresh_failed runtime={} error={}",
                         child.name, e.getMessage());
+                    storageCounters.incrementRefreshFailed();
                     emitStorage("storage.refresh_failed", Map.of(
                         "runtime", child.name, "error", e.getMessage()));
                 }
@@ -327,6 +390,7 @@ public final class Supervisor implements AutoCloseable {
                 && Duration.between(started, now).toHours() >= policy.maxLifetimeHours();
             log.info("storage.refresh runtime={} reason={}",
                 child.name, lifetime ? "max_lifetime" : "idle");
+            storageCounters.incrementRefresh();
             emitStorage("storage.refresh", Map.of(
                 "runtime", child.name,
                 "reason", lifetime ? "max_lifetime" : "idle"));
@@ -337,13 +401,14 @@ public final class Supervisor implements AutoCloseable {
             } catch (IOException e) {
                 log.warn("storage.refresh_failed runtime={} error={}",
                     child.name, e.getMessage());
+                storageCounters.incrementRefreshFailed();
                 emitStorage("storage.refresh_failed", Map.of(
                     "runtime", child.name, "error", e.getMessage()));
             }
         }
     }
 
-    private void sweepStorage() {
+    int sweepStorage() {
         Path base = repoBase();
         Path runtimeBase = base.resolve("runtimes");
         Path orphans = base.resolve("orphans");
@@ -361,9 +426,59 @@ public final class Supervisor implements AutoCloseable {
                 System.getProperty("java.io.tmpdir"))), ttl);
         removed += StorageSweeper.sweepOrphans(orphans, orphanTtl);
         if (removed > 0) {
+            storageCounters.addOrphanRemoved(removed);
             log.info("storage.orphan removed={} action=sweep", removed);
             emitStorage("storage.orphan", Map.of("removed", removed, "action", "sweep"));
         }
+        return removed;
+    }
+
+    /** fg-180 (fg-59 D1): read-only Docker image/container/log inventory. */
+    private void maybeInventoryDocker() {
+        if (!dockerInventoryEnabled) return;
+        long now = System.currentTimeMillis();
+        long interval = longEnv("AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS", 300) * 1000L;
+        if (interval <= 0 || now - lastDockerInventoryMs < interval) {
+            return;
+        }
+        if (!dockerInventoryRunning.compareAndSet(false, true)) {
+            return;
+        }
+        lastDockerInventoryMs = now;
+        Thread worker = new Thread(() -> {
+            try {
+                collectDockerInventory(() -> DockerStorageInventory.collect(System.getenv()));
+            } finally {
+                dockerInventoryRunning.set(false);
+            }
+        }, "storage-docker-inventory");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** fg-180 test seam: collect and emit one bounded Docker inventory snapshot. */
+    void collectDockerInventory(
+        java.util.function.Supplier<DockerStorageInventory.Snapshot> collector
+    ) {
+        DockerStorageInventory.Snapshot snapshot;
+        try {
+            snapshot = collector == null ? null : collector.get();
+        } catch (RuntimeException e) {
+            snapshot = null;
+        }
+        if (snapshot == null) {
+            snapshot = DockerStorageInventory.Snapshot.unavailable("docker inventory unavailable");
+        }
+        Map<String, Object> payload = snapshot.toPayload();
+        if (snapshot.dockerAvailable()) {
+            log.info("storage.inventory images={} imageBytes={} containers={} containerBytes={} logBytes={} logsAvailable={} truncated={}",
+                snapshot.imageCount(), snapshot.imageBytes(),
+                snapshot.containerCount(), snapshot.containerBytes(),
+                snapshot.logBytes(), snapshot.logsAvailable(), snapshot.truncated());
+        } else {
+            log.warn("storage.inventory unavailable: {}", snapshot.warning());
+        }
+        emitStorage("storage.inventory", payload);
     }
 
     private void maybePruneImages() {
@@ -1010,11 +1125,25 @@ public final class Supervisor implements AutoCloseable {
         Map<String, String> source = env == null ? Map.of() : env;
         String explicit = source.get("AGENT_IMAGE_PRUNE_ENABLED");
         if (explicit != null && !explicit.isBlank()) {
-            String value = explicit.trim().toLowerCase(java.util.Locale.ROOT);
-            return value.equals("true") || value.equals("1")
-                || value.equals("yes") || value.equals("on");
+            return explicitBoolean(explicit);
         }
         return "docker".equalsIgnoreCase(source.getOrDefault("SANDBOX_MODE", "host"));
+    }
+
+    /** fg-180: read-only Docker inventory follows the same default as prune. */
+    static boolean dockerInventoryDefault(Map<String, String> env) {
+        Map<String, String> source = env == null ? Map.of() : env;
+        String explicit = source.get("AGENT_DOCKER_INVENTORY_ENABLED");
+        if (explicit != null && !explicit.isBlank()) {
+            return explicitBoolean(explicit);
+        }
+        return "docker".equalsIgnoreCase(source.getOrDefault("SANDBOX_MODE", "host"));
+    }
+
+    private static boolean explicitBoolean(String value) {
+        String normalised = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalised.equals("true") || normalised.equals("1")
+            || normalised.equals("yes") || normalised.equals("on");
     }
 
     /** fg-58 structured storage event destination. */
@@ -1030,8 +1159,15 @@ public final class Supervisor implements AutoCloseable {
     }
 
     private void emitStorage(String type, Map<String, Object> payload) {
+        Map<String, Object> safe;
         try {
-            storageEventSink.emit(type, payload);
+            safe = StorageEventPayload.enrich(
+                payload, storageCounters.snapshot(), lastStorageSample);
+        } catch (RuntimeException e) {
+            safe = payload == null ? Map.of() : payload;
+        }
+        try {
+            storageEventSink.emit(type, safe);
         } catch (RuntimeException e) {
             log.debug("storage event {} failed: {}", type, e.getMessage());
         }
