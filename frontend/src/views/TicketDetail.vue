@@ -17,6 +17,7 @@ import TraceabilityPanel from '@/components/TraceabilityPanel.vue'
 import TicketCiPanel from '@/components/TicketCiPanel.vue'
 import QaVerificationPanel from '@/components/QaVerificationPanel.vue'
 import TicketMergeAction from '@/components/TicketMergeAction.vue'
+import WorkOperationsPanel from '@/components/WorkOperationsPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -102,6 +103,26 @@ const canDelete = () => {
 const canApproveReadiness = () => authStore.hasPermission('TICKET_READINESS_APPROVE')
 const canOverrideReadiness = () => authStore.hasPermission('TICKET_READINESS_OVERRIDE')
 const canVetoAutonomy = () => authStore.hasPermission('TICKET_STATUS_CHANGE')
+const canViewWork = () => {
+  if (typeof authStore.isSuperAdmin === 'function' && authStore.isSuperAdmin()) return true
+  if (typeof authStore.hasAnyPermission === 'function') {
+    return authStore.hasAnyPermission(['TICKET_READ', 'PROJECT_READ'])
+  }
+  if (typeof authStore.hasPermission === 'function') {
+    return Boolean(authStore.hasPermission('TICKET_READ') || authStore.hasPermission('PROJECT_READ'))
+  }
+  return false
+}
+const canApproveWork = () => {
+  if (typeof authStore.isSuperAdmin === 'function' && authStore.isSuperAdmin()) return true
+  if (typeof authStore.hasAnyPermission === 'function') {
+    return authStore.hasAnyPermission(['TICKET_UPDATE', 'PROJECT_UPDATE'])
+  }
+  if (typeof authStore.hasPermission === 'function') {
+    return Boolean(authStore.hasPermission('TICKET_UPDATE') || authStore.hasPermission('PROJECT_UPDATE'))
+  }
+  return false
+}
 
 async function loadReadiness() {
   try {
@@ -623,6 +644,14 @@ async function refreshAfterMerge(result) {
       />
 
       <TraceabilityPanel v-if="ticket" :ticket-id="ticketId" />
+
+      <WorkOperationsPanel
+        v-if="ticket && !ticket?.archivedAt && canViewWork()"
+        id="work-operations"
+        :ticket-id="ticketId"
+        :project-id="String(route.params.id || ticket?.projectId || '')"
+        :can-approve="canApproveWork()"
+      />
 
       <TicketCiPanel
         v-if="ticket"

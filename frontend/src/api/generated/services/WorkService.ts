@@ -250,6 +250,31 @@ export class WorkService {
         });
     }
     /**
+     * List bounded work plan/task/integration approval records for a ticket
+     * @param ticketId
+     * @param limit
+     * @param taskId
+     * @returns any Bounded work plan/task/integration approval rows
+     * @throws ApiError
+     */
+    public static getTicketsWorkApprovals(
+        ticketId: NumericId,
+        limit?: number,
+        taskId?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/work/approvals',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'limit': limit,
+                'taskId': taskId,
+            },
+        });
+    }
+    /**
      * Record a human task head-SHA approval or rejection
      * @param ticketId
      * @returns any Record a human task head-SHA approval or rejection

@@ -332,10 +332,32 @@ const flowMetricsSchema: SchemaDefinition = {
   ],
 };
 
+const workApprovalSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'int64' },
+    project_id: { type: 'string', format: 'int64' },
+    ticket_id: { type: 'string', format: 'int64' },
+    plan_id: { type: 'string', format: 'uuid', nullable: true },
+    task_id: { type: 'string', format: 'uuid', nullable: true },
+    plan_version: { type: 'number', nullable: true },
+    attempt: { type: 'number', nullable: true },
+    head_sha: { type: 'string', nullable: true },
+    scope_type: { type: 'string', enum: ['plan', 'task', 'integration'] },
+    decision: { type: 'string', enum: ['approve', 'reject'] },
+    actor_id: { type: 'string', format: 'int64' },
+    reason: { type: 'string', nullable: true },
+    checksum: { type: 'string' },
+    created_at: { type: 'string', format: 'date-time', nullable: true },
+  },
+  required: ['id', 'ticket_id', 'scope_type', 'decision', 'actor_id', 'checksum'],
+};
+
 const schemas: Record<string, SchemaDefinition> = {
   WorkPlan: workPlanSchema,
   WorkTask: workTaskSchema,
   WorkHandoff: workHandoffSchema,
+  WorkApproval: workApprovalSchema,
   User: {
     type: 'object',
     properties: {
@@ -528,6 +550,10 @@ export function validateWorkTask(data: unknown): string[] {
 
 export function validateWorkHandoff(data: unknown): string[] {
   return validateValue(data, schemas.WorkHandoff);
+}
+
+export function validateWorkApproval(data: unknown): string[] {
+  return validateValue(data, schemas.WorkApproval);
 }
 
 export function validateUser(data: unknown): string[] {

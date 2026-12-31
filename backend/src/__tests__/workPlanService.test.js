@@ -296,4 +296,53 @@ describe('fg-40 WorkPlanService', () => {
     });
     expect(safe.requiresApproval).toBe(false);
   });
+
+  test('fg-173 FR1 lists bounded approval rows for a ticket and rejects invalid task filters', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{ id: '9', ticket_id: '42', scope_type: 'plan', decision: 'approve' }],
+    });
+    const rows = await WorkPlanService.listApprovalsForTicket(42, { limit: 500 });
+    expect(rows).toHaveLength(1);
+    const [sql, params] = pool.query.mock.calls[pool.query.mock.calls.length - 1];
+    expect(sql).toContain('FROM work_task_approvals');
+    expect(sql).toContain('ORDER BY created_at DESC, id DESC');
+    expect(sql).not.toContain('SELECT *');
+    expect(params).toEqual([42, 200]);
+
+    await expect(WorkPlanService.listApprovalsForTicket(42, { taskId: 'not-a-uuid' }))
+      .rejects.toThrow(/UUID/);
+  });
+
+  test('fg-173 FR1 status exposes bounded pending integration-approval head and hits', async () => {
+    const plan = {
+      id: 'plan-1', project_id: 10, ticket_id: 42, version: 1,
+      status: 'integrating', error_code: 'INTEGRATION_APPROVAL_REQUIRED',
+      graph: { tasks: [] },
+    };
+    const service = new WorkPlanService.WorkPlanService();
+    service.listPlansForTicket = jest.fn().mockResolvedValue([plan]);
+    service.listTasksForPlan = jest.fn().mockResolvedValue([]);
+    pool.query.mockResolvedValueOnce({
+      rows: [{
+        payload: {
+          planId: 'plan-1',
+          scopeType: 'integration',
+          headSha: 'ABCDEF1234567',
+          hits: [{ path: 'backend/src/migrations/001.sql', category: 'migrations' }, { bad: true }],
+        },
+      }],
+    });
+    const status = await service.getStatus({ ticketId: 42 });
+    expect(status.pendingApproval).toEqual({
+      scopeType: 'integration',
+      headSha: 'abcdef1234567',
+      hits: [
+        { path: 'backend/src/migrations/001.sql', category: 'migrations' },
+        { path: null, category: null },
+      ],
+    });
+    const [sql, params] = pool.query.mock.calls[pool.query.mock.calls.length - 1];
+    expect(sql).toContain("type = 'work.approval_required'");
+    expect(params).toEqual([42, 'plan-1']);
+  });
 });

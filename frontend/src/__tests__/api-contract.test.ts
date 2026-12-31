@@ -1,5 +1,6 @@
+// fg-173 NFR2: WorkApproval contract coverage.
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateFlowMetrics, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateWorkApproval, validateFlowMetrics, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
   describe('validateFlowMetrics (fg-46 FR12)', () => {
@@ -638,6 +639,30 @@ describe('API Response Contract Tests', () => {
       expect(validateWorkHandoff({ ...handoff, schemaVersion: 2 }).length).toBeGreaterThan(0);
       expect(validateWorkHandoff({ ...handoff, role: 'merger' }).length).toBeGreaterThan(0);
       expect(validateWorkHandoff({ ...handoff, status: 'running' }).length).toBeGreaterThan(0);
+    });
+
+    it('fg-173 accepts bounded approval rows and rejects invalid scope/decision', () => {
+      const approval = {
+        id: '12',
+        project_id: '10',
+        ticket_id: '42',
+        plan_id: '11111111-1111-4111-8111-111111111111',
+        task_id: '22222222-2222-4222-8222-222222222222',
+        plan_version: 1,
+        attempt: 1,
+        head_sha: 'abcdef1234567',
+        scope_type: 'task',
+        decision: 'approve',
+        actor_id: '7',
+        reason: 'reviewed head',
+        checksum: 'a'.repeat(64),
+        created_at: '2026-12-30T10:00:00.000Z',
+      };
+      expect(validateWorkApproval(approval)).toHaveLength(0);
+      expect(validateWorkApproval({ ...approval, plan_id: null, task_id: null, head_sha: null, reason: null, created_at: null })).toHaveLength(0);
+      expect(validateWorkApproval({ ...approval, scope_type: 'global' }).length).toBeGreaterThan(0);
+      expect(validateWorkApproval({ ...approval, decision: 'maybe' }).length).toBeGreaterThan(0);
+      expect(validateWorkApproval({ ...approval, actor_id: 7 }).length).toBeGreaterThan(0);
     });
   });
 });

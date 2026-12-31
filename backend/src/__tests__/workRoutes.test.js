@@ -36,6 +36,7 @@ jest.mock('../services/WorkPlanService', () => ({
   rejectPlan: jest.fn(),
   cancelPlan: jest.fn(),
   approveTaskHead: jest.fn(),
+  listApprovalsForTicket: jest.fn(),
   hasApproval: jest.fn(),
   requiresRiskyApproval: jest.fn(),
   getActivePlanForTicket: jest.fn(),
@@ -398,6 +399,39 @@ describe('fg-40 work orchestration routes', () => {
       .get('/api/v1/projects/10/work/plans')
       .set('X-API-Key', RAW_TOKEN);
     expect(agent.statusCode).toBe(401);
+  });
+
+  test('fg-173 FR1 approvals read is bounded, member-scoped and rejects agents/previously invalid queries', async () => {
+    WorkPlanService.listApprovalsForTicket.mockResolvedValue([{
+      id: '1', ticket_id: '42', plan_id: PLAN_ID, scope_type: 'task',
+      decision: 'approve', actor_id: '7', head_sha: 'abcdef1234567',
+    }]);
+    const ok = await request(app)
+      .get('/api/v1/tickets/42/work/approvals?limit=25')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body.data[0].scope_type).toBe('task');
+    expect(WorkPlanService.listApprovalsForTicket).toHaveBeenCalledWith('42', {
+      limit: 25, taskId: null,
+    });
+    expect(ProjectAccessService.assertProjectMember).toHaveBeenCalledWith(7, 10, { role: 'project_admin' });
+
+    const invalid = await request(app)
+      .get('/api/v1/tickets/42/work/approvals?limit=500')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(invalid.statusCode).toBe(400);
+    expect(WorkPlanService.listApprovalsForTicket).toHaveBeenCalledTimes(1);
+
+    const agent = await request(app)
+      .get('/api/v1/tickets/42/work/approvals')
+      .set('X-API-Key', RAW_TOKEN);
+    expect(agent.statusCode).toBe(401);
+
+    ProjectAccessService.assertProjectMember.mockRejectedValue(new ForbiddenError('Not a project member'));
+    const denied = await request(app)
+      .get('/api/v1/tickets/42/work/approvals')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(denied.statusCode).toBe(403);
   });
 
   test('FR7 integration trigger and FR10 retry route require human project membership', async () => {

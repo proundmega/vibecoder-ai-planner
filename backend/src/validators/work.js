@@ -99,6 +99,11 @@ const integrationRequestSchema = { body: Joi.object({
   allowPartial: Joi.boolean(),
 }).unknown(true) };
 
+const approvalsQuerySchema = { query: Joi.object({
+  limit: Joi.number().integer().min(1).max(200),
+  taskId: Joi.string().uuid(),
+}).unknown(true) };
+
 module.exports = {
   taskSchema,
   planBodySchema,
@@ -111,4 +116,5 @@ module.exports = {
   taskRunSchema,
   heartbeatSchema,
   integrationRequestSchema,
+  approvalsQuerySchema,
 };
