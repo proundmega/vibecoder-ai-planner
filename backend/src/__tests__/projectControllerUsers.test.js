@@ -33,6 +33,40 @@ describe('getProjectUsers', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, data: rows });
   });
 
+  it('allows a non-member ticket owner to load assignee options', async () => {
+    const forbidden = Object.assign(new Error('Not a project member'), { statusCode: 403 });
+    ProjectService.getOne.mockRejectedValueOnce(forbidden);
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ ok: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ id: 2, name: 'Owner' }] });
+
+    const req = { params: { id: 1 }, user: { userId: 99, role: 'member' } };
+    const res = { json: jest.fn() };
+    const next = jest.fn();
+
+    await getProjectUsers(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(pool.query.mock.calls[0][0]).toContain('FROM tickets');
+    expect(pool.query.mock.calls[0][1]).toEqual([1, 99]);
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: [{ id: 2, name: 'Owner' }] });
+  });
+
+  it('rejects a non-member who owns no tickets in the project', async () => {
+    const forbidden = Object.assign(new Error('Not a project member'), { statusCode: 403 });
+    ProjectService.getOne.mockRejectedValueOnce(forbidden);
+    pool.query.mockResolvedValueOnce({ rows: [] });
+
+    const req = { params: { id: 1 }, user: { userId: 99, role: 'member' } };
+    const res = { json: jest.fn() };
+    const next = jest.fn();
+
+    await getProjectUsers(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(forbidden);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
   it('propagates query errors', async () => {
     const error = new Error('db down');
     pool.query.mockRejectedValue(error);

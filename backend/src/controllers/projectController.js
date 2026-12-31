@@ -130,8 +130,24 @@ async function getProjectMemberships(req, res, next) {
 
 async function getProjectUsers(req, res, next) {
   try {
-    await ProjectService.getOne(req.params.id, req.user.userId, req.user.role);
-    
+    try {
+      await ProjectService.getOne(req.params.id, req.user.userId, req.user.role);
+    } catch (authError) {
+      // A ticket owner who is not a project member still needs the assignee
+      // list when editing their own ticket.
+      if (!authError || authError.statusCode !== 403
+          || req.user?.userId === undefined || req.user?.userId === null) {
+        throw authError;
+      }
+      const owned = await pool.query(
+        `SELECT 1 FROM tickets
+          WHERE project_id = $1 AND owner_id = $2 AND deleted_at IS NULL
+          LIMIT 1`,
+        [req.params.id, req.user.userId]
+      );
+      if ((owned.rows || []).length === 0) throw authError;
+    }
+
     const result = await pool.query(
       `SELECT u.id, u.name, u.email, u.role
        FROM users u
