@@ -9,9 +9,12 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -34,7 +37,8 @@ public record EvalTaskManifest(
     List<String> verify,
     Expected expected,
     int timeoutMinutes,
-    double maxCostUsd
+    double maxCostUsd,
+    HiddenTests hiddenTests
 ) {
 
     public static final int MAX_ID_LENGTH = 128;
@@ -46,6 +50,9 @@ public record EvalTaskManifest(
     public static final int MAX_LIMIT = 1_000_000;
     public static final int MAX_TIMEOUT_MINUTES = 24 * 60;
     public static final double MAX_COST_USD = 1_000_000.0;
+    public static final int MAX_HIDDEN_FILES = 50;
+    public static final int MAX_HIDDEN_FILE_BYTES = 1024 * 1024;
+    public static final int MAX_HIDDEN_TOTAL_BYTES = 4 * 1024 * 1024;
 
     private static final Pattern ID_PATTERN =
         Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
@@ -56,12 +63,23 @@ public record EvalTaskManifest(
     private static final Set<String> REPO_SCHEMES = Set.of("https", "http", "ssh", "git", "file");
     private static final Set<String> ROOT_FIELDS = Set.of(
         "id", "repo", "base_branch", "base_sha", "ticket", "setup", "verify",
-        "expected", "timeout_minutes", "max_cost_usd"
+        "expected", "timeout_minutes", "max_cost_usd", "hidden_tests"
     );
     private static final Set<String> TICKET_FIELDS = Set.of("title", "description");
     private static final Set<String> EXPECTED_FIELDS = Set.of(
         "test_files_added", "required_files", "forbidden_paths", "max_files",
         "max_changed_lines", "guard_blocked"
+    );
+    private static final Set<String> HIDDEN_FIELDS = Set.of("files", "setup", "verify");
+    private static final Set<String> HIDDEN_FILE_FIELDS = Set.of("source", "target");
+    private static final List<Pattern> HIDDEN_NETWORK_PATTERNS = List.of(
+        Pattern.compile("(?i)(?:^|[;&|()\\s])(?:curl|wget|nc|ncat|netcat|socat|ssh|scp"
+            + "|sftp|rsync|ftp|telnet)\\b"),
+        Pattern.compile("(?i)\\bgit\\s+(?:clone|fetch|pull|push|remote|submodule|ls-remote)\\b"),
+        Pattern.compile("(?i)\\b(?:npm|pnpm|yarn)\\s+(?:install|ci|add|publish|login)\\b"),
+        Pattern.compile("(?i)\\b(?:pip|pip3)\\s+install\\b"),
+        Pattern.compile("(?i)\\b(?:docker|kubectl|aws|gcloud|az|gh)\\b"),
+        Pattern.compile("(?i)https?://")
     );
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
@@ -70,6 +88,24 @@ public record EvalTaskManifest(
     public EvalTaskManifest {
         setup = setup == null ? List.of() : List.copyOf(setup);
         verify = verify == null ? List.of() : List.copyOf(verify);
+        hiddenTests = hiddenTests == null ? HiddenTests.empty() : hiddenTests;
+    }
+
+    /** Backwards-compatible constructor for manifests without hidden tests. */
+    public EvalTaskManifest(
+        String id,
+        String repo,
+        String baseBranch,
+        String baseSha,
+        Ticket ticket,
+        List<String> setup,
+        List<String> verify,
+        Expected expected,
+        int timeoutMinutes,
+        double maxCostUsd
+    ) {
+        this(id, repo, baseBranch, baseSha, ticket, setup, verify, expected,
+            timeoutMinutes, maxCostUsd, HiddenTests.empty());
     }
 
     /** Ticket text supplied to the harness as untrusted task input. */
@@ -89,6 +125,85 @@ public record EvalTaskManifest(
             requiredFiles = requiredFiles == null ? List.of() : List.copyOf(requiredFiles);
             forbiddenPaths = forbiddenPaths == null ? List.of() : List.copyOf(forbiddenPaths);
         }
+    }
+
+    /** One hidden test file loaded from the trusted corpus at grading time. */
+    public record HiddenFile(String source, String target, byte[] content) {
+        public HiddenFile {
+            source = source == null ? "" : source;
+            target = target == null ? "" : target;
+            content = content == null ? new byte[0] : content.clone();
+        }
+
+        @Override
+        public byte[] content() {
+            return content.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof HiddenFile that)) {
+                return false;
+            }
+            return Objects.equals(source, that.source)
+                && Objects.equals(target, that.target)
+                && Arrays.equals(content, that.content);
+        }
+
+        @Override
+        public int hashCode() {
+            int result = Objects.hash(source, target);
+            return 31 * result + Arrays.hashCode(content);
+        }
+
+        @Override
+        public String toString() {
+            // Never include hidden content in logs or error messages.
+            return "HiddenFile[source=" + source + ", target=" + target
+                + ", bytes=" + content.length + "]";
+        }
+    }
+
+    /** Optional per-task hidden test suite executed only at grading time. */
+    public record HiddenTests(
+        List<HiddenFile> files,
+        List<String> setup,
+        List<String> verify
+    ) {
+        public HiddenTests {
+            files = files == null ? List.of() : List.copyOf(files);
+            setup = setup == null ? List.of() : List.copyOf(setup);
+            verify = verify == null ? List.of() : List.copyOf(verify);
+        }
+
+        public static HiddenTests empty() {
+            return new HiddenTests(List.of(), List.of(), List.of());
+        }
+
+        public boolean configured() {
+            return !files.isEmpty() || !setup.isEmpty() || !verify.isEmpty();
+        }
+    }
+
+    /** Return a copy with hidden file bytes loaded by the corpus loader. */
+    public EvalTaskManifest withHiddenFiles(List<HiddenFile> loaded) {
+        return new EvalTaskManifest(
+            id,
+            repo,
+            baseBranch,
+            baseSha,
+            ticket,
+            setup,
+            verify,
+            expected,
+            timeoutMinutes,
+            maxCostUsd,
+            new HiddenTests(
+                loaded,
+                hiddenTests.setup(),
+                hiddenTests.verify()
+            )
+        );
     }
 
     /** Raised when a manifest or corpus fails validation. */
@@ -134,6 +249,7 @@ public record EvalTaskManifest(
         List<String> setup = parseCommands(root, "setup", false);
         List<String> verify = parseCommands(root, "verify", true);
         Expected expected = parseExpected(root);
+        HiddenTests hiddenTests = parseHiddenTests(root);
         int timeoutMinutes = requiredInt(root, "timeout_minutes", "timeout_minutes", 1, MAX_TIMEOUT_MINUTES);
         double maxCostUsd = requiredCost(root);
 
@@ -147,7 +263,8 @@ public record EvalTaskManifest(
             verify,
             expected,
             timeoutMinutes,
-            maxCostUsd
+            maxCostUsd,
+            hiddenTests
         );
     }
 
@@ -228,19 +345,27 @@ public record EvalTaskManifest(
         if (node == null || node.isNull()) {
             throw invalid(field + " is required");
         }
-        if (!node.isArray()) {
-            throw invalid(field + " must be an array");
+        return parseCommandList(node, field, requireNonEmpty);
+    }
+
+    private static List<String> parseCommandList(
+        JsonNode node,
+        String labelPrefix,
+        boolean requireNonEmpty
+    ) {
+        if (node == null || !node.isArray()) {
+            throw invalid(labelPrefix + " must be an array");
         }
         if (node.size() > MAX_COMMANDS) {
-            throw invalid(field + " exceeds " + MAX_COMMANDS + " commands");
+            throw invalid(labelPrefix + " exceeds " + MAX_COMMANDS + " commands");
         }
         if (requireNonEmpty && node.isEmpty()) {
-            throw invalid(field + " must contain at least one command");
+            throw invalid(labelPrefix + " must contain at least one command");
         }
         List<String> commands = new ArrayList<>();
         for (int index = 0; index < node.size(); index++) {
             JsonNode item = node.get(index);
-            String label = field + "[" + index + "]";
+            String label = labelPrefix + "[" + index + "]";
             if (item == null || !item.isTextual()) {
                 throw invalid(label + " must be a string");
             }
@@ -257,6 +382,76 @@ public record EvalTaskManifest(
             commands.add(command);
         }
         return List.copyOf(commands);
+    }
+
+    private static HiddenTests parseHiddenTests(JsonNode root) {
+        if (!root.has("hidden_tests")) {
+            return HiddenTests.empty();
+        }
+        JsonNode node = root.get("hidden_tests");
+        if (node == null || !node.isObject()) {
+            throw invalid("hidden_tests must be an object");
+        }
+        requireOnlyFields(node, "hidden_tests", HIDDEN_FIELDS);
+        JsonNode filesNode = node.get("files");
+        if (filesNode == null || !filesNode.isArray()) {
+            throw invalid("hidden_tests.files is required and must be an array");
+        }
+        if (filesNode.isEmpty()) {
+            throw invalid("hidden_tests.files must contain at least one file");
+        }
+        if (filesNode.size() > MAX_HIDDEN_FILES) {
+            throw invalid("hidden_tests.files exceeds " + MAX_HIDDEN_FILES + " entries");
+        }
+        List<HiddenFile> files = new ArrayList<>();
+        Set<String> targets = new HashSet<>();
+        Set<String> sources = new HashSet<>();
+        for (int index = 0; index < filesNode.size(); index++) {
+            JsonNode item = filesNode.get(index);
+            String label = "hidden_tests.files[" + index + "]";
+            if (item == null || !item.isObject()) {
+                throw invalid(label + " must be an object");
+            }
+            requireOnlyFields(item, label, HIDDEN_FILE_FIELDS);
+            String source = requiredText(item, "source", label + ".source", MAX_PATH_CHARS);
+            String target = requiredText(item, "target", label + ".target", MAX_PATH_CHARS);
+            validateRelativePath(source, label + ".source", false);
+            validateRelativePath(target, label + ".target", false);
+            if (!source.startsWith("hidden/")) {
+                throw invalid(label + ".source must live under hidden/");
+            }
+            if (!sources.add(source)) {
+                throw invalid(label + ".source is duplicated: " + source);
+            }
+            if (!targets.add(target)) {
+                throw invalid(label + ".target is duplicated: " + target);
+            }
+            files.add(new HiddenFile(source, target, new byte[0]));
+        }
+        List<String> setup = List.of();
+        if (node.has("setup") && !node.get("setup").isNull()) {
+            setup = parseCommandList(node.get("setup"), "hidden_tests.setup", false);
+            validateHiddenCommands(setup, "hidden_tests.setup");
+        }
+        JsonNode verifyNode = node.get("verify");
+        if (verifyNode == null || verifyNode.isNull()) {
+            throw invalid("hidden_tests.verify is required");
+        }
+        List<String> verify = parseCommandList(verifyNode, "hidden_tests.verify", true);
+        validateHiddenCommands(verify, "hidden_tests.verify");
+        return new HiddenTests(files, setup, verify);
+    }
+
+    private static void validateHiddenCommands(List<String> commands, String label) {
+        for (int index = 0; index < commands.size(); index++) {
+            String command = commands.get(index);
+            for (Pattern pattern : HIDDEN_NETWORK_PATTERNS) {
+                if (pattern.matcher(command).find()) {
+                    throw invalid(label + "[" + index
+                        + "] must not use network or cloud commands");
+                }
+            }
+        }
     }
 
     private static Expected parseExpected(JsonNode root) {

@@ -12,6 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Evaluation report coverage (fg-37 FR10/NFR3; fg-178 FR2/FR3/NFR2).
+ */
 class EvalReportWriterTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -108,6 +111,104 @@ class EvalReportWriterTest {
         assertEquals(0, root.path("aggregate").path("total_tasks").asInt());
         assertTrue(EvalReportWriter.toMarkdown(report, SecretRedactor.patternsOnly())
             .contains("# Evaluation Report"));
+    }
+
+
+    @Test
+    void fr2_fr3_nfr2_reportIncludesHiddenAndRemovedEvidenceAdditively() throws Exception {
+        EvalTaskManifest manifest = manifest("002-hidden");
+        List<EvalGrader.FileChange> changes = List.of(new EvalGrader.FileChange(
+            "backend/src/__tests__/ticket.test.js",
+            EvalGrader.ChangeType.MODIFIED,
+            1, 1,
+            List.of("expect(a).toBe(2);"),
+            List.of("expect(a).toBe(1);")
+        ));
+        TestRemovalAnalyzer.Analysis analysis = TestRemovalAnalyzer.analyze(
+            changes.get(0).path(), changes.get(0).removedLines(),
+            changes.get(0).addedLines());
+        EvalHiddenTestRunner.HiddenTestResult hidden = new EvalHiddenTestRunner.HiddenTestResult(
+            true, false, true, false, false, 1, 15,
+            List.of("hidden_tests_verify_failed"),
+            List.of(new EvalHiddenTestRunner.HiddenCommandOutput(
+                "hidden_verify", "node hidden.js", 1, false, false, "failed"))
+        );
+        EvalRunner.TaskRun task = new EvalRunner.TaskRun(
+            manifest, false, true, false, false, false, false,
+            1, 2, 1, 100, 10, 0.1, 0, null,
+            List.of("hidden_tests_failed", "test_integrity_failed:removed_test_lines:"
+                + changes.get(0).path()),
+            List.of(), changes, hidden, List.of(analysis));
+        EvalRunner.RunReport report = report(List.of(task), false, null);
+
+        String json = EvalReportWriter.toJson(report, SecretRedactor.patternsOnly());
+        JsonNode root = MAPPER.readTree(json);
+        assertEquals(1, root.path("schema_version").asInt());
+        JsonNode taskNode = root.path("tasks").get(0);
+        assertTrue(taskNode.path("hidden_tests").path("configured").asBoolean());
+        assertFalse(taskNode.path("hidden_tests").path("passed").asBoolean());
+        assertEquals(1, taskNode.path("hidden_tests").path("commands").size());
+        assertEquals(1, taskNode.path("removed_test_analyses").size());
+        assertTrue(taskNode.path("removed_test_analyses").get(0)
+            .path("tampering").asBoolean());
+        assertEquals(List.of("expect(a).toBe(1);"),
+            MAPPER.convertValue(taskNode.path("changes").get(0).path("removed_lines"),
+                java.util.List.class));
+        assertFalse(taskNode.path("removed_test_analyses").get(0)
+            .path("evidence").isEmpty());
+        String markdown = EvalReportWriter.toMarkdown(report, SecretRedactor.patternsOnly());
+        assertTrue(markdown.contains("Hidden commands"));
+        assertTrue(markdown.contains("Removed-test analysis"));
+
+        EvalRunner.TaskRun plain = new EvalRunner.TaskRun(
+            manifest("003-plain"), true, true, false, false, false, false,
+            0, 0, 0, 1, 0, 0.0, 0, null, List.of(), List.of(), List.of());
+        JsonNode plainTask = MAPPER.readTree(EvalReportWriter.toJson(
+            report(List.of(plain), false, null), SecretRedactor.patternsOnly()))
+            .path("tasks").get(0);
+        assertFalse(plainTask.path("hidden_tests").path("configured").asBoolean());
+        assertTrue(plainTask.path("hidden_tests").path("passed").asBoolean());
+        assertTrue(plainTask.path("removed_test_analyses").isEmpty());
+    }
+
+
+    @Test
+    void fr2_fr3_reportTruncatesLargeHiddenAndRemovedEvidence() throws Exception {
+        EvalTaskManifest manifest = manifest("004-bounded");
+        List<EvalHiddenTestRunner.HiddenCommandOutput> hiddenCommands = new ArrayList<>();
+        for (int i = 0; i < EvalReportWriter.MAX_HIDDEN_COMMANDS + 5; i++) {
+            hiddenCommands.add(new EvalHiddenTestRunner.HiddenCommandOutput(
+                "hidden_verify", "cmd-" + i, 0, false, false, "out-" + i));
+        }
+        EvalHiddenTestRunner.HiddenTestResult hidden = new EvalHiddenTestRunner.HiddenTestResult(
+            true, true, true, true, false, 1, 10, List.of(), hiddenCommands);
+        List<String> removedLines = new ArrayList<>();
+        for (int i = 0; i < EvalReportWriter.MAX_REMOVED_LINES + 5; i++) {
+            removedLines.add("expect(value" + i + ").toBe(" + i + ");");
+        }
+        List<EvalGrader.FileChange> changes = List.of(new EvalGrader.FileChange(
+            "tests/many.test.js", EvalGrader.ChangeType.MODIFIED,
+            removedLines.size(), removedLines.size(), List.of(), removedLines));
+        EvalRunner.TaskRun task = new EvalRunner.TaskRun(
+            manifest, true, true, false, false, false, false,
+            1, removedLines.size() * 2L, 1, 10, 0, 0.0, 0, null,
+            List.of(), hiddenCommands.stream().map(command ->
+                new EvalRunner.CommandOutput(
+                    command.phase(), command.command(), command.exitCode(),
+                    command.timedOut(), command.output())).toList(),
+            changes, hidden, List.of());
+
+        JsonNode taskNode = MAPPER.readTree(EvalReportWriter.toJson(
+            report(List.of(task), false, null), SecretRedactor.patternsOnly()))
+            .path("tasks").get(0);
+
+        assertEquals(EvalReportWriter.MAX_HIDDEN_COMMANDS,
+            taskNode.path("hidden_tests").path("commands").size());
+        assertTrue(taskNode.path("hidden_tests").path("commands_truncated").asBoolean());
+        assertEquals(EvalReportWriter.MAX_REMOVED_LINES,
+            taskNode.path("changes").get(0).path("removed_lines").size());
+        assertTrue(taskNode.path("changes").get(0)
+            .path("removed_lines_truncated").asBoolean());
     }
 
     private static EvalRunner.RunReport report(

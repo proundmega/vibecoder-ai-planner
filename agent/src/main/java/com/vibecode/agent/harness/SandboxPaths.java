@@ -99,6 +99,37 @@ final class SandboxPaths {
         return containerPath(cwd == null || cwd.isBlank() ? CONTAINER_WORKSPACE : cwd);
     }
 
+    /**
+     * Normalize a grading-only path under the isolated hidden-test root,
+     * rejecting workspace paths and any escape from the hidden root.
+     */
+    static String hiddenContainerPath(String raw) throws IOException {
+        String value = raw == null ? "" : raw.replace('\\', '/').trim();
+        if (!value.startsWith("/")) {
+            value = SandboxRunner.HIDDEN_TEST_ROOT + "/" + value;
+        }
+        Deque<String> segments = new ArrayDeque<>();
+        for (String segment : value.split("/")) {
+            if (segment.isEmpty() || ".".equals(segment)) {
+                continue;
+            }
+            if ("..".equals(segment)) {
+                if (segments.isEmpty()) {
+                    throw new IOException("Hidden sandbox path escapes hidden root: " + raw);
+                }
+                segments.removeLast();
+            } else {
+                segments.addLast(segment);
+            }
+        }
+        String normalized = "/" + String.join("/", segments);
+        if (!normalized.startsWith(SandboxRunner.HIDDEN_TEST_ROOT + "/")
+            && !normalized.equals(SandboxRunner.HIDDEN_TEST_ROOT)) {
+            throw new IOException("Hidden sandbox path is outside hidden root: " + raw);
+        }
+        return normalized;
+    }
+
     /** Map an in-container path back to the supervisor-local workspace. */
     static Path remoteToLocal(Path workspace, String remote) throws IOException {
         Path root = validateWorkspace(workspace);

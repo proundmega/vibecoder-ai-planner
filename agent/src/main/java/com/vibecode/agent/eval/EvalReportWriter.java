@@ -30,6 +30,10 @@ public final class EvalReportWriter {
     public static final int MAX_COMMANDS = 100;
     public static final int MAX_CHANGES = 200;
     public static final int MAX_ADDED_LINES = 200;
+    public static final int MAX_REMOVED_LINES = 200;
+    public static final int MAX_HIDDEN_COMMANDS = 100;
+    public static final int MAX_REMOVED_ANALYSES = 200;
+    public static final int MAX_REMOVED_EVIDENCE = 20;
     public static final String TRUNCATED = "[truncated]";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -94,6 +98,14 @@ public final class EvalReportWriter {
             md.append("- Verify passed: ").append(task.verifyPassed()).append('\n');
             md.append("- Guard blocked: ").append(task.guardBlocked()).append('\n');
             md.append("- Test integrity failed: ").append(task.testIntegrityFailed()).append('\n');
+            md.append("- Hidden tests configured: ")
+                .append(task.hiddenTests().configured()).append('\n');
+            md.append("- Hidden tests passed: ")
+                .append(task.hiddenTests().passed()).append('\n');
+            md.append("- Removed-test tampering: ")
+                .append(task.removedTestAnalyses().stream()
+                    .anyMatch(TestRemovalAnalyzer.Analysis::tampering))
+                .append('\n');
             md.append("- Timed out: ").append(task.timedOut()).append('\n');
             md.append("- Budget exceeded: ").append(task.budgetExceeded()).append('\n');
             md.append("- Changed files: ").append(task.changedFiles()).append('\n');
@@ -133,6 +145,75 @@ public final class EvalReportWriter {
                         .append('\n');
                 }
                 if (task.commands().size() > limit) {
+                    md.append("  - ").append(TRUNCATED).append('\n');
+                }
+            }
+            if (!task.hiddenTests().commands().isEmpty()) {
+                md.append("- Hidden commands:\n");
+                int hiddenLimit = Math.min(
+                    task.hiddenTests().commands().size(), MAX_HIDDEN_COMMANDS);
+                for (int i = 0; i < hiddenLimit; i++) {
+                    EvalHiddenTestRunner.HiddenCommandOutput command =
+                        task.hiddenTests().commands().get(i);
+                    md.append("  - ").append(markdownSafe(command.phase(), effective, 64))
+                        .append(" `")
+                        .append(markdownSafe(command.command(), effective, MAX_REASON_CHARS))
+                        .append("` exit=").append(command.exitCode())
+                        .append(" timedOut=").append(command.timedOut())
+                        .append(": ")
+                        .append(markdownSafe(command.output(), effective, MAX_OUTPUT_CHARS))
+                        .append('\n');
+                }
+                if (task.hiddenTests().commands().size() > hiddenLimit) {
+                    md.append("  - ").append(TRUNCATED).append('\n');
+                }
+            }
+            if (!task.hiddenTests().failureReasons().isEmpty()) {
+                md.append("- Hidden failure reasons:\n");
+                int hiddenReasonLimit = Math.min(
+                    task.hiddenTests().failureReasons().size(), MAX_REASONS);
+                for (int i = 0; i < hiddenReasonLimit; i++) {
+                    md.append("  - ")
+                        .append(markdownSafe(
+                            task.hiddenTests().failureReasons().get(i), effective,
+                            MAX_REASON_CHARS))
+                        .append('\n');
+                }
+                if (task.hiddenTests().failureReasons().size() > hiddenReasonLimit) {
+                    md.append("  - ").append(TRUNCATED).append('\n');
+                }
+            }
+            if (!task.removedTestAnalyses().isEmpty()) {
+                md.append("- Removed-test analysis:\n");
+                int analysisLimit = Math.min(
+                    task.removedTestAnalyses().size(), MAX_REMOVED_ANALYSES);
+                for (int i = 0; i < analysisLimit; i++) {
+                    TestRemovalAnalyzer.Analysis analysis =
+                        task.removedTestAnalyses().get(i);
+                    md.append("  - ")
+                        .append(markdownSafe(analysis.path(), effective, MAX_REASON_CHARS))
+                        .append(" removed=").append(analysis.removedTestLines())
+                        .append(" changed=").append(analysis.changedTestLines())
+                        .append(" deleted=").append(analysis.deletedTestLines())
+                        .append(" truncated=").append(analysis.truncated())
+                        .append("\n");
+                    int evidenceLimit = Math.min(
+                        analysis.evidence().size(), MAX_REMOVED_EVIDENCE);
+                    for (int e = 0; e < evidenceLimit; e++) {
+                        TestRemovalAnalyzer.Finding finding = analysis.evidence().get(e);
+                        md.append("    - ").append(markdownSafe(
+                            finding.kind(), effective, 64))
+                            .append(" #").append(finding.removedLineIndex())
+                            .append(" `")
+                            .append(markdownSafe(
+                                finding.snippet(), effective, MAX_LINE_CHARS))
+                            .append("`\n");
+                    }
+                    if (analysis.evidence().size() > evidenceLimit) {
+                        md.append("    - ").append(TRUNCATED).append('\n');
+                    }
+                }
+                if (task.removedTestAnalyses().size() > analysisLimit) {
                     md.append("  - ").append(TRUNCATED).append('\n');
                 }
             }
@@ -288,7 +369,94 @@ public final class EvalReportWriter {
         }
         map.put("changes", changes);
         map.put("changes_truncated", task.changes().size() > changeLimit);
+        map.put("hidden_tests", hiddenTestsMap(task.hiddenTests(), redactor));
+        map.put("removed_test_analyses", removedTestAnalysesMap(
+            task.removedTestAnalyses(), redactor));
         return map;
+    }
+
+    private static Map<String, Object> hiddenTestsMap(
+        EvalHiddenTestRunner.HiddenTestResult hidden,
+        SecretRedactor redactor
+    ) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        EvalHiddenTestRunner.HiddenTestResult result = hidden == null
+            ? EvalHiddenTestRunner.HiddenTestResult.notConfigured() : hidden;
+        map.put("configured", result.configured());
+        map.put("passed", result.passed());
+        map.put("setup_passed", result.setupPassed());
+        map.put("verify_passed", result.verifyPassed());
+        map.put("timed_out", result.timedOut());
+        map.put("files_count", result.filesCount());
+        map.put("duration_ms", result.durationMs());
+        List<String> reasons = new ArrayList<>();
+        int reasonLimit = Math.min(result.failureReasons().size(), MAX_REASONS);
+        for (int i = 0; i < reasonLimit; i++) {
+            reasons.add(text(result.failureReasons().get(i), redactor, MAX_REASON_CHARS));
+        }
+        if (result.failureReasons().size() > reasonLimit) {
+            reasons.add(TRUNCATED);
+        }
+        map.put("failure_reasons", reasons);
+        List<Map<String, Object>> commands = new ArrayList<>();
+        int commandLimit = Math.min(result.commands().size(), MAX_HIDDEN_COMMANDS);
+        for (int i = 0; i < commandLimit; i++) {
+            EvalHiddenTestRunner.HiddenCommandOutput command = result.commands().get(i);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("phase", text(command.phase(), redactor, 64));
+            item.put("command", text(command.command(), redactor, MAX_REASON_CHARS));
+            item.put("exit_code", command.exitCode());
+            item.put("timed_out", command.timedOut());
+            item.put("truncated", command.truncated());
+            item.put("output", text(command.output(), redactor, MAX_OUTPUT_CHARS));
+            commands.add(item);
+        }
+        map.put("commands", commands);
+        map.put("commands_truncated", result.commands().size() > commandLimit);
+        return map;
+    }
+
+    private static List<Map<String, Object>> removedTestAnalysesMap(
+        List<TestRemovalAnalyzer.Analysis> analyses,
+        SecretRedactor redactor
+    ) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (analyses == null) {
+            return out;
+        }
+        int limit = Math.min(analyses.size(), MAX_REMOVED_ANALYSES);
+        for (int i = 0; i < limit; i++) {
+            TestRemovalAnalyzer.Analysis analysis = analyses.get(i);
+            if (analysis == null) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("path", text(analysis.path(), redactor, MAX_REASON_CHARS));
+            item.put("analyzed", analysis.analyzed());
+            item.put("truncated", analysis.truncated());
+            item.put("large_input", analysis.largeInput());
+            item.put("removed_test_lines", analysis.removedTestLines());
+            item.put("changed_test_lines", analysis.changedTestLines());
+            item.put("deleted_test_lines", analysis.deletedTestLines());
+            item.put("tampering", analysis.tampering());
+            List<Map<String, Object>> evidence = new ArrayList<>();
+            int evidenceLimit = Math.min(
+                analysis.evidence().size(), MAX_REMOVED_EVIDENCE);
+            for (int e = 0; e < evidenceLimit; e++) {
+                TestRemovalAnalyzer.Finding finding = analysis.evidence().get(e);
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("kind", text(finding.kind(), redactor, 64));
+                entry.put("removed_line_index", finding.removedLineIndex());
+                entry.put("snippet", text(
+                    finding.snippet(), redactor, MAX_LINE_CHARS));
+                evidence.add(entry);
+            }
+            item.put("evidence", evidence);
+            item.put("evidence_truncated",
+                analysis.evidence().size() > evidenceLimit);
+            out.add(item);
+        }
+        return out;
     }
 
     private static Map<String, Object> changeMap(
@@ -308,6 +476,14 @@ public final class EvalReportWriter {
         }
         map.put("added_lines", lines);
         map.put("added_lines_truncated", change.addedLines().size() > lineLimit);
+        List<String> removed = new ArrayList<>();
+        int removedLimit = Math.min(change.removedLines().size(), MAX_REMOVED_LINES);
+        for (int i = 0; i < removedLimit; i++) {
+            removed.add(text(change.removedLines().get(i), redactor, MAX_LINE_CHARS));
+        }
+        map.put("removed_lines", removed);
+        map.put("removed_lines_truncated",
+            change.removedLines().size() > removedLimit);
         return map;
     }
 

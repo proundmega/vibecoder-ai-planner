@@ -640,6 +640,7 @@ class EvalRunnerTest {
         assertEquals(2, app.additions());
         assertEquals(1, app.deletions());
         assertEquals(List.of("changed", "line3"), app.addedLines());
+        assertEquals(List.of("line2"), app.removedLines());
 
         EvalGrader.FileChange created = changes.get(1);
         assertEquals("src/New.java", created.path());
@@ -652,6 +653,43 @@ class EvalRunnerTest {
         assertEquals(EvalGrader.ChangeType.DELETED, deleted.type());
         assertEquals(0, deleted.additions());
         assertEquals(3, deleted.deletions());
+        verify(workspace).discardStaged();
+    }
+
+
+    @Test
+    void fr3_defaultDiffCollectorTreatsRenameOnlyTestFileAsModifiedMove() throws Exception {
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        byte[] content = "test('moved', () => { expect(1).toBe(1); });\n"
+            .getBytes(StandardCharsets.UTF_8);
+        DiffSummary summary = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("tests/new-name.test.js", "added"),
+                new DiffSummary.ChangedFile("tests/old-name.test.js", "deleted")
+            ),
+            1,
+            1,
+            40
+        );
+        when(workspace.stageFreshDiff()).thenReturn(summary);
+        when(workspace.guardedChangedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob("tests/new-name.test.js", content, new byte[0], true)
+        ));
+        when(workspace.guardedDeletedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob(
+                "tests/old-name.test.js", new byte[0], content, false)
+        ));
+
+        List<EvalGrader.FileChange> changes = EvalRunner.collectWorkspaceChanges(workspace);
+
+        assertEquals(1, changes.size());
+        EvalGrader.FileChange renamed = changes.get(0);
+        assertEquals("tests/new-name.test.js", renamed.path());
+        assertEquals(EvalGrader.ChangeType.MODIFIED, renamed.type());
+        assertEquals(0, renamed.additions());
+        assertEquals(0, renamed.deletions());
+        assertTrue(renamed.addedLines().isEmpty());
+        assertTrue(renamed.removedLines().isEmpty());
         verify(workspace).discardStaged();
     }
 

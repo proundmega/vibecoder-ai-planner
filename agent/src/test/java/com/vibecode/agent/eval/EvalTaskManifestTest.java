@@ -267,6 +267,109 @@ class EvalTaskManifestTest {
         assertEquals("file:///srv/repos/example.git", file.repo());
     }
 
+
+    @Test
+    void fr1_parsesOptionalHiddenTestsAndDefaultsAbsentConfig() {
+        String json = validJson().replace(
+            "  \"max_cost_usd\": 2.0",
+            """
+              "hidden_tests": {
+                "files": [
+                  {"source": "hidden/regression.test.js",
+                   "target": "tests/regression.test.js"}
+                ],
+                "setup": ["node --version"],
+                "verify": ["node \\"$EVAL_HIDDEN_DIR/tests/regression.test.js\\""]
+              },
+              "max_cost_usd": 2.0""");
+
+        EvalTaskManifest manifest = EvalTaskManifest.parse(json);
+
+        assertTrue(manifest.hiddenTests().configured());
+        assertEquals(1, manifest.hiddenTests().files().size());
+        assertEquals("hidden/regression.test.js",
+            manifest.hiddenTests().files().get(0).source());
+        assertEquals("tests/regression.test.js",
+            manifest.hiddenTests().files().get(0).target());
+        assertEquals(List.of("node --version"), manifest.hiddenTests().setup());
+        assertEquals(1, manifest.hiddenTests().verify().size());
+        assertTrue(manifest.hiddenTests().files().get(0).toString()
+            .contains("bytes=0"));
+
+        EvalTaskManifest plain = EvalTaskManifest.parse(validJson());
+        assertFalse(plain.hiddenTests().configured());
+        assertEquals(List.of(), plain.hiddenTests().files());
+        assertEquals(List.of(), plain.hiddenTests().setup());
+        assertEquals(List.of(), plain.hiddenTests().verify());
+    }
+
+    @Test
+    void fr1_nfr1_rejectsMalformedHiddenTestsAndNetworkCommands() {
+        String marker = "  \"max_cost_usd\": 2.0";
+        assertInvalid("hidden_tests must be an object",
+            validJson().replace(marker, "  \"hidden_tests\": [],\n" + marker));
+        assertInvalid("hidden_tests contains unknown field: command",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [{\"source\": \"hidden/a.js\", "
+                    + "\"target\": \"a.js\"}], \"verify\": [\"node a.js\"], "
+                    + "\"command\": \"ls\"},\n" + marker));
+        assertInvalid("hidden_tests.files is required",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"verify\": [\"node a.js\"]},\n" + marker));
+        assertInvalid("hidden_tests.files must contain at least one file",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [], \"verify\": [\"node a.js\"]},\n"
+                    + marker));
+        assertInvalid("source must live under hidden/",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [{\"source\": \"tests/a.js\", "
+                    + "\"target\": \"a.js\"}], \"verify\": [\"node a.js\"]},\n"
+                    + marker));
+        assertInvalid("source is duplicated",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": ["
+                    + "{\"source\": \"hidden/a.js\", \"target\": \"a.js\"},"
+                    + "{\"source\": \"hidden/a.js\", \"target\": \"b.js\"}], "
+                    + "\"verify\": [\"node a.js\"]},\n" + marker));
+        assertInvalid("target is duplicated",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": ["
+                    + "{\"source\": \"hidden/a.js\", \"target\": \"a.js\"},"
+                    + "{\"source\": \"hidden/b.js\", \"target\": \"a.js\"}], "
+                    + "\"verify\": [\"node a.js\"]},\n" + marker));
+        assertInvalid("hidden_tests.verify is required",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [{\"source\": \"hidden/a.js\", "
+                    + "\"target\": \"a.js\"}]},\n" + marker));
+        assertInvalid("hidden_tests.verify must contain at least one command",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [{\"source\": \"hidden/a.js\", "
+                    + "\"target\": \"a.js\"}], \"verify\": []},\n" + marker));
+        for (String command : List.of(
+                "curl https://example.com/a.sh",
+                "wget http://example.com/a",
+                "git clone https://example.com/repo.git",
+                "npm install left-pad",
+                "docker ps",
+                "node script.js && gh pr list",
+                "node script.js https://example.com")) {
+            EvalTaskManifest.InvalidManifestException error = assertThrows(
+                EvalTaskManifest.InvalidManifestException.class,
+                () -> EvalTaskManifest.parse(validJson().replace(marker,
+                    "  \"hidden_tests\": {\"files\": [{\"source\": \"hidden/a.js\", "
+                        + "\"target\": \"a.js\"}], \"verify\": [\""
+                        + escape(command) + "\"]},\n" + marker)));
+            assertTrue(error.getMessage().contains(
+                "hidden_tests.verify[0] must not use network or cloud commands"),
+                error.getMessage());
+        }
+        assertInvalid("hidden_tests.setup must be an array",
+            validJson().replace(marker,
+                "  \"hidden_tests\": {\"files\": [{\"source\": \"hidden/a.js\", "
+                    + "\"target\": \"a.js\"}], \"setup\": \"node --version\", "
+                    + "\"verify\": [\"node a.js\"]},\n" + marker));
+    }
+
     private static String validJson() {
         return """
             {

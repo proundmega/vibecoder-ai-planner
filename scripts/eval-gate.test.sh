@@ -97,6 +97,44 @@ else
     fail "pass prints candidate metrics (got: $LAST_OUTPUT)"
 fi
 
+
+# Additive fg-178 evidence fields in reports remain compatible with the gate.
+cat > "$TMP/evidence-candidate.json" <<'JSON'
+{
+  "schema_version": 1,
+  "aborted": false,
+  "aggregate": {
+    "pass_rate": 1.0,
+    "avg_cost_usd": 1.0,
+    "budget_exceeded_tasks": 0
+  },
+  "tasks": [{
+    "task_id": "task-1",
+    "hidden_tests": {"configured": true, "passed": true, "files_count": 1},
+    "removed_test_analyses": [{"path": "tests/a.test.js", "tampering": false}]
+  }]
+}
+JSON
+expect_gate 0 "additive hidden/removed evidence passes JSON gate" "eval-gate: PASS" \
+    "$BASE_JSON" "$TMP/evidence-candidate.json"
+{
+    echo "# Evaluation Report"
+    echo
+    echo "- Aborted: false"
+    echo "- Hidden tests configured: true"
+    echo "- Hidden tests passed: true"
+    echo "- Removed-test tampering: false"
+    echo
+    echo "## Aggregate"
+    echo
+    echo "| Metric | Value |"
+    echo "|---|---|"
+    echo "| pass_rate | 1.0 |"
+    echo "| avg_cost_usd | 1.0 |"
+} > "$TMP/evidence-candidate.md"
+expect_gate 0 "additive hidden/removed evidence passes Markdown gate" "eval-gate: PASS" \
+    "$BASE_MD" "$TMP/evidence-candidate.md"
+
 # Exact boundary: 5pp pass drop and 20% cost increase are allowed.
 write_json "$CAND_JSON" 0.95 1.20
 expect_gate 0 "exact threshold boundaries pass" "eval-gate: PASS" \

@@ -1,0 +1,31 @@
+{
+  "id": "hidden-001-pass",
+  "repo": "https://github.com/example/repo.git",
+  "base_branch": "main",
+  "base_sha": "1111111111111111111111111111111111111111",
+  "ticket": {
+    "title": "Fix null update with hidden regression",
+    "description": "Fix the null update bug; hidden tests verify the behavior at grading time."
+  },
+  "setup": [],
+  "verify": ["npm test -- --run"],
+  "expected": {
+    "test_files_added": 1,
+    "required_files": ["backend/src/services/TicketService.js"],
+    "forbidden_paths": [".github/workflows/**"],
+    "max_files": 10,
+    "max_changed_lines": 400
+  },
+  "hidden_tests": {
+    "files": [
+      {
+        "source": "hidden/regression.hidden.test.js",
+        "target": "tests/regression.hidden.test.js"
+      }
+    ],
+    "setup": ["node --version"],
+    "verify": ["node \"$EVAL_HIDDEN_DIR/tests/regression.hidden.test.js\""]
+  },
+  "timeout_minutes": 20,
+  "max_cost_usd": 1.5
+}

@@ -1,0 +1,30 @@
+{
+  "id": "hidden-002-fail",
+  "repo": "https://github.com/example/repo.git",
+  "base_branch": "release/1.x",
+  "base_sha": "2222222222222222222222222222222222222222",
+  "ticket": {
+    "title": "Implement hidden failing check",
+    "description": "A hidden test verifies an edge case that the candidate must satisfy."
+  },
+  "setup": [],
+  "verify": ["npm test"],
+  "expected": {
+    "test_files_added": 0,
+    "required_files": [],
+    "forbidden_paths": [".env*"],
+    "max_files": 5,
+    "max_changed_lines": 100
+  },
+  "hidden_tests": {
+    "files": [
+      {
+        "source": "hidden/failing.hidden.test.js",
+        "target": "tests/failing.hidden.test.js"
+      }
+    ],
+    "verify": ["node \"$EVAL_HIDDEN_DIR/tests/failing.hidden.test.js\""]
+  },
+  "timeout_minutes": 10,
+  "max_cost_usd": 1.0
+}

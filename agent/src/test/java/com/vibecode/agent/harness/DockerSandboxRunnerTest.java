@@ -1023,6 +1023,43 @@ class DockerSandboxRunnerTest {
         }
     }
 
+
+    @Test
+    void isolatedFileTransferStaysUnderHiddenRootOutsideWorkspace() throws IOException {
+        Assumptions.assumeFalse(windows(), "fake docker script relies on POSIX sh");
+        Path log = tempDir.resolve("docker-hidden.log");
+        Path script = fakeDocker(log, """
+            case "$1" in
+              run) exit 0 ;;
+              inspect) echo true ;;
+              exec)
+                case "$*" in
+                  *"mkdir -p"*) echo OK ;;
+                  *) echo OK ;;
+                esac
+                ;;
+              *) exit 0 ;;
+            esac
+            """);
+        SandboxConfig config = dockerConfig(script.toString());
+        Path local = Files.writeString(tempDir.resolve("hidden.js"), "test('x', () => {});");
+
+        try (DockerSandboxRunner runner = new DockerSandboxRunner(config)) {
+            SandboxHandle handle = runner.create(config.specFor(workspace()));
+            runner.putIsolatedFile(handle, local,
+                "/tmp/vibecode-eval-hidden/run/tests/hidden.js");
+            assertThrows(IOException.class, () -> runner.putIsolatedFile(
+                handle, local, "/workspace/tests/hidden.js"));
+            assertThrows(IOException.class, () -> runner.putIsolatedFile(
+                handle, local, "/tmp/vibecode-eval-hidden/../workspace/hidden.js"));
+        }
+
+        String logText = Files.readString(log);
+        assertTrue(logText.contains(
+            ":/tmp/vibecode-eval-hidden/run/tests/hidden.js"), logText);
+        assertFalse(logText.contains(":/workspace/tests/hidden.js"), logText);
+    }
+
     @Test
     void fileTransferRejectsPathsOutsideTheWorkspace() throws IOException {
         Assumptions.assumeFalse(windows(), "fake docker script relies on POSIX sh");

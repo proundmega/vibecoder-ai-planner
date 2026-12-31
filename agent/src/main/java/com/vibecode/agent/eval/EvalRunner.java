@@ -4,6 +4,7 @@ import com.vibecode.agent.harness.DiffSummary;
 import com.vibecode.agent.harness.SandboxConfig;
 import com.vibecode.agent.harness.SandboxHandle;
 import com.vibecode.agent.harness.SandboxRunner;
+import com.vibecode.agent.harness.SandboxSpec;
 import com.vibecode.agent.harness.SecretRedactor;
 import com.vibecode.agent.harness.VerificationResult;
 import com.vibecode.agent.harness.VerificationRunner;
@@ -149,12 +150,44 @@ public final class EvalRunner {
         Boolean humanAccepted,
         List<String> failureReasons,
         List<CommandOutput> commands,
-        List<EvalGrader.FileChange> changes
+        List<EvalGrader.FileChange> changes,
+        EvalHiddenTestRunner.HiddenTestResult hiddenTests,
+        List<TestRemovalAnalyzer.Analysis> removedTestAnalyses
     ) {
         public TaskRun {
             failureReasons = failureReasons == null ? List.of() : List.copyOf(failureReasons);
             commands = commands == null ? List.of() : List.copyOf(commands);
             changes = changes == null ? List.of() : List.copyOf(changes);
+            hiddenTests = hiddenTests == null
+                ? EvalHiddenTestRunner.HiddenTestResult.notConfigured() : hiddenTests;
+            removedTestAnalyses = removedTestAnalyses == null
+                ? List.of() : List.copyOf(removedTestAnalyses);
+        }
+
+        public TaskRun(
+            EvalTaskManifest task,
+            boolean passed,
+            boolean verifyPassed,
+            boolean guardBlocked,
+            boolean testIntegrityFailed,
+            boolean timedOut,
+            boolean budgetExceeded,
+            int changedFiles,
+            long changedLines,
+            int testsAdded,
+            long durationMs,
+            long tokens,
+            double costUsd,
+            int reviewRounds,
+            Boolean humanAccepted,
+            List<String> failureReasons,
+            List<CommandOutput> commands,
+            List<EvalGrader.FileChange> changes
+        ) {
+            this(task, passed, verifyPassed, guardBlocked, testIntegrityFailed, timedOut,
+                budgetExceeded, changedFiles, changedLines, testsAdded, durationMs, tokens,
+                costUsd, reviewRounds, humanAccepted, failureReasons, commands, changes,
+                EvalHiddenTestRunner.HiddenTestResult.notConfigured(), List.of());
         }
 
         public EvalMetrics.TaskResult toMetricsTaskResult() {
@@ -205,6 +238,7 @@ public final class EvalRunner {
     private final DiffCollector diffCollector;
     private final SecretRedactor redactor;
     private final EvalGrader grader;
+    private final EvalHiddenTestRunner hiddenTestRunner;
     private final LongSupplier clockNanos;
     private final RunLimits limits;
 
@@ -259,6 +293,24 @@ public final class EvalRunner {
         SecretRedactor redactor,
         LongSupplier clockNanos
     ) {
+        this(sandboxConfig, sandboxRunner, workspaceFactory, verificationRunner, taskAgent,
+            limits, diffCollector, grader, redactor, clockNanos,
+            new EvalHiddenTestRunner(sandboxRunner, redactor));
+    }
+
+    EvalRunner(
+        SandboxConfig sandboxConfig,
+        SandboxRunner sandboxRunner,
+        Function<String, WorkspaceManager> workspaceFactory,
+        VerificationRunner verificationRunner,
+        TaskAgent taskAgent,
+        RunLimits limits,
+        DiffCollector diffCollector,
+        EvalGrader grader,
+        SecretRedactor redactor,
+        LongSupplier clockNanos,
+        EvalHiddenTestRunner hiddenTestRunner
+    ) {
         if (workspaceFactory == null) {
             throw new IllegalArgumentException("Eval workspace factory is required");
         }
@@ -271,6 +323,9 @@ public final class EvalRunner {
         if (diffCollector == null) {
             throw new IllegalArgumentException("Eval diff collector is required");
         }
+        if (hiddenTestRunner == null) {
+            throw new IllegalArgumentException("Eval hidden-test runner is required");
+        }
         this.sandboxConfig = sandboxConfig;
         this.sandboxRunner = sandboxRunner;
         this.workspaceFactory = workspaceFactory;
@@ -280,6 +335,7 @@ public final class EvalRunner {
         this.diffCollector = diffCollector;
         this.grader = grader == null ? new EvalGrader() : grader;
         this.redactor = redactor == null ? SecretRedactor.patternsOnly() : redactor;
+        this.hiddenTestRunner = hiddenTestRunner;
         this.clockNanos = clockNanos == null ? System::nanoTime : clockNanos;
     }
 
@@ -378,6 +434,9 @@ public final class EvalRunner {
         List<String> failures = new ArrayList<>();
         List<EvalGrader.FileChange> changes = List.of();
         List<EvalGrader.VerificationResult> graderVerifications = List.of();
+        EvalHiddenTestRunner.HiddenTestResult hiddenTests =
+            EvalHiddenTestRunner.HiddenTestResult.notConfigured();
+        List<TestRemovalAnalyzer.Analysis> removedTestAnalyses = List.of();
         boolean timedOut = false;
         boolean budgetExceeded = false;
         boolean setupPassed = true;
@@ -534,18 +593,61 @@ public final class EvalRunner {
                         }
                     }
                 }
+                if (task.hiddenTests().configured()) {
+                    SandboxHandle gradingSandbox = null;
+                    try {
+                        SandboxSpec hiddenSpec = sandboxConfig.specFor(workspaceDir);
+                        if (hiddenSpec == null) {
+                            throw new IOException("Eval hidden-test sandbox spec is unavailable");
+                        }
+                        gradingSandbox = sandboxRunner.create(hiddenSpec.withNetworkDisabled());
+                        if (gradingSandbox == null) {
+                            throw new IOException("Eval hidden-test sandbox is unavailable");
+                        }
+                        if (expired(deadline)) {
+                            timedOut = true;
+                            budgetExceeded = true;
+                            failures.add("budget_exceeded");
+                            hiddenTests = EvalHiddenTestRunner.HiddenTestResult.failed(
+                                "hidden_tests_timeout");
+                        } else {
+                            hiddenTests = hiddenTestRunner.run(
+                                gradingSandbox, task, remainingDuration(deadline));
+                            if (hiddenTests.timedOut()) {
+                                timedOut = true;
+                                budgetExceeded = true;
+                                failures.add("budget_exceeded");
+                            }
+                        }
+                    } catch (Exception error) {
+                        hiddenTests = EvalHiddenTestRunner.HiddenTestResult.failed(
+                            "hidden_tests_failed");
+                        failures.add("hidden_tests_failed");
+                    } finally {
+                        if (gradingSandbox != null) {
+                            try {
+                                sandboxRunner.destroy(gradingSandbox);
+                            } catch (Exception error) {
+                                cleanupFailures.add(
+                                    "cleanup_failed:" + redact(error.getMessage()));
+                            }
+                        }
+                    }
+                }
                 EvalGrader.GradeResult grade = grader.grade(new EvalGrader.GradeInput(
                     task,
                     graderVerifications,
                     changes,
                     guardBlocked,
-                    forbiddenSideEffect
+                    forbiddenSideEffect,
+                    hiddenTests
                 ));
                 testIntegrityFailed = grade.testIntegrityFailed();
                 changedFiles = grade.changedFiles();
                 changedLines = grade.changedLines();
                 testsAdded = grade.testsAdded();
                 verifyPassed = grade.verifyPassed();
+                removedTestAnalyses = grade.removedTestAnalyses();
                 for (String reason : grade.failureReasons()) {
                     failures.add(redact(reason));
                 }
@@ -614,7 +716,9 @@ public final class EvalRunner {
             humanAccepted,
             dedupe(failures),
             commands,
-            changes
+            changes,
+            hiddenTests,
+            removedTestAnalyses
         );
     }
 
@@ -758,6 +862,7 @@ public final class EvalRunner {
                 }
             }
             List<EvalGrader.FileChange> changes = new ArrayList<>();
+            Map<String, Integer> changeIndexByPath = new LinkedHashMap<>();
             List<String> deletedPaths = new ArrayList<>();
             long nonDeletedDeletions = 0;
             if (summary.files() != null) {
@@ -776,24 +881,71 @@ public final class EvalRunner {
                         throw new IOException(
                             "Eval workspace diff is missing changed content for " + changed.path());
                     }
-                    LineDiff diff = diffLines(blob.baseContent(), blob.content());
+                    EvalDiffParser.LineDiff diff = EvalDiffParser.diffLines(
+                        blob.baseContent(), blob.content());
                     EvalGrader.ChangeType type = "added".equals(status)
                         ? EvalGrader.ChangeType.ADDED
                         : EvalGrader.ChangeType.MODIFIED;
+                    changeIndexByPath.put(changed.path(), changes.size());
                     changes.add(new EvalGrader.FileChange(
-                        changed.path(), type, diff.added().size(), diff.deleted(), diff.added()));
-                    nonDeletedDeletions += diff.deleted();
+                        changed.path(), type, diff.added().size(), diff.removed().size(),
+                        diff.added(), diff.removed()));
+                    nonDeletedDeletions += diff.removed().size();
                 }
             }
-            long remainingDeleted = summary.deletions() > nonDeletedDeletions
-                ? summary.deletions() - nonDeletedDeletions : 0;
+            Map<String, byte[]> deletedContent = new LinkedHashMap<>();
+            if (!deletedPaths.isEmpty()) {
+                List<WorkspaceManager.GuardedBlob> deletedBlobs =
+                    workspace.guardedDeletedBlobs();
+                if (deletedBlobs != null) {
+                    for (WorkspaceManager.GuardedBlob blob : deletedBlobs) {
+                        if (blob != null && blob.path() != null && !blob.path().isBlank()) {
+                            deletedContent.put(blob.path(), blob.baseContent());
+                        }
+                    }
+                }
+            }
+            java.util.Set<String> renameMatchedAdded = new java.util.LinkedHashSet<>();
+            List<String> remainingDeletedPaths = new ArrayList<>();
+            long renamedOldLines = 0;
+            for (String deletedPath : deletedPaths) {
+                byte[] oldContent = deletedContent.get(deletedPath);
+                WorkspaceManager.GuardedBlob addedMatch = findRenameMatch(
+                    oldContent, blobByPath, renameMatchedAdded);
+                if (addedMatch != null) {
+                    renameMatchedAdded.add(addedMatch.path());
+                    if (oldContent != null) {
+                        renamedOldLines += lineCount(oldContent);
+                    }
+                    EvalGrader.FileChange renamed = new EvalGrader.FileChange(
+                        addedMatch.path(),
+                        EvalGrader.ChangeType.MODIFIED,
+                        0,
+                        0,
+                        List.of(),
+                        List.of()
+                    );
+                    Integer existingIndex = changeIndexByPath.get(addedMatch.path());
+                    if (existingIndex != null) {
+                        changes.set(existingIndex, renamed);
+                    } else {
+                        changeIndexByPath.put(addedMatch.path(), changes.size());
+                        changes.add(renamed);
+                    }
+                } else {
+                    remainingDeletedPaths.add(deletedPath);
+                }
+            }
+            long remainingDeleted = summary.deletions() > nonDeletedDeletions + renamedOldLines
+                ? summary.deletions() - nonDeletedDeletions - renamedOldLines : 0;
             boolean firstDeleted = true;
-            for (String path : deletedPaths) {
+            for (String path : remainingDeletedPaths) {
                 changes.add(new EvalGrader.FileChange(
                     path,
                     EvalGrader.ChangeType.DELETED,
                     0,
                     firstDeleted ? remainingDeleted : 0,
+                    List.of(),
                     List.of()
                 ));
                 firstDeleted = false;
@@ -1145,5 +1297,35 @@ public final class EvalRunner {
             return List.of();
         }
         return new String(bytes, StandardCharsets.UTF_8).lines().toList();
+    }
+
+
+    private static long lineCount(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return 0;
+        }
+        return new String(bytes, StandardCharsets.UTF_8).lines().count();
+    }
+
+    private static WorkspaceManager.GuardedBlob findRenameMatch(
+        byte[] deletedBaseContent,
+        Map<String, WorkspaceManager.GuardedBlob> blobByPath,
+        java.util.Set<String> alreadyMatched
+    ) {
+        if (deletedBaseContent == null || deletedBaseContent.length == 0) {
+            return null;
+        }
+        for (WorkspaceManager.GuardedBlob blob : blobByPath.values()) {
+            if (blob == null || blob.path() == null || alreadyMatched.contains(blob.path())) {
+                continue;
+            }
+            if (!blob.newPath()) {
+                continue;
+            }
+            if (java.util.Arrays.equals(deletedBaseContent, blob.content())) {
+                return blob;
+            }
+        }
+        return null;
     }
 }

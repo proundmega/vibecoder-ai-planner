@@ -89,6 +89,38 @@ public record SandboxSpec(
         }
     }
 
+    /**
+     * Return a copy with egress and service networking disabled for
+     * grading-only hidden tests (fg-178, NFR1: no network/cloud).
+     */
+    public SandboxSpec withNetworkDisabled() {
+        return new SandboxSpec(
+            image,
+            proxyImage,
+            workspace,
+            mountSource,
+            maxDuration,
+            limits,
+            false,
+            List.of(),
+            "",
+            egressUpstreamNetwork,
+            egressProbeTimeoutMs,
+            EgressTlsMode.SNI_ONLY,
+            owner,
+            env,
+            user,
+            seccompProfile,
+            apparmorProfile,
+            artifactMaxBytes,
+            List.of(),
+            "",
+            null,
+            List.of(),
+            caches
+        );
+    }
+
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
     }

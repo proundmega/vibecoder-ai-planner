@@ -34,6 +34,22 @@ class SandboxPathsTest {
         assertThrows(IOException.class, () -> SandboxPaths.containerPath("../../etc"));
     }
 
+
+    @Test
+    void confinesHiddenTestPathsOutsideTheWorkspace() throws IOException {
+        assertEquals("/tmp/vibecode-eval-hidden/run/tests/a.js",
+            SandboxPaths.hiddenContainerPath(
+                "/tmp/vibecode-eval-hidden/run/tests/a.js"));
+        assertEquals("/tmp/vibecode-eval-hidden/run/tests/a.js",
+            SandboxPaths.hiddenContainerPath(
+                "/tmp/vibecode-eval-hidden/a/../run/tests/a.js"));
+        assertThrows(IOException.class, () -> SandboxPaths.hiddenContainerPath(
+            "/workspace/tests/a.js"));
+        assertThrows(IOException.class, () -> SandboxPaths.hiddenContainerPath(
+            "/tmp/vibecode-eval-hidden/../workspace/tests/a.js"));
+        assertThrows(IOException.class, () -> SandboxPaths.hiddenContainerPath(
+            "/etc/passwd"));
+    }
     @Test
     void resolvesCwdInsideTheWorkspace() throws IOException {
         Path backend = Files.createDirectories(tempDir.resolve("backend"));
