@@ -59,7 +59,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan and implementation | PR #656 (`feat/fg-170-qa-signals`): implementation `d78e3e77`, Round 1 review fix `cad1b754` (planning docs updated in head commit) | ☑ |
-| Verification results | `03` Results row (2026-12-30): `bash scripts/verify-local.sh`, `node planning/verify-matrix.js --suite fg-170`, full backend Jest (297 suites / 3943 tests) and real-PG `qaVerifications.integration.test.js` (7/7 on `pgvector/pgvector:pg17`, migration 102 rollback/reapply) passed | ☑ |
+| Verification results | `03` Results row (2026-12-30): `bash scripts/verify-local.sh`, `node planning/verify-matrix.js --suite fg-170 --timeout 900` (3/3), full backend Jest (297 suites / 3943 tests) and real-PG `qaVerifications.integration.test.js` (7/7 on `pgvector/pgvector:pg17`, migration 102 rollback/reapply) passed | ☑ |
 
 ## Deferred register (canonical)
 
