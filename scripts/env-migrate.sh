@@ -195,7 +195,7 @@ mask_value() {
     printf '[REDACTED]'
     return 0
   fi
-  if [[ "$value" =~ [a-zA-Z][a-zA-Z0-9+.-]*://[^/[:space:]@:]+:[^/[:space:]@]+@ ]]; then
+  if [[ "$value" =~ [a-zA-Z][a-zA-Z0-9+.-]*://[^[:space:]]*@ ]]; then
     printf '[REDACTED]'
     return 0
   fi
@@ -336,12 +336,16 @@ if [ "$BACKUP_ENABLED" -eq 1 ]; then
     BACKUP_PATH="${TARGET}.bak.${backup_stamp}.${backup_suffix}"
     backup_suffix=$((backup_suffix + 1))
   done
-  if ! cp -p -- "$TARGET" "$BACKUP_PATH"; then
+  # Create the backup at mode 0600 from the start (umask 077 + noclobber);
+  # do not preserve a possibly permissive mode from the previous target.
+  if ! (umask 077; set -C; : > "$BACKUP_PATH") 2>/dev/null; then
     BACKUP_PATH=""
     die 2 "failed to create backup for $TARGET"
   fi
-  if ! chmod 600 "$BACKUP_PATH"; then
-    die 2 "failed to set permissions on backup $BACKUP_PATH"
+  if ! cat -- "$TARGET" > "$BACKUP_PATH"; then
+    rm -f -- "$BACKUP_PATH" || true
+    BACKUP_PATH=""
+    die 2 "failed to copy backup for $TARGET"
   fi
 fi
 

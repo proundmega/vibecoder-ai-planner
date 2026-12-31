@@ -253,6 +253,7 @@ run_agent_mode() {
         done
         ;;
       scripts)
+        ensure_npm_deps backend jest
         for path in "${changed[@]}"; do
           case "$path" in
             scripts/*.test.sh) (cd "$ROOT" && bash "$path") ;;

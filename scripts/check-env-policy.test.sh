@@ -53,11 +53,16 @@ mkdir -p "$FIX/agent"
 cat > "$FIX/.env.example" <<'ENV'
 COMPOSE_PROJECT_NAME=vibecode
 DOCUMENTED_FLAG=ok
+BARE_FLAG=ok
+ADJACENT_A=ok
+ADJACENT_B=ok
 # OPTIONAL_EXAMPLE=commented
 ENV
 cat > "$FIX/docker-compose.yml" <<'YAML'
 services:
   api:
+    command: "echo $BARE_FLAG $ADJACENT_A$ADJACENT_B $${ESCAPED_LITERAL}"
+    # inline comments must not require vars: ${INLINE_COMMENT_VAR}
     environment:
       - DOCUMENTED_FLAG=${DOCUMENTED_FLAG:-ok}
       - OPTIONAL_EXAMPLE=${OPTIONAL_EXAMPLE:-}
@@ -88,6 +93,36 @@ printf '# DOCKER_HOST=\n' >> "$FIX/agent/.env.example"
 run_capture node "$POLICY" --root "$FIX"
 assert_code "FR4 valid fixture passes policy" 0
 assert_contains "FR4 valid fixture reports clean" "$OUT" "compose env policy: clean"
+
+# Bare and adjacent bare refs are detected; escaped $$LITERAL and inline comments are ignored.
+cp "$FIX/.env.example" "$FIX/.env.example.clean"
+grep -v '^BARE_FLAG=' "$FIX/.env.example.clean" > "$FIX/.env.example"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 bare \$VAR ref requires env documentation" 1
+assert_contains "FR4 bare ref finding names variable" "$OUT" "BARE_FLAG"
+grep -v '^ADJACENT_B=' "$FIX/.env.example.clean" > "$FIX/.env.example"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 adjacent bare \$A\$B refs both require docs" 1
+assert_contains "FR4 adjacent bare ref finding names second var" "$OUT" "ADJACENT_B"
+mv "$FIX/.env.example.clean" "$FIX/.env.example"
+
+# List-form pass-through without a value is rejected with a specific message.
+cp "$FIX/docker-compose.yml" "$FIX/docker-compose.yml.clean"
+sed -i '/- PORT=3001/a\      - PASS_THROUGH_FLAG' "$FIX/docker-compose.yml"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 list-form pass-through exits 1" 1
+assert_contains "FR4 pass-through finding says pass-through" "$OUT" "list-form pass-through"
+assert_contains "FR4 pass-through finding names service/key" "$OUT" "api.PASS_THROUGH_FLAG"
+assert_not_contains "FR4 pass-through is not mislabeled hardcoded" "$OUT" "hardcoded environment value"
+mv "$FIX/docker-compose.yml.clean" "$FIX/docker-compose.yml"
+
+# Duplicate active keys in an env example are a policy violation.
+cp "$FIX/.env.example" "$FIX/.env.example.clean"
+printf 'DOCUMENTED_FLAG=again\n' >> "$FIX/.env.example"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 duplicate active env example key exits 1" 1
+assert_contains "FR4 duplicate env example finding names key" "$OUT" "duplicate active key DOCUMENTED_FLAG"
+mv "$FIX/.env.example.clean" "$FIX/.env.example"
 
 # Undocumented ${VAR} in production compose fails.
 cp "$FIX/docker-compose.yml" "$FIX/docker-compose.yml.clean"
@@ -136,6 +171,27 @@ cp "$FIX/agent/docker-compose.yml" "$BAD/agent/docker-compose.yml"
 run_capture node "$POLICY" --root "$BAD"
 assert_code "FR4 malformed compose exits 2" 2
 assert_contains "FR4 malformed compose reports file" "$ERR" "docker-compose.yml"
+
+# Missing env example and missing compose files fail closed with exit 2.
+MISSING_ENV="$TMP/missing-env"
+mkdir -p "$MISSING_ENV/agent"
+cp "$FIX/docker-compose.yml" "$MISSING_ENV/docker-compose.yml"
+cp "$FIX/agent/.env.example" "$MISSING_ENV/agent/.env.example"
+cp "$FIX/agent/docker-compose.yml" "$MISSING_ENV/agent/docker-compose.yml"
+cp "$FIX/agent/docker-compose.sandbox.yml" "$MISSING_ENV/agent/docker-compose.sandbox.yml"
+run_capture node "$POLICY" --root "$MISSING_ENV"
+assert_code "NFR2 missing env example exits 2" 2
+assert_contains "NFR2 missing env example reports file" "$ERR" ".env.example"
+
+MISSING_COMPOSE="$TMP/missing-compose"
+mkdir -p "$MISSING_COMPOSE/agent"
+cp "$FIX/.env.example" "$MISSING_COMPOSE/.env.example"
+cp "$FIX/docker-compose.yml" "$MISSING_COMPOSE/docker-compose.yml"
+cp "$FIX/agent/.env.example" "$MISSING_COMPOSE/agent/.env.example"
+cp "$FIX/agent/docker-compose.sandbox.yml" "$MISSING_COMPOSE/agent/docker-compose.sandbox.yml"
+run_capture node "$POLICY" --root "$MISSING_COMPOSE"
+assert_code "NFR2 missing compose file exits 2" 2
+assert_contains "NFR2 missing compose file reports path" "$ERR" "agent/docker-compose.yml"
 
 # Local verification wiring includes tool tests, policy tests and policy check.
 assert_ok "FR4 verify-local runs env migration tests" grep -Fq "scripts/env-migrate.test.sh" "$ROOT/scripts/verify-local.sh"

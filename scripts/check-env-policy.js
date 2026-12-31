@@ -143,16 +143,29 @@ function referencedVariables(text) {
     .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
     .join('\n');
-  const braced = /\$\{([A-Za-z_][A-Za-z0-9_]*)/g;
+  // Match only the ${NAME or $NAME prefix so nested ${OUTER:-${INNER}}
+  // references are both found, adjacent $A$B refs are not skipped, and
+  // Compose-escaped $$LITERAL/$${LITERAL} forms are ignored.
+  const pattern = /(?<!\$)\$(?:\{([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))/g;
   let match;
-  while ((match = braced.exec(activeText)) !== null) {
-    found.add(match[1]);
-  }
-  const bare = /(^|[^$])\$([A-Za-z_][A-Za-z0-9_]*)/g;
-  while ((match = bare.exec(activeText)) !== null) {
-    found.add(match[2]);
+  while ((match = pattern.exec(activeText)) !== null) {
+    found.add(match[1] || match[2]);
   }
   return [...found].sort();
+}
+
+function collectStringValues(value, output = []) {
+  if (typeof value === 'string') {
+    output.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStringValues(item, output);
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      output.push(key);
+      collectStringValues(item, output);
+    }
+  }
+  return output;
 }
 
 function environmentEntries(serviceName, environment) {
@@ -161,14 +174,15 @@ function environmentEntries(serviceName, environment) {
     return environment.flatMap((entry) => {
       if (typeof entry !== 'string') return [];
       const eq = entry.indexOf('=');
-      if (eq === -1) return [{ key: entry.trim(), value: '' }];
-      return [{ key: entry.slice(0, eq).trim(), value: entry.slice(eq + 1) }];
+      if (eq === -1) return [{ key: entry.trim(), value: '', explicit: false }];
+      return [{ key: entry.slice(0, eq).trim(), value: entry.slice(eq + 1), explicit: true }];
     });
   }
   if (typeof environment === 'object') {
     return Object.entries(environment).map(([key, value]) => ({
       key,
       value: value === null || value === undefined ? '' : String(value),
+      explicit: true,
     }));
   }
   return [];
@@ -227,7 +241,11 @@ function checkPolicy(root) {
     }
 
     const documented = loadEnvDocs(spec.env);
-    for (const variable of referencedVariables(text)) {
+    const docVariables = new Set();
+    for (const scalar of collectStringValues(doc)) {
+      for (const variable of referencedVariables(scalar)) docVariables.add(variable);
+    }
+    for (const variable of [...docVariables].sort()) {
       if (!documented.has(variable)) {
         findings.push(
           `${spec.compose}: \${${variable}} is not documented in ${spec.env}`
@@ -242,6 +260,14 @@ function checkPolicy(root) {
       const allowedForService = allowedForFile[serviceName] || {};
       for (const entry of environmentEntries(serviceName, service.environment)) {
         if (!entry.key) continue;
+        if (entry.explicit === false) {
+          if (entry.key.includes('$')) continue;
+          findings.push(
+            `${spec.compose}: ${serviceName}.${entry.key}: list-form pass-through has no value; `
+            + `use ${entry.key}=\${${entry.key}:-default} and document it in ${spec.env}`
+          );
+          continue;
+        }
         if (entry.key.includes('${') || entry.key.includes('$')) continue;
         if (hasEnvInterpolation(entry.value)) continue;
         if (Object.prototype.hasOwnProperty.call(allowedForService, entry.key)) continue;
@@ -301,6 +327,7 @@ module.exports = {
   ALLOWED_LITERALS,
   COMPOSE_SPECS,
   checkPolicy,
+  collectStringValues,
   envDocumentedKeys,
   referencedVariables,
 };

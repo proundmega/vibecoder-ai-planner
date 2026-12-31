@@ -277,6 +277,36 @@ exit 0
     expect(fs.readFileSync(path.join(serverDir, '.env'), 'utf8')).toBe(staleServerEnv);
     expect(fs.readdirSync(serverDir).some((name) => name.includes('.env.bak.'))).toBe(false);
 
+    // After migration, deploy runs with no drift warning.
+    const serverMigrate = spawnSync('bash', [
+      path.join(serverDir, 'env-migrate.sh'),
+      '--template', path.join(serverDir, '.env.example'),
+      '--target', path.join(serverDir, '.env'),
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(serverMigrate.status).toBe(0);
+    const cleanServerDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: serverDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(cleanServerDeploy.status).toBe(0);
+    expect(cleanServerDeploy.stderr).not.toContain('warning: .env is missing new keys');
+
+    // A malformed/ambiguous env makes the pre-deploy check abort deployment.
+    const brokenEnv = 'DUPLICATE_KEY=1\nDUPLICATE_KEY=2\n';
+    fs.writeFileSync(path.join(serverDir, '.env'), brokenEnv);
+    const brokenDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: serverDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(brokenDeploy.status).not.toBe(0);
+    expect(brokenDeploy.stderr).toContain('env migration check failed');
+    expect(fs.readFileSync(path.join(serverDir, '.env'), 'utf8')).toBe(brokenEnv);
+
     const agentDir = path.join(outDir, 'agent');
     fs.writeFileSync(path.join(agentDir, 'agent.ini'), '');
     const staleAgentEnv = 'BACKEND_URL=http://old-backend:3001\n';
@@ -294,6 +324,22 @@ exit 0
     expect(agentDeploy.stderr).toContain('env-migrate.sh');
     expect(fs.readFileSync(path.join(agentDir, '.env'), 'utf8')).toBe(staleAgentEnv);
     expect(fs.readdirSync(agentDir).some((name) => name.includes('.env.bak.'))).toBe(false);
+
+    const agentMigrate = spawnSync('bash', [
+      path.join(agentDir, 'env-migrate.sh'),
+      '--template', path.join(agentDir, '.env.example'),
+      '--target', path.join(agentDir, '.env'),
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(agentMigrate.status).toBe(0);
+    const cleanAgentDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: agentDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(cleanAgentDeploy.status).toBe(0);
+    expect(cleanAgentDeploy.stderr).not.toContain('warning: .env is missing new keys');
   });
 
   test('rejects unpinned image references instead of emitting mutable tags', () => {

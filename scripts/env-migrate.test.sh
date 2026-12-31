@@ -92,11 +92,14 @@ SECOND='spaced value'
 EMPTY=
 MY_SECRET=secret-sentinel-existing
 DATABASE_URL=postgresql://user:secret-sentinel-url@db.example/vibecode
+REDIS_URL=redis://:secret-sentinel-redis@redis:6379
+CACHE_URL=https://secret-sentinel-token@example.com/x
+DSN=postgres://user:secret-sentinel-slash/ss@host/db
 UNKNOWN_VAL=keep me raw
 # trailing old comment
 ENV
 printf 'EVIL=$(touch "%s/pwned")\n' "$TMP" >> "$TGT"
-chmod 600 "$TGT"
+chmod 644 "$TGT"
 ORIG_HASH="$(sha "$TGT")"
 ORIG_BACKUP="$MAIN/orig.env"
 cp "$TGT" "$ORIG_BACKUP"
@@ -109,7 +112,7 @@ assert_contains "FR2 preview lists added key" "$OUT" "+ NEW_FLAG=default-new"
 assert_contains "FR2 preview lists preserved extra" "$OUT" "! UNKNOWN_VAL="
 assert_contains "FR2 --diff lists kept key" "$OUT" "~ FIRST=custom-first"
 assert_contains "NFR1 preview masks secret-like added values" "$OUT" "[REDACTED]"
-for sentinel in secret-sentinel-existing secret-sentinel-url template-secret-value; do
+for sentinel in secret-sentinel-existing secret-sentinel-url secret-sentinel-redis secret-sentinel-token secret-sentinel-slash template-secret-value; do
   assert_not_contains "NFR1 preview does not expose $sentinel" "$OUT" "$sentinel"
   assert_not_contains "NFR1 preview stderr does not expose $sentinel" "$ERR" "$sentinel"
 done
@@ -132,6 +135,9 @@ assert_ok "FR1 literal command substitution preserved without eval" grep -Fxq 'E
 assert_ok "NFR1 --write does not evaluate target values" test ! -e "$TMP/pwned"
 assert_ok "FR1 unknown key preserved" grep -Fxq "UNKNOWN_VAL=keep me raw" "$TGT"
 assert_ok "FR1 existing secret preserved in file" grep -Fxq "MY_SECRET=secret-sentinel-existing" "$TGT"
+assert_ok "FR1 password-only URL userinfo preserved raw in file" grep -Fxq "REDIS_URL=redis://:secret-sentinel-redis@redis:6379" "$TGT"
+assert_ok "FR1 token-only URL userinfo preserved raw in file" grep -Fxq "CACHE_URL=https://secret-sentinel-token@example.com/x" "$TGT"
+assert_ok "FR1 slash-password URL userinfo preserved raw in file" grep -Fxq "DSN=postgres://user:secret-sentinel-slash/ss@host/db" "$TGT"
 assert_line "FR1 new template key added" "$TGT" "NEW_FLAG=default-new"
 assert_line "FR1 new secret template key added" "$TGT" "NEW_PASSWORD=template-secret-value"
 assert_line "FR1 template comment preserved" "$TGT" "# Example header comment"
@@ -142,7 +148,7 @@ assert_contains "FR1 preserved unknown keys section marked" "$TGT" "Preserved ke
 assert_contains "FR1 unknown section has secret" "$TGT" "MY_SECRET=secret-sentinel-existing"
 assert_ok "NFR1 --write sets target mode 0600" test "$(stat -c %a "$TGT")" = 600
 assert_contains "FR2 --write summary masks template secret" "$OUT" "[REDACTED]"
-for sentinel in secret-sentinel-existing secret-sentinel-url template-secret-value; do
+for sentinel in secret-sentinel-existing secret-sentinel-url secret-sentinel-redis secret-sentinel-token secret-sentinel-slash template-secret-value; do
   assert_not_contains "NFR1 --write does not expose $sentinel" "$OUT" "$sentinel"
 done
 
@@ -161,6 +167,18 @@ assert_ok "FR1 second --write is idempotent" test "$(sha "$TGT")" = "$MIGRATED_H
 assert_ok "FR1 second --write does not create another backup" test "$(count_backups)" -eq "$BACKUP_COUNT"
 run_capture bash "$TOOL" --template "$TPL" --target "$TGT" --check
 assert_code "FR2 --check exits 0 after migration" 0
+
+# Extra-only target: no missing template keys means --write is a no-op and creates no backup.
+EXTRA_ONLY="$TMP/extra-only"
+mkdir -p "$EXTRA_ONLY"
+printf 'A=1\nEXTRA_ONLY_KEY=keep\n' > "$EXTRA_ONLY/.env.example"
+printf 'A=2\nEXTRA_ONLY_KEY=keep\n' > "$EXTRA_ONLY/.env"
+cp "$EXTRA_ONLY/.env" "$EXTRA_ONLY/before"
+run_capture bash "$TOOL" --template "$EXTRA_ONLY/.env.example" --target "$EXTRA_ONLY/.env" --write
+assert_code "FR1 extra-only --write exits 0" 0
+assert_contains "FR1 extra-only --write reports already up to date" "$OUT" "already up to date"
+assert_ok "FR1 extra-only --write leaves target unchanged" cmp -s "$EXTRA_ONLY/.env" "$EXTRA_ONLY/before"
+if compgen -G "$EXTRA_ONLY/.env.bak.*" >/dev/null; then fail "FR1 extra-only --write creates no backup"; else pass "FR1 extra-only --write creates no backup"; fi
 
 # --no-backup and defaults (.env.example -> .env).
 DEFAULTS="$TMP/defaults"
@@ -234,6 +252,22 @@ if [ "$(id -u)" -ne 0 ]; then
   assert_ok "NFR1 failed write leaves target unchanged" cmp -s "$RO/.env" "$FAIL_DIR/target.orig"
   if compgen -G "$RO/.*.tmp.*" >/dev/null || compgen -G "$RO/.env.tmp.*" >/dev/null; then fail "NFR1 failed write leaves no temp file"; else pass "NFR1 failed write leaves no temp file"; fi
 fi
+
+# Post-mktemp failure: fake chmod failure must clean the temp file and leave target/backups untouched.
+FAKEBIN="$TMP/fakebin"
+mkdir -p "$FAKEBIN"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FAKEBIN/chmod"
+chmod +x "$FAKEBIN/chmod"
+CHMOD_FAIL_DIR="$TMP/chmod-fail"
+mkdir -p "$CHMOD_FAIL_DIR"
+printf 'A=1\nB=2\n' > "$CHMOD_FAIL_DIR/tpl"
+printf 'A=2\n' > "$CHMOD_FAIL_DIR/target"
+cp "$CHMOD_FAIL_DIR/target" "$CHMOD_FAIL_DIR/target.orig"
+run_capture env PATH="$FAKEBIN:$PATH" bash "$TOOL" --template "$CHMOD_FAIL_DIR/tpl" --target "$CHMOD_FAIL_DIR/target" --write
+assert_code "NFR1 temp permission failure exits 2" 2
+assert_ok "NFR1 temp permission failure leaves target unchanged" cmp -s "$CHMOD_FAIL_DIR/target" "$CHMOD_FAIL_DIR/target.orig"
+if compgen -G "$CHMOD_FAIL_DIR/.target.tmp.*" >/dev/null; then fail "NFR1 temp permission failure cleans temp file"; else pass "NFR1 temp permission failure cleans temp file"; fi
+if compgen -G "$CHMOD_FAIL_DIR/target.bak.*" >/dev/null; then fail "NFR1 temp permission failure creates no backup"; else pass "NFR1 temp permission failure creates no backup"; fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
