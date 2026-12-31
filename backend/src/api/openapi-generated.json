@@ -8087,6 +8087,80 @@
         }
       }
     },
+    "/harness/runs/{runId}/force-clean-restart": {
+      "post": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Force-clean-restart a stuck operator-visible harness run (fg-33 FR10)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "confirm",
+                  "idempotencyKey"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  },
+                  "confirm": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Run restarted, stale leases cleared, audit written (or idempotent replay)"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Operator permission or project membership required"
+          },
+          "404": {
+            "description": "Harness run not found"
+          },
+          "409": {
+            "description": "Run is already terminal with no active lease or succeeded"
+          }
+        }
+      }
+    },
     "/harness/events": {
       "post": {
         "tags": [
@@ -10914,6 +10988,88 @@
           },
           "403": {
             "description": "Missing DASHBOARD_READ, non-member project access or non-super_admin global view"
+          },
+          "404": {
+            "description": "Project not found"
+          }
+        }
+      }
+    },
+    "/fleet/health": {
+      "get": {
+        "tags": [
+          "Harness"
+        ],
+        "summary": "Bounded fleet health and alerts (node down, runtime crash loops, model verification failures)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "warning",
+                "critical"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "node_down",
+                "runtime_crash_loop",
+                "model_verification_failure"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "nodeId",
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runtimeId",
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded fleet health snapshot"
+          },
+          "400": {
+            "description": "Invalid query"
+          },
+          "403": {
+            "description": "Operator permission or project membership required"
           },
           "404": {
             "description": "Project not found"

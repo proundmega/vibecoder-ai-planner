@@ -91,6 +91,7 @@ const AUDIT_TYPES = Object.freeze(new Set([
   'audit.merge',
   'audit.rollback',
   'audit.privacy',
+  'audit.operator',
 ]));
 const DEFAULT_RETENTION_DAYS = 30;
 const DEFAULT_AUDIT_RETENTION_DAYS = 365;
@@ -142,8 +143,8 @@ function retentionDays(value, fallback) {
   return parsed;
 }
 
-async function loadRun(runId) {
-  const result = await pool.query(
+async function loadRun(runId, db = pool) {
+  const result = await db.query(
     `SELECT r.id, r.ticket_id, r.project_id, r.runtime_id,
             r.session_id, t.project_id AS ticket_project_id
      FROM harness_runs r
@@ -185,6 +186,7 @@ class HarnessEventService {
     timestamp = null,
     payload = {},
     requireRunOwnership = false,
+    db = pool,
   } = {}) {
     const id = requiredUuid(eventId, 'eventId');
     const trace = requiredUuid(traceId, 'traceId');
@@ -196,7 +198,7 @@ class HarnessEventService {
 
     let run = null;
     if (runId !== undefined && runId !== null && runId !== '') {
-      run = await loadRun(requiredUuid(runId, 'runId'));
+      run = await loadRun(requiredUuid(runId, 'runId'), db);
     } else if (requireRunOwnership) {
       throw new ValidationError('runId is required');
     }
@@ -248,7 +250,7 @@ class HarnessEventService {
     }
     const safe = redactPayload(normalisedPayloadInput);
 
-    const result = await pool.query(
+    const result = await db.query(
       `INSERT INTO harness_events
          (event_id, trace_id, run_id, ticket_id, project_id,
           runtime_id, session_id, type, version, payload, event_timestamp)
@@ -277,7 +279,7 @@ class HarnessEventService {
       return { event: result.rows[0], duplicate: false, redaction: safe };
     }
 
-    const existing = await pool.query(
+    const existing = await db.query(
       'SELECT * FROM harness_events WHERE event_id = $1',
       [id]
     );

@@ -7,7 +7,7 @@ const HarnessUsageService = require('../services/HarnessUsageService');
 const HarnessEventService = require('../services/HarnessEventService');
 const PermissionService = require('../services/PermissionService');
 const { pool } = require('../db');
-const { verifyTokenOrAgent } = require('../middleware/auth');
+const { verifyToken, verifyTokenOrAgent } = require('../middleware/auth');
 const { forRunParam, forTicketParam, forBodyTicket, selfAgentOnly } = require('../middleware/agentProjectScope');
 const {
   requireRuntime,
@@ -16,6 +16,8 @@ const {
   requireBodyGrant,
   requireRunGrant,
 } = require('../middleware/agentRole');
+const { validate } = require('../middleware/validate');
+const { forceCleanRestartSchema } = require('../validators/fleetHealth');
 const { ForbiddenError, NotFoundError, ConflictError } = require('../errors/HttpError');
 const logger = require('../utils/logger');
 
@@ -352,6 +354,60 @@ async function assertOperatorCanAccess(req, run) {
 
   await assertProjectAccess(run, userId);
 }
+
+/**
+ * @openapi
+ * /harness/runs/{runId}/force-clean-restart:
+ *   post:
+ *     tags: [Harness]
+ *     summary: Force-clean-restart a stuck operator-visible harness run (fg-33 FR10)
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: runId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reason, confirm, idempotencyKey]
+ *             properties:
+ *               reason: { type: string, minLength: 3, maxLength: 500 }
+ *               confirm: { type: boolean, enum: [true] }
+ *               idempotencyKey: { type: string, minLength: 8, maxLength: 128 }
+ *     responses:
+ *       200:
+ *         description: Run restarted, stale leases cleared, audit written (or idempotent replay)
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Operator permission or project membership required
+ *       404:
+ *         description: Harness run not found
+ *       409:
+ *         description: Run is already terminal with no active lease or succeeded
+ */
+router.post('/runs/:runId/force-clean-restart', verifyToken, validate({ body: forceCleanRestartSchema }), async (req, res, next) => {
+  try {
+    const run = await HarnessRunService.getRun(req.params.runId);
+    await assertOperatorCanAccess(req, run);
+    const actorId = req.user?.userId ?? req.user?.id ?? null;
+    const result = await HarnessRunService.forceCleanRestart(req.params.runId, {
+      reason: req.body.reason,
+      confirm: req.body.confirm,
+      idempotencyKey: req.body.idempotencyKey,
+      actor: { type: 'user', id: actorId },
+    });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('POST /harness/runs/:runId/force-clean-restart failed:', error);
+    next(error);
+  }
+});
 
 router.post('/runs/:runId/dead-letter', verifyTokenOrAgent, requireRuntime('running'), forRunParam(), requireRunGrant('worker'), async (req, res, next) => {
   try {

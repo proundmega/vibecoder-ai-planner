@@ -60,7 +60,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D7 | Scheduled workspace pruning during long-lived runs | self | Storage | DONE/fg-58-supervisor-storage-lifecycle | done (#212) |
 | D8 | Full workspace inventory (sizes/ages/disk metrics) | self | Storage | fg-59 D1 / fg-46 | open |
 | D9 | Automatic dead-letter after N failed attempts (FR8) | self | Reliability | fg-30 #108 item 7 | done (fg-30 #108 item 7; durable attempt counts remain Phase 2) |
-| D10 | Explicit force-clean-restart operator action (FR10) | self | Operability | none | open |
+| D10 | Explicit force-clean-restart operator action (FR10) | self | Operability | fg-179-fleet-health-controls | scheduled (in review #664) |
 | D11 | Cross-host run migration | self | Scope | none | open |
 
 ## Decisions needed from the user
