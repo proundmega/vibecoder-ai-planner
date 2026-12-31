@@ -182,6 +182,22 @@ pipeline {
                         }
                     }
                 }
+                stage('Eval Regression Gate') {
+                    when { expression { env.DOCS_ONLY != 'true' } }
+                    steps {
+                        nodejs('Node') {
+                            // Fixed committed fixtures plus the hermetic contract
+                            // tests; no build parameters or report contents are
+                            // echoed, and eval-gate.sh prints only bounded metrics.
+                            sh '''#!/bin/sh
+                                set -eu
+                                set +x
+                                bash scripts/eval-gate.test.sh
+                                EVAL_MAX_PASS_RATE_DROP=0.05 EVAL_MAX_COST_INCREASE=0.20 bash scripts/eval-gate.sh --baseline scripts/fixtures/eval-gate/baseline.json --candidate scripts/fixtures/eval-gate/candidate.json
+                            '''
+                        }
+                    }
+                }
                 stage('Agent') {
                     steps {
                         dir('agent') {

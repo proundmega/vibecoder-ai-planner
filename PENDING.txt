@@ -275,6 +275,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 | **fg-161** | `DONE/fg-161-evidence-completion-judge` | P2 | fg-31, fg-37, fg-38, fg-41, fg-51, fg-55, fg-158 | **Merged (#642)** — Opt-in evidence-based completion judge: bounded tool-less judge session before harness close/verification, strict verdict/missing-feedback loop on the live worker session, max-round fail-closed and tracked usage; disabled by default. |
 | **fg-162** | `DONE/fg-162-independent-review-hardening` | P2 | fg-47, fg-32, fg-41, fg-54 | **Merged (#646)** — Promote fg-47 D6/D7/D9: backend-owned cross-provider second-pass credentials with recorded unavailable fallback, per-pass token/time cap enforcement with `cost_capped` no-rerun, and security-sensitive/cap-exhaustion escalation with both evidence sets; default-off preserved. |
 
+## Evaluation hardening (fg-172)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-172** | `fg-172-eval-hardening` | P2 | fg-37 | **In progress** — Closes fg-37 D6/D5: bounded linear-space Myers large-file eval diff with deterministic fallback and no false tamper positives, plus Jenkins `Eval Regression Gate` stage wiring the fast gate with fixed fixtures, safe defaults, bounded/redacted logs and shell contract tests. |
+
 ## Autonomy policy overrides (fg-163)
 
 | ID | Directory | Priority | Depends on | Description |

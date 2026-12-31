@@ -228,6 +228,116 @@ else
     fail "unknown option fails closed (exit $UNKNOWN_CODE, got: $UNKNOWN_OUT)"
 fi
 
+# CI wiring and committed fixture contract (fg-172 FR2/FR3/NFR1).
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+JENKINSFILE="$REPO_ROOT/Jenkinsfile"
+FIXTURE_DIR="$REPO_ROOT/scripts/fixtures/eval-gate"
+expect_gate 0 "committed CI fixtures pass the gate with explicit defaults" "eval-gate: PASS" \
+    "$FIXTURE_DIR/baseline.json" "$FIXTURE_DIR/candidate.json" \
+    EVAL_MAX_PASS_RATE_DROP=0.05 EVAL_MAX_COST_INCREASE=0.20
+
+write_json "$TMP/fixture-regressed.json" 0.94 1.04
+expect_gate 1 "committed fixture shape fails closed on a regression" "pass_rate_drop_exceeded" \
+    "$FIXTURE_DIR/baseline.json" "$TMP/fixture-regressed.json" \
+    EVAL_MAX_PASS_RATE_DROP=0.05 EVAL_MAX_COST_INCREASE=0.20
+
+# Gate logs are summary-only: report contents and secret-looking fields are never echoed.
+cat > "$TMP/secret-report.json" <<'JSON'
+{
+  "aborted": false,
+  "tokens": 123,
+  "secret": "ghp_abcdefghijklmnopqrstuvwxyz",
+  "aggregate": {
+    "pass_rate": 1.0,
+    "avg_cost_usd": 1.0,
+    "budget_exceeded_tasks": 0
+  },
+  "tasks": [
+    {"output": "known-secret-123"}
+  ]
+}
+JSON
+expect_gate 0 "metrics-only gate output succeeds with extra report fields" "eval-gate: PASS" \
+    "$TMP/secret-report.json" "$TMP/secret-report.json"
+if ! grep -Fq "ghp_abcdefghijklmnopqrstuvwxyz" <<<"$LAST_OUTPUT" \
+    && ! grep -Fq "known-secret-123" <<<"$LAST_OUTPUT" \
+    && ! grep -Fq "secret" <<<"$LAST_OUTPUT"; then
+    pass "gate output does not echo report contents or secrets"
+else
+    fail "gate output does not echo report contents or secrets (got: $LAST_OUTPUT)"
+fi
+if [ "$(printf '%s\n' "$LAST_OUTPUT" | wc -l)" -le 8 ]; then
+    pass "gate output is bounded to summary lines"
+else
+    fail "gate output is bounded to summary lines (got: $LAST_OUTPUT)"
+fi
+
+# Jenkinsfile structure: dedicated non-docs-only stage runs the hermetic test and
+# the fixed-fixture gate with explicit safe defaults and no build parameters.
+JENKINS_STAGE="$(node - "$JENKINSFILE" "Eval Regression Gate" <<'NODE'
+const fs = require('fs');
+const text = fs.readFileSync(process.argv[2], 'utf8');
+const name = process.argv[3];
+const marker = `stage('${name}')`;
+const start = text.indexOf(marker);
+if (start < 0) process.exit(1);
+let index = text.indexOf('{', start);
+if (index < 0) process.exit(1);
+let depth = 0;
+let end = -1;
+for (; index < text.length; index += 1) {
+  if (text[index] === '{') depth += 1;
+  else if (text[index] === '}') {
+    depth -= 1;
+    if (depth === 0) { end = index + 1; break; }
+  }
+}
+if (end < 0) process.exit(1);
+process.stdout.write(text.slice(start, end));
+NODE
+)"
+if [ -n "$JENKINS_STAGE" ]; then
+    pass "Jenkinsfile has an Eval Regression Gate stage"
+else
+    fail "Jenkinsfile has an Eval Regression Gate stage"
+fi
+for needle in \
+    "when { expression { env.DOCS_ONLY != 'true' } }" \
+    "nodejs('Node')" \
+    "bash scripts/eval-gate.test.sh" \
+    "EVAL_MAX_PASS_RATE_DROP=0.05 EVAL_MAX_COST_INCREASE=0.20 bash scripts/eval-gate.sh --baseline scripts/fixtures/eval-gate/baseline.json --candidate scripts/fixtures/eval-gate/candidate.json" \
+    "set +x"; do
+    if grep -Fq -- "$needle" <<<"$JENKINS_STAGE"; then
+        pass "CI eval gate stage contains: $needle"
+    else
+        fail "CI eval gate stage contains: $needle"
+    fi
+done
+if ! grep -Fq "params." <<<"$JENKINS_STAGE" \
+    && ! grep -Fq '${' <<<"$JENKINS_STAGE"; then
+    pass "CI eval gate stage uses no parameters or env interpolation"
+else
+    fail "CI eval gate stage uses no parameters or env interpolation"
+fi
+
+DOCS_LIST="$TMP/docs-files.txt"
+printf '%s\n' \
+    "planning/fg-172-eval-hardening/00_ARCHITECT_CHECKLIST.md" \
+    "PENDING.txt" \
+    "planning/HARNESS_ROADMAP.md" > "$DOCS_LIST"
+if [ "$(bash "$SCRIPT_DIR/ci-docs-only.sh" "$DOCS_LIST")" = "docs" ]; then
+    pass "docs-only fast path still classifies planning docs as docs"
+else
+    fail "docs-only fast path still classifies planning docs as docs"
+fi
+CODE_LIST="$TMP/code-files.txt"
+printf '%s\n' "Jenkinsfile" "scripts/eval-gate.sh" > "$CODE_LIST"
+if [ "$(bash "$SCRIPT_DIR/ci-docs-only.sh" "$CODE_LIST")" = "full" ]; then
+    pass "CI and script changes still require the full pipeline"
+else
+    fail "CI and script changes still require the full pipeline"
+fi
+
 if [ "$FAIL" -gt 0 ]; then
     printf '%s test(s) failed, %s passed\n' "$FAIL" "$PASS" >&2
     exit 1

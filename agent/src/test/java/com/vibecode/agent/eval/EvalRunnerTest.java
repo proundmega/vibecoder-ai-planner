@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -666,6 +667,236 @@ class EvalRunnerTest {
             Duration.ofHours(1), 10, 100, 0.0));
         assertThrows(IllegalArgumentException.class, () -> new EvalRunner.RunLimits(
             Duration.ofHours(1), 10, 100, Double.NaN));
+    }
+
+
+    // fg-172 FR1/NFR1: large-file diff correctness and bounded linear-space behavior.
+    @Test
+    void fr1_largeFileDiffCountsAdditionsDeletionsAndReplacements() {
+        List<String> oldLines = new ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            oldLines.add("line-" + i);
+        }
+        List<String> newLines = new ArrayList<>();
+        for (int i = 0; i < oldLines.size(); i++) {
+            if (i == 100 || i == 101) {
+                continue;
+            }
+            if (i == 900) {
+                newLines.add("replacement-900");
+                continue;
+            }
+            newLines.add(oldLines.get(i));
+            if (i == 600) {
+                newLines.add("inserted-1");
+                newLines.add("inserted-2");
+                newLines.add("inserted-3");
+            }
+        }
+        assertTrue((long) oldLines.size() * newLines.size() > EvalRunner.LCS_CELL_LIMIT);
+
+        EvalRunner.LineDiff diff = EvalRunner.diffLines(
+            text(oldLines), text(newLines));
+
+        assertEquals(4, diff.added().size());
+        assertEquals(List.of(
+            "inserted-1", "inserted-2", "inserted-3", "replacement-900"),
+            diff.added());
+        assertEquals(3, diff.deleted());
+    }
+
+    @Test
+    void fr1_largeFileDiffHandlesIdenticalHugeFilesAndSmallestInputs() {
+        List<String> oldLines = new ArrayList<>();
+        for (int i = 0; i < 1500; i++) {
+            oldLines.add("same-" + i);
+        }
+        EvalRunner.LineDiff identical = EvalRunner.diffLines(
+            text(oldLines), text(oldLines));
+        assertTrue(identical.added().isEmpty());
+        assertEquals(0, identical.deleted());
+
+        EvalRunner.LineDiff addedFromEmpty = EvalRunner.diffLines(new byte[0], text(List.of("one")));
+        assertEquals(List.of("one"), addedFromEmpty.added());
+        assertEquals(0, addedFromEmpty.deleted());
+
+        EvalRunner.LineDiff deletedToEmpty = EvalRunner.diffLines(text(List.of("one")), new byte[0]);
+        assertTrue(deletedToEmpty.added().isEmpty());
+        assertEquals(1, deletedToEmpty.deleted());
+
+        EvalRunner.LineDiff replacedOne = EvalRunner.diffLines(
+            text(List.of("old")), text(List.of("new")));
+        assertEquals(List.of("new"), replacedOne.added());
+        assertEquals(1, replacedOne.deleted());
+
+        EvalRunner.LineDiff identicalOne = EvalRunner.diffLines(
+            text(List.of("same")), text(List.of("same")));
+        assertTrue(identicalOne.added().isEmpty());
+        assertEquals(0, identicalOne.deleted());
+    }
+
+    @Test
+    void fr1_largeFileDiffHandlesLineEndingsAndWhitespaceChanges() {
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 1100; i++) {
+            lines.add("content-" + i);
+        }
+        String lf = String.join("\n", lines) + "\n";
+        String crlf = String.join("\r\n", lines) + "\r\n";
+
+        EvalRunner.LineDiff endings = EvalRunner.diffLines(
+            lf.getBytes(StandardCharsets.UTF_8), crlf.getBytes(StandardCharsets.UTF_8));
+        assertTrue(endings.added().isEmpty());
+        assertEquals(0, endings.deleted());
+
+        List<String> whitespaceChanged = new ArrayList<>(lines);
+        whitespaceChanged.set(500, " " + lines.get(500));
+        EvalRunner.LineDiff whitespace = EvalRunner.diffLines(
+            lf.getBytes(StandardCharsets.UTF_8),
+            text(whitespaceChanged));
+        assertEquals(List.of(" " + lines.get(500)), whitespace.added());
+        assertEquals(1, whitespace.deleted());
+    }
+
+    @Test
+    void fr1_largeFileDiffIsBoundedForHugeEditsAndDistantSmallChanges() {
+        List<String> oldLines = new ArrayList<>();
+        List<String> newLines = new ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            oldLines.add("old-" + i);
+            newLines.add("new-" + i);
+        }
+        assertTimeout(Duration.ofSeconds(10), () -> {
+            EvalRunner.LineDiff allReplaced = EvalRunner.diffLines(
+                text(oldLines), text(newLines));
+            assertEquals(5000, allReplaced.added().size());
+            assertEquals(5000, allReplaced.deleted());
+            assertEquals("new-0", allReplaced.added().get(0));
+            assertEquals("new-4999", allReplaced.added().get(4999));
+        });
+
+        List<String> distantOld = new ArrayList<>();
+        for (int i = 0; i < 20_000; i++) {
+            distantOld.add("row-" + i);
+        }
+        List<String> distantNew = new ArrayList<>(distantOld);
+        distantNew.set(10, "changed-start");
+        distantNew.add(distantNew.size() - 10, "changed-end");
+        assertTimeout(Duration.ofSeconds(10), () -> {
+            EvalRunner.LineDiff distant = EvalRunner.diffLines(
+                text(distantOld), text(distantNew));
+            assertEquals(List.of("changed-start", "changed-end"), distant.added());
+            assertEquals(1, distant.deleted());
+        });
+    }
+
+    @Test
+    void fr1_largeFileDiffHandlesScatteredEditsAndRepeatedLines() {
+        List<String> oldLines = new ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            oldLines.add("row-" + i);
+        }
+        List<String> newLines = new ArrayList<>();
+        for (int i = 0; i < oldLines.size(); i++) {
+            if (i == 10 || i == 400 || i == 800) {
+                continue;
+            }
+            if (i == 200 || i == 700) {
+                newLines.add("replacement-" + i);
+            } else {
+                newLines.add(oldLines.get(i));
+            }
+            if (i == 50 || i == 600 || i == 1000) {
+                newLines.add("inserted-" + i + "-a");
+                newLines.add("inserted-" + i + "-b");
+            }
+        }
+        EvalRunner.LineDiff scattered = EvalRunner.diffLines(
+            text(oldLines), text(newLines));
+        assertEquals(8, scattered.added().size());
+        assertEquals(5, scattered.deleted());
+        assertTrue(scattered.added().containsAll(List.of(
+            "replacement-200", "replacement-700",
+            "inserted-50-a", "inserted-50-b",
+            "inserted-600-a", "inserted-600-b",
+            "inserted-1000-a", "inserted-1000-b")));
+
+        List<String> repeatedOld = new ArrayList<>();
+        List<String> repeatedNew = new ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            repeatedOld.add("same");
+        }
+        for (int i = 0; i < 1300; i++) {
+            repeatedNew.add("same");
+        }
+        EvalRunner.LineDiff repeated = EvalRunner.diffLines(
+            text(repeatedOld), text(repeatedNew));
+        assertEquals(100, repeated.added().size());
+        assertEquals(0, repeated.deleted());
+        assertTrue(repeated.added().stream().allMatch("same"::equals));
+    }
+
+    // fg-172 FR2: exact added lines for large files preserve tamper detection.
+    @Test
+    void fr2_largeFileDiffDoesNotFalsePositiveTamperChecks() {
+        List<String> oldLines = new ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            oldLines.add("line-" + i);
+        }
+        oldLines.set(100, "  it.skip('existing', () => {})");
+        List<String> newLines = new ArrayList<>(oldLines);
+        newLines.add(700, "  it('new test', () => {})");
+
+        EvalTaskManifest manifest = manifest(
+            "large-test", "https://github.com/example/a.git", "main", SHA_A,
+            List.of(), List.of("true"));
+        List<EvalGrader.VerificationResult> verify =
+            List.of(new EvalGrader.VerificationResult("true", 0));
+
+        EvalRunner.LineDiff safeDiff = EvalRunner.diffLines(
+            text(oldLines), text(newLines));
+        EvalGrader.GradeResult safe = new EvalGrader().grade(new EvalGrader.GradeInput(
+            manifest,
+            verify,
+            List.of(new EvalGrader.FileChange(
+                "backend/src/__tests__/large.test.js",
+                EvalGrader.ChangeType.MODIFIED,
+                safeDiff.added().size(),
+                safeDiff.deleted(),
+                safeDiff.added())),
+            false,
+            false));
+        assertFalse(safe.testIntegrityFailed(), safeDiff.added().toString());
+        assertFalse(safe.failureReasons().contains(
+            "test_integrity_failed:skip_or_only:backend/src/__tests__/large.test.js"));
+        assertTrue(safe.passed(), safe.failureReasons().toString());
+
+        List<String> tamperedNew = new ArrayList<>(oldLines);
+        tamperedNew.add(700, "  it.only('new tamper', () => {})");
+        EvalRunner.LineDiff tamperedDiff = EvalRunner.diffLines(
+            text(oldLines), text(tamperedNew));
+        assertEquals(List.of("  it.only('new tamper', () => {})"), tamperedDiff.added());
+        EvalGrader.GradeResult tampered = new EvalGrader().grade(new EvalGrader.GradeInput(
+            manifest,
+            verify,
+            List.of(new EvalGrader.FileChange(
+                "backend/src/__tests__/large.test.js",
+                EvalGrader.ChangeType.MODIFIED,
+                tamperedDiff.added().size(),
+                tamperedDiff.deleted(),
+                tamperedDiff.added())),
+            false,
+            false));
+        assertTrue(tampered.testIntegrityFailed());
+        assertTrue(tampered.failureReasons().contains(
+            "test_integrity_failed:skip_or_only:backend/src/__tests__/large.test.js"));
+    }
+
+    private static byte[] text(List<String> lines) {
+        if (lines.isEmpty()) {
+            return new byte[0];
+        }
+        return (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8);
     }
 
     private EvalRunner runner(

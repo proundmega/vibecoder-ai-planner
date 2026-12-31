@@ -114,6 +114,7 @@ checks (parallel):
   backend:       npm ci → lint → syntax check → helper unit tests → coverage (runs the unit tests)
   frontend:      npm ci → lint → typecheck → coverage (runs the unit tests) → build
   contract test: vitest run api-contract.test.ts (reuses the frontend node_modules)
+  eval gate:     bash scripts/eval-gate.test.sh → scripts/eval-gate.sh on fixed committed fixtures (explicit 0.05/0.20 limits, summary-only logs)
   agent:         mvn package (runs the tests) → agent image build
 cypress: Jenkins writes .env → docker compose (e2e overlay) → cypress/included runs e2e + component
 integration job: Jenkins writes .env → docker compose up → Jest integration tests → bash integration tests
