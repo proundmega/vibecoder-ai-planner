@@ -5,6 +5,7 @@
         <router-link to="/projects" class="nav-brand">AI Planner</router-link>
         <div class="nav-links">
           <router-link to="/dashboard" class="nav-link">Dashboard</router-link>
+          <router-link v-if="showFlowLink" to="/flow" class="nav-link">Flow</router-link>
           <router-link to="/projects" class="nav-link">Projects</router-link>
           <router-link v-if="showProvidersLink" to="/providers" class="nav-link">Providers</router-link>
           <router-link v-if="showAgentsLink" to="/agents" class="nav-link">Agents</router-link>
@@ -69,6 +70,7 @@ const showUsersLink = computed(() => {
 
 const showSuperAdminLink = computed(() => authStore.isSuperAdmin())
 const showBillingLink = computed(() => authStore.isProjectAdmin())
+const showFlowLink = computed(() => authStore.hasPermission('DASHBOARD_READ'))
 const showProvidersLink = computed(() => authStore.isProjectAdmin() || authStore.isSuperAdmin())
 const showAgentsLink = computed(() => authStore.hasAnyPermission(['AGENT_READ']))
 const showComputeNodesLink = computed(() => authStore.isSuperAdmin())

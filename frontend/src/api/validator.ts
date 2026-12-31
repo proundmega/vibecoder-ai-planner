@@ -104,6 +104,234 @@ const workHandoffSchema: SchemaDefinition = {
   required: ['schemaVersion', 'taskId', 'attempt', 'role', 'status', 'planRef', 'branch', 'headSha', 'verification', 'findings'],
 };
 
+const flowStageSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    stage: {
+      type: 'string',
+      enum: ['backlog', 'planning', 'ready', 'in_progress', 'review', 'human_approval', 'done'],
+    },
+    count: { type: 'number' },
+    p50AgeSeconds: { type: 'number', nullable: true },
+    p95AgeSeconds: { type: 'number', nullable: true },
+    oldest: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        ticketId: { type: 'string' },
+        ageSeconds: { type: 'number' },
+        updatedAt: { type: 'string', format: 'date-time' },
+      },
+      required: ['ticketId', 'ageSeconds', 'updatedAt'],
+    },
+  },
+  required: ['stage', 'count', 'p50AgeSeconds', 'p95AgeSeconds', 'oldest'],
+};
+
+const flowMetricsSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    generatedAt: { type: 'string', format: 'date-time' },
+    projectId: { type: 'number', nullable: true },
+    scope: { type: 'string', enum: ['project', 'global'] },
+    window: { type: 'string', enum: ['24h', '7d', '30d', '90d'] },
+    truncated: { type: 'boolean' },
+    sampleSize: { type: 'number' },
+    truncatedAt: { type: 'string', nullable: true },
+    ageBasis: { type: 'string' },
+    ageApproximate: { type: 'boolean' },
+    stages: { type: 'array', items: flowStageSchema },
+    stageSubstates: {
+      type: 'object',
+      properties: {
+        assigned: { type: 'number' },
+        fixing: { type: 'number' },
+        approvalRecorded: { type: 'number' },
+        merged: { type: 'number' },
+      },
+      required: ['assigned', 'fixing', 'approvalRecorded', 'merged'],
+    },
+    wip: { type: 'number' },
+    doneLast7d: { type: 'number' },
+    doneInWindow: { type: 'number' },
+    donePerDay: { type: 'number' },
+    doneApproximate: { type: 'boolean' },
+    mergeKnown: { type: 'boolean' },
+    merge: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        mergedCount: { type: 'number', nullable: true },
+        avgMergeTimeSeconds: { type: 'number', nullable: true },
+        conflictCount: { type: 'number', nullable: true },
+        conflictRate: { type: 'number', nullable: true },
+        stalePrs: { type: 'number', nullable: true },
+        staleQueued: { type: 'number', nullable: true },
+        timeToApprovalSeconds: { type: 'number', nullable: true },
+      },
+    },
+    agents: {
+      type: 'object',
+      properties: {
+        busy: { type: 'number', nullable: true },
+        idle: { type: 'number', nullable: true },
+        starting: { type: 'number', nullable: true },
+        capacity: { type: 'number', nullable: true },
+      },
+    },
+    providers: {
+      type: 'object',
+      properties: {
+        tokens: { type: 'number', nullable: true },
+        inputTokens: { type: 'number', nullable: true },
+        outputTokens: { type: 'number', nullable: true },
+        costUsd: { type: 'number', nullable: true },
+        requests: { type: 'number', nullable: true },
+        latency: { type: 'number', nullable: true },
+        errors: { type: 'number', nullable: true },
+        models: {
+          type: 'array',
+          nullable: true,
+          items: {
+            type: 'object',
+            properties: {
+              model: { type: 'string' },
+              requests: { type: 'number' },
+              inputTokens: { type: 'number' },
+              outputTokens: { type: 'number' },
+              costUsd: { type: 'number' },
+            },
+            required: ['model', 'requests', 'inputTokens', 'outputTokens', 'costUsd'],
+          },
+        },
+      },
+    },
+    review: {
+      type: 'object',
+      properties: {
+        rounds: { type: 'number', nullable: true },
+        requestChanges: { type: 'number', nullable: true },
+        requestChangesRate: { type: 'number', nullable: true },
+        findings: { type: 'number', nullable: true },
+        findingsBySeverity: {
+          type: 'object',
+          nullable: true,
+          properties: {
+            critical: { type: 'number' },
+            warning: { type: 'number' },
+            info: { type: 'number' },
+          },
+        },
+        fixRounds: { type: 'number', nullable: true },
+        escalations: { type: 'number', nullable: true },
+      },
+    },
+    harness: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        runs: {
+          type: 'object',
+          properties: {
+            total: { type: 'number' },
+            succeeded: { type: 'number' },
+            failed: { type: 'number' },
+            running: { type: 'number' },
+            successRate: { type: 'number', nullable: true },
+            durationSeconds: {
+              type: 'object',
+              properties: {
+                p50: { type: 'number', nullable: true },
+                p95: { type: 'number', nullable: true },
+              },
+            },
+          },
+        },
+        stepDurationSeconds: {
+          type: 'object',
+          properties: {
+            claim: { type: 'object', nullable: true },
+            clone: { type: 'object', nullable: true },
+            prompt: { type: 'object', nullable: true },
+            verify: { type: 'object', nullable: true },
+            publish: { type: 'object', nullable: true },
+          },
+        },
+      },
+    },
+    qa: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        total: { type: 'number' },
+        pending: { type: 'number' },
+        verdicts: {
+          type: 'object',
+          properties: {
+            pass: { type: 'number' },
+            fail: { type: 'number' },
+            partial: { type: 'number' },
+            error: { type: 'number' },
+          },
+        },
+      },
+    },
+    judge: { type: 'object', nullable: true },
+    tasks: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        total: { type: 'number' },
+        pending: { type: 'number' },
+        ready: { type: 'number' },
+        blocked: { type: 'number' },
+        claiming: { type: 'number' },
+        running: { type: 'number' },
+        awaitingApproval: { type: 'number' },
+        completed: { type: 'number' },
+        failed: { type: 'number' },
+        cancelled: { type: 'number' },
+        deadLetter: { type: 'number' },
+      },
+    },
+    storage: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        diskFreeBytes: { type: 'number' },
+        inodesFree: { type: 'number' },
+      },
+    },
+    readiness: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        blocked: { type: 'number' },
+        events: { type: 'number' },
+        topCodes: {
+          type: 'array',
+          nullable: true,
+          items: {
+            type: 'object',
+            properties: {
+              code: { type: 'string' },
+              count: { type: 'number' },
+            },
+            required: ['code', 'count'],
+          },
+        },
+      },
+    },
+  },
+  required: [
+    'generatedAt', 'projectId', 'scope', 'window', 'truncated', 'sampleSize',
+    'truncatedAt', 'ageBasis', 'ageApproximate', 'stages', 'stageSubstates',
+    'wip', 'doneLast7d', 'doneInWindow', 'donePerDay', 'doneApproximate',
+    'mergeKnown', 'merge', 'agents', 'providers', 'review', 'harness', 'qa',
+    'judge', 'tasks', 'storage', 'readiness',
+  ],
+};
+
 const schemas: Record<string, SchemaDefinition> = {
   WorkPlan: workPlanSchema,
   WorkTask: workTaskSchema,
@@ -216,6 +444,7 @@ const schemas: Record<string, SchemaDefinition> = {
     },
     required: ['id', 'user_id', 'type', 'payload'],
   },
+  FlowMetrics: flowMetricsSchema,
   GitWebhookDelivery: gitWebhookDeliverySchema,
   GitWebhookDeliveryPage: {
     type: 'object',
@@ -230,6 +459,10 @@ const schemas: Record<string, SchemaDefinition> = {
 
 function validateValue(value: unknown, schema: SchemaDefinition, path: string = 'root'): string[] {
   const errors: string[] = [];
+
+  if (schema.nullable && value === null) {
+    return errors;
+  }
 
   if (schema.type === 'object') {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -323,6 +556,10 @@ export function validateNotification(data: unknown): string[] {
 
 export function validateGitWebhookDeliveryPage(data: unknown): string[] {
   return validateValue(data, schemas.GitWebhookDeliveryPage);
+}
+
+export function validateFlowMetrics(data: unknown): string[] {
+  return validateValue(data, schemas.FlowMetrics);
 }
 
 export function validateApiResponse(data: unknown): string[] {

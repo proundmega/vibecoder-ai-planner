@@ -34,6 +34,7 @@ const { requireRuntime, requireTicketGrant } = require('../../middleware/agentRo
 const { pool } = require('../../db');
 const harnessRunsRouter = require('../harnessRuns');
 const harnessObservabilityRouter = require('../harnessObservability');
+const flowMetricsRouter = require('../flowMetrics');
 const questionsRouter = require('../questions');
 const notificationsRouter = require('../notifications');
 const cspViolationsRouter = require('../csp-violations');
@@ -256,6 +257,7 @@ router.use(autonomyRouter);
 // Fix queue/claim/renew routes (fg-32b1) are absolute-path routes.
 router.use(fixRouter);
 router.use('/harness', harnessObservabilityRouter);
+router.use('/metrics', flowMetricsRouter);
 router.use('/harness', harnessRunsRouter);
 router.use('/harness', questionsRouter);
 router.use('/notifications', notificationsRouter);

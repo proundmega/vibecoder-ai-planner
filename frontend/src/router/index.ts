@@ -44,6 +44,12 @@ const routes = [
     meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
   },
   {
+    path: '/flow',
+    name: 'FlowObservability',
+    component: () => import('../views/FlowObservability.vue'),
+    meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
+  },
+  {
     path: '/approvals',
     name: 'ApprovalsQueue',
     component: () => import('../views/ApprovalsQueue.vue'),

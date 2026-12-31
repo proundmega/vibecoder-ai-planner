@@ -24,7 +24,7 @@ Jenkins CI follow-ups fg-141–fg-157 are merged.
 `fg-37` is merged: agent evaluation harness, planning #572 and slices #573–#579;
 deferred D1–D6 remain in its register. It was a soft dependency only for
 fg-47/fg-52 calibration and estimated-vs-actual tuning. Postponed otherwise:
-`fg-34` (D12/D24–D26), `fg-39` follow-ups, `fg-46`, `fg-30` Phases 3–4 and
+`fg-34` (D12/D24–D26), `fg-39` follow-ups, `fg-30` Phases 3–4 and
 deferred D-items outside fg-139.
 
 ## Suites
@@ -42,7 +42,7 @@ deferred D-items outside fg-139.
 | fg-58 | `DONE/fg-58-supervisor-storage-lifecycle` | Merged (#212) | Supervisor idle/max refresh, inode watermarks, sweep/quarantine, periodic budget, complete storage events | fg-44, fg-43, fg-54 |
 | fg-59 | `DONE/fg-59-storage-hardening` | Merged (#217) | Host-mode prune default, runtime-cache/inode budget, pickup marker (shared-runtime skip, D4), legacy budget fallback | fg-44, fg-58 |
 | fg-45 | `DONE/fg-45-ticket-quality-gates` | Merged (#199) | Definition of Ready, pre-implementation risk review (assumptions, failure modes, security, impact), acceptance criteria, readiness gates on every execution path | fg-30 (fg-31 integration deferred, D2) |
-| fg-46 | `fg-46-flow-observability` | Deferred | Flow stages, queue age, harness/provider/review metrics, `run_id` correlation | fg-30, fg-31/32, fg-33, fg-36, fg-41, fg-44, fg-45 |
+| fg-46 | `fg-46-flow-observability` | In review (#657) | Flow stages, queue age, harness/provider/review metrics, `run_id` correlation | fg-30, fg-31/32, fg-33, fg-36, fg-41, fg-44, fg-45 |
 | fg-47 | `DONE/fg-47-independent-review-pass` | Merged (#517, #535, #536, #540, `512fe8aa`; D6/D7/D9 done via fg-162 #646; D11 deferred) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
 | fg-48 | `DONE/fg-48-planning-claim-checks` | Merged (#471, `5fef9c05`) | Deterministic `check-claims` script: structured evidence, index labels, matrix coverage, deferred counts, `--strict`/`--json`/`--resolve-remote`, CI wiring | fg-47, fg-31 |
 | fg-49 | `DONE/fg-49-planning-placeholder-check` | Merged (#475, `dd5606c1`) | Migrated started suites (`in_progress`/`in_review`/`done`) fail on unresolved `{{...}}`; report suite/file/line/token; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported | fg-48 |
@@ -215,7 +215,7 @@ specified there.
 14. **fg-41** observability, replay and audit
 15. **fg-42** privacy and redaction (after fg-41, because event/artifact retention depends on it)
 16. **fg-52** spec review, effort/risk scoring and policy-gated auto-merge (after fg-37/fg-41 and the review/merge loop; shadow first)
-17. **fg-46** flow observability (deferred until a full build -> review -> fix -> merge cycle completes)
+17. **fg-46** flow observability (in review #657; promoted after the full build -> review -> fix -> merge cycle completed)
 
 ### Phase D - Scale
 18. **fg-40** multi-agent orchestration (merged #645)

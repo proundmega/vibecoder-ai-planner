@@ -109,6 +109,230 @@ const options = {
             updatedAt: { type: 'string', format: 'date-time' },
           },
         },
+        FlowMetrics: {
+          type: 'object',
+          required: [
+            'generatedAt', 'projectId', 'scope', 'window', 'truncated', 'sampleSize',
+            'truncatedAt', 'ageBasis', 'ageApproximate', 'stages', 'stageSubstates',
+            'wip', 'doneLast7d', 'doneInWindow', 'donePerDay', 'doneApproximate',
+            'mergeKnown', 'merge', 'agents', 'providers', 'review', 'harness', 'qa',
+            'judge', 'tasks', 'storage', 'readiness',
+          ],
+          properties: {
+            generatedAt: { type: 'string', format: 'date-time' },
+            projectId: { type: 'integer', nullable: true },
+            scope: { type: 'string', enum: ['project', 'global'] },
+            window: { type: 'string', enum: ['24h', '7d', '30d', '90d'] },
+            truncated: { type: 'boolean' },
+            sampleSize: { type: 'integer' },
+            truncatedAt: { type: 'string', nullable: true },
+            ageBasis: { type: 'string' },
+            ageApproximate: { type: 'boolean' },
+            stages: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['stage', 'count', 'p50AgeSeconds', 'p95AgeSeconds', 'oldest'],
+                properties: {
+                  stage: {
+                    type: 'string',
+                    enum: ['backlog', 'planning', 'ready', 'in_progress', 'review', 'human_approval', 'done'],
+                  },
+                  count: { type: 'integer' },
+                  p50AgeSeconds: { type: 'integer', nullable: true },
+                  p95AgeSeconds: { type: 'integer', nullable: true },
+                  oldest: {
+                    type: 'object',
+                    nullable: true,
+                    properties: {
+                      ticketId: { type: 'string' },
+                      ageSeconds: { type: 'integer' },
+                      updatedAt: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+              },
+            },
+            stageSubstates: {
+              type: 'object',
+              properties: {
+                assigned: { type: 'integer' },
+                fixing: { type: 'integer' },
+                approvalRecorded: { type: 'integer' },
+                merged: { type: 'integer' },
+              },
+            },
+            wip: { type: 'integer' },
+            doneLast7d: { type: 'integer' },
+            doneInWindow: { type: 'integer' },
+            donePerDay: { type: 'number' },
+            doneApproximate: { type: 'boolean' },
+            mergeKnown: { type: 'boolean' },
+            merge: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                mergedCount: { type: 'integer', nullable: true },
+                avgMergeTimeSeconds: { type: 'integer', nullable: true },
+                conflictCount: { type: 'integer', nullable: true },
+                conflictRate: { type: 'number', nullable: true },
+                stalePrs: { type: 'integer', nullable: true },
+                staleQueued: { type: 'integer', nullable: true },
+                timeToApprovalSeconds: { type: 'integer', nullable: true },
+              },
+            },
+            agents: {
+              type: 'object',
+              properties: {
+                busy: { type: 'integer', nullable: true },
+                idle: { type: 'integer', nullable: true },
+                starting: { type: 'integer', nullable: true },
+                capacity: { type: 'integer', nullable: true },
+              },
+            },
+            providers: {
+              type: 'object',
+              properties: {
+                tokens: { type: 'integer', nullable: true },
+                inputTokens: { type: 'integer', nullable: true },
+                outputTokens: { type: 'integer', nullable: true },
+                costUsd: { type: 'number', nullable: true },
+                requests: { type: 'integer', nullable: true },
+                latency: { type: 'number', nullable: true },
+                errors: { type: 'integer', nullable: true },
+                models: {
+                  type: 'array',
+                  nullable: true,
+                  items: {
+                    type: 'object',
+                    properties: {
+                      model: { type: 'string' },
+                      requests: { type: 'integer' },
+                      inputTokens: { type: 'integer' },
+                      outputTokens: { type: 'integer' },
+                      costUsd: { type: 'number' },
+                    },
+                  },
+                },
+              },
+            },
+            review: {
+              type: 'object',
+              properties: {
+                rounds: { type: 'integer', nullable: true },
+                requestChanges: { type: 'integer', nullable: true },
+                requestChangesRate: { type: 'number', nullable: true },
+                findings: { type: 'integer', nullable: true },
+                findingsBySeverity: {
+                  type: 'object',
+                  nullable: true,
+                  properties: {
+                    critical: { type: 'integer' },
+                    warning: { type: 'integer' },
+                    info: { type: 'integer' },
+                  },
+                },
+                fixRounds: { type: 'integer', nullable: true },
+                escalations: { type: 'integer', nullable: true },
+              },
+            },
+            harness: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                runs: {
+                  type: 'object',
+                  properties: {
+                    total: { type: 'integer' },
+                    succeeded: { type: 'integer' },
+                    failed: { type: 'integer' },
+                    running: { type: 'integer' },
+                    successRate: { type: 'number', nullable: true },
+                    durationSeconds: {
+                      type: 'object',
+                      properties: {
+                        p50: { type: 'integer', nullable: true },
+                        p95: { type: 'integer', nullable: true },
+                      },
+                    },
+                  },
+                },
+                stepDurationSeconds: {
+                  type: 'object',
+                  properties: {
+                    claim: { type: 'object', nullable: true },
+                    clone: { type: 'object', nullable: true },
+                    prompt: { type: 'object', nullable: true },
+                    verify: { type: 'object', nullable: true },
+                    publish: { type: 'object', nullable: true },
+                  },
+                },
+              },
+            },
+            qa: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                total: { type: 'integer' },
+                pending: { type: 'integer' },
+                verdicts: {
+                  type: 'object',
+                  properties: {
+                    pass: { type: 'integer' },
+                    fail: { type: 'integer' },
+                    partial: { type: 'integer' },
+                    error: { type: 'integer' },
+                  },
+                },
+              },
+            },
+            judge: { type: 'object', nullable: true, description: 'Null until structured judge events exist (fg-161 D1)' },
+            tasks: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                total: { type: 'integer' },
+                pending: { type: 'integer' },
+                ready: { type: 'integer' },
+                blocked: { type: 'integer' },
+                claiming: { type: 'integer' },
+                running: { type: 'integer' },
+                awaitingApproval: { type: 'integer' },
+                completed: { type: 'integer' },
+                failed: { type: 'integer' },
+                cancelled: { type: 'integer' },
+                deadLetter: { type: 'integer' },
+              },
+            },
+            storage: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                diskFreeBytes: { type: 'integer' },
+                inodesFree: { type: 'integer' },
+              },
+            },
+            readiness: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                blocked: { type: 'integer' },
+                events: { type: 'integer' },
+                topCodes: {
+                  type: 'array',
+                  nullable: true,
+                  items: {
+                    type: 'object',
+                    properties: {
+                      code: { type: 'string' },
+                      count: { type: 'integer' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         ErrorDetailsObject: {
           type: 'object',
           additionalProperties: true,
