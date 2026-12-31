@@ -244,6 +244,7 @@ INV_LOG_BYTES=0
 INV_LOGS_AVAILABLE=false
 INV_TRUNCATED=false
 INV_WARNING=""
+INV_TMP_FILE=""
 inventory_append_warning() {
     if [[ -z "$INV_WARNING" ]]; then
         INV_WARNING="$1"
@@ -251,33 +252,110 @@ inventory_append_warning() {
         INV_WARNING="$INV_WARNING; $1"
     fi
 }
+cleanup_inventory_tmp() {
+    if [[ -n "$INV_TMP_FILE" ]]; then
+        rm -f -- "$INV_TMP_FILE"
+        INV_TMP_FILE=""
+    fi
+    return 0
+}
+trap cleanup_inventory_tmp EXIT
+
+# Run a bounded read-only Docker list command and preserve its exit status
+# (including timeout 124). A SIGPIPE from head after the entry cap is success.
+run_docker_list() {
+    local outfile="$1"
+    shift
+    local -a statuses=()
+    local docker_status=1 head_status=1
+    set +e
+    docker_bounded "$@" 2>/dev/null | head -n $((DOCKER_MAX_ENTRIES + 1)) >"$outfile"
+    statuses=("${PIPESTATUS[@]}")
+    set -e
+    docker_status="${statuses[0]:-1}"
+    head_status="${statuses[1]:-1}"
+    if [[ "$docker_status" -eq 141 && "$head_status" -eq 0 ]]; then
+        return 0
+    fi
+    if [[ "$docker_status" -eq 0 ]]; then
+        return "$head_status"
+    fi
+    return "$docker_status"
+}
 
 collect_docker_inventory() {
-    if command -v docker >/dev/null 2>&1 && docker_bounded info >/dev/null 2>&1; then
-        INV_DOCKER_AVAILABLE=true
-        raw_images="$(docker_bounded images --no-trunc --format '{{.ID}}|{{.Size}}' 2>/dev/null | head -n $((DOCKER_MAX_ENTRIES + 1)) || true)"
-        if [[ -n "$raw_images" ]]; then
-            total_lines="$(printf '%s\n' "$raw_images" | sed '/^$/d' | wc -l | tr -d ' ')"
-            if (( total_lines > DOCKER_MAX_ENTRIES )); then
-                INV_TRUNCATED=true
+    local info_status=127 outfile="" status=0 total_lines=0 limited=""
+    if command -v docker >/dev/null 2>&1; then
+        info_status=0
+        docker_bounded info >/dev/null 2>&1 || info_status=$?
+    fi
+    if [[ "$info_status" -eq 0 ]]; then
+        if INV_TMP_FILE="$(mktemp "${TMP_ROOT%/}/vibecode-storage-inventory.XXXXXX" 2>/dev/null || mktemp "${TMPDIR:-/tmp}/vibecode-storage-inventory.XXXXXX" 2>/dev/null)"; then
+            outfile="$INV_TMP_FILE"
+            INV_DOCKER_AVAILABLE=true
+            if run_docker_list "$outfile" images --no-trunc --format '{{.ID}}|{{.Size}}'; then
+                if [[ -s "$outfile" ]]; then
+                    total_lines="$(sed '/^$/d' "$outfile" | wc -l | tr -d ' ')"
+                    if (( total_lines > DOCKER_MAX_ENTRIES )); then
+                        INV_TRUNCATED=true
+                    fi
+                    limited="$(sed '/^$/d' "$outfile" | head -n "$DOCKER_MAX_ENTRIES")"
+                    if [[ -n "$limited" ]]; then
+                        INV_IMAGES="$(printf '%s\n' "$limited" | wc -l | tr -d ' ')"
+                        INV_IMAGE_BYTES="$(printf '%s\n' "$limited" | sum_docker_sizes)"
+                    fi
+                fi
+            else
+                status=$?
+                INV_DOCKER_AVAILABLE=false
+                if [[ "$status" -eq 124 ]]; then
+                    inventory_append_warning "docker image inventory timed out"
+                else
+                    inventory_append_warning "docker image inventory failed"
+                fi
+                INV_IMAGES=0
+                INV_IMAGE_BYTES=0
             fi
-            limited="$(printf '%s\n' "$raw_images" | sed '/^$/d' | head -n "$DOCKER_MAX_ENTRIES")"
-            INV_IMAGES="$(printf '%s\n' "$limited" | wc -l | tr -d ' ')"
-            INV_IMAGE_BYTES="$(printf '%s\n' "$limited" | sum_docker_sizes)"
-        fi
-        raw_containers="$(docker_bounded ps -a --no-trunc --format '{{.ID}}|{{.Size}}' 2>/dev/null | head -n $((DOCKER_MAX_ENTRIES + 1)) || true)"
-        if [[ -n "$raw_containers" ]]; then
-            total_lines="$(printf '%s\n' "$raw_containers" | sed '/^$/d' | wc -l | tr -d ' ')"
-            if (( total_lines > DOCKER_MAX_ENTRIES )); then
-                INV_TRUNCATED=true
+            if [[ "$INV_DOCKER_AVAILABLE" == "true" ]]; then
+                if run_docker_list "$outfile" ps -a --no-trunc --format '{{.ID}}|{{.Size}}'; then
+                    if [[ -s "$outfile" ]]; then
+                        total_lines="$(sed '/^$/d' "$outfile" | wc -l | tr -d ' ')"
+                        if (( total_lines > DOCKER_MAX_ENTRIES )); then
+                            INV_TRUNCATED=true
+                        fi
+                        limited="$(sed '/^$/d' "$outfile" | head -n "$DOCKER_MAX_ENTRIES")"
+                        if [[ -n "$limited" ]]; then
+                            INV_CONTAINERS="$(printf '%s\n' "$limited" | wc -l | tr -d ' ')"
+                            INV_CONTAINER_BYTES="$(printf '%s\n' "$limited" | sum_docker_sizes)"
+                        fi
+                    fi
+                else
+                    status=$?
+                    INV_DOCKER_AVAILABLE=false
+                    if [[ "$status" -eq 124 ]]; then
+                        inventory_append_warning "docker container inventory timed out"
+                    else
+                        inventory_append_warning "docker container inventory failed"
+                    fi
+                    INV_IMAGES=0
+                    INV_IMAGE_BYTES=0
+                    INV_CONTAINERS=0
+                    INV_CONTAINER_BYTES=0
+                fi
             fi
-            limited="$(printf '%s\n' "$raw_containers" | sed '/^$/d' | head -n "$DOCKER_MAX_ENTRIES")"
-            INV_CONTAINERS="$(printf '%s\n' "$limited" | wc -l | tr -d ' ')"
-            INV_CONTAINER_BYTES="$(printf '%s\n' "$limited" | sum_docker_sizes)"
+            rm -f -- "$outfile"
+            INV_TMP_FILE=""
+        else
+            INV_DOCKER_AVAILABLE=false
+            inventory_append_warning "docker inventory unavailable"
         fi
     else
         INV_DOCKER_AVAILABLE=false
-        inventory_append_warning "docker unavailable"
+        if [[ "$info_status" -eq 124 ]]; then
+            inventory_append_warning "docker unavailable (info timed out)"
+        else
+            inventory_append_warning "docker unavailable"
+        fi
     fi
     if [[ -d "$DOCKER_LOG_DIR" && -r "$DOCKER_LOG_DIR" ]]; then
         INV_LOGS_AVAILABLE=true

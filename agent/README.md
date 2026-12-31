@@ -267,9 +267,11 @@ events count cleanup work. Supervisor storage events also include host
 failed/invalid/timed-out probe emits
 `storage.sample_failed` with `diskAvailable`/`inodeAvailable`/`warning`, keeps
 the previous pressure values (never clears known pressure), fails closed by
-blocking new spawns until a complete sample has succeeded, and never crashes
-the tick; payload strings are redacted and bounded. Dangling images are pruned
-weekly; inventory is read-only and never invokes prune/rm.
+blocking new spawns until a complete sample has succeeded (setting
+`AGENT_STORAGE_CHECK_SECONDS=0` disables sampling and does not require a sample
+or block spawns), and never crashes the tick; payload strings are redacted and
+bounded. Dangling images are pruned weekly; inventory is read-only and never
+invokes prune/rm.
 
 ## Supervisor lifecycle
 
@@ -372,7 +374,7 @@ with its explanation and default — lives in `agent/.env.example`.
 | `AGENT_MAX_LIFETIME_HOURS` | Runtime lifetime between tickets | `24` |
 | `AGENT_DISK_BUDGET_GB` | Per-runtime disk budget override | role profile |
 | `HARNESS_WORKSPACE_RETENTION_HOURS` | Workspace/runtime-root TTL | `24` |
-| `AGENT_STORAGE_CHECK_SECONDS` | Watermark sample interval | `60` |
+| `AGENT_STORAGE_CHECK_SECONDS` | Watermark sample interval (`0` disables sampling and the pre-sample spawn block) | `60` |
 | `AGENT_STORAGE_METER_SECONDS` | `du`/inode meter interval | `300` |
 | `AGENT_STORAGE_WARN_PCT` | Warn watermark | `70` |
 | `AGENT_STORAGE_STOP_PCT` | Stop-spawn watermark | `80` |

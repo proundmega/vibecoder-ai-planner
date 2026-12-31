@@ -36,9 +36,14 @@ echo "$*" >> "$FAKE_DOCKER_LOG"
 case "$1" in
   info) exit 0 ;;
   images)
+    if [[ "${FAKE_DOCKER_MODE:-}" == "images-fail" ]]; then exit 2; fi
+    if [[ "${FAKE_DOCKER_MODE:-}" == "images-timeout" ]]; then sleep 10; exit 0; fi
     if [[ "$*" == *"dangling=true"* ]]; then printf 'dangling-1\ndangling-2\n'; else printf 'i1|1MB\ni2|512kB\ni3|2MB\n'; fi
     exit 0 ;;
-  ps) printf 'c1|10MB (virtual 20MB)\nc2|0B\n'; exit 0 ;;
+  ps)
+    if [[ "${FAKE_DOCKER_MODE:-}" == "ps-fail" ]]; then exit 3; fi
+    if [[ "${FAKE_DOCKER_MODE:-}" == "ps-timeout" ]]; then sleep 10; exit 0; fi
+    printf 'c1|10MB (virtual 20MB)\nc2|0B\n'; exit 0 ;;
   image|rm|rmi) exit 0 ;;
 esac
 exit 0
@@ -47,11 +52,21 @@ chmod +x "$FAKE_BIN/docker"
 
 run_inventory() {
     env PATH="$FAKE_BIN:$PATH" FAKE_DOCKER_LOG="$DOCKER_LOG" \
+        FAKE_DOCKER_MODE="${FAKE_DOCKER_MODE:-}" \
         AGENT_REPO_DIR="$REPO" SUPERVISOR_PID_DIR="$PID_DIR" \
         AGENT_TMPDIR="$TMP_ROOT" AGENT_DOCKER_LOG_DIR="$LOG_DIR" \
         AGENT_DOCKER_INVENTORY_MAX_ENTRIES="${MAX_ENTRIES:-500}" \
         AGENT_DOCKER_INVENTORY_TIMEOUT_SECONDS="${DOCKER_TIMEOUT:-5}" \
         bash "$STORAGE" --dry-run --inventory --json
+}
+run_inventory_human() {
+    env PATH="$FAKE_BIN:$PATH" FAKE_DOCKER_LOG="$DOCKER_LOG" \
+        FAKE_DOCKER_MODE="${FAKE_DOCKER_MODE:-}" \
+        AGENT_REPO_DIR="$REPO" SUPERVISOR_PID_DIR="$PID_DIR" \
+        AGENT_TMPDIR="$TMP_ROOT" AGENT_DOCKER_LOG_DIR="$LOG_DIR" \
+        AGENT_DOCKER_INVENTORY_MAX_ENTRIES="${MAX_ENTRIES:-500}" \
+        AGENT_DOCKER_INVENTORY_TIMEOUT_SECONDS="${DOCKER_TIMEOUT:-5}" \
+        bash "$STORAGE" --dry-run --inventory
 }
 
 if MAX_ENTRIES=500 run_inventory >"$TMP_DIR/inv.json" 2>"$TMP_DIR/inv.err"; then
@@ -128,6 +143,84 @@ fi
 elapsed=$(( $(date +%s) - started ))
 if (( elapsed <= 4 )); then pass "docker timeout is bounded (${elapsed}s)"; else fail "docker timeout is bounded (${elapsed}s)"; fi
 assert_json "$TMP_DIR/timeout.json" 'j.inventory.dockerAvailable===false' "marks timed out docker unavailable"
+
+# Non-zero images failure fails closed with a warning and zero counts.
+if FAKE_DOCKER_MODE=images-fail run_inventory >"$TMP_DIR/images-fail.json" 2>/dev/null; then
+    pass "images failure still succeeds"
+else
+    fail "images failure still succeeds"
+fi
+assert_json "$TMP_DIR/images-fail.json" 'j.inventory.dockerAvailable===false' "images failure marks docker unavailable"
+assert_json "$TMP_DIR/images-fail.json" 'String(j.inventory.warning||"").includes("docker image inventory failed")' "images failure warns"
+assert_json "$TMP_DIR/images-fail.json" 'j.inventory.imageCount===0 && j.inventory.containerCount===0' "images failure zeroes counts"
+if FAKE_DOCKER_MODE=images-fail run_inventory_human >"$TMP_DIR/images-fail.txt" 2>/dev/null; then
+    pass "images failure human output succeeds"
+else
+    fail "images failure human output succeeds"
+fi
+grep -q 'dockerAvailable=false .*warning=docker image inventory failed' "$TMP_DIR/images-fail.txt" \
+    && pass "images failure human output reports unavailability" \
+    || fail "images failure human output reports unavailability"
+
+# Non-zero ps failure fails closed and zeroes image/container counts.
+if FAKE_DOCKER_MODE=ps-fail run_inventory >"$TMP_DIR/ps-fail.json" 2>/dev/null; then
+    pass "ps failure still succeeds"
+else
+    fail "ps failure still succeeds"
+fi
+assert_json "$TMP_DIR/ps-fail.json" 'j.inventory.dockerAvailable===false' "ps failure marks docker unavailable"
+assert_json "$TMP_DIR/ps-fail.json" 'String(j.inventory.warning||"").includes("docker container inventory failed")' "ps failure warns"
+assert_json "$TMP_DIR/ps-fail.json" 'j.inventory.imageCount===0 && j.inventory.containerCount===0' "ps failure zeroes counts"
+if FAKE_DOCKER_MODE=ps-fail run_inventory_human >"$TMP_DIR/ps-fail.txt" 2>/dev/null; then
+    pass "ps failure human output succeeds"
+else
+    fail "ps failure human output succeeds"
+fi
+grep -q 'dockerAvailable=false .*warning=docker container inventory failed' "$TMP_DIR/ps-fail.txt" \
+    && pass "ps failure human output reports unavailability" \
+    || fail "ps failure human output reports unavailability"
+
+# Timeout (exit 124) on images fails closed with a bounded warning.
+started=$(date +%s)
+if FAKE_DOCKER_MODE=images-timeout DOCKER_TIMEOUT=1 run_inventory >"$TMP_DIR/images-timeout.json" 2>/dev/null; then
+    pass "images timeout still succeeds"
+else
+    fail "images timeout still succeeds"
+fi
+elapsed=$(( $(date +%s) - started ))
+if (( elapsed <= 4 )); then pass "images timeout is bounded (${elapsed}s)"; else fail "images timeout is bounded (${elapsed}s)"; fi
+assert_json "$TMP_DIR/images-timeout.json" 'j.inventory.dockerAvailable===false' "images timeout marks docker unavailable"
+assert_json "$TMP_DIR/images-timeout.json" 'String(j.inventory.warning||"").includes("docker image inventory timed out")' "images timeout warns"
+assert_json "$TMP_DIR/images-timeout.json" 'j.inventory.imageCount===0 && j.inventory.containerCount===0' "images timeout zeroes counts"
+if FAKE_DOCKER_MODE=images-timeout DOCKER_TIMEOUT=1 run_inventory_human >"$TMP_DIR/images-timeout.txt" 2>/dev/null; then
+    pass "images timeout human output succeeds"
+else
+    fail "images timeout human output succeeds"
+fi
+grep -q 'dockerAvailable=false .*warning=docker image inventory timed out' "$TMP_DIR/images-timeout.txt" \
+    && pass "images timeout human output reports unavailability" \
+    || fail "images timeout human output reports unavailability"
+
+# Timeout (exit 124) on ps fails closed and zeroes counts.
+started=$(date +%s)
+if FAKE_DOCKER_MODE=ps-timeout DOCKER_TIMEOUT=1 run_inventory >"$TMP_DIR/ps-timeout.json" 2>/dev/null; then
+    pass "ps timeout still succeeds"
+else
+    fail "ps timeout still succeeds"
+fi
+elapsed=$(( $(date +%s) - started ))
+if (( elapsed <= 4 )); then pass "ps timeout is bounded (${elapsed}s)"; else fail "ps timeout is bounded (${elapsed}s)"; fi
+assert_json "$TMP_DIR/ps-timeout.json" 'j.inventory.dockerAvailable===false' "ps timeout marks docker unavailable"
+assert_json "$TMP_DIR/ps-timeout.json" 'String(j.inventory.warning||"").includes("docker container inventory timed out")' "ps timeout warns"
+assert_json "$TMP_DIR/ps-timeout.json" 'j.inventory.imageCount===0 && j.inventory.containerCount===0' "ps timeout zeroes counts"
+if FAKE_DOCKER_MODE=ps-timeout DOCKER_TIMEOUT=1 run_inventory_human >"$TMP_DIR/ps-timeout.txt" 2>/dev/null; then
+    pass "ps timeout human output succeeds"
+else
+    fail "ps timeout human output succeeds"
+fi
+grep -q 'dockerAvailable=false .*warning=docker container inventory timed out' "$TMP_DIR/ps-timeout.txt" \
+    && pass "ps timeout human output reports unavailability" \
+    || fail "ps timeout human output reports unavailability"
 
 # NFR2: docs/env/Compose wiring for the new event fields and inventory command.
 for needle in storage.inventory storage.sample_failed freeBytes freeInodes counters --inventory AGENT_DOCKER_INVENTORY_ENABLED; do

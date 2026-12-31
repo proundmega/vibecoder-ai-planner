@@ -256,19 +256,20 @@ public final class DockerStorageInventory {
             return new LogTotals(0, false, false);
         }
         long bytes = 0;
-        int visited = 0;
+        int matched = 0;
         boolean truncated = false;
         try (Stream<Path> stream = Files.walk(dir, 2)) {
             var iterator = stream.iterator();
             while (iterator.hasNext()) {
                 Path path = iterator.next();
-                if (++visited > maxEntries) {
-                    truncated = true;
-                    break;
-                }
                 try {
                     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                         && path.getFileName().toString().endsWith("-json.log")) {
+                        if (matched >= maxEntries) {
+                            truncated = true;
+                            break;
+                        }
+                        matched++;
                         long size = Files.readAttributes(
                             path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).size();
                         bytes = saturatedAdd(bytes, Math.max(0, size));

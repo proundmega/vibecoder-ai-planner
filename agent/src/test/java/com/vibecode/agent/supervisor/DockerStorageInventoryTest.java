@@ -106,6 +106,27 @@ class DockerStorageInventoryTest {
     }
 
     @Test
+    void countsOnlyLogFilesAgainstEntryLimit() throws Exception {
+        Path logDir = tempDir.resolve("containers-limit");
+        for (int i = 0; i < 2; i++) {
+            Path container = Files.createDirectories(logDir.resolve("c" + i));
+            Files.writeString(container.resolve("c" + i + "-json.log"), "x".repeat(10));
+        }
+        Files.writeString(logDir.resolve("ignored.log"), "y".repeat(1000));
+        DockerStorageInventory.Snapshot snapshot = DockerStorageInventory.collect(
+            Map.of(
+                "AGENT_DOCKER_LOG_DIR", logDir.toString(),
+                "AGENT_DOCKER_INVENTORY_MAX_ENTRIES", "2"),
+            (command, timeout, maxBytes, maxLines) ->
+                new DockerStorageInventory.Result(0, List.of(), false));
+
+        assertTrue(snapshot.logsAvailable());
+        assertFalse(snapshot.truncated(),
+            "root/container directories and non-matching logs must not consume the entry cap");
+        assertEquals(20L, snapshot.logBytes());
+    }
+
+    @Test
     void degradesWhenDockerIsUnavailableOrTimesOut() throws Exception {
         Path logDir = Files.createDirectories(tempDir.resolve("containers"));
         Map<String, String> env = Map.of("AGENT_DOCKER_LOG_DIR", logDir.toString());

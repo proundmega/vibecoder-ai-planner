@@ -84,6 +84,7 @@ public final class Supervisor implements AutoCloseable {
     private volatile java.util.function.Supplier<StorageUsage> storageUsageSampler;
     private final StorageCounters storageCounters = new StorageCounters();
     private volatile long lastStorageCheckMs;
+    private volatile Long storageCheckIntervalSecondsOverride;
     private volatile long lastImagePruneMs = System.currentTimeMillis();
     private final java.util.concurrent.atomic.AtomicBoolean imagePruneRunning =
         new java.util.concurrent.atomic.AtomicBoolean();
@@ -212,17 +213,31 @@ public final class Supervisor implements AutoCloseable {
     private boolean storageAllowsSpawn() {
         if (manualRecovery) return false;
         // fg-180: before the first complete host sample, unknown pressure fails
-        // closed instead of assuming a free disk.
-        if (!storageMetricsKnown) return false;
+        // closed instead of assuming a free disk. Disabled sampling (interval
+        // <= 0) has no sample by design and must not permanently block spawns.
+        if (!storageMetricsKnown && storageCheckIntervalMs() > 0) return false;
         StoragePolicy.Usage usage = storageUsage;
         if (usage == null) return true;
         double worst = Math.max(usage.usedPct(), usage.inodePct());
         return worst < storagePolicy.stopPct();
     }
 
+    private long storageCheckIntervalMs() {
+        Long override = storageCheckIntervalSecondsOverride;
+        long seconds = override != null
+            ? override
+            : longEnv("AGENT_STORAGE_CHECK_SECONDS", 60);
+        return seconds * 1000L;
+    }
+
+    /** fg-180 test seam: override the host storage sampling interval. */
+    void setStorageCheckIntervalSeconds(long seconds) {
+        this.storageCheckIntervalSecondsOverride = Math.max(0L, seconds);
+    }
+
     private void storageTick() {
         long now = System.currentTimeMillis();
-        long interval = longEnv("AGENT_STORAGE_CHECK_SECONDS", 60) * 1000L;
+        long interval = storageCheckIntervalMs();
         if (interval <= 0 || now - lastStorageCheckMs < interval) {
             return;
         }

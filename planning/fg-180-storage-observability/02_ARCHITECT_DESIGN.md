@@ -29,7 +29,8 @@
   probes return `unavailable(...)` with constant, token-free warning text; no
   exception escapes. Keep percentages *unchanged* for a failed metric in the
   supervisor so a dead probe cannot clear pressure, and block new spawns until a
-  complete sample has succeeded (fail closed).
+  complete sample has succeeded (fail closed; `AGENT_STORAGE_CHECK_SECONDS=0`
+  disables sampling and its pre-sample spawn block).
 - **Events/counters (`StorageCounters`, `StorageEventPayload`)**: per-emitter
   `AtomicLong` counters snapshot to `{refresh, refreshFailed, cleanup,
   cleanupFailed, orphanRemoved}`. `Supervisor.emitStorage` enriches every
@@ -52,7 +53,10 @@
   ever issued. Supervisor emits `storage.inventory` asynchronously (single
   flight, default enabled only in Docker sandbox mode, `AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS=300`;
   explicit env wins). `host-storage.sh --inventory [--json]` exposes the same
-  bounded read-only view for operators and degrades to a warning with exit 0.
+  bounded read-only view for operators, checks `docker info`/`images`/`ps` exit
+  statuses (including timeout 124), fails closed to `dockerAvailable=false` with
+  a warning and zero counts when listings fail/time out, and otherwise degrades
+  to a warning with exit 0.
 - **Backend**: add all `storage.*` types (including `storage.inventory` and
   `storage.sample_failed`) to `KNOWN_EVENT_TYPES`; redaction remains the
   ingest guard and tests assert new fields survive while tokens do not.

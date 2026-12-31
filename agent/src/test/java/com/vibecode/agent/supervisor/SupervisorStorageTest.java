@@ -456,6 +456,25 @@ class SupervisorStorageTest {
     }
 
     @Test
+    void disabledStorageSamplingDoesNotBlockSpawns() throws Exception {
+        Path repoBase = pidDir.resolve("repos-disabled-sampling");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageCheckIntervalSeconds(0);
+        try {
+            supervisor.reconcile();
+
+            assertEquals(1, spawns.get(),
+                "AGENT_STORAGE_CHECK_SECONDS=0 disables sampling and must not fail closed forever");
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
     void samplerExceptionDoesNotCrashTheStorageTick() throws Exception {
         Path repoBase = pidDir.resolve("repos-sampler-throws");
         Files.createDirectories(repoBase);
