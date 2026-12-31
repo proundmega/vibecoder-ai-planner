@@ -505,6 +505,8 @@ export class HarnessService {
             blockOnPii?: boolean;
             redactPii?: boolean;
             eventRetentionDays?: number;
+            artifactRetentionDays?: number;
+            artifactRetentionEnabled?: boolean;
         },
     ): CancelablePromise<any> {
         return __request(OpenAPI, {

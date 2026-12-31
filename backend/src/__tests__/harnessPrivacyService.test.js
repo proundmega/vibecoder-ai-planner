@@ -25,12 +25,14 @@ function policyRow(overrides = {}) {
     redact_pii: true,
     event_retention_days: 30,
     artifact_retention_days: 7,
+    artifact_retention_enabled: false,
     policy_version: 2,
     updated_at: '2026-11-17T00:00:00Z',
     ...overrides,
   };
 }
 
+// Requirements: FR1, FR5, NFR4 (fg-167 existing privacy behavior regression).
 describe('HarnessPrivacyService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -45,6 +47,8 @@ describe('HarnessPrivacyService', () => {
       expect(policy.blockOnSecret).toBe(false);
       expect(policy.redactPii).toBe(true);
       expect(policy.eventRetentionDays).toBe(30);
+      expect(policy.artifactRetentionDays).toBe(7);
+      expect(policy.artifactRetentionEnabled).toBe(false);
     });
 
     it('maps a project row', async () => {
@@ -53,6 +57,20 @@ describe('HarnessPrivacyService', () => {
       expect(policy.source).toBe('project');
       expect(policy.allowedProviders).toEqual(['opencode-go']);
       expect(policy.policyVersion).toBe(2);
+      expect(policy.artifactRetentionEnabled).toBe(false);
+      expect(policy.artifactRetentionDays).toBe(7);
+    });
+
+    it('maps an explicitly enabled artifact retention policy', async () => {
+      pool.query.mockResolvedValueOnce({
+        rows: [policyRow({
+          artifact_retention_days: 14,
+          artifact_retention_enabled: true,
+        })],
+      });
+      const policy = await HarnessPrivacyService.getPolicy(PROJECT);
+      expect(policy.artifactRetentionEnabled).toBe(true);
+      expect(policy.artifactRetentionDays).toBe(14);
     });
   });
 
@@ -184,7 +202,50 @@ describe('HarnessPrivacyService', () => {
       expect(sql).toContain('CASE WHEN $15 THEN NULL');
       expect(sql).toContain('CASE WHEN $16 THEN NULL');
       expect(sql).toContain('CASE WHEN $17 THEN NULL');
-      expect(params.slice(14)).toEqual([true, true, true]);
+      expect(params.slice(14, 17)).toEqual([true, true, true]);
+      expect(params[17]).toBeNull();
+    });
+
+    it('FR1 validates and persists artifact retention bounds and opt-in flag', async () => {
+      pool.query.mockResolvedValueOnce({
+        rows: [policyRow({
+          artifact_retention_days: 30,
+          artifact_retention_enabled: true,
+        })],
+      });
+      const policy = await HarnessPrivacyService.upsertPolicy({
+        projectId: PROJECT,
+        policy: {
+          artifactRetentionDays: 30,
+          artifactRetentionEnabled: true,
+        },
+        updatedBy: 4,
+      });
+      expect(policy.artifactRetentionEnabled).toBe(true);
+      expect(policy.artifactRetentionDays).toBe(30);
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('artifact_retention_enabled');
+      expect(params[12]).toBe(30);
+      expect(params[17]).toBe(true);
+
+      await HarnessPrivacyService.upsertPolicy({
+        projectId: PROJECT,
+        policy: { artifactRetentionEnabled: false },
+      });
+      expect(pool.query.mock.calls[1][1][17]).toBe(false);
+
+      for (const bad of [0, -1, 3651, 1.5, 'abc']) {
+        await expect(HarnessPrivacyService.upsertPolicy({
+          projectId: PROJECT,
+          policy: { artifactRetentionDays: bad },
+        })).rejects.toThrow('artifactRetentionDays must be an integer between 1 and 3650');
+      }
+      for (const value of ['true', 1, null]) {
+        await expect(HarnessPrivacyService.upsertPolicy({
+          projectId: PROJECT,
+          policy: { artifactRetentionEnabled: value },
+        })).rejects.toThrow('artifactRetentionEnabled must be a boolean');
+      }
     });
 
     it('rejects credentials embedded in a local endpoint', async () => {
@@ -212,6 +273,7 @@ describe('HarnessPrivacyService', () => {
           redactPii: false,
           eventRetentionDays: 14,
           artifactRetentionDays: 3,
+          artifactRetentionEnabled: true,
         },
       });
 
@@ -224,6 +286,7 @@ describe('HarnessPrivacyService', () => {
         redactPii: false,
         eventRetentionDays: 14,
         artifactRetentionDays: 3,
+        artifactRetentionEnabled: true,
       });
     });
   });

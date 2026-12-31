@@ -32,6 +32,11 @@ const optionalEnvVars = {
   GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE: { type: 'int', default: 1000, min: 1, max: 1000 },
   GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES: { type: 'int', default: 20, min: 1, max: 20 },
   GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD: { type: 'int', default: 3, min: 1, max: 100 },
+  // fg-167 artifact retention worker: 0 disables the loop, otherwise 60s..7d.
+  ARTIFACT_RETENTION_INTERVAL_SECONDS: { type: 'int', default: 21600, min: 0, max: 604800, minNonZero: 60 },
+  ARTIFACT_RETENTION_BATCH_SIZE: { type: 'int', default: 500, min: 1, max: 1000 },
+  ARTIFACT_RETENTION_MAX_BATCHES: { type: 'int', default: 20, min: 1, max: 100 },
+  ARTIFACT_RETENTION_MAX_PROJECTS: { type: 'int', default: 100, min: 1, max: 1000 },
   GIT_WEBHOOK_SECRET_GRACE_SECONDS: { type: 'int', default: 86400, min: 0, max: 2592000 },
   GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS: { type: 'int', default: 86400, min: 60, max: 604800 },
   GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE: { type: 'int', default: 1000, min: 1, max: 1000 },

@@ -77,6 +77,8 @@ const privacyForm = ref({
   blockOnPii: false,
   redactPii: true,
   eventRetentionDays: 30,
+  artifactRetentionDays: 7,
+  artifactRetentionEnabled: false,
 })
 
 const successRate = computed(() => {
@@ -164,6 +166,8 @@ function applyPrivacyForm(value: HarnessPrivacyPolicy): void {
     blockOnPii: value.blockOnPii,
     redactPii: value.redactPii,
     eventRetentionDays: value.eventRetentionDays,
+    artifactRetentionDays: value.artifactRetentionDays ?? 7,
+    artifactRetentionEnabled: Boolean(value.artifactRetentionEnabled),
   }
 }
 
@@ -256,6 +260,8 @@ async function savePrivacy(): Promise<void> {
       blockOnPii: privacyForm.value.blockOnPii,
       redactPii: privacyForm.value.redactPii,
       eventRetentionDays: privacyForm.value.eventRetentionDays,
+      artifactRetentionDays: privacyForm.value.artifactRetentionDays,
+      artifactRetentionEnabled: privacyForm.value.artifactRetentionEnabled,
     })
     applyPrivacyForm(privacy.value)
     privacyStatus.value = `Saved policy v${privacy.value.policyVersion}.`
@@ -650,6 +656,20 @@ watch(projectId, loadAll)
               type="number"
               min="1"
               max="3650"
+            />
+          </label>
+          <label class="checkbox-label">
+            <input v-model="privacyForm.artifactRetentionEnabled" type="checkbox" />
+            <span>Enable artifact retention cleanup</span>
+          </label>
+          <label>
+            <span>Artifact retention (days)</span>
+            <input
+              v-model.number="privacyForm.artifactRetentionDays"
+              type="number"
+              min="1"
+              max="3650"
+              :disabled="!privacyForm.artifactRetentionEnabled"
             />
           </label>
           <label class="checkbox-label">

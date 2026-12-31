@@ -567,6 +567,35 @@ describe('Harness observability API', () => {
       );
     });
 
+    it('saves artifact retention settings through the existing privacy policy route', async () => {
+      pool.query.mockResolvedValueOnce({
+        rows: [{ owner_id: 'user-1', is_member: false }],
+      });
+      HarnessPrivacyService.upsertPolicy.mockResolvedValue({
+        projectId: 5,
+        artifactRetentionDays: 14,
+        artifactRetentionEnabled: true,
+        policyVersion: 3,
+      });
+
+      const res = await request(app)
+        .put('/api/v1/harness/projects/5/privacy-policy')
+        .set('Authorization', 'Bearer mock-token')
+        .send({ artifactRetentionDays: 14, artifactRetentionEnabled: true });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data).toMatchObject({
+        artifactRetentionDays: 14,
+        artifactRetentionEnabled: true,
+      });
+      expect(HarnessPrivacyService.upsertPolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 5,
+          policy: { artifactRetentionDays: 14, artifactRetentionEnabled: true },
+        })
+      );
+    });
+
     it('lets a project admin delete and export run data', async () => {
       pool.query
         .mockResolvedValueOnce({ rows: [{ owner_id: 'user-1', is_member: false }] })
@@ -652,6 +681,7 @@ describe('Harness observability API', () => {
       pool.query
         .mockResolvedValueOnce({ rows: [{ owner_id: 'other', is_member: false }] })
         .mockResolvedValueOnce({ rows: [{ owner_id: 'other', is_member: false }] })
+        .mockResolvedValueOnce({ rows: [{ owner_id: 'other', is_member: false }] })
         .mockResolvedValueOnce({ rows: [{ owner_id: 'other', is_member: false }] });
 
       const read = await request(app)
@@ -669,6 +699,12 @@ describe('Harness observability API', () => {
         .set('Authorization', 'Bearer mock-token')
         .send({ dataClasses: ['events'] });
       expect(deleted.statusCode).toBe(403);
+
+      const updated = await request(app)
+        .put('/api/v1/harness/projects/5/privacy-policy')
+        .set('Authorization', 'Bearer mock-token')
+        .send({ artifactRetentionEnabled: true });
+      expect(updated.statusCode).toBe(403);
 
       expect(HarnessPrivacyService.getPolicy).not.toHaveBeenCalled();
       expect(HarnessPrivacyService.exportProjectData).not.toHaveBeenCalled();

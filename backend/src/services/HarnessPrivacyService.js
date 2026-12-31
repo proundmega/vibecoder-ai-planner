@@ -90,6 +90,14 @@ function retentionDays(value, field, fallback) {
   return parsed;
 }
 
+function optionalBoolean(value, field) {
+  if (value === undefined) return null;
+  if (typeof value !== 'boolean') {
+    throw new ValidationError(`${field} must be a boolean`);
+  }
+  return value;
+}
+
 function defaults() {
   return {
     maxDataClass: DATA_CLASS_SET.has(process.env.HARNESS_DEFAULT_MAX_DATA_CLASS)
@@ -107,6 +115,8 @@ function defaults() {
     redactPii: envBool('HARNESS_DEFAULT_REDACT_PII', true),
     eventRetentionDays: envInt('HARNESS_DEFAULT_EVENT_RETENTION_DAYS', 30),
     artifactRetentionDays: envInt('HARNESS_DEFAULT_ARTIFACT_RETENTION_DAYS', 7),
+    // Explicit opt-in: a default/legacy policy never triggers artifact deletion.
+    artifactRetentionEnabled: false,
   };
 }
 
@@ -134,6 +144,7 @@ function rowToPolicy(row, source) {
     redactPii: Boolean(row.redact_pii),
     eventRetentionDays: Number(row.event_retention_days),
     artifactRetentionDays: Number(row.artifact_retention_days),
+    artifactRetentionEnabled: Boolean(row.artifact_retention_enabled),
     policyVersion: Number(row.policy_version),
     updatedAt: row.updated_at || null,
   };
@@ -289,13 +300,17 @@ class HarnessPrivacyService {
     const clearLocalModel = policy.localModel === null || policy.localModel === '';
     const clearDataResidency = policy.dataResidency === null
       || policy.dataResidency === '';
+    const artifactRetentionEnabled = optionalBoolean(
+      policy.artifactRetentionEnabled,
+      'artifactRetentionEnabled'
+    );
 
     const result = await client.query(
       `INSERT INTO harness_privacy_policies
          (project_id, max_data_class, allowed_providers, require_no_training,
           local_only, local_endpoint, local_model, data_residency, block_on_secret,
           block_on_pii, redact_pii, event_retention_days, artifact_retention_days,
-          policy_version, updated_by, updated_at)
+          artifact_retention_enabled, policy_version, updated_by, updated_at)
        VALUES ($1,
                COALESCE($2, 'confidential'),
                COALESCE($3::text[], '{}'),
@@ -307,6 +322,7 @@ class HarnessPrivacyService {
                COALESCE($11, TRUE),
                COALESCE($12, 30),
                COALESCE($13, 7),
+               COALESCE($18, FALSE),
                1, $14, NOW())
        ON CONFLICT (project_id) DO UPDATE
        SET max_data_class = COALESCE($2, harness_privacy_policies.max_data_class),
@@ -325,6 +341,8 @@ class HarnessPrivacyService {
            event_retention_days = COALESCE($12, harness_privacy_policies.event_retention_days),
            artifact_retention_days = COALESCE(
              $13, harness_privacy_policies.artifact_retention_days),
+           artifact_retention_enabled = COALESCE(
+             $18, harness_privacy_policies.artifact_retention_enabled),
            policy_version = harness_privacy_policies.policy_version + 1,
            updated_by = COALESCE($14, harness_privacy_policies.updated_by),
            updated_at = NOW()
@@ -347,6 +365,7 @@ class HarnessPrivacyService {
         clearLocalEndpoint,
         clearLocalModel,
         clearDataResidency,
+        artifactRetentionEnabled,
       ]
     );
     return rowToPolicy(result.rows[0], 'project');
@@ -376,6 +395,7 @@ class HarnessPrivacyService {
           redactPii: policy.redactPii,
           eventRetentionDays: policy.eventRetentionDays,
           artifactRetentionDays: policy.artifactRetentionDays,
+          artifactRetentionEnabled: Boolean(policy.artifactRetentionEnabled),
           actor: { type: 'user', id: actorId === null ? null : String(actorId) },
         }).payload),
       ]

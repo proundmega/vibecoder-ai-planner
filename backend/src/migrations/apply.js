@@ -106,6 +106,7 @@ SQL_FILES.push(path.join(__dirname, './057_agent_fleet_clean_cut.sql'));
 SQL_FILES.push(path.join(__dirname, './096_ticket_archive.sql'));
 SQL_FILES.push(path.join(__dirname, './097_qa_verifications.sql'));
 SQL_FILES.push(path.join(__dirname, './098_work_orchestration.sql'));
+SQL_FILES.push(path.join(__dirname, './099_artifact_retention.sql'));
 SQL_FILES.push(path.join(__dirname, './101_repo_profile_event_audit.sql'));
 
 const DATA_MIGRATIONS = [

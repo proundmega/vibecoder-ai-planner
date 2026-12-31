@@ -574,6 +574,8 @@ router.get('/projects/:projectId/usage', verifyToken, async (req, res, next) => 
  *               blockOnPii: { type: boolean }
  *               redactPii: { type: boolean }
  *               eventRetentionDays: { type: integer, minimum: 1, maximum: 3650 }
+ *               artifactRetentionDays: { type: integer, minimum: 1, maximum: 3650 }
+ *               artifactRetentionEnabled: { type: boolean }
  *     responses:
  *       200:
  *         description: Updated privacy policy
