@@ -57,4 +57,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | pending |
+| 2026-12-30 | `2d341df5` | `bash scripts/verify-local.sh` passed (backend 295 suites / 3939 tests, frontend 94 files / 908 tests, contract 42, agent 1773 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-169` 8/8 passed; targeted real-PG integration `repoProfileEventAuditMigration` + `repoProfileEventAudit` + `repoProfiles` 21/21 passed; planning checks passed | PR #658 in review; tests passed |

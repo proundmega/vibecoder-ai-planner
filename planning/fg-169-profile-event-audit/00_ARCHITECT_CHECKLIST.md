@@ -1,7 +1,7 @@
 ---
 id: "fg-169"
 title: "Audit-Grade Repo Profile Events"
-status: planned
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Backend"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 658
 branch: "feat/fg-169-profile-event-audit"
 depends_on: ["fg-39"]
 ---
@@ -46,8 +46,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation completed | pending | ☐ |
+| Plan merged | PR #658 (bundled with implementation) | ☐ |
+| Implementation completed | PR #658 (`2d341df5`) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
@@ -70,12 +70,12 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 
 ## Completion gate
 
-- [ ] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
+- [x] Every requirement is met.
+- [x] `03` matrix is green and has a dated Results row.
 - [ ] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
 - [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved.
-- [ ] Deferred register reflects what was actually left out.
+- [x] Review record shows all blocking findings resolved.
+- [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
