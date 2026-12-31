@@ -35,9 +35,16 @@ existing privacy GET/PUT route and frontend panel are extended; no new auth
 path is introduced.
 
 `ArtifactRetentionService` selects at most `ARTIFACT_RETENTION_MAX_PROJECTS`
-policy rows where `artifact_retention_enabled = TRUE`. For each project it
-computes `cutoff = now - artifact_retention_days`, then runs five bounded
-project-scoped cleanups in batches up to `ARTIFACT_RETENTION_MAX_BATCHES`:
+policy rows where `artifact_retention_enabled = TRUE`, using a persistent
+keyset cursor (`project_id > cursor`) so passes rotate through every opted-in
+project instead of repeatedly scanning the lowest project ids. The query fetches
+`maxProjects + 1` rows to detect truncation; the pass advances the cursor to the
+last processed project when more remain, resets it once the tail is reached, and
+reports `projectsTruncated`, `maxProjects` and `nextProjectCursor` in the
+summary/log plus an `artifact_retention_projects_truncated` `audit.privacy`
+event (counts/cursor only). For each project it computes
+`cutoff = now - artifact_retention_days`, then runs five bounded project-scoped
+cleanups in batches up to `ARTIFACT_RETENTION_MAX_BATCHES`:
 
 | Class | Action | Eligibility guard |
 |---|---|---|
@@ -50,11 +57,16 @@ project-scoped cleanups in batches up to `ARTIFACT_RETENTION_MAX_BATCHES`:
 For project attachment files, `resolveAttachmentFilePath` requires a positive
 numeric ticket id, rejects `..`/NUL/non-filename paths, resolves inside
 `<uploadDir>/<ticketId>/` and checks prefix containment; cleanup also rejects
-symlinks and treats `ENOENT` as an absent file. Partial failure isolation is
-per project, class and attachment row. When anything was deleted, failed or
-capped, the service appends one `audit.privacy` event
+symlinks and treats `ENOENT` as an absent file. Attachment batches page by the
+`(created_at, id)` keyset cursor, advancing past failed rows so invalid, symlink
+or unlink-failing poison rows cannot head-of-line block later eligible rows; the
+per-project attachment cursor resumes across capped passes and resets at the end
+of the scan so failed rows are retried on the next rotation. Partial failure
+isolation is per project, class and attachment row. When anything was deleted,
+failed or capped, the service appends one `audit.privacy` event
 `{action:'artifact_retention_cleanup', retentionDays, cutoff, deleted, failures, capped}`
-with counts only.
+with counts only; pass-level project truncation appends the counts/cursor-only
+event above.
 
 The worker starts in `backend/src/index.js` (startup tick + unref'd interval),
 with interval 0 disabling it; timers are stopped in graceful shutdown. Env
@@ -101,9 +113,10 @@ Cleanup is internal (worker); no manual trigger route is added.
 |---|---|---|---|---|
 | Policy query fails/unavailable | DB error | Worker logs error; no deletes | Fail closed: `runOnce` rejects before any cleanup (`NFR1` unit test) | Fix DB connectivity; retry next interval |
 | Attachment path traversal/symlink/unsafe path | Tampered `stored_path` or symlink | Path helper error / `lstat` symlink check | Reject/skip row, count failure, never unlink; outside file preserved (unit + real-PG test) | Inspect attachment row; no automatic retry loop |
-| File unlink fails (permissions) | Filesystem error | Failure count + log | Row kept for retry, other rows/classes continue (`FR3` unit test) | Fix mount permissions; next pass retries |
+| File unlink fails (permissions) | Filesystem error | Failure count + log | Row kept for retry; attachment keyset cursor advances past it so later valid rows still clean (`FR3` unit/real-PG tests); next rotation retries | Fix mount permissions; next pass retries |
 | DB class error | Table/statement failure | `failures[class] > 0`, audit event | Isolate class/project; other classes still run (`NFR1` unit test) | Investigate failed class; artifacts preserved/partial |
-| Batch cap reached | Backlog > batch × maxBatches | `capped:true` in result/audit; log metadata | Stop at cap; next interval continues (`FR2` cap tests) | Increase bounded env values or wait |
+| Batch cap reached | Backlog > batch × maxBatches | `capped:true` in result/audit; log metadata | Stop at cap; next interval resumes with attachment cursor (`FR2` cap tests) | Increase bounded env values or wait |
+| Project cap exceeded | More opted-in projects than maxProjects | `projectsTruncated:true`, `nextProjectCursor`, truncation audit/log | Cursor rotates through remaining projects on later passes so none starve (`FR2` rotation test) | Increase bounded env value if faster rotation is needed |
 | Audit write fails after cleanup | Event store unavailable | `auditFailed` + `projectsFailed`/error log | Deletions already bounded/complete; service logs; no rollback of files | Check event store; counts remain available in logs |
 | Migration applied then rolled back | Operator rollback | Rollback test | Drops flag/index only; artifacts/policy days remain; cleanup stops because service requires column/flag | Re-apply migration or leave disabled |
 | Existing default policy unexpectedly deletes | Upgrade with old rows | Migration test | New flag defaults false; existing rows read false; only explicit enable selects project | Verify policy before enabling |
@@ -123,7 +136,8 @@ Cleanup is internal (worker); no manual trigger route is added.
   `..`/NUL, basename reduction, prefix check within upload root and ticket
   directory; cleanup refuses symlinks; never deletes workspace directories.
 - Audit and data exposure: cleanup audit payload contains only counts,
-  retentionDays, cutoff, capped; no filenames/paths/payload content. Existing
+  retentionDays, cutoff, capped; truncation audit contains only maxProjects,
+  projectsProcessed and cursor; no filenames/paths/payload content. Existing
   append-only `harness_events` trigger is untouched and audit rows are never
   deleted by cleanup.
 - Fail closed: top-level policy query errors throw; no fallback scan of all
@@ -139,7 +153,10 @@ Cleanup is internal (worker); no manual trigger route is added.
   indexes on ticket_attachments(ticket_id), eval_runs(project_id, finished_at),
   qa_verifications(project_id/status), checkpoints(run_id/created_at) support
   scans; no unbounded transaction.
-- Pagination: batches use LIMIT and `capped` leaves remainder for next pass.
+- Pagination: class batches use LIMIT with `capped` leaving remainder for the
+  next pass; project selection rotates via a bounded keyset cursor; attachment
+  batches use `(created_at, id)` keyset pagination so poison rows do not block
+  progress.
 
 ## Risks & edge cases
 
@@ -159,7 +176,8 @@ Cleanup is internal (worker); no manual trigger route is added.
 | File containment/traversal | Arbitrary file unlink | `resolveAttachmentFilePath` tests + partial failure test + real-PG outside file assertion |
 | Active/other-project preservation | Cross-tenant or live-work deletion | Real-PG integration negative cases for disabled/no-policy/recent/active rows and count assertions |
 | Audit/append-only boundary | Privacy/audit weakening | Cleanup only INSERTs `audit.privacy`; existing audit row preserved; counts-only payload assertion |
-| Bounded worker config | Runaway or unbounded passes | envValidation bounds + resolve* clamp tests + cap test + worker stop test |
+| Bounded worker config | Runaway or unbounded passes | envValidation bounds + resolve* clamp tests + cap test + project-rotation/truncation test + worker stop test |
+| Head-of-line / starvation | Poison attachment rows or >maxProjects projects block others forever | Attachment keyset cursor test (unit + real PG), project rotation test showing all projects processed and cap audited |
 
 ## Rollout
 

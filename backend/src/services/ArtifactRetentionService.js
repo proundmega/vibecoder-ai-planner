@@ -150,9 +150,11 @@ class ArtifactRetentionService {
     this.fs = fsModule;
     this.uploadDir = uploadDir;
     this.log = log;
+    this._projectCursor = null;
+    this._attachmentCursors = new Map();
   }
 
-  async _loadProjects({ maxProjects, projectId = null }) {
+  async _loadProjects({ maxProjects, projectId = null, afterProjectId = null }) {
     if (projectId !== null && projectId !== undefined) {
       const id = Number(projectId);
       if (!Number.isInteger(id) || id <= 0) {
@@ -166,18 +168,39 @@ class ArtifactRetentionService {
             AND artifact_retention_days BETWEEN 1 AND 3650`,
         [id]
       );
-      return result.rows || [];
+      return { rows: result.rows || [], truncated: false };
     }
-    const result = await this.db.query(
-      `SELECT project_id, artifact_retention_days
-         FROM harness_privacy_policies
-        WHERE artifact_retention_enabled = TRUE
-          AND artifact_retention_days BETWEEN 1 AND 3650
-        ORDER BY project_id ASC
-        LIMIT $1`,
-      [maxProjects]
-    );
-    return result.rows || [];
+    // Fetch one extra row so truncation is detected without a second query.
+    const fetchLimit = maxProjects + 1;
+    let result;
+    if (afterProjectId === null || afterProjectId === undefined) {
+      result = await this.db.query(
+        `SELECT project_id, artifact_retention_days
+           FROM harness_privacy_policies
+          WHERE artifact_retention_enabled = TRUE
+            AND artifact_retention_days BETWEEN 1 AND 3650
+          ORDER BY project_id ASC
+          LIMIT $1`,
+        [fetchLimit]
+      );
+    } else {
+      result = await this.db.query(
+        `SELECT project_id, artifact_retention_days
+           FROM harness_privacy_policies
+          WHERE artifact_retention_enabled = TRUE
+            AND artifact_retention_days BETWEEN 1 AND 3650
+            AND project_id > $1
+          ORDER BY project_id ASC
+          LIMIT $2`,
+        [afterProjectId, fetchLimit]
+      );
+    }
+    const rows = result.rows || [];
+    const truncated = rows.length > maxProjects;
+    return {
+      rows: truncated ? rows.slice(0, maxProjects) : rows,
+      truncated,
+    };
   }
 
   async _runBoundedBatches(executeBatch, { batchSize, maxBatches }) {
@@ -207,23 +230,43 @@ class ArtifactRetentionService {
     let failures = 0;
     let batches = 0;
     let lastScanned = 0;
+    // Rows that fail validation/symlink/unlink checks stay in the table. A
+    // keyset cursor on (created_at, id) advances past them so a poison row
+    // cannot head-of-line block later eligible rows. The cursor resumes across
+    // passes when a pass is capped, and resets once the end is reached.
+    let cursor = this._attachmentCursors.get(projectId) || null;
     while (batches < maxBatches) {
-      const rowsResult = await this.db.query(
-        `SELECT ta.id, ta.ticket_id, ta.stored_path
-           FROM ticket_attachments ta
-           JOIN tickets t ON t.id = ta.ticket_id
-          WHERE t.project_id = $1
-            AND ta.created_at < $2
-          ORDER BY ta.created_at ASC, ta.id ASC
-          LIMIT $3`,
-        [projectId, cutoff.toISOString(), batchSize]
-      );
+      const params = [projectId, cutoff.toISOString(), batchSize];
+      let sql = `SELECT ta.id, ta.ticket_id, ta.stored_path, ta.created_at
+                   FROM ticket_attachments ta
+                   JOIN tickets t ON t.id = ta.ticket_id
+                  WHERE t.project_id = $1
+                    AND ta.created_at < $2
+                  ORDER BY ta.created_at ASC, ta.id ASC
+                  LIMIT $3`;
+      if (cursor) {
+        sql = `SELECT ta.id, ta.ticket_id, ta.stored_path, ta.created_at
+                 FROM ticket_attachments ta
+                 JOIN tickets t ON t.id = ta.ticket_id
+                WHERE t.project_id = $1
+                  AND ta.created_at < $2
+                  AND (ta.created_at, ta.id) > ($4, $5)
+                ORDER BY ta.created_at ASC, ta.id ASC
+                LIMIT $3`;
+        params.push(cursor.createdAt, cursor.id);
+      }
+      const rowsResult = await this.db.query(sql, params);
       const rows = rowsResult.rows || [];
+      if (rows.length === 0) {
+        if (cursor) {
+          cursor = null;
+          this._attachmentCursors.delete(projectId);
+        }
+        break;
+      }
       batches += 1;
       lastScanned = rows.length;
-      if (rows.length === 0) break;
 
-      let batchDeleted = 0;
       for (const row of rows) {
         let filePath;
         try {
@@ -260,7 +303,6 @@ class ArtifactRetentionService {
             [row.id, projectId, cutoff.toISOString()]
           );
           if ((removal.rowCount || 0) > 0) {
-            batchDeleted += 1;
             deleted += 1;
           }
         } catch {
@@ -268,8 +310,14 @@ class ArtifactRetentionService {
         }
       }
 
-      if (rows.length < batchSize) break;
-      if (batchDeleted === 0) break;
+      const lastRow = rows[rows.length - 1];
+      if (rows.length < batchSize) {
+        cursor = null;
+        this._attachmentCursors.delete(projectId);
+        break;
+      }
+      cursor = { createdAt: lastRow.created_at, id: lastRow.id };
+      this._attachmentCursors.set(projectId, cursor);
     }
     return {
       count: deleted,
@@ -416,6 +464,30 @@ class ArtifactRetentionService {
     );
   }
 
+  async recordProjectTruncationAudit({
+    projectId,
+    maxProjects,
+    projectsProcessed,
+    nextProjectCursor,
+  }) {
+    await this.db.query(
+      `INSERT INTO harness_events
+         (event_id, trace_id, project_id, type, payload)
+       VALUES ($1, $2, $3, 'audit.privacy', $4::jsonb)`,
+      [
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        projectId,
+        JSON.stringify({
+          action: 'artifact_retention_projects_truncated',
+          maxProjects,
+          projectsProcessed,
+          nextProjectCursor,
+        }),
+      ]
+    );
+  }
+
   async cleanupProject({
     projectId,
     retentionDays,
@@ -489,8 +561,11 @@ class ArtifactRetentionService {
 
   /**
    * Run one bounded pass over at most maxProjects projects with explicit
-   * opt-in artifact retention. A top-level query failure propagates (fail
-   * closed, no deletion); per-project/class/row failures are isolated.
+   * opt-in artifact retention. Project selection rotates via a persistent
+   * keyset cursor so opt-in projects beyond the cap are processed on later
+   * passes; truncation is reported in the summary and audited. A top-level
+   * query failure propagates (fail closed, no deletion); per-project/class/row
+   * failures are isolated.
    */
   async runOnce({
     now = new Date(),
@@ -504,7 +579,23 @@ class ArtifactRetentionService {
     const batch = clampInt(batchSize, DEFAULT_BATCH_SIZE, 1, MAX_BATCH_SIZE);
     const cap = clampInt(maxBatches, DEFAULT_MAX_BATCHES, 1, MAX_MAX_BATCHES);
     const projectsCap = clampInt(maxProjects, DEFAULT_MAX_PROJECTS, 1, MAX_MAX_PROJECTS);
-    const rows = await this._loadProjects({ maxProjects: projectsCap, projectId });
+    const explicitProject = projectId !== null && projectId !== undefined;
+    const afterProjectId = explicitProject ? null : this._projectCursor;
+    const { rows, truncated } = await this._loadProjects({
+      maxProjects: projectsCap,
+      projectId,
+      afterProjectId,
+    });
+    let nextProjectCursor = null;
+    if (!explicitProject) {
+      if (truncated && rows.length > 0) {
+        const lastRow = rows[rows.length - 1];
+        nextProjectCursor = Number(lastRow.project_id);
+        this._projectCursor = nextProjectCursor;
+      } else {
+        this._projectCursor = null;
+      }
+    }
 
     const summary = {
       projectsProcessed: 0,
@@ -513,6 +604,10 @@ class ArtifactRetentionService {
       deleted: emptyCounts(),
       failures: emptyCounts(),
       capped: false,
+      maxProjects: projectsCap,
+      projectsTruncated: truncated,
+      nextProjectCursor,
+      truncationAuditFailed: false,
     };
 
     for (const row of rows) {
@@ -542,6 +637,22 @@ class ArtifactRetentionService {
         summary.projectsFailed += 1;
         this.log.error(
           `Artifact retention pass failed for project ${id}: ${error.message}`
+        );
+      }
+    }
+
+    if (truncated && rows.length > 0) {
+      try {
+        await this.recordProjectTruncationAudit({
+          projectId: Number(rows[rows.length - 1].project_id),
+          maxProjects: projectsCap,
+          projectsProcessed: summary.projectsProcessed,
+          nextProjectCursor,
+        });
+      } catch (error) {
+        summary.truncationAuditFailed = true;
+        this.log.error(
+          `Artifact retention truncation audit failed: ${error.message}`
         );
       }
     }
@@ -579,14 +690,17 @@ class ArtifactRetentionService {
       this.runOnce().then((result) => {
         const deleted = Object.values(result.deleted).reduce((sum, value) => sum + value, 0);
         const failures = Object.values(result.failures).reduce((sum, value) => sum + value, 0);
-        if (deleted > 0 || failures > 0 || result.projectsFailed > 0) {
+        if (deleted > 0 || failures > 0 || result.projectsFailed > 0
+            || result.projectsTruncated || result.truncationAuditFailed) {
           log.info(
             'Artifact retention pass completed: '
               + `projects=${result.projectsProcessed} `
               + `deleted=${deleted} `
               + `failures=${failures} `
               + `projectsFailed=${result.projectsFailed} `
-              + `capped=${result.capped}`,
+              + `capped=${result.capped} `
+              + `projectsTruncated=${result.projectsTruncated} `
+              + `nextProjectCursor=${result.nextProjectCursor}`,
             { deleted: result.deleted, failures: result.failures }
           );
         }

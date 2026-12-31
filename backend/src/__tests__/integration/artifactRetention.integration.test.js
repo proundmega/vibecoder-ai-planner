@@ -495,4 +495,48 @@ describe('artifact retention cleanup (real DB, fg-167)', () => {
     );
     expect(remainingAfterSecond.rows).toHaveLength(0);
   });
+
+  test('FR3 paginates past an older failing attachment with batchSize 1', async () => {
+    const pageProject = await createProject('page', { enabled: true, days: 30 });
+    const ticketId = await createTicket(pageProject);
+    const poisonFile = writeAttachmentFile(ticketId, 'poison');
+    const validFile = writeAttachmentFile(ticketId, 'valid');
+    const outsideTarget = path.join(uploadDir, 'outside-target.txt');
+    fs.writeFileSync(outsideTarget, 'keep');
+    fs.rmSync(poisonFile);
+    fs.symlinkSync(outsideTarget, poisonFile);
+    const poisonId = await addAttachment(
+      pageProject,
+      ticketId,
+      'poison',
+      '2019-01-01T00:00:00.000Z',
+      poisonFile
+    );
+    const validId = await addAttachment(
+      pageProject,
+      ticketId,
+      'valid',
+      '2020-01-01T00:00:00.000Z',
+      validFile
+    );
+    const service = new ArtifactRetentionService({ db: pool, uploadDir });
+
+    const result = await service.runOnce({
+      now: NOW,
+      projectId: pageProject,
+      batchSize: 1,
+      maxBatches: 2,
+    });
+
+    expect(result.failures.ticketAttachments).toBe(1);
+    expect(result.deleted.ticketAttachments).toBe(1);
+    expect(fs.existsSync(validFile)).toBe(false);
+    expect(fs.existsSync(outsideTarget)).toBe(true);
+    expect(fs.lstatSync(poisonFile).isSymbolicLink()).toBe(true);
+    const remaining = await pool.query(
+      'SELECT id FROM ticket_attachments WHERE id = ANY($1::bigint[])',
+      [[poisonId, validId]]
+    );
+    expect(remaining.rows.map((row) => Number(row.id))).toEqual([Number(poisonId)]);
+  });
 });

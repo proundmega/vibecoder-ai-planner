@@ -185,6 +185,66 @@ describe('ArtifactRetentionService (fg-167 FR1/FR2/FR3/FR5/NFR1/NFR2/NFR3)', () 
       expect(evalQueries[0].params).toEqual([7, CUTOFF, 1]);
     });
 
+    it('FR2 rotates project selection across passes and audits cap truncation', async () => {
+      const policies = [1, 2, 3].map((projectId) => ({
+        project_id: projectId,
+        artifact_retention_days: 30,
+      }));
+      const processed = [];
+      const db = createDb((sql, params) => {
+        if (sql.includes('FROM harness_privacy_policies')) {
+          if (sql.includes('AND project_id > $1')) {
+            const cursor = Number(params[0]);
+            const limit = Number(params[1]);
+            return {
+              rows: policies.filter((row) => row.project_id > cursor).slice(0, limit),
+            };
+          }
+          const limit = Number(params[0]);
+          return { rows: policies.slice(0, limit) };
+        }
+        if (sql.includes('INSERT INTO harness_events')) return { rows: [] };
+        return { rows: [], rowCount: 0 };
+      });
+      const service = new ArtifactRetentionService({ db, log: silentLog });
+      const originalCleanupProject = service.cleanupProject.bind(service);
+      service.cleanupProject = async (args) => {
+        processed.push(Number(args.projectId));
+        return originalCleanupProject(args);
+      };
+
+      const first = await service.runOnce({ now: NOW, maxProjects: 2 });
+      expect(first.projects.map((row) => row.projectId)).toEqual([1, 2]);
+      expect(first.projectsTruncated).toBe(true);
+      expect(first.maxProjects).toBe(2);
+      expect(first.nextProjectCursor).toBe(2);
+      expect(first.truncationAuditFailed).toBe(false);
+      const firstTruncationAudit = db.calls
+        .filter((call) => call.sql.includes('INSERT INTO harness_events'))
+        .map((call) => JSON.parse(call.params[3]))
+        .find((payload) => payload.action === 'artifact_retention_projects_truncated');
+      expect(firstTruncationAudit).toMatchObject({
+        action: 'artifact_retention_projects_truncated',
+        maxProjects: 2,
+        projectsProcessed: 2,
+        nextProjectCursor: 2,
+      });
+
+      const second = await service.runOnce({ now: NOW, maxProjects: 2 });
+      expect(second.projects.map((row) => row.projectId)).toEqual([3]);
+      expect(second.projectsTruncated).toBe(false);
+      expect(second.nextProjectCursor).toBeNull();
+
+      const third = await service.runOnce({ now: NOW, maxProjects: 2 });
+      expect(third.projects.map((row) => row.projectId)).toEqual([1, 2]);
+      expect(third.projectsTruncated).toBe(true);
+      expect(third.nextProjectCursor).toBe(2);
+      expect(new Set(processed)).toEqual(new Set([1, 2, 3]));
+      expect(processed).toEqual([1, 2, 3, 1, 2]);
+      const cursorQuery = db.calls.find((call) => call.sql.includes('AND project_id > $1'));
+      expect(cursorQuery.params).toEqual([2, 3]);
+    });
+
     it('FR1 processes only the requested project when projectId is supplied', async () => {
       const db = createDb({
         'FROM harness_privacy_policies': {
@@ -302,6 +362,84 @@ describe('ArtifactRetentionService (fg-167 FR1/FR2/FR3/FR5/NFR1/NFR2/NFR3)', () 
       expect(serialized).not.toContain('good.txt');
       expect(serialized).not.toContain('/uploads');
       expect(serialized).not.toContain('passwd');
+    });
+
+    it('FR3 paginates past failing poison rows so later valid attachments still clean with batchSize 1', async () => {
+      const uploadDir = '/uploads/tickets';
+      const poison = '/uploads/tickets/12/poison.txt';
+      const valid = '/uploads/tickets/12/valid.txt';
+      const rows = [
+        { id: 1, ticket_id: 12, stored_path: poison, created_at: new Date('2020-01-01T00:00:00.000Z') },
+        { id: 2, ticket_id: 12, stored_path: valid, created_at: new Date('2020-01-02T00:00:00.000Z') },
+        { id: 3, ticket_id: 12, stored_path: '/uploads/tickets/12/later.txt', created_at: new Date('2020-01-03T00:00:00.000Z') },
+      ];
+      const remaining = new Set([1, 2, 3]);
+      const db = createDb((sql, params) => {
+        if (sql.includes('FROM harness_privacy_policies')) {
+          return { rows: [{ project_id: 7, artifact_retention_days: 30 }] };
+        }
+        if (sql.includes('SELECT ta.id, ta.ticket_id, ta.stored_path')) {
+          const cutoff = new Date(params[1]).getTime();
+          const limit = Number(params[2]);
+          let candidates = rows.filter(
+            (row) => remaining.has(row.id) && row.created_at.getTime() < cutoff
+          );
+          if (sql.includes('(ta.created_at, ta.id) >')) {
+            const cursorAt = new Date(params[3]).getTime();
+            const cursorId = Number(params[4]);
+            candidates = candidates.filter((row) => (
+              row.created_at.getTime() > cursorAt
+              || (row.created_at.getTime() === cursorAt && row.id > cursorId)
+            ));
+          }
+          candidates.sort((a, b) => (
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id
+          ));
+          return { rows: candidates.slice(0, limit) };
+        }
+        if (sql.includes('DELETE FROM ticket_attachments')) {
+          const id = Number(params[0]);
+          if (!remaining.has(id)) return { rowCount: 0, rows: [] };
+          remaining.delete(id);
+          return { rowCount: 1, rows: [{ id }] };
+        }
+        if (sql.includes('INSERT INTO harness_events')) return { rows: [] };
+        return { rows: [], rowCount: 0 };
+      });
+      const fsModule = fakeFs({
+        stats: {
+          [poison]: { isSymbolicLink: () => true },
+          [valid]: { isSymbolicLink: () => false },
+        },
+      });
+      const service = new ArtifactRetentionService({
+        db,
+        fsModule,
+        uploadDir,
+        log: silentLog,
+      });
+
+      const first = await service.runOnce({
+        now: NOW,
+        batchSize: 1,
+        maxBatches: 1,
+      });
+      expect(first.failures.ticketAttachments).toBe(1);
+      expect(first.deleted.ticketAttachments).toBe(0);
+      expect(first.capped).toBe(true);
+      expect(remaining.has(2)).toBe(true);
+
+      const second = await service.runOnce({
+        now: NOW,
+        batchSize: 1,
+        maxBatches: 1,
+      });
+      expect(second.failures.ticketAttachments).toBe(0);
+      expect(second.deleted.ticketAttachments).toBe(1);
+      expect(remaining.has(2)).toBe(false);
+      expect(fsModule.unlinkSync).toHaveBeenCalledWith(valid);
+      expect(fsModule.unlinkSync).not.toHaveBeenCalledWith(poison);
+      expect(fsModule.unlinkSync).toHaveBeenCalledTimes(1);
     });
 
     it('FR3 treats a missing file as absent but still removes the expired row', async () => {
