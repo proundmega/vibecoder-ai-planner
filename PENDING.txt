@@ -287,6 +287,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 |----|-----------|----------|------------|-------------|
 | **fg-164** | `fg-164-autonomy-calibration-dashboard` | P2 | fg-52, fg-156 | **In review (#650)** — Frontend-only project autonomy calibration/outcome dashboard with bounded date/tier/template/model filters, calibration rates, pending audit-sample summary and sorted top-8 breakdowns over the existing metrics endpoint. Closes the fg-52 D12 dashboard UI need. |
 
+## Multi-agent QA and judge reuse (fg-166)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-166** | `fg-166-multi-agent-qa-judge` | P2 | fg-40, fg-159, fg-161 | **In review (#652)** — Reuse the fg-161 completion judge at orchestrated task boundaries (default-off task context, live-session follow-up, fail-closed without publish/handoff) and enqueue fg-159 behavioral QA after multi-agent integration without weakening review/merge/autonomy/QA gates. |
+
 ## Judge calibration follow-up (fg-165)
 
 | ID | Directory | Priority | Depends on | Description |
