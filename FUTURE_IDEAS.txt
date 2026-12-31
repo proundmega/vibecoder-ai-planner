@@ -12,6 +12,20 @@ High-value improvements that were identified during deferred improvement scans b
 > ticket-lifecycle intake rows below are historical/closed unless their State
 > says otherwise.
 
+## Productization / commercialization (pending — captured 2026-12-30)
+
+> **Pending product experiment, not a planning suite yet.** Revisit after the current bulk feature PRs are reviewed and merged; do not start billing/product work without an explicit go decision.
+
+### Monthly subscription for peer developers/agencies: self-hosted AI delivery orchestrator
+
+- **Offer:** a self-hosted, vendor-neutral AI software-delivery control plane: local/free models for bulk work, paid model escalation when needed, planning templates, isolated worktrees/sandboxes, deterministic verification gates, review/approval/audit trail, and usage/cost visibility.
+- **Positioning:** "Own your AI coding stack; no plugin marketplace, no cloud lock-in, bring your own model keys/endpoints." Sell the software/license and support, **not model access or token resale**; provider Terms of Service must remain compatible.
+- **Primary targets:** small consultancies/agencies (many client repos, cost and security pressure), privacy-sensitive/regulated teams that cannot ship repos to cloud coding agents, cost-conscious power developers, and self-hosted/infra-minded teams.
+- **Validation plan before building billing:** recruit 5–10 paid design partners (small setup fee and/or trial monthly) with one real repo each; clean install on a non-author machine must work in under a day; measure PR/merge throughput, review time saved, token/model spend, quality/regression rate, security incidents, and support burden. Convert the first success into a repeatable installer + docs + case study.
+- **Rough packaging to test:** indie/developer ~$19–$49/month; small team/agency ~$99–$299/month; agency/enterprise ~$499+/month or annual (onboarding, multi-client separation, shared policies, audit/export, support). Tune from design-partner interviews.
+- **Prerequisites before charging:** generic clean installer/onboarding for arbitrary repo/user; project-agnostic planning/workflow templates; local/free-model router with verification-gated escalation; run/approval/cost/audit admin UI; docs, security runbook, upgrade/migration story, license/terms.
+- **Risks/moat:** well-funded coding agents and provider-bundled harnesses will compete; support burden/churn are real. Defensibility comes from accumulated repo profiles, verification/policy libraries, audit/evidence history, integration depth, and self-hosted trust—not raw code generation.
+
 ## Ticket lifecycle, phase flow & defects (intake)
 
 Unplanned defects and flow changes found while testing (most recently on a
