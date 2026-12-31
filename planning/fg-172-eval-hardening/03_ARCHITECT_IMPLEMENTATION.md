@@ -53,4 +53,4 @@ Only blocking findings gate; non-blocking items go to `00` → Deferred register
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending commit | pending verification | pending |
+| 2026-12-30 | `37705787` | `cd agent && mvn -B test` 1779 tests / 0 failures (10 skipped, `EvalRunnerTest` 22); `bash scripts/eval-gate.test.sh` 55 passed; `bash scripts/verify-local.sh` passed (backend 293 suites / 3922 tests; frontend 94 files / 908 tests; contract 45; planning checks); `node planning/verify-matrix.js --suite fg-172` 4/4 passed | PR #655 in review; implementation and tests passed |

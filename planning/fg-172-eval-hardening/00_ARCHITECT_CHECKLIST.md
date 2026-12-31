@@ -1,7 +1,7 @@
 ---
 id: "fg-172"
 title: "Evaluation Hardening: Large-File Diff and CI Regression Gate"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Agent + CI"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 655
 branch: "feat/fg-172-eval-hardening"
 depends_on: ["fg-37"]
 ---
@@ -47,9 +47,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending:PR not opened yet | ☐ |
-| Implementation completed | pending:PR not opened yet | ☐ |
-| Verification results | pending:03 Results row | ☐ |
+| Plan merged | PR #655 (bundled with implementation; open) | ☐ |
+| Implementation completed | PR #655 (`37705787`) | ☐ |
+| Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
 
