@@ -5669,6 +5669,88 @@
         ]
       }
     },
+    "/projects/{projectId}/quality/trends": {
+      "get": {
+        "tags": [
+          "Eval"
+        ],
+        "summary": "Project-scoped quality trends (eval, calibration, judge, QA)",
+        "description": "Read-only aggregate over existing eval_runs, harness_runs and qa_verifications rows for a bounded time window. Missing tables and empty windows return null/empty values, never fabricated scores, and all labels/reasons are bounded and redacted. Composite completion-judge complete/score values are null because current stored data only records incomplete/failed outcomes.\n",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366,
+              "default": 30
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "in": "query",
+            "name": "profileId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded quality trends payload"
+          },
+          "400": {
+            "description": "Invalid query or date range"
+          },
+          "403": {
+            "description": "Not a project member or missing DASHBOARD_READ"
+          },
+          "404": {
+            "description": "Project not found"
+          }
+        }
+      }
+    },
     "/tickets/{ticketId}/qa": {
       "get": {
         "tags": [

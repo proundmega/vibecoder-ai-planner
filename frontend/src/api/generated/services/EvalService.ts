@@ -8,6 +8,47 @@ import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class EvalService {
     /**
+     * Project-scoped quality trends (eval, calibration, judge, QA)
+     * Read-only aggregate over existing eval_runs, harness_runs and qa_verifications rows for a bounded time window. Missing tables and empty windows return null/empty values, never fabricated scores, and all labels/reasons are bounded and redacted. Composite completion-judge complete/score values are null because current stored data only records incomplete/failed outcomes.
+     *
+     * @param projectId
+     * @param from
+     * @param to
+     * @param days
+     * @param limit
+     * @param profileId
+     * @returns any Bounded quality trends payload
+     * @throws ApiError
+     */
+    public static getProjectsQualityTrends(
+        projectId: NumericId,
+        from?: string,
+        to?: string,
+        days: number = 30,
+        limit: number = 50,
+        profileId?: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/quality/trends',
+            path: {
+                'projectId': projectId,
+            },
+            query: {
+                'from': from,
+                'to': to,
+                'days': days,
+                'limit': limit,
+                'profileId': profileId,
+            },
+            errors: {
+                400: `Invalid query or date range`,
+                403: `Not a project member or missing DASHBOARD_READ`,
+                404: `Project not found`,
+            },
+        });
+    }
+    /**
      * Ingest or replay a project-scoped evaluation run
      * Persists a project-scoped run and its task rows. Retrying the same project runKey with an identical payload returns 200 and the existing run with replayed=true; a changed payload under the same key returns 409 IDEMPOTENCY_CONFLICT.
      *

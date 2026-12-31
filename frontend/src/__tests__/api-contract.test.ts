@@ -1,6 +1,6 @@
 // fg-173 NFR2: WorkApproval contract coverage.
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateWorkApproval, validateFlowMetrics, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateWorkApproval, validateFlowMetrics, validateQualityTrends, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
   describe('validateFlowMetrics (fg-46 FR12)', () => {
@@ -663,6 +663,48 @@ describe('API Response Contract Tests', () => {
       expect(validateWorkApproval({ ...approval, scope_type: 'global' }).length).toBeGreaterThan(0);
       expect(validateWorkApproval({ ...approval, decision: 'maybe' }).length).toBeGreaterThan(0);
       expect(validateWorkApproval({ ...approval, actor_id: 7 }).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('NFR1 validateQualityTrends (fg-171)', () => {
+    const quality = {
+      projectId: 5,
+      generatedAt: '2026-12-30T00:00:00.000Z',
+      range: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-30T00:00:00.000Z', days: 29 },
+      filters: { limit: 50, profileId: null },
+      evaluation: {
+        instrumented: true, tableAvailable: true, totalRuns: 0,
+        latest: null, runs: [], trend: [],
+      },
+      calibration: {
+        instrumented: true, tableAvailable: true, runCount: 0,
+        latest: null, latestMetrics: null, trend: [],
+      },
+      judge: {
+        instrumented: false, tableAvailable: true, observed: 0,
+        verdicts: { complete: null, incomplete: 0, failed: 0 },
+        score: { samples: 0, average: null, min: null, max: null },
+        phases: [], missingReasons: [], failureReasons: [], trend: [],
+      },
+      qa: {
+        instrumented: true, tableAvailable: true, total: 0,
+        verdicts: { pass: 0, fail: 0, partial: 0, error: 0 },
+        rates: { pass: null, fail: null, partial: null, error: null },
+        byProfile: [], byTicket: [], trend: [],
+      },
+    };
+
+    it('accepts the quality trends contract and rejects malformed sections', () => {
+      expect(validateQualityTrends(quality)).toHaveLength(0);
+      const errors = validateQualityTrends({
+        ...quality,
+        evaluation: { ...quality.evaluation, runs: 'not-an-array' },
+        qa: { ...quality.qa, total: 'zero' },
+      });
+      expect(errors.join('; ')).toContain('evaluation.runs');
+      expect(errors.join('; ')).toContain('qa.total');
+      expect(validateQualityTrends({ ...quality, judge: undefined }).join('; '))
+        .toContain('judge');
     });
   });
 });

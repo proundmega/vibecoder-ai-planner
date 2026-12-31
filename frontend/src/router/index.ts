@@ -186,9 +186,21 @@ const routes = [
         component: () => import('../views/HarnessObservability.vue'),
         meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
       },
+      {
+        path: 'quality',
+        name: 'ProjectQualityTrends',
+        component: () => import('../views/QualityTrends.vue'),
+        meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
+      },
     ],
   },
 
+  {
+    path: '/quality',
+    name: 'QualityTrends',
+    component: () => import('../views/QualityTrends.vue'),
+    meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
+  },
   {
     path: '/compute-nodes',
     name: 'ComputeNodes',

@@ -42,6 +42,7 @@ const milestonesRouter = require('../milestones');
 const deploymentsRouter = require('../deployments');
 const mergeSmokeRouter = require('../mergeSmoke');
 const evalRouter = require('../eval');
+const qualityRouter = require('../quality');
 const intakeRouter = require('../intake');
 const poolRouter = require('../pool');
 const workRouter = require('../work');
@@ -221,6 +222,9 @@ router.use('/', deploymentsRouter);
 
 // Evaluation routes (under /projects/:projectId/eval/...) — must be before the generic /projects router.
 router.use('/projects', evalRouter);
+
+// fg-171 quality trends (under /projects/:projectId/quality/...) — read-only aggregation.
+router.use('/projects', qualityRouter);
 
 // Project intake proposal routes (under /projects/:projectId/intake/...) — must be before the generic /projects router.
 router.use('/', intakeRouter);

@@ -15,6 +15,7 @@
           <router-link v-if="showCspViolationsLink" to="/csp-violations" class="nav-link">CSP Violations</router-link>
           <router-link v-if="showUsersLink" to="/users" class="nav-link">Users</router-link>
           <router-link v-if="showSuperAdminLink" to="/super-admin/users" class="nav-link">Super Admin</router-link>
+          <router-link v-if="showQualityLink" to="/quality" class="nav-link">Quality</router-link>
           <router-link v-if="showComputeNodesLink" to="/compute-nodes" class="nav-link">Compute Nodes</router-link>
           <router-link v-if="showCspViolationsLink" to="/csp-violations" class="nav-link">CSP Violations</router-link>
         </div>
@@ -75,6 +76,7 @@ const showProvidersLink = computed(() => authStore.isProjectAdmin() || authStore
 const showAgentsLink = computed(() => authStore.hasAnyPermission(['AGENT_READ']))
 const showComputeNodesLink = computed(() => authStore.isSuperAdmin())
 const showCspViolationsLink = computed(() => authStore.isSuperAdmin())
+const showQualityLink = computed(() => authStore.hasPermission('DASHBOARD_READ'))
 
 const handleLogout = () => {
   authStore.logout()
