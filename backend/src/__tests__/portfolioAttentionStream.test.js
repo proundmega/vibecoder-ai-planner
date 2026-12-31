@@ -280,7 +280,7 @@ describe('PortfolioAttentionStreamService fg-181 D1', () => {
     expect(thirdRes.write).not.toHaveBeenCalled();
   });
 
-  test('NFR1 closes a slow or backed-up client and rejects oversized events', async () => {
+  test('NFR1 closes a slow or backed-up client, drains write(false), and rejects oversized events', async () => {
     const slowRes = makeRes();
     slowRes.writableLength = 4096;
     const slowHandle = streamService.subscribe({
@@ -299,16 +299,63 @@ describe('PortfolioAttentionStreamService fg-181 D1', () => {
     expect(streamService.activeCount()).toBe(0);
 
     const falseRes = makeRes();
-    falseRes.write = jest.fn(() => false);
-    streamService.subscribe({
+    falseRes.write = jest.fn((chunk) => {
+      falseRes.writes.push(String(chunk));
+      return false;
+    });
+    const falseHandle = streamService.subscribe({
       user: OWNER,
       req: new FakeRequest(),
       res: falseRes,
       initialItems: [streamItem()],
-      options: { heartbeatMs: 5000, pollIntervalMs: 5000 },
+      options: { heartbeatMs: 5000, pollIntervalMs: 5000, drainTimeoutMs: 5000 },
     });
-    expect(falseRes.end).toHaveBeenCalled();
+    expect(falseHandle.isClosed()).toBe(false);
+    expect(falseRes.end).not.toHaveBeenCalled();
+    expect(streamService.userCount(7)).toBe(1);
+    falseRes.emit('drain');
+    falseHandle.close();
+
+    const bigItems = Array.from({ length: 100 }, (_, index) => (
+      streamItem({ id: `approval:${index}`, summary: 'x'.repeat(900) })
+    ));
+    const bigRes = makeRes();
+    let bigCalls = 0;
+    bigRes.write = jest.fn((chunk) => {
+      bigRes.writes.push(String(chunk));
+      bigCalls += 1;
+      // Second write is the large snapshot frame; Node returns false at its
+      // 64 KiB high-water mark without the stream being dead.
+      return bigCalls !== 2;
+    });
+    const bigHandle = streamService.subscribe({
+      user: OWNER,
+      req: new FakeRequest(),
+      res: bigRes,
+      initialItems: bigItems,
+      options: { heartbeatMs: 5000, pollIntervalMs: 5000, drainTimeoutMs: 5000 },
+    });
+    const snapshotBytes = Buffer.byteLength(
+      bigRes.writes.find((chunk) => chunk.includes('event: snapshot\n')) || '', 'utf8');
+    expect(snapshotBytes).toBeGreaterThan(65536);
+    expect(snapshotBytes).toBeLessThanOrEqual(262144);
+    expect(bigHandle.isClosed()).toBe(false);
+    expect(streamService.userCount(7)).toBe(1);
+    bigRes.emit('drain');
+    bigHandle.close();
+
+    const stuckRes = makeRes();
+    stuckRes.write = jest.fn(() => false);
+    streamService.subscribe({
+      user: OWNER,
+      req: new FakeRequest(),
+      res: stuckRes,
+      initialItems: [streamItem()],
+      options: { heartbeatMs: 5000, pollIntervalMs: 5000, drainTimeoutMs: 20 },
+    });
+    await sleep(40);
     expect(streamService.userCount(7)).toBe(0);
+    expect(stuckRes.end).toHaveBeenCalled();
 
     const oversizedRes = makeRes();
     streamService.subscribe({

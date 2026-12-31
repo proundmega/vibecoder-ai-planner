@@ -7,6 +7,8 @@ const { RateLimitError, ValidationError } = require('../errors/HttpError');
  * fields returned by PortfolioService (never prompts, credentials or raw logs).
  */
 
+const DEFAULT_DRAIN_TIMEOUT_MS = 30000;
+
 const ALLOWED_ITEM_KEYS = [
   'id',
   'type',
@@ -40,7 +42,7 @@ function parseEnvConfig(env = process.env) {
     maxTotal: boundedInt(env.PORTFOLIO_STREAM_MAX_TOTAL, 200, 1, 2000),
     pollIntervalMs: boundedInt(env.PORTFOLIO_STREAM_POLL_MS, 15000, 1000, 300000),
     heartbeatMs: boundedInt(env.PORTFOLIO_STREAM_HEARTBEAT_MS, 25000, 1000, 120000),
-    maxBufferBytes: boundedInt(env.PORTFOLIO_STREAM_MAX_BUFFER_BYTES, 65536, 1024, 1048576),
+    maxBufferBytes: boundedInt(env.PORTFOLIO_STREAM_MAX_BUFFER_BYTES, 524288, 1024, 1048576),
     maxEventBytes: boundedInt(env.PORTFOLIO_STREAM_MAX_EVENT_BYTES, 262144, 4096, 2097152),
     retryMs: boundedInt(env.PORTFOLIO_STREAM_RETRY_MS, 5000, 500, 60000),
   };
@@ -70,6 +72,8 @@ function mergeConfig(overrides = {}) {
     config.maxEventBytes = boundedInt(
       overrides.maxEventBytes, base.maxEventBytes, 128, 2097152);
   }
+  config.drainTimeoutMs = boundedInt(
+    overrides.drainTimeoutMs, DEFAULT_DRAIN_TIMEOUT_MS, 10, 120000);
   return config;
 }
 
@@ -105,6 +109,25 @@ function connectionSafeToWrite(connection) {
   return true;
 }
 
+function attachDrainHandler(connection) {
+  const res = connection.res;
+  if (connection.drainListener || !res || typeof res.once !== 'function') return;
+  const onDrain = () => {
+    connection.drainListener = null;
+    if (connection.drainTimer) {
+      clearTimeout(connection.drainTimer);
+      connection.drainTimer = null;
+    }
+  };
+  connection.drainListener = onDrain;
+  res.once('drain', onDrain);
+  connection.drainTimer = setTimeout(() => {
+    connection.drainTimer = null;
+    if (!connection.closed) closeConnection(connection);
+  }, connection.config.drainTimeoutMs);
+  if (connection.drainTimer.unref) connection.drainTimer.unref();
+}
+
 function writeRaw(connection, chunk) {
   if (!connectionSafeToWrite(connection)) {
     closeConnection(connection);
@@ -118,10 +141,11 @@ function writeRaw(connection, chunk) {
   }
   try {
     const ok = connection.res.write(chunk);
-    if (ok === false) {
-      closeConnection(connection);
-      return false;
-    }
+    // Write returning false is normal backpressure, not a dead connection.
+    // Leave the frame buffered, wait for drain, and close only if the client
+    // stays backed up past the bounded drain timeout (or over the buffer cap
+    // on a later write).
+    if (ok === false) attachDrainHandler(connection);
   } catch {
     closeConnection(connection);
     return false;
@@ -177,6 +201,15 @@ function closeConnection(connection) {
   if (connection.pollTimer) {
     clearInterval(connection.pollTimer);
     connection.pollTimer = null;
+  }
+  if (connection.drainTimer) {
+    clearTimeout(connection.drainTimer);
+    connection.drainTimer = null;
+  }
+  if (connection.drainListener && connection.res
+      && typeof connection.res.removeListener === 'function') {
+    connection.res.removeListener('drain', connection.drainListener);
+    connection.drainListener = null;
   }
   const userSet = userConnections.get(connection.userId);
   if (userSet) {
@@ -249,6 +282,8 @@ function subscribe({
     pollTimer: null,
     reqListeners: [],
     resListeners: [],
+    drainListener: null,
+    drainTimer: null,
     lastFingerprint: null,
   };
   nextConnectionId += 1;

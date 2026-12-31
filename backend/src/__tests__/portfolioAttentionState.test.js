@@ -243,14 +243,31 @@ describe('PortfolioService attention state and views fg-181', () => {
     const listCall = pool.query.mock.calls.find(([sql]) => (
       sql.includes('FROM portfolio_attention_states')
     ));
-    expect(listCall[0]).toContain('WHERE user_id = $1');
-    expect(listCall[0]).toContain('LIMIT $3');
-    expect(listCall[1]).toEqual([7, 1, 500]);
+    expect(listCall[0]).toContain('s.user_id = $2');
+    expect(listCall[0]).toContain('JOIN projects p');
+    expect(listCall[0]).toContain('p.deleted_at IS NULL');
+    expect(listCall[0]).toContain('p.owner_id = $2');
+    expect(listCall[0]).toContain('LIMIT $4');
+    expect(listCall[1]).toEqual([false, 7, 1, 500]);
 
     mockAttentionAndStates([], { projectVisible: false });
     await expect(
       PortfolioService.listAttentionStates(OWNER, { projectId: 99 })
     ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test('FR4 unfiltered listAttentionStates applies project visibility predicate', async () => {
+    pool.query.mockResolvedValue({ rows: [] });
+    const result = await PortfolioService.listAttentionStates(OWNER);
+    expect(result).toEqual({ states: [], limit: 500 });
+    const listCall = pool.query.mock.calls.find(([sql]) => (
+      sql.includes('FROM portfolio_attention_states s')
+    ));
+    expect(listCall[0]).toContain('JOIN projects p ON p.id = s.project_id');
+    expect(listCall[0]).toContain('p.deleted_at IS NULL');
+    expect(listCall[0]).toContain('p.owner_id = $2');
+    expect(listCall[0]).toContain('EXISTS (');
+    expect(listCall[1]).toEqual([false, 7, 500]);
   });
 
   test('FR5 saved views are per-user, bounded, sanitized and idempotent', async () => {

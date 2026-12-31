@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const PortfolioService = require('../../services/PortfolioService');
 
 const MIGRATION = path.join(
   __dirname, '../../migrations/107_portfolio_attention_state.sql');
@@ -83,6 +84,63 @@ describe('fg-181 migration 107 rollback on real PostgreSQL', () => {
     } finally {
       await client.query('ROLLBACK').catch(() => {});
       client.release();
+    }
+  });
+});
+
+
+describe('fg-181 attention state visibility on real PostgreSQL', () => {
+  test('membership loss hides unfiltered attention states', async () => {
+    const stamp = `${Date.now()}-${Math.random()}`;
+    let ownerId; let memberId; let projectId;
+    try {
+      const owner = await global.db.query(
+        `INSERT INTO users (email, password_hash, name, role)
+         VALUES ($1, 'hash', 'State Owner', 'project_admin') RETURNING id`,
+        [`portfolio-vis-owner-${stamp}@example.test`]
+      );
+      ownerId = owner.rows[0].id;
+      const member = await global.db.query(
+        `INSERT INTO users (email, password_hash, name, role)
+         VALUES ($1, 'hash', 'State Member', 'member') RETURNING id`,
+        [`portfolio-vis-member-${stamp}@example.test`]
+      );
+      memberId = member.rows[0].id;
+      const project = await global.db.query(
+        'INSERT INTO projects (name, owner_id) VALUES ($1, $2) RETURNING id',
+        [`Portfolio Visibility ${stamp}`, ownerId]
+      );
+      projectId = project.rows[0].id;
+      await global.db.query(
+        `INSERT INTO project_memberships (project_id, user_id, role)
+         VALUES ($1, $2, 'member')`,
+        [projectId, memberId]
+      );
+      await global.db.query(
+        `INSERT INTO portfolio_attention_states
+           (user_id, attention_id, project_id, item_type, state)
+         VALUES ($1, 'approval:77', $2, 'approval', 'unread')`,
+        [memberId, projectId]
+      );
+      const actor = { userId: Number(memberId), role: 'member' };
+      const visible = await PortfolioService.listAttentionStates(actor);
+      expect(visible.states.some((row) => row.itemId === 'approval:77')).toBe(true);
+
+      await global.db.query(
+        'DELETE FROM project_memberships WHERE project_id = $1 AND user_id = $2',
+        [projectId, memberId]
+      );
+      const hidden = await PortfolioService.listAttentionStates(actor);
+      expect(hidden.states).toEqual([]);
+
+      const superAdmin = await PortfolioService.listAttentionStates({
+        userId: Number(memberId), role: 'super_admin',
+      });
+      expect(superAdmin.states.some((row) => row.itemId === 'approval:77')).toBe(true);
+    } finally {
+      if (projectId) await global.db.query('DELETE FROM projects WHERE id = $1', [projectId]);
+      if (ownerId) await global.db.query('DELETE FROM users WHERE id = $1', [ownerId]);
+      if (memberId) await global.db.query('DELETE FROM users WHERE id = $1', [memberId]);
     }
   });
 });

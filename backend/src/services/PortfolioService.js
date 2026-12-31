@@ -1484,18 +1484,22 @@ class PortfolioService {
     if (projectId !== null) {
       await this.assertVisibleProject(actor, projectId);
     }
-    const params = [actor.userId];
+    const params = [actor.superAdmin, actor.userId];
     let projectClause = '';
     if (projectId !== null) {
       params.push(projectId);
-      projectClause = `AND project_id = $${params.length}`;
+      projectClause = `AND s.project_id = $${params.length}`;
     }
     params.push(DEFAULT_MAX_STATES);
     const result = await pool.query(
-      `SELECT attention_id, project_id, item_type, state, created_at, updated_at
-         FROM portfolio_attention_states
-        WHERE user_id = $1 ${projectClause}
-        ORDER BY updated_at DESC, attention_id ASC
+      `SELECT s.attention_id, s.project_id, s.item_type, s.state,
+              s.created_at, s.updated_at
+         FROM portfolio_attention_states s
+         JOIN projects p ON p.id = s.project_id AND p.deleted_at IS NULL
+        WHERE s.user_id = $2
+          AND ${VISIBILITY_PREDICATE}
+          ${projectClause}
+        ORDER BY s.updated_at DESC, s.attention_id ASC
         LIMIT $${params.length}`,
       params
     );
