@@ -1,0 +1,43 @@
+{
+  "samples": [
+    {
+      "id": "sample-005",
+      "expected_complete": true,
+      "expected_missing": [],
+      "judge": {"complete": true, "score": 0.7, "missing": []}
+    },
+    {
+      "sampleId": "sample-001",
+      "expectedComplete": true,
+      "judge": {"complete": true, "score": 0.9, "missing": []}
+    },
+    {
+      "id": "sample-003",
+      "expected_complete": false,
+      "expected_missing": ["tests"],
+      "complete": true,
+      "score": 0.85,
+      "missing": []
+    },
+    {
+      "id": "sample-002",
+      "expected_complete": true,
+      "expected_missing": ["summarize diff"],
+      "judge_complete": false,
+      "score": 0.3,
+      "missing": ["summarize diff"]
+    },
+    {
+      "id": "sample-006",
+      "expected_complete": null,
+      "expected_missing_categories": ["manual"],
+      "judge": {"complete": true, "score": 0.8, "missing": []}
+    },
+    {
+      "id": "sample-004",
+      "expectedComplete": false,
+      "expectedMissing": ["tests", "docs"],
+      "judge": {"complete": false, "score": 0.2, "missing": ["add tests", "docs"]}
+    }
+  ]
+}
