@@ -286,6 +286,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
 | **fg-163** | `DONE/fg-163-autonomy-policy-overrides` | P2 | fg-52, fg-139, fg-156 | **Merged (#647)** — Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel. Closes fg-52 D10. |
+| **fg-173** | `fg-173-multi-agent-ui` | P2 | fg-40 | **In review (#654)** — Bounded read-and-approve multi-agent work operations UI (project/ticket plans, task DAG state, handoffs/findings/verification, integration evidence, human approvals, default-off/permission states) plus a bounded approvals read endpoint; closes the read/approve slice of fg-40 D3. |
 
 ## Autonomy calibration dashboard (fg-164)
 
