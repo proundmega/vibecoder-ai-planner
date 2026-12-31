@@ -103,6 +103,8 @@ describe('Ticket Controller', () => {
       mockReq.body = { title: 'Updated Title' };
       await ticketController.updateTicket(mockReq, mockRes, nextFn);
 
+      expect(TicketService.getOne).toHaveBeenCalledWith(
+        '1', 'test-user-id', 'project_admin', { forWrite: true });
       expect(mockRes.json).toHaveBeenCalledWith({
         success: true,
         data: updated,

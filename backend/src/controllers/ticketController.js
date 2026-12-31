@@ -36,7 +36,7 @@ async function createTicket(req, res, next) {
 async function updateTicket(req, res, next) {
   try {
     const ticket = await TicketService.getOne(
-      req.params.ticketId, req.user.userId, req.user.role);
+      req.params.ticketId, req.user.userId, req.user.role, { forWrite: true });
     const user = await User.find(req.user.userId);
     
     const userRole = user?.role || req.user.role || 'member';
@@ -177,7 +177,7 @@ async function changeStatus(req, res, next) {
   try {
     const { status } = req.body;
     const ticket = await TicketService.getOne(
-      req.params.ticketId, req.user.userId, req.user.role);
+      req.params.ticketId, req.user.userId, req.user.role, { forWrite: true });
 
     // Every agent credential goes through approval for done, regardless of the
     // node owner's database role. Otherwise a project_admin owner would bypass

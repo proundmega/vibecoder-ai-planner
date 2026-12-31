@@ -204,18 +204,23 @@ class TicketService {
     return tickets.filter((ticket) => !blocked.has(String(ticket.id)));
   }
 
-  async getOne(id, userId, role = null) {
+  async getOne(id, userId, role = null, options = {}) {
     const ticket = await Ticket.findById(id);
     if (!ticket) throw new NotFoundError('Ticket not found');
 
     const project = await Project.findById(ticket.projectId);
     if (!project) throw new NotFoundError('Project not found');
-    const ticketOwnerId = ticket.ownerId ?? ticket.owner_id;
-    const isTicketOwner = userId !== undefined && userId !== null
-      && ticketOwnerId !== undefined && ticketOwnerId !== null
-      && String(ticketOwnerId) === String(userId);
-    if (!isTicketOwner) {
-      await ProjectAccessService.assertProjectAccess(project, userId, { role });
+    if (options && options.forWrite) {
+      const allowed = await this.canActOnTicketProject(ticket, { operatorId: userId, role });
+      if (!allowed) throw new ForbiddenError('Not a project member');
+    } else {
+      const ticketOwnerId = ticket.ownerId ?? ticket.owner_id;
+      const isTicketOwner = userId !== undefined && userId !== null
+        && ticketOwnerId !== undefined && ticketOwnerId !== null
+        && String(ticketOwnerId) === String(userId);
+      if (!isTicketOwner) {
+        await ProjectAccessService.assertProjectAccess(project, userId, { role });
+      }
     }
 
     await DependencyService.enrich([ticket]);

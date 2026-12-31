@@ -40,10 +40,23 @@ test_user_role_ticket_access() {
     -d '{"title":"User Role Ticket","description":"Created by regular user"}')
   assert_has_field "Regular user can create tickets" "id" "$ticket_body"
 
+  # fg-175: a non-member cannot list project tickets.
+  local denied_code
+  denied_code=$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/api/v1/projects/$proj_id/tickets" \
+    -H "Authorization: Bearer $token")
+  assert_status "Non-member cannot list project tickets" "403" "$denied_code"
+
+  # Project membership grants list access.
+  local bob_id
+  bob_id=$(docker_exec_out vibecode-postgres psql -U postgres -d vibecode -t -c \
+    "SELECT id FROM users WHERE email='bob@integration.test';" | tr -d ' ')
+  docker_exec vibecode-postgres psql -U postgres -d vibecode -t -c \
+    "INSERT INTO project_memberships (project_id, user_id) VALUES ($proj_id, $bob_id) ON CONFLICT DO NOTHING;" \
+    >/dev/null 2>&1 || true
   local list_body
   list_body=$(curl_sf "${BASE}/api/v1/projects/$proj_id/tickets" \
     -H "Authorization: Bearer $token")
-  assert_has_field "Regular user can list tickets" "id" "$list_body"
+  assert_has_field "Project member can list tickets" "id" "$list_body"
 
   local ticket_id
   ticket_id=$(echo "$ticket_body" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)

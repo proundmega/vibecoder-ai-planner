@@ -213,6 +213,17 @@ describe('fg-175 FR1 project read authorization', () => {
       expect(pool.query).not.toHaveBeenCalled();
     });
 
+    test('getOne write mode preserves the project_admin write bypass', async () => {
+      Ticket.findById.mockResolvedValue({ id: 't1', projectId: '10', ownerId: '400' });
+      Project.findById.mockResolvedValue(project);
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await expect(TicketService.getOne('t1', '500', 'project_admin'))
+        .rejects.toBeInstanceOf(ForbiddenError);
+      await expect(TicketService.getOne('t1', '500', 'project_admin', { forWrite: true }))
+        .resolves.toMatchObject({ id: 't1', planning: null });
+    });
+
     test('getOne still rejects non-owner non-members and enforces project membership', async () => {
       Ticket.findById.mockResolvedValue({ id: 't1', projectId: '10', ownerId: '400' });
       pool.query.mockResolvedValueOnce({ rows: [] });
