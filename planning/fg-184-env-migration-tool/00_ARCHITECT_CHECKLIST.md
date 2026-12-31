@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | n/a (bundled with implementation PR) | ☐ |
-| Implementation merged | pending (PR #673 open) | ☐ |
+| Implementation merged | pending | ☐ |
 | Verification results | `03` Results row (2026-12-31) | ☑ |
 
 ## Deferred register (canonical)

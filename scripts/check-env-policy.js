@@ -143,13 +143,30 @@ function referencedVariables(text) {
     .split(/\r?\n/)
     .filter((line) => !/^\s*#/.test(line))
     .join('\n');
-  // Match only the ${NAME or $NAME prefix so nested ${OUTER:-${INNER}}
-  // references are both found, adjacent $A$B refs are not skipped, and
-  // Compose-escaped $$LITERAL/$${LITERAL} forms are ignored.
-  const pattern = /(?<!\$)\$(?:\{([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))/g;
-  let match;
-  while ((match = pattern.exec(activeText)) !== null) {
-    found.add(match[1] || match[2]);
+  // Scan $ tokens with Compose escaping semantics: $$ is a literal dollar, so
+  // $$$VAR has one escaped $$ followed by a real $VAR reference. Match only
+  // the ${NAME/$NAME prefix so nested ${OUTER:-${INNER}} references are all
+  // found while escaped $$LITERAL/$${LITERAL} forms are ignored.
+  for (let index = 0; index < activeText.length; index += 1) {
+    if (activeText[index] !== '$') continue;
+    if (activeText[index + 1] === '$') {
+      index += 1;
+      continue;
+    }
+    const rest = activeText.slice(index + 1);
+    if (rest.startsWith('{')) {
+      const match = /^\{([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      if (match) {
+        found.add(match[1]);
+        index += match[0].length;
+      }
+    } else {
+      const match = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      if (match) {
+        found.add(match[1]);
+        index += match[0].length;
+      }
+    }
   }
   return [...found].sort();
 }
@@ -182,15 +199,16 @@ function environmentEntries(serviceName, environment) {
     return Object.entries(environment).map(([key, value]) => ({
       key,
       value: value === null || value === undefined ? '' : String(value),
-      explicit: true,
+      explicit: value !== null && value !== undefined,
     }));
   }
   return [];
 }
 
 function hasEnvInterpolation(value) {
-  return /\$\{[A-Za-z_][A-Za-z0-9_]*/.test(value)
-    || /(^|[^$])\$[A-Za-z_][A-Za-z0-9_]*/.test(value);
+  // Treat Compose-escaped $$... as literal text, not interpolation; use the
+  // same scanner semantics as referencedVariables.
+  return referencedVariables(value).length > 0;
 }
 
 function checkPolicy(root) {
@@ -263,7 +281,7 @@ function checkPolicy(root) {
         if (entry.explicit === false) {
           if (entry.key.includes('$')) continue;
           findings.push(
-            `${spec.compose}: ${serviceName}.${entry.key}: list-form pass-through has no value; `
+            `${spec.compose}: ${serviceName}.${entry.key}: pass-through environment entry has no value; `
             + `use ${entry.key}=\${${entry.key}:-default} and document it in ${spec.env}`
           );
           continue;

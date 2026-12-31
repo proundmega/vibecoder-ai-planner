@@ -56,12 +56,13 @@ DOCUMENTED_FLAG=ok
 BARE_FLAG=ok
 ADJACENT_A=ok
 ADJACENT_B=ok
+TRIPLE_FLAG=ok
 # OPTIONAL_EXAMPLE=commented
 ENV
 cat > "$FIX/docker-compose.yml" <<'YAML'
 services:
   api:
-    command: "echo $BARE_FLAG $ADJACENT_A$ADJACENT_B $${ESCAPED_LITERAL}"
+    command: "echo $BARE_FLAG $ADJACENT_A$ADJACENT_B $$$TRIPLE_FLAG $${ESCAPED_LITERAL}"
     # inline comments must not require vars: ${INLINE_COMMENT_VAR}
     environment:
       - DOCUMENTED_FLAG=${DOCUMENTED_FLAG:-ok}
@@ -104,6 +105,10 @@ grep -v '^ADJACENT_B=' "$FIX/.env.example.clean" > "$FIX/.env.example"
 run_capture node "$POLICY" --root "$FIX"
 assert_code "FR4 adjacent bare \$A\$B refs both require docs" 1
 assert_contains "FR4 adjacent bare ref finding names second var" "$OUT" "ADJACENT_B"
+grep -v '^TRIPLE_FLAG=' "$FIX/.env.example.clean" > "$FIX/.env.example"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 escaped pair followed by real \$VAR requires docs" 1
+assert_contains "FR4 triple-dollar ref finding names real var" "$OUT" "TRIPLE_FLAG"
 mv "$FIX/.env.example.clean" "$FIX/.env.example"
 
 # List-form pass-through without a value is rejected with a specific message.
@@ -111,10 +116,29 @@ cp "$FIX/docker-compose.yml" "$FIX/docker-compose.yml.clean"
 sed -i '/- PORT=3001/a\      - PASS_THROUGH_FLAG' "$FIX/docker-compose.yml"
 run_capture node "$POLICY" --root "$FIX"
 assert_code "FR4 list-form pass-through exits 1" 1
-assert_contains "FR4 pass-through finding says pass-through" "$OUT" "list-form pass-through"
+assert_contains "FR4 pass-through finding says pass-through" "$OUT" "pass-through environment entry"
 assert_contains "FR4 pass-through finding names service/key" "$OUT" "api.PASS_THROUGH_FLAG"
 assert_not_contains "FR4 pass-through is not mislabeled hardcoded" "$OUT" "hardcoded environment value"
 mv "$FIX/docker-compose.yml.clean" "$FIX/docker-compose.yml"
+
+# Escaped $${...} in a literal env value is still a hardcoded literal, not interpolation.
+cp "$FIX/docker-compose.yml" "$FIX/docker-compose.yml.clean"
+sed -i '/- PORT=3001/a\      - ESCAPED_LITERAL=$${hardcoded}' "$FIX/docker-compose.yml"
+run_capture node "$POLICY" --root "$FIX"
+assert_code "FR4 escaped literal env value exits 1" 1
+assert_contains "FR4 escaped literal finding names service/key" "$OUT" "api.ESCAPED_LITERAL"
+assert_contains "FR4 escaped literal finding says hardcoded" "$OUT" "hardcoded environment value"
+mv "$FIX/docker-compose.yml.clean" "$FIX/docker-compose.yml"
+
+# Mapping-form pass-through (KEY with no value) uses the explicit pass-through message.
+MAP="$TMP/map-fixture"
+cp -R "$FIX" "$MAP"
+sed -i '/^volumes:/i\  mapapi:\n    image: busybox\n    environment:\n      MAP_PASS_THROUGH:' "$MAP/docker-compose.yml"
+run_capture node "$POLICY" --root "$MAP"
+assert_code "FR4 mapping pass-through exits 1" 1
+assert_contains "FR4 mapping pass-through names service/key" "$OUT" "mapapi.MAP_PASS_THROUGH"
+assert_contains "FR4 mapping pass-through says pass-through" "$OUT" "pass-through environment entry"
+assert_not_contains "FR4 mapping pass-through is not mislabeled hardcoded" "$OUT" "hardcoded environment value"
 
 # Duplicate active keys in an env example are a policy violation.
 cp "$FIX/.env.example" "$FIX/.env.example.clean"
@@ -197,6 +221,9 @@ assert_contains "NFR2 missing compose file reports path" "$ERR" "agent/docker-co
 assert_ok "FR4 verify-local runs env migration tests" grep -Fq "scripts/env-migrate.test.sh" "$ROOT/scripts/verify-local.sh"
 assert_ok "FR4 verify-local runs policy tests" grep -Fq "scripts/check-env-policy.test.sh" "$ROOT/scripts/verify-local.sh"
 assert_ok "FR4 verify-local runs policy check" grep -Fq "node scripts/check-env-policy.js" "$ROOT/scripts/verify-local.sh"
+assert_ok "FR4 Jenkins runs env migration tests" grep -Fq "bash scripts/env-migrate.test.sh" "$ROOT/Jenkinsfile"
+assert_ok "FR4 Jenkins runs policy tests" grep -Fq "bash scripts/check-env-policy.test.sh" "$ROOT/Jenkinsfile"
+assert_ok "FR4 Jenkins runs policy check" grep -Fq "node scripts/check-env-policy.js" "$ROOT/Jenkinsfile"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
