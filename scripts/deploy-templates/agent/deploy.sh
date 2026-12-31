@@ -16,6 +16,23 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
+# Warn when .env is behind the shipped template; never rewrite operator config here.
+if [ -x ./env-migrate.sh ] && [ -f .env.example ]; then
+  env_check_output=""
+  env_check_status=0
+  env_check_output="$(./env-migrate.sh --template .env.example --target .env --check 2>&1)" || env_check_status=$?
+  if [ "$env_check_status" -eq 1 ]; then
+    echo "warning: .env is missing new keys from .env.example (deploy continues; migrate when ready):" >&2
+    printf '%s\n' "$env_check_output" >&2
+    echo "  ./env-migrate.sh --template .env.example --target .env --diff" >&2
+    echo "  ./env-migrate.sh --template .env.example --target .env --write" >&2
+  elif [ "$env_check_status" -ne 0 ]; then
+    echo "error: env migration check failed; fix .env before deploying" >&2
+    printf '%s\n' "$env_check_output" >&2
+    exit 1
+  fi
+fi
+
 if [ ! -d repos ]; then
   mkdir -p repos
 fi

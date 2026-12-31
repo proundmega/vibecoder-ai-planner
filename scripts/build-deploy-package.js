@@ -234,7 +234,6 @@ function serverEnvExample() {
     '# Copy this file to .env and edit secrets, origins and ports before running deploy.sh.',
     '# Production mode is required: do not switch NODE_ENV back to development.',
     'NODE_ENV=production',
-    'COMPOSE_PROJECT_NAME=vibecode',
     'API_PORT=3001',
     'FRONTEND_PORT=3002',
     '# Public frontend origin for CORS/cookies, e.g.:',
@@ -305,12 +304,15 @@ function buildFiles(values) {
   };
   add('README.md', fs.readFileSync(path.join(__dirname, 'deploy-templates', 'README.md')));
   add('release.env', releaseEnv(values));
+  const envMigrate = fs.readFileSync(path.join(ROOT, 'scripts', 'env-migrate.sh'));
   add('server/docker-compose.yml', serverCompose(values));
   add('server/.env.example', serverEnvExample());
+  add('server/env-migrate.sh', envMigrate, 0o755);
   add('server/deploy.sh', fs.readFileSync(path.join(__dirname, 'deploy-templates', 'server', 'deploy.sh')), 0o755);
   add('agent/docker-compose.yml', agentCompose(values));
   add('agent/.env.example', agentEnvExample());
   add('agent/agent.ini.example', fs.readFileSync(path.join(ROOT, 'agent', 'agent.ini.example')));
+  add('agent/env-migrate.sh', envMigrate, 0o755);
   add('agent/deploy.sh', fs.readFileSync(path.join(__dirname, 'deploy-templates', 'agent', 'deploy.sh')), 0o755);
   return { packageName: `vibecode-deploy-${tag}`, files };
 }

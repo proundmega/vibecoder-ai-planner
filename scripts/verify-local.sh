@@ -258,7 +258,7 @@ run_agent_mode() {
             scripts/*.test.sh) (cd "$ROOT" && bash "$path") ;;
           esac
         done
-        (cd "$ROOT" && bash scripts/check-credential-hygiene.sh)
+        (cd "$ROOT" && bash scripts/check-credential-hygiene.sh && node scripts/check-env-policy.js)
         ;;
       planning)
         (cd "$ROOT" && node planning/check-planning.js && node planning/check-templates.js \
@@ -326,6 +326,11 @@ bash scripts/check-generated-api.sh
 
 step "Credential hygiene"
 bash scripts/check-credential-hygiene.sh
+
+step "Env migration tool and compose env policy"
+bash scripts/env-migrate.test.sh
+bash scripts/check-env-policy.test.sh
+node scripts/check-env-policy.js
 
 step "Planning check"
 node planning/check-planning.js
