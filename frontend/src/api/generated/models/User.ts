@@ -23,4 +23,3 @@ export namespace User {
         SUPER_ADMIN = 'super_admin',
     }
 }
-

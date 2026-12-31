@@ -24,4 +24,3 @@ export namespace GitWebhookDelivery {
         FAILED = 'failed',
     }
 }
-

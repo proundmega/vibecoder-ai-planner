@@ -9,4 +9,3 @@ export type Error = {
     message?: string;
     details?: (ErrorDetailsObject | ErrorDetailsArray);
 };
-

@@ -9,4 +9,3 @@ export type ApiResponse = {
     error?: Error;
     message?: string;
 };
-

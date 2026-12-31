@@ -22,4 +22,3 @@ export namespace ProjectCiConfig {
         JENKINS = 'jenkins',
     }
 }
-

@@ -7,4 +7,3 @@ export type CiWebhookAck = {
     duplicate?: boolean;
     outcome?: string;
 };
-

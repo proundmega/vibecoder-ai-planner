@@ -37,4 +37,3 @@ export namespace CiBuild {
         ERROR = 'error',
     }
 }
-

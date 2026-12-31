@@ -8,4 +8,3 @@ export type GitWebhookDeliveryPage = {
     deliveries?: Array<GitWebhookDelivery>;
     hasMore?: boolean;
 };
-

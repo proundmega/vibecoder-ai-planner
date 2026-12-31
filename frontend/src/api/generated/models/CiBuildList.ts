@@ -10,4 +10,3 @@ export type CiBuildList = {
     limit?: number;
     offset?: number;
 };
-
