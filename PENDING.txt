@@ -292,6 +292,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
 | **fg-166** | `fg-166-multi-agent-qa-judge` | P2 | fg-40, fg-159, fg-161 | **In review (#652)** — Reuse the fg-161 completion judge at orchestrated task boundaries (default-off task context, live-session follow-up, fail-closed without publish/handoff) and enqueue fg-159 behavioral QA after multi-agent integration without weakening review/merge/autonomy/QA gates. |
+| **fg-174** | `fg-174-shared-judge-evidence` | P2 | fg-166 | **In progress** — Extract the shared thread-safe, bounded, redact-before-truncate completion-judge evidence collector (fg-166 D2) used by both the taskless and task judge paths; fixes the taskless tool-output boundary leak and keeps existing fg-161/fg-166 behavior green. |
 
 ## Judge calibration follow-up (fg-165)
 

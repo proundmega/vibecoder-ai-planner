@@ -1,6 +1,5 @@
 package com.vibecode.agent.harness;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
@@ -15,10 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -676,7 +673,8 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             log.warn("Could not capture task diff summary for goal judge: {}",
                 bounded(redactor.redact(String.valueOf(error.getMessage())), 300));
         }
-        String claim = monitor.completionClaim();
+        GoalJudgeEvidenceCollector.Snapshot evidence = monitor.judgeEvidenceSnapshot();
+        String claim = evidence.completionClaim();
         if (claim == null || claim.isBlank()) {
             claim = summary == null ? "" : summary;
         }
@@ -687,8 +685,8 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
             criteria,
             List.of(),
             claim,
-            monitor.commandOutcomes(),
-            monitor.keyToolResults(),
+            evidence.commandOutcomes(),
+            evidence.keyToolResults(),
             diffSummary,
             taskContext
         );
@@ -944,11 +942,8 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         private final AtomicBoolean leaseLost = new AtomicBoolean(false);
         private final AtomicReference<String> breachReason = new AtomicReference<>();
         private volatile long lastUsageReportAt = 0;
-        private final Object judgeEvidenceLock = new Object();
-        private String judgeCompletionClaim = "";
-        private final List<String> judgeCommandOutcomes = new ArrayList<>();
-        private final List<String> judgeKeyToolResults = new ArrayList<>();
-        private final Set<String> judgeRecordedToolCalls = new LinkedHashSet<>();
+        private final GoalJudgeEvidenceCollector judgeEvidence =
+            new GoalJudgeEvidenceCollector(redactor::redact);
 
         TaskRunMonitor(
             WorkTaskProcessor.WorkTaskContext context,
@@ -1055,70 +1050,11 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
         }
 
         void recordCompletionClaim(String text) {
-            if (text == null || text.isBlank()) return;
-            String redacted = redactor.redact(text.trim());
-            synchronized (judgeEvidenceLock) {
-                judgeCompletionClaim = redacted.length() > 8_000
-                    ? redacted.substring(redacted.length() - 8_000)
-                    : redacted;
-            }
+            judgeEvidence.recordCompletionClaim(text);
         }
 
-        String completionClaim() {
-            synchronized (judgeEvidenceLock) {
-                return judgeCompletionClaim;
-            }
-        }
-
-        List<String> commandOutcomes() {
-            synchronized (judgeEvidenceLock) {
-                return List.copyOf(judgeCommandOutcomes);
-            }
-        }
-
-        List<String> keyToolResults() {
-            synchronized (judgeEvidenceLock) {
-                return List.copyOf(judgeKeyToolResults);
-            }
-        }
-
-        private void collectJudgeEvidence(HarnessEvent event) {
-            if (event == null || event.payload() == null) return;
-            OpenCodeUsage.ToolCall call = OpenCodeUsage.toolCall(event.payload());
-            if (call != null) {
-                String status = toolStatus(event.payload());
-                boolean terminal = call.failed()
-                    || "completed".equalsIgnoreCase(status)
-                    || "error".equalsIgnoreCase(status)
-                    || "failed".equalsIgnoreCase(status);
-                if (!terminal) return;
-                synchronized (judgeEvidenceLock) {
-                    String callId = call.callId();
-                    if (callId != null && !callId.isBlank()) {
-                        if (!judgeRecordedToolCalls.add(callId)) return;
-                        if (judgeRecordedToolCalls.size() > 200) {
-                            var iterator = judgeRecordedToolCalls.iterator();
-                            if (iterator.hasNext()) {
-                                iterator.next();
-                                iterator.remove();
-                            }
-                        }
-                    }
-                    String summary = redactor.redact(toolEvidenceSummary(call, event.payload(), redactor));
-                    List<String> target = call.command() != null && !call.command().isBlank()
-                        ? judgeCommandOutcomes
-                        : judgeKeyToolResults;
-                    target.add(bounded(summary, 500));
-                    while (target.size() > 20) {
-                        target.remove(0);
-                    }
-                }
-                return;
-            }
-            String evidenceText = assistantEvidenceText(event);
-            if (evidenceText != null && !evidenceText.isBlank()) {
-                recordCompletionClaim(evidenceText);
-            }
+        GoalJudgeEvidenceCollector.Snapshot judgeEvidenceSnapshot() {
+            return judgeEvidence.snapshot();
         }
 
         void initialHeartbeat() {
@@ -1140,7 +1076,7 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
 
         void onEvent(HarnessEvent event) {
             if (event == null) return;
-            collectJudgeEvidence(event);
+            judgeEvidence.observe(event);
             tracker.accept(event).ifPresent(tool -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("tool", tool.tool());
@@ -1274,95 +1210,6 @@ public final class WorkTaskHarnessExecutor implements WorkTaskProcessor.TaskExec
                 return null;
             }
         }
-    }
-
-    private static String toolStatus(JsonNode payload) {
-        if (payload == null) return null;
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        String status = firstEvidenceText(part.path("state"), "status");
-        if (status == null) status = firstEvidenceText(part, "status");
-        if (status == null) status = firstEvidenceText(payload.path("data"), "status");
-        if (status == null) status = firstEvidenceText(payload, "status");
-        return status;
-    }
-
-    private static String toolEvidenceSummary(
-        OpenCodeUsage.ToolCall call,
-        JsonNode payload,
-        SecretRedactor redactor
-    ) {
-        SecretRedactor safe = redactor == null ? SecretRedactor.patternsOnly() : redactor;
-        StringBuilder summary = new StringBuilder();
-        summary.append(call.tool() == null ? "tool" : safe.redact(call.tool()))
-            .append(call.failed() ? " failed" : " completed");
-        if (call.command() != null && !call.command().isBlank()) {
-            summary.append(" command=").append(safe.redact(call.command()));
-        }
-        if (call.filePath() != null && !call.filePath().isBlank()) {
-            summary.append(" path=").append(safe.redact(call.filePath()));
-        }
-        String output = toolOutputSnippet(payload, safe);
-        if (!output.isBlank()) {
-            summary.append(" result=").append(output);
-        }
-        return summary.toString();
-    }
-
-    private static String toolOutputSnippet(JsonNode payload, SecretRedactor redactor) {
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        String text = firstEvidenceText(part.path("state"), "output", "error", "text");
-        if (text == null) text = firstEvidenceText(part, "output", "error", "text");
-        if (text == null) text = firstEvidenceText(payload.path("data"), "output", "error", "text");
-        if (text == null) return "";
-        String compact = redactor.redact(text).replaceAll("\\s+", " ").trim();
-        return compact.length() > 400 ? compact.substring(0, 400) + " [truncated]" : compact;
-    }
-
-    private static String assistantEvidenceText(HarnessEvent event) {
-        JsonNode payload = event.payload();
-        if (payload == null) return null;
-        String role = firstEvidenceText(payload.path("properties").path("info"), "role");
-        if (role == null) role = firstEvidenceText(payload.path("info"), "role");
-        if (role != null && !"assistant".equalsIgnoreCase(role)) {
-            return null;
-        }
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        if (part.isObject()) {
-            String type = part.path("type").asText("");
-            if (!type.isBlank() && !"text".equalsIgnoreCase(type)) {
-                return null;
-            }
-            JsonNode text = part.path("text");
-            if (text.isTextual()) {
-                return text.asText();
-            }
-        }
-        String type = event.type();
-        if ("session.text.ended".equals(type)
-            || "session.text.ended".equals(payload.path("type").asText(""))) {
-            return payload.path("data").path("text").asText("");
-        }
-        return null;
-    }
-
-    private static String firstEvidenceText(JsonNode node, String... names) {
-        if (node == null) return null;
-        for (String name : names) {
-            String value = node.path(name).asText("");
-            if (!value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
     }
 
     private static String safeText(String value, int max) {

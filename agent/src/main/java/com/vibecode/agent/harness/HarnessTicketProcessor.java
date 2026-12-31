@@ -1,6 +1,5 @@
 package com.vibecode.agent.harness;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.model.TicketMessage;
@@ -27,7 +26,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -148,11 +146,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private final Set<String> handledQuestions = ConcurrentHashMap.newKeySet();
     private final GoalJudgePromptBuilder goalJudgePromptBuilder;
     private GoalJudgeRunner judgeRunner;
-    private final Object judgeEvidenceLock = new Object();
-    private String judgeCompletionClaim = "";
-    private final List<String> judgeCommandOutcomes = new ArrayList<>();
-    private final List<String> judgeKeyToolResults = new ArrayList<>();
-    private final Set<String> judgeRecordedToolCalls = new LinkedHashSet<>();
+    private final GoalJudgeEvidenceCollector judgeEvidenceCollector;
 
     public HarnessTicketProcessor(
         AgentConfig config,
@@ -334,6 +328,8 @@ public final class HarnessTicketProcessor implements TicketWorker {
         this.publishingGuard = publishingGuard;
         this.secretLeakGuard = new SecretLeakGuard(knownSecrets(provider, githubToken));
         this.redactor = new SecretRedactor(redactionSecrets(provider, githubToken));
+        this.judgeEvidenceCollector =
+            new GoalJudgeEvidenceCollector(this::redactWithProvider);
         this.eventSink = new HttpHarnessEventSink(apiService);
         this.ciClient = null;
         this.goalJudgePromptBuilder = new GoalJudgePromptBuilder(redactor);
@@ -941,7 +937,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
         doomLoopDetector = null;
         questionFailure = null;
         handledQuestions.clear();
-        resetJudgeEvidence();
+        judgeEvidenceCollector.reset();
         Instant deadline = Instant.now().plus(maxDuration());
 
         postMessage(pickedUp.getId(), "update", "Started working on: " + pickedUp.getTitle());
@@ -1674,7 +1670,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
 
     private void subscribeHarnessEvents(HarnessClient harness, String sessionId) throws IOException {
         harness.subscribe(sessionId, event -> {
-            collectJudgeEvidence(event);
+            judgeEvidenceCollector.observe(event);
             if (event.isToolEvent()) {
                 currentStep = "implementing";
             }
@@ -2379,154 +2375,6 @@ public final class HarnessTicketProcessor implements TicketWorker {
         }
     }
 
-    private void resetJudgeEvidence() {
-        synchronized (judgeEvidenceLock) {
-            judgeCompletionClaim = "";
-            judgeCommandOutcomes.clear();
-            judgeKeyToolResults.clear();
-            judgeRecordedToolCalls.clear();
-        }
-    }
-
-    private void collectJudgeEvidence(HarnessEvent event) {
-        if (event == null || event.payload() == null) {
-            return;
-        }
-        OpenCodeUsage.ToolCall call = OpenCodeUsage.toolCall(event.payload());
-        if (call != null) {
-            String status = toolStatus(event.payload());
-            boolean terminal = call.failed()
-                || "completed".equalsIgnoreCase(status)
-                || "error".equalsIgnoreCase(status)
-                || "failed".equalsIgnoreCase(status);
-            if (!terminal) {
-                return;
-            }
-            synchronized (judgeEvidenceLock) {
-                String callId = call.callId();
-                if (callId != null && !callId.isBlank()) {
-                    if (!judgeRecordedToolCalls.add(callId)) {
-                        return;
-                    }
-                    if (judgeRecordedToolCalls.size() > 200) {
-                        var iterator = judgeRecordedToolCalls.iterator();
-                        if (iterator.hasNext()) {
-                            iterator.next();
-                            iterator.remove();
-                        }
-                    }
-                }
-                String summary = redactWithProvider(toolEvidenceSummary(call, event.payload()));
-                List<String> target = call.command() != null && !call.command().isBlank()
-                    ? judgeCommandOutcomes
-                    : judgeKeyToolResults;
-                target.add(truncateText(summary, 500));
-                while (target.size() > 20) {
-                    target.remove(0);
-                }
-            }
-            return;
-        }
-        String text = assistantEvidenceText(event);
-        if (text != null && !text.isBlank()) {
-            String redacted = redactWithProvider(text.trim());
-            synchronized (judgeEvidenceLock) {
-                judgeCompletionClaim = redacted.length() > 8_000
-                    ? redacted.substring(redacted.length() - 8_000)
-                    : redacted;
-            }
-        }
-    }
-
-    private static String toolStatus(JsonNode payload) {
-        if (payload == null) {
-            return null;
-        }
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        String status = firstEvidenceText(part.path("state"), "status");
-        if (status == null) status = firstEvidenceText(part, "status");
-        if (status == null) status = firstEvidenceText(payload.path("data"), "status");
-        if (status == null) status = firstEvidenceText(payload, "status");
-        return status;
-    }
-
-    private static String toolEvidenceSummary(
-        OpenCodeUsage.ToolCall call,
-        JsonNode payload
-    ) {
-        StringBuilder summary = new StringBuilder();
-        summary.append(call.tool() == null ? "tool" : call.tool())
-            .append(call.failed() ? " failed" : " completed");
-        if (call.command() != null && !call.command().isBlank()) {
-            summary.append(" command=").append(call.command());
-        }
-        if (call.filePath() != null && !call.filePath().isBlank()) {
-            summary.append(" path=").append(call.filePath());
-        }
-        String output = toolOutputSnippet(payload);
-        if (!output.isBlank()) {
-            summary.append(" result=").append(output);
-        }
-        return summary.toString();
-    }
-
-    private static String toolOutputSnippet(JsonNode payload) {
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        String text = firstEvidenceText(part.path("state"), "output", "error", "text");
-        if (text == null) text = firstEvidenceText(part, "output", "error", "text");
-        if (text == null) text = firstEvidenceText(payload.path("data"), "output", "error", "text");
-        if (text == null) return "";
-        String compact = text.replaceAll("\\s+", " ").trim();
-        return compact.length() > 400 ? compact.substring(0, 400) + " [truncated]" : compact;
-    }
-
-    private static String assistantEvidenceText(HarnessEvent event) {
-        JsonNode payload = event.payload();
-        if (payload == null) return null;
-        String role = firstEvidenceText(payload.path("properties").path("info"), "role");
-        if (role == null) role = firstEvidenceText(payload.path("info"), "role");
-        if (role != null && !"assistant".equalsIgnoreCase(role)) {
-            return null;
-        }
-        JsonNode part = payload.path("properties").path("part");
-        if (part.isMissingNode() || part.isNull()) {
-            part = payload.path("part");
-        }
-        if (part.isObject()) {
-            String type = part.path("type").asText("");
-            if (!type.isBlank() && !"text".equalsIgnoreCase(type)) {
-                return null;
-            }
-            JsonNode text = part.path("text");
-            if (text.isTextual()) {
-                return text.asText();
-            }
-        }
-        String type = event.type();
-        if ("session.text.ended".equals(type)
-            || "session.text.ended".equals(payload.path("type").asText(""))) {
-            return payload.path("data").path("text").asText("");
-        }
-        return null;
-    }
-
-    private static String firstEvidenceText(JsonNode node, String... names) {
-        if (node == null) return null;
-        for (String name : names) {
-            String value = node.path(name).asText("");
-            if (!value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
-    }
-
     private GoalJudgePromptBuilder.Request buildJudgeRequest(
         Ticket ticket,
         List<String> planningDocs,
@@ -2572,16 +2420,13 @@ public final class HarnessTicketProcessor implements TicketWorker {
             log.warn("Could not capture diff summary for goal judge: {}",
                 redactWithProvider(String.valueOf(error.getMessage())));
         }
-        String claim;
-        List<String> outcomes;
-        List<String> tools;
-        synchronized (judgeEvidenceLock) {
-            claim = judgeCompletionClaim;
-            outcomes = List.copyOf(judgeCommandOutcomes);
-            tools = List.copyOf(judgeKeyToolResults);
-        }
+        GoalJudgeEvidenceCollector.Snapshot evidence = judgeEvidenceCollector.snapshot();
         return new GoalJudgePromptBuilder.Request(
-            ticket, criteria, planningDocs, claim, outcomes, tools, diffSummary);
+            ticket, criteria, planningDocs,
+            evidence.completionClaim(),
+            evidence.commandOutcomes(),
+            evidence.keyToolResults(),
+            diffSummary);
     }
 
     private void observeJudgeEvent(HarnessEvent event) {

@@ -1,6 +1,7 @@
 package com.vibecode.agent.harness;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.model.TicketMessage;
@@ -14,6 +15,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -3353,6 +3355,66 @@ class HarnessTicketProcessorTest {
             eq("run-1"), eq("budget_exceeded"), anyString(), isNull(), isNull());
         verify(workspace, never()).stageFreshDiff();
         verify(workspace, never()).commitAndPushStaged(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("FR2 NFR1 taskless judge evidence redacts before truncation")
+    void FR2_NFR1_goalJudgeToolEvidenceAndClaimRedactBeforeTruncation() throws Exception {
+        String secret = "ghp_abcdefghijklmnopqrstuvwxyz123456";
+        ObjectMapper mapper = new ObjectMapper();
+
+        ObjectNode toolPayload = mapper.createObjectNode();
+        toolPayload.put("type", "message.part.updated");
+        ObjectNode toolPart = toolPayload.putObject("properties").putObject("part");
+        toolPart.put("type", "tool");
+        toolPart.put("tool", "sandbox_bash");
+        toolPart.put("callID", "call-boundary");
+        ObjectNode state = toolPart.putObject("state");
+        state.put("status", "completed");
+        state.putObject("input").put("command", "npm test");
+        // Secret starts at index 381 so the raw 400-char snippet cut would keep
+        // a partial "ghp_..." prefix that no longer matches credential patterns.
+        state.put("output", "x".repeat(380) + " " + secret + " tail");
+        HarnessEvent toolEvent = new HarnessEvent("message.part.updated", toolPayload, 0);
+
+        ObjectNode assistantPayload = mapper.createObjectNode();
+        assistantPayload.put("type", "message.part.updated");
+        ObjectNode properties = assistantPayload.putObject("properties");
+        properties.putObject("info").put("role", "assistant");
+        ObjectNode textPart = properties.putObject("part");
+        textPart.put("type", "text");
+        // The token suffix sits across the left edge of the 8,000-char tail.
+        textPart.put("text", "a".repeat(99) + " " + secret + " " + "b".repeat(7_995));
+        HarnessEvent assistantEvent =
+            new HarnessEvent("message.part.updated", assistantPayload, 0);
+
+        AtomicReference<Consumer<HarnessEvent>> listener = new AtomicReference<>();
+        doAnswer(invocation -> {
+            listener.set(invocation.getArgument(1));
+            return null;
+        }).when(harness).subscribe(anyString(), any());
+        doAnswer(invocation -> {
+            listener.get().accept(toolEvent);
+            listener.get().accept(assistantEvent);
+            return null;
+        }).when(harness).sendPrompt(anyString(), anyString());
+        JudgeHarnessFake judge = new JudgeHarnessFake();
+        judge.responses.add("{\"complete\":true,\"score\":0.95,\"missing\":\"\"}");
+        Deque<HarnessClient> sessions = new ArrayDeque<>(List.of(judge));
+
+        processorWithGoalJudge(
+            goalJudgeRunner(sessions), new GoalJudgeConfig(true, 2, null)
+        ).processTicket(ticket());
+
+        assertEquals(1, judge.prompts.size());
+        String prompt = judge.prompts.get(0);
+        assertTrue(prompt.contains("sandbox_bash completed command=npm test result="));
+        assertTrue(prompt.contains("[REDACTED]"));
+        assertFalse(prompt.contains(secret));
+        assertFalse(prompt.contains("ghp_"));
+        assertFalse(prompt.contains("3456"));
+        assertTrue(prompt.contains("b".repeat(100)));
+        verify(workspace).commitAndPushStaged(anyString(), anyString());
     }
 
 }
