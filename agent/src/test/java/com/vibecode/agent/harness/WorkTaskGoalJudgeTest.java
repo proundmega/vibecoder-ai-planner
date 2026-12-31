@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.vibecode.agent.config.AgentConfig;
 import com.vibecode.agent.model.Ticket;
 import com.vibecode.agent.service.ApiService;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -144,6 +145,7 @@ class WorkTaskGoalJudgeTest {
         boolean closed;
         boolean started;
         String fileToWrite;
+        String toolOutput = "ok";
 
         WorkerHarness(Path expectedWorkspace, List<String> responses, List<String> sequence) {
             this(expectedWorkspace, responses, sequence, -1);
@@ -212,7 +214,7 @@ class WorkTaskGoalJudgeTest {
             ObjectNode state = part.putObject("state");
             state.put("status", "completed");
             state.putObject("input").put("command", "check-hello");
-            state.put("output", "ok");
+            state.put("output", toolOutput);
             emit("message.part.updated", tool);
             String response = responses.isEmpty() ? "Implemented the task." : responses.removeFirst();
             ObjectNode payload = JSON.createObjectNode();
@@ -960,4 +962,32 @@ class WorkTaskGoalJudgeTest {
         assertFalse(serializedEvents.contains(GITHUB_TOKEN));
         assertFalse(serializedEvents.contains(PROVIDER_KEY));
     }
+    @Test
+    @DisplayName("FR2 NFR1 task judge tool evidence redacts before truncation")
+    void FR2_NFR1_taskJudgeToolEvidenceRedactsBeforeTruncation() throws Exception {
+        TaskConfig config = new TaskConfig("worker", "builder", List.of("backend/src/**"));
+        WorkerHarness worker = new WorkerHarness(workspace, List.of("Done"), null);
+        worker.toolOutput = "x".repeat(380) + " " + GITHUB_TOKEN + " tail";
+        JudgeHarness judge = new JudgeHarness();
+        judge.responses.add("{\"complete\":true,\"score\":1.0,\"missing\":\"\"}");
+        FakeApi api = api(config, "Implement feature", "Task description");
+        FakeVerificationRunner verifier = new FakeVerificationRunner();
+        verifier.results.put("check-hello", new VerificationResult("check-hello", 0, "ok", false));
+        WorkTaskHarnessExecutor executor = executor(
+            config, api, harnessConfig(new GoalJudgeConfig(true, 2, null)), worker, verifier);
+        executor.setGoalJudgeRunner(judgeRunner(
+            new ArrayDeque<>(List.of(judge)), redactor(), Duration.ofSeconds(2)));
+
+        WorkTaskProcessor.TaskExecution execution = executor.execute(
+            context(config, workspace, RUN_ID, defaultRunData()));
+
+        assertTrue(execution.isSucceeded());
+        assertEquals(1, judge.prompts.size());
+        String prompt = judge.prompts.get(0);
+        assertTrue(prompt.contains("sandbox_bash completed command=check-hello result="));
+        assertTrue(prompt.contains("[REDACTED]"));
+        assertFalse(prompt.contains(GITHUB_TOKEN));
+        assertFalse(prompt.contains("ghp_"));
+    }
+
 }
