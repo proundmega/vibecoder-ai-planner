@@ -55,10 +55,12 @@ Ordered slices; each should be independently verifiable.
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author self-check | pending independent review | implementation and local verification pending | pending |
+| 0 | author self-check | None | implementation and local verification completed in `63e97469`; PR #673 opened | initial review pending |
+| 1 | independent read-only review (PR #673 at `422833a6`) | Blocking: `mask_value` only masked `user:pass@` URLs, leaking password-only/token-only/raw-slash userinfo forms (NFR1). Non-blocking: policy reference parser missed adjacent bare refs, treated `$${LITERAL}` and inline comments as variables, mislabeled list-form pass-through env entries, used `cp -p` backup mode window, and `verify-local --agent` scripts layer could run policy tests without backend `js-yaml` deps; test gaps for URL forms, post-mktemp cleanup, extra-only no-op, policy fixtures, deploy clean/abort paths. | Fixed in `aab87058`: URL redaction matches any `scheme://...@` userinfo; robust variable scanning (`$$` escape, adjacent/nested refs, YAML-parsed strings to ignore comments); list-form pass-through gets explicit message; backups created mode 0600 from creation via umask/noclobber; scripts layer ensures backend deps; added URL/temp-failure/no-op/policy/deploy tests. | `aab87058`; targeted scripts 92 + 37 and deployPackage 5 passed; full local verification passed; re-review pending |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-31 | `63e97469` | `bash scripts/verify-local.sh --quick` passed: backend 316 suites / 4156 tests, backend lint 0 errors (39 warnings), frontend 105 files / 988 tests + typecheck/lint/build, contract 49 tests, env migration tool 72 tests, compose env policy 23 tests + repo policy clean, planning/template/claims checks passed, agent gate tests 30 passed; `git diff --check` clean | PR #673 opened for review |
+| 2026-12-31 | `aab87058` | Review fix: `bash scripts/verify-local.sh --quick` passed (backend 316 suites / 4156 tests, frontend 105 files / 988 tests, contract 49, env migration 92 tests, env policy 37 tests + repo clean, planning checks, agent gate 30); `node planning/verify-matrix.js --suite fg-184` 6/6 passed; deployPackage.test.js 5/5; `git diff --check` clean | PR #673 review findings resolved; re-review pending |
