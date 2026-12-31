@@ -281,6 +281,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 deferred 
 |----|-----------|----------|------------|-------------|
 | **fg-163** | `DONE/fg-163-autonomy-policy-overrides` | P2 | fg-52, fg-139, fg-156 | **Merged (#647)** — Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel. Closes fg-52 D10. |
 
+## Autonomy calibration dashboard (fg-164)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-164** | `fg-164-autonomy-calibration-dashboard` | P2 | fg-52, fg-156 | **In review (#650)** — Frontend-only project autonomy calibration/outcome dashboard with bounded date/tier/template/model filters, calibration rates, pending audit-sample summary and sorted top-8 breakdowns over the existing metrics endpoint. Closes the fg-52 D12 dashboard UI need. |
+
 ## Security and Access (fg-53)
 
 | ID | Directory | Priority | Depends on | Description |
