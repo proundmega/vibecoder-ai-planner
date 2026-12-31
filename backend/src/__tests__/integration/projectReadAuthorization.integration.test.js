@@ -76,7 +76,8 @@ describe('fg-175 project read authorization and write dependency graph (real Pos
     expect(await idsFor(Ticket.findByProject(projectId, ownerId, 'member'))).toEqual(expected);
     expect(await idsFor(Ticket.findByProject(projectId, memberId, 'member'))).toEqual(expected);
     expect(await idsFor(Ticket.findByProject(projectId, null, 'super_admin'))).toEqual(expected);
-    // project_admin and ticket owner without membership are not read bypasses.
+    // project_admin and ticket owner without membership are not project-list read bypasses
+    // (the ticket-detail owner exception lives in TicketService.getOne).
     expect(await Ticket.findByProject(projectId, projectAdminId, 'project_admin')).toEqual([]);
     expect(await Ticket.findByProject(projectId, ticketOwnerId, 'member')).toEqual([]);
 

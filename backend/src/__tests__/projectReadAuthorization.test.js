@@ -204,11 +204,20 @@ describe('fg-175 FR1 project read authorization', () => {
         .resolves.toEqual([{ user_id: '1' }]);
     });
 
-    test('getOne enforces project membership for ticket detail', async () => {
-      Ticket.findById.mockResolvedValue({ id: 't1', projectId: '10' });
-      pool.query.mockResolvedValueOnce({ rows: [] });
+    test('getOne allows the ticket owner without project membership', async () => {
+      Ticket.findById.mockResolvedValue({ id: 't1', projectId: '10', ownerId: '400' });
+      pool.query.mockReset();
 
       await expect(TicketService.getOne('t1', '400', 'member'))
+        .resolves.toMatchObject({ id: 't1', planning: null });
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    test('getOne still rejects non-owner non-members and enforces project membership', async () => {
+      Ticket.findById.mockResolvedValue({ id: 't1', projectId: '10', ownerId: '400' });
+      pool.query.mockResolvedValueOnce({ rows: [] });
+
+      await expect(TicketService.getOne('t1', '999', 'member'))
         .rejects.toBeInstanceOf(ForbiddenError);
 
       await expect(TicketService.getOne('t1', '900', 'member'))

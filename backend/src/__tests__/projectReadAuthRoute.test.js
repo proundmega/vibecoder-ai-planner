@@ -15,6 +15,7 @@ jest.mock('../models/ticket', () => ({
   findByProject: jest.fn(),
   findArchivedByProject: jest.fn(),
   findByStatus: jest.fn(),
+  findById: jest.fn(),
 }));
 
 jest.mock('../services/DependencyService', () => ({
@@ -138,5 +139,25 @@ describe('fg-175 FR1 project/ticket read routes', () => {
       .set('Authorization', 'Bearer token');
     expect(byStatus.statusCode).toBe(200);
     expect(byStatus.body.data).toEqual([{ id: 3, title: 'Backlog' }]);
+  });
+
+  test('ticket owner can read ticket detail without project membership; outsider gets 403', async () => {
+    Ticket.findById.mockResolvedValue({
+      id: 1, projectId: 10, ownerId: 7, title: 'Owned ticket', assigneeId: null,
+    });
+    asUser({ userId: 7, id: 7 });
+    const owner = await request(app)
+      .get('/api/v1/tickets/1')
+      .set('Authorization', 'Bearer token');
+    expect(owner.statusCode).toBe(200);
+    expect(owner.body.data.id).toBe(1);
+
+    pool.query.mockResolvedValue({ rows: [] });
+    asUser({ userId: 40, id: 40 });
+    const outsider = await request(app)
+      .get('/api/v1/tickets/1')
+      .set('Authorization', 'Bearer token');
+    expect(outsider.statusCode).toBe(403);
+    expect(outsider.body.success).toBe(false);
   });
 });

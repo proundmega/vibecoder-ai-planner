@@ -210,7 +210,13 @@ class TicketService {
 
     const project = await Project.findById(ticket.projectId);
     if (!project) throw new NotFoundError('Project not found');
-    await ProjectAccessService.assertProjectAccess(project, userId, { role });
+    const ticketOwnerId = ticket.ownerId ?? ticket.owner_id;
+    const isTicketOwner = userId !== undefined && userId !== null
+      && ticketOwnerId !== undefined && ticketOwnerId !== null
+      && String(ticketOwnerId) === String(userId);
+    if (!isTicketOwner) {
+      await ProjectAccessService.assertProjectAccess(project, userId, { role });
+    }
 
     await DependencyService.enrich([ticket]);
 

@@ -30,7 +30,10 @@ service calls. `TicketService` read methods load the project and assert access
 before querying; controllers pass `req.user.userId` and `req.user.role`.
 `Ticket.findByProject`/`findArchivedByProject`/`findByStatus` add the same
 predicate in SQL (owner/member/super_admin) as defense in depth and fail closed
-on a null caller. The trusted internal scheduler backlog read uses the explicit
+on a null caller. `TicketService.getOne` additionally admits a caller whose id
+matches the ticket `owner_id` so non-member ticket owners keep the existing
+ticket-detail/edit/status workflow; project-wide list reads remain
+project-membership scoped only. The trusted internal scheduler backlog read uses the explicit
 `Ticket.findByStatusForScheduler` query. The write-side circular-dependency
 check in `TicketService.update` uses
 `Ticket.findByProjectForDependencyGraph`, whose explicit predicate mirrors
@@ -96,7 +99,8 @@ planning, criteria and template tables. No backfill or rollback risk.
 - Authentication: existing JWT/agent token middleware; no new token path.
 - Authorization / permissions: project reads now require owner, active member or
   `super_admin`; project admins without membership are denied; missing identity
-  fails closed.
+  fails closed. Ticket-detail reads additionally allow the ticket owner so the
+  existing ticket-owner edit/status flow remains functional.
 - Project / tenant scoping: service checks plus SQL predicate scope ticket rows
   to the requested project and caller; no cross-project rows leak.
 - Secrets: no secrets added or returned; second-pass provider config unchanged.
