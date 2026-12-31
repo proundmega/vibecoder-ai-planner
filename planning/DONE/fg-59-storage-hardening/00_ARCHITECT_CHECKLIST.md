@@ -32,7 +32,7 @@ ticket closes the remaining non-blocking review residuals.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Retention metrics/inventory beyond the sweep | fg-58 | Observability | fg-180-storage-observability (bounded read-only Docker inventory + storage event counters/fields) | in review (fg-180) |
+| D1 | Retention metrics/inventory beyond the sweep | fg-58 | Observability | fg-180-storage-observability (bounded read-only Docker inventory + storage event counters/fields) | in review (fg-180 PR #670) |
 | D2 | Cross-host workspace migration | fg-40 | Infrastructure | fg-40 | open |
 | D3 | Shared-runtime cache eviction when concurrency > 1 | self | Storage | after the pilot | open |
 | D4 | Per-child pickup markers for `AGENT_RUNTIME_CONCURRENCY > 1` (the single-root marker is skipped there) | self | Reliability | after the pilot | open |

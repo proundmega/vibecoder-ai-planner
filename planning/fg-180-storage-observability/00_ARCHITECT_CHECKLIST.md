@@ -1,7 +1,7 @@
 ---
 id: "fg-180"
 title: "Storage Observability: Host Metrics, Counters and Docker Inventory"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 670
 branch: "feat/fg-180-storage-observability"
 depends_on: ["fg-44", "fg-59"]
 ---
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | Pending (bundled implementation PR not opened yet) | ☐ |
-| Implementation completed | Pending (worktree branch `feat/fg-180-storage-observability`) | ☐ |
-| Verification results | Pending (`03` Results row will record commands/counts) | ☐ |
+| Plan merged | PR #670 (bundled planning + implementation, open/unmerged) | ☐ |
+| Implementation in review | PR #670 on branch `feat/fg-180-storage-observability` (`02151cdd`) | ☐ |
+| Verification results | `03` Results row (2026-12-30): agent 1803 tests, backend 293 suites / 3924 tests, matrix 7/7 | ☑ |
 
 ## Deferred register (canonical)
 
