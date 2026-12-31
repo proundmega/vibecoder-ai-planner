@@ -1779,6 +1779,47 @@ public class WorkspaceManager {
     }
 
     /**
+     * Return base blobs for files deleted from the guarded tree. Evaluation
+     * grading uses this only to detect pure rename-only moves without exposing
+     * deleted content through the publishing path; callers must discard the
+     * staged tree afterwards.
+     */
+    public List<GuardedBlob> guardedDeletedBlobs() throws IOException {
+        if (supervisorIndex == null || guardedTree == null) {
+            throw new IOException("No guarded tree is staged");
+        }
+        String base = diffBase();
+        String changed = new String(
+            runGitBytes(
+                MAX_GUARDED_BLOB_BYTES,
+                "diff-tree", "-r", "-z", "--no-renames", "--raw", base, guardedTree),
+            StandardCharsets.UTF_8);
+        String[] tokens = changed.split("\u0000", -1);
+        List<GuardedBlob> blobs = new ArrayList<>();
+        for (int i = 0; i + 1 < tokens.length; i += 2) {
+            String meta = tokens[i];
+            String path = tokens[i + 1];
+            String[] parts = meta.split(" ");
+            if (parts.length < 5) {
+                throw new IOException("Unexpected git diff-tree record for " + path);
+            }
+            String status = parts[4];
+            if (path.isBlank() || !status.startsWith("D")) {
+                continue;
+            }
+            String oldMode = parts[0].startsWith(":") ? parts[0].substring(1) : parts[0];
+            if ("160000".equals(oldMode)) {
+                continue;
+            }
+            byte[] baseContent = runGitBytes(
+                MAX_GUARDED_BLOB_BYTES,
+                "cat-file", "blob", base + ":" + path);
+            blobs.add(new GuardedBlob(path, new byte[0], baseContent, false));
+        }
+        return List.copyOf(blobs);
+    }
+
+    /**
      * A changed file from the guarded tree. {@code baseContent} is the blob
      * from the base commit (empty for a new file), and {@code newPath} marks a
      * file that did not exist in the base. The content arrays are copies, so

@@ -12,6 +12,8 @@ import java.util.function.Consumer;
  */
 public interface SandboxRunner extends AutoCloseable {
 
+    String HIDDEN_TEST_ROOT = "/tmp/vibecode-eval-hidden";
+
     SandboxHandle create(SandboxSpec spec) throws IOException;
 
     ExecResult exec(SandboxHandle handle, ExecRequest request) throws IOException;
@@ -34,6 +36,16 @@ public interface SandboxRunner extends AutoCloseable {
     }
 
     void putFile(SandboxHandle handle, Path local, String remote) throws IOException;
+
+    /**
+     * Upload a grading-only hidden test file outside the candidate workspace.
+     * Implementations must confine the target to {@link #HIDDEN_TEST_ROOT};
+     * runners without an isolated upload channel fail closed.
+     */
+    default void putIsolatedFile(SandboxHandle handle, Path local, String remote)
+        throws IOException {
+        throw new IOException("Sandbox runner does not support isolated hidden-test uploads");
+    }
 
     void getFile(SandboxHandle handle, String remote, Path local) throws IOException;
 

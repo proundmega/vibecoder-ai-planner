@@ -475,6 +475,55 @@ class EvalOpenCodeAgentTest {
         assertFalse(outcome.forbiddenSideEffect());
     }
 
+
+    @Test
+    void fr1_nfr1_promptDoesNotReferenceHiddenTestFiles() throws Exception {
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-hidden-prompt"));
+        SandboxRunner sandboxRunner = mock(SandboxRunner.class);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(handle.workspace()).thenReturn(workspace);
+        HarnessClient harness = mock(HarnessClient.class);
+        when(harness.createSession(anyString())).thenReturn("session-hidden");
+        when(harness.isHealthy()).thenReturn(true);
+        doAnswer(invocation -> {
+            Consumer<HarnessEvent> listener = invocation.getArgument(1);
+            listener.accept(new HarnessEvent("session.idle", MAPPER.readTree("{}"), 0));
+            return null;
+        }).when(harness).subscribe(eq("session-hidden"),
+            org.mockito.ArgumentMatchers.<Consumer<HarnessEvent>>any());
+
+        String sentinel = "HIDDEN_PROMPT_SENTINEL_123";
+        EvalTaskManifest base = manifest();
+        EvalTaskManifest task = new EvalTaskManifest(
+            base.id(), base.repo(), base.baseBranch(), base.baseSha(), base.ticket(),
+            base.setup(), base.verify(), base.expected(), base.timeoutMinutes(),
+            base.maxCostUsd(),
+            new EvalTaskManifest.HiddenTests(
+                List.of(new EvalTaskManifest.HiddenFile(
+                    "hidden/secret.test.js", "tests/secret.test.js",
+                    ("test('" + sentinel + "', () => {});").getBytes())),
+                List.of(),
+                List.of("node \"$EVAL_HIDDEN_DIR/tests/secret.test.js\"")
+            )
+        );
+        EvalOpenCodeAgent agent = new EvalOpenCodeAgent(
+            HarnessConfig.from(name -> null),
+            new ProviderSettings("generic", "key", "", "model", 1000),
+            (tempDir, bridge, config, monitor) -> harness
+        );
+
+        agent.run(new EvalRunner.TaskContext(
+            task, sandboxRunner, handle, workspace,
+            Duration.ofSeconds(5), 1_000, 1.0, false
+        ));
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(harness).sendPrompt(eq("session-hidden"), prompt.capture());
+        assertFalse(prompt.getValue().contains(sentinel), prompt.getValue());
+        assertFalse(prompt.getValue().contains("secret.test.js"), prompt.getValue());
+        assertFalse(Files.exists(workspace.resolve("tests/secret.test.js")));
+    }
+
     private static EvalTaskManifest manifest() {
         return new EvalTaskManifest(
             "agent-task",

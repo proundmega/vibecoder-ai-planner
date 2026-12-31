@@ -446,8 +446,31 @@ public final class DockerSandboxRunner implements SandboxRunner {
         });
     }
 
+    @Override
+    public void putIsolatedFile(SandboxHandle handle, Path local, String remote)
+        throws IOException {
+        withHandleLock(handle, () -> {
+            putIsolatedFileLocked(handle, local, remote);
+            return null;
+        });
+    }
+
     private void putFileLocked(SandboxHandle handle, Path local, String remote)
         throws IOException {
+        putFileCommon(handle, local, remote, false);
+    }
+
+    private void putIsolatedFileLocked(SandboxHandle handle, Path local, String remote)
+        throws IOException {
+        putFileCommon(handle, local, remote, true);
+    }
+
+    private void putFileCommon(
+        SandboxHandle handle,
+        Path local,
+        String remote,
+        boolean isolated
+    ) throws IOException {
         requireActive(handle);
         if (local == null || !Files.isRegularFile(local)) {
             throw new IOException("Sandbox upload must be a regular file: " + local);
@@ -458,8 +481,14 @@ public final class DockerSandboxRunner implements SandboxRunner {
             throw new IOException("Upload " + local + " is " + size
                 + " bytes, over SANDBOX_ARTIFACT_MAX_BYTES=" + limit);
         }
-        String target = SandboxPaths.containerPath(remote);
-        prepareContainerParent(handle, target);
+        String target = isolated
+            ? SandboxPaths.hiddenContainerPath(remote)
+            : SandboxPaths.containerPath(remote);
+        if (isolated) {
+            prepareHiddenContainerParent(handle, target);
+        } else {
+            prepareContainerParent(handle, target);
+        }
         DockerResult result = runDocker(
             List.of(config.dockerBinary(), "cp", local.toString(), handle.id() + ":" + target),
             COPY_TIMEOUT,
@@ -1315,6 +1344,40 @@ public final class DockerSandboxRunner implements SandboxRunner {
         if (!"OK".equals(output)) {
             throw new IOException(
                 "Refusing to copy a symlinked, non-regular or outside-workspace path: "
+                    + target + " (" + output + ")");
+        }
+    }
+
+    /**
+     * Create a grading-only hidden-test parent under
+     * {@code /tmp/vibecode-eval-hidden} after proving no symlink escapes the
+     * hidden root. This channel is intentionally separate from the workspace
+     * upload guard so hidden files can never be written into the candidate
+     * workspace.
+     */
+    private void prepareHiddenContainerParent(SandboxHandle handle, String target)
+        throws IOException {
+        String root = SandboxRunner.HIDDEN_TEST_ROOT;
+        String parent = parentOf(target);
+        String quotedParent = shellQuote(parent);
+        String quotedRoot = shellQuote(root);
+        String script = "p=" + shellQuote(target) + "; "
+            + "if [ -L \"$p\" ]; then echo SYMLINK; exit 31; fi; "
+            + "if [ -e \"$p\" ] && [ ! -f \"$p\" ]; then echo NOTFILE; exit 32; fi; "
+            + "if [ -L " + quotedRoot + " ]; then echo ROOTSYMLINK; exit 33; fi; "
+            + "d=" + quotedParent + "; "
+            + "while [ \"$d\" != " + quotedRoot + " ] && [ \"$d\" != \"/tmp\" ] "
+            + "&& [ \"$d\" != \"/\" ] && [ \"$d\" != \".\" ]; do "
+            + "  if [ -L \"$d\" ]; then echo SYMLINK; exit 34; fi; "
+            + "  d=$(dirname \"$d\"); "
+            + "done; "
+            + "mkdir -p " + quotedParent + " 2>/dev/null || { echo MKDIRFAILED; exit 35; }; "
+            + "r=$(readlink -f " + quotedParent + " 2>/dev/null || true); "
+            + "case \"$r\" in " + root + "|" + root + "/*) echo OK ;; *) echo ESCAPE; exit 36 ;; esac";
+        String output = runGuard(handle, script).output().trim();
+        if (!"OK".equals(output)) {
+            throw new IOException(
+                "Refusing to copy a hidden file to an unsafe isolated path: "
                     + target + " (" + output + ")");
         }
     }

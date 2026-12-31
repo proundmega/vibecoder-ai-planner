@@ -86,6 +86,7 @@ public final class EvalCorpusLoader {
                     manifestFile + ": " + error.getMessage(), error);
             }
 
+            manifest = loadHiddenFiles(entry, manifest);
             Path previous = seenIds.putIfAbsent(manifest.id(), manifestFile);
             if (previous != null) {
                 throw new EvalTaskManifest.InvalidManifestException(
@@ -100,6 +101,62 @@ public final class EvalCorpusLoader {
         }
         manifests.sort(Comparator.comparing(EvalTaskManifest::id));
         return List.copyOf(manifests);
+    }
+
+    private static EvalTaskManifest loadHiddenFiles(
+        Path taskDir,
+        EvalTaskManifest manifest
+    ) throws IOException {
+        if (!manifest.hiddenTests().configured()) {
+            return manifest;
+        }
+        Path taskRoot = taskDir.toRealPath();
+        List<EvalTaskManifest.HiddenFile> loaded = new ArrayList<>();
+        long totalBytes = 0;
+        for (EvalTaskManifest.HiddenFile file : manifest.hiddenTests().files()) {
+            Path resolved = taskRoot.resolve(file.source()).normalize();
+            if (!resolved.startsWith(taskRoot)) {
+                throw new EvalTaskManifest.InvalidManifestException(
+                    "Hidden eval test file escapes task directory: " + file.source());
+            }
+            Path current = taskRoot;
+            for (Path part : taskRoot.relativize(resolved)) {
+                current = current.resolve(part);
+                if (Files.isSymbolicLink(current)) {
+                    throw new IOException(
+                        "Hidden eval test file must not be a symlink: " + current);
+                }
+            }
+            if (!Files.isRegularFile(resolved, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException(
+                    "Hidden eval test file is missing or not a regular file: " + resolved);
+            }
+            long size = Files.size(resolved);
+            if (size > EvalTaskManifest.MAX_HIDDEN_FILE_BYTES) {
+                throw new IOException(
+                    "Hidden eval test file exceeds "
+                        + EvalTaskManifest.MAX_HIDDEN_FILE_BYTES + " bytes: " + resolved);
+            }
+            totalBytes += size;
+            if (totalBytes > EvalTaskManifest.MAX_HIDDEN_TOTAL_BYTES) {
+                throw new IOException(
+                    "Hidden eval test files exceed "
+                        + EvalTaskManifest.MAX_HIDDEN_TOTAL_BYTES + " bytes: " + taskRoot);
+            }
+            byte[] bytes;
+            try (InputStream input = Files.newInputStream(resolved)) {
+                bytes = input.readNBytes(
+                    EvalTaskManifest.MAX_HIDDEN_FILE_BYTES + 1);
+                if (bytes.length > EvalTaskManifest.MAX_HIDDEN_FILE_BYTES) {
+                    throw new IOException(
+                        "Hidden eval test file exceeds "
+                            + EvalTaskManifest.MAX_HIDDEN_FILE_BYTES + " bytes: " + resolved);
+                }
+            }
+            loaded.add(new EvalTaskManifest.HiddenFile(
+                file.source(), file.target(), bytes));
+        }
+        return manifest.withHiddenFiles(loaded);
     }
 
     private static String readBoundedManifest(Path manifestFile) throws IOException {
