@@ -127,6 +127,22 @@ class DockerStorageInventoryTest {
     }
 
     @Test
+    void boundsLogTraversalEvenWhenNoFilesMatch() throws Exception {
+        Path logDir = tempDir.resolve("containers-wide");
+        Files.createDirectories(logDir);
+        for (int i = 0; i < 20; i++) {
+            Files.writeString(logDir.resolve("noise-" + i + ".txt"), "x");
+        }
+
+        DockerStorageInventory.LogTotals totals =
+            DockerStorageInventory.scanLogs(logDir, 5, 5);
+
+        assertTrue(totals.available());
+        assertTrue(totals.truncated());
+        assertEquals(0L, totals.bytes());
+    }
+
+    @Test
     void degradesWhenDockerIsUnavailableOrTimesOut() throws Exception {
         Path logDir = Files.createDirectories(tempDir.resolve("containers"));
         Map<String, String> env = Map.of("AGENT_DOCKER_LOG_DIR", logDir.toString());
