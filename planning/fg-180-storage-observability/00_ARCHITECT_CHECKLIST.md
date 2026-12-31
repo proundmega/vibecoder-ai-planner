@@ -47,8 +47,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #670 (bundled planning + implementation, open/unmerged) | ☐ |
-| Implementation in review | PR #670 on branch `feat/fg-180-storage-observability` (`02151cdd`) | ☐ |
-| Verification results | `03` Results row (2026-12-30): agent 1803 tests, backend 293 suites / 3924 tests, matrix 7/7 | ☑ |
+| Implementation in review | PR #670 on branch `feat/fg-180-storage-observability` (`6c3ad2a7`) | ☑ |
+| Verification results | `03` Results rows (2026-12-30): agent 1805 tests, backend targeted 29 tests, shell 74/74 + 25/25, matrix 7/7 | ☑ |
 
 ## Deferred register (canonical)
 
@@ -73,7 +73,7 @@ storage patterns and keeps all changes additive, bounded and read-only.*
 - [x] `03` matrix is green and has a dated Results row (see `03`).
 - [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 - [x] Review record shows all blocking findings resolved.
 - [x] Deferred register reflects what was actually left out.
 

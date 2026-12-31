@@ -29,7 +29,7 @@
 | `agent/scripts/host-storage.sh` | MODIFY | `--inventory`/`--json` bounded read-only inventory, accurate host free fields |
 | `agent/src/test/java/.../StorageUsageTest.java` | CREATE | Parsing, free values, unavailable/timeout/invalid/interrupt, legacy ctor |
 | `agent/src/test/java/.../StorageEventPayloadTest.java` | CREATE | Counters, enrichment, redaction/bounds |
-| `agent/src/test/java/.../DockerStorageInventoryTest.java` | CREATE | Read-only inventory, sizes/logs, truncation, unavailable/timeout, bounds |
+| `agent/src/test/java/.../DockerStorageInventoryTest.java` | CREATE | Read-only inventory, sizes/logs, log-file-only entry cap, truncation, unavailable/timeout, bounds |
 | `agent/src/test/java/.../SupervisorStorageTest.java` | MODIFY | Watermark host fields, cumulative counters, failed sample, inventory events/default |
 | `agent/src/test/java/.../HarnessEventStorageTest.java` | MODIFY | New event types, inventory schema/redaction |
 | `agent/src/test/java/.../HarnessTicketProcessorStorageTest.java` | MODIFY | Cleanup/failure counters and redaction |
@@ -57,7 +57,7 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Pending independent review | None recorded yet | Pending PR review | Pending |
+| 1 | Independent review (PR #670) | `agent/scripts/host-storage.sh:256-277` `--inventory` only checked `docker info`; `images`/`ps` pipelines ended in `head ... || true`, discarding failures/timeouts and reporting `dockerAvailable:true` with zero counts and no warning. Nonblocking: `AGENT_STORAGE_CHECK_SECONDS=0` could permanently block spawn because `storageMetricsKnown` is set only in `storageTick`; log inventory counted root/directories against `maxEntries`; `00` status/completion checkboxes were stale. | Captured and checked `docker info`/`images`/`ps` exit statuses (including timeout 124) via `run_docker_list` preserving `PIPESTATUS`; any images/ps failure or timeout sets `dockerAvailable:false`, emits a fixed `failed`/`timed out` warning and zeroes counts in JSON and human output (documented in `02`). Added shell regression tests for non-zero and timeout failures of both `images`/`ps` in JSON and human output. Disabled sampling now allows spawns (`setStorageCheckIntervalSeconds` seam + `disabledStorageSamplingDoesNotBlockSpawns`). Log scan now counts only matching `*-json.log` files against `AGENT_DOCKER_INVENTORY_MAX_ENTRIES` (+ `countsOnlyLogFilesAgainstEntryLimit`); README/`.env.example` document `0`; `00` checkboxes updated. | Fix commit `6c3ad2a7`; awaiting independent re-review |
 
 ## Results
 
@@ -65,3 +65,4 @@
 |---|---|---|---|
 | 2026-12-30 | `02151cdd` (branch `feat/fg-180-storage-observability`) | Agent `mvn -B test` 1803 tests (0 failures, 10 skipped Docker-gated); backend full `npm test` 293 suites / 3924 tests; targeted backend `harnessEventService.test.js` + `harnessRedaction.test.js` 29 tests; `bash agent/scripts/host-storage.test.sh` 25/25; `bash scripts/agent-storage-observability.test.sh` 48/48; `node planning/verify-matrix.js --suite fg-180 --timeout 900` 7/7; `bash scripts/verify-local.sh --quick` passed (backend 293 suites / 3924 tests, frontend 94 files / 908 tests, contract 45 tests, lint/typecheck/build/planning); base+sandbox `docker compose config -q` passed; planning/templates/claims and `git diff --check` clean | PR #670 in review; implementation verified |
 | 2026-12-30 | PR #670 docs update | Status/evidence/index labels set to `in_review` / `In review (#670)`; no code/test changes after the verification row above | Awaiting human review; unmerged |
+| 2026-12-30 | `6c3ad2a7` (branch `feat/fg-180-storage-observability`) | Round 1 fix: `cd agent && mvn -B -ntp test` 1805 tests (0 failures, 10 skipped); targeted `mvn -B -ntp -Dtest=SupervisorStorageTest,DockerStorageInventoryTest test` 31 tests; backend targeted `npm test -- --runInBand src/__tests__/harnessEventService.test.js src/__tests__/harnessRedaction.test.js` 29 tests; `bash scripts/agent-storage-observability.test.sh` 74/74; `bash agent/scripts/host-storage.test.sh` 25/25; `node planning/check-planning.js`, `node planning/check-templates.js`, `node planning/check-claims.js` passed; `node planning/verify-matrix.js --suite fg-180 --timeout 900` 7/7; `git diff --check` clean | Blocking finding resolved; nonblocking items addressed |
