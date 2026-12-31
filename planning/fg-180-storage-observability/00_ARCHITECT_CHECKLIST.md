@@ -47,7 +47,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | PR #670 (bundled planning + implementation, open/unmerged) | ☐ |
-| Implementation in review | PR #670 on branch `feat/fg-180-storage-observability` (code head `648fa8db`; docs follow-up below) | ☑ |
+| Implementation in review | PR #670 on branch `feat/fg-180-storage-observability` (code head `18553863`; docs follow-up below) | ☑ |
 | Verification results | `03` Results rows (2026-12-30): agent 1805 tests, backend targeted 29 tests, shell 74/74 + 25/25, matrix 7/7 | ☑ |
 
 ## Deferred register (canonical)
