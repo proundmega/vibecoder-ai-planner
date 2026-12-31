@@ -1,7 +1,7 @@
 ---
 id: "fg-184"
 title: "Deployment Env Migration Tool and Env-Only Compose Policy"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Infra"
@@ -9,7 +9,7 @@ template: full
 risk: "medium"
 created: "2026-12-31"
 updated: "2026-12-31"
-pr: null
+pr: 673
 branch: "feat/fg-184-env-migration-tool"
 depends_on: []
 ---
@@ -50,7 +50,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | n/a (bundled with implementation PR) | ☐ |
-| Implementation merged | pending (implementation PR open) | ☐ |
+| Implementation merged | pending (PR #673 open) | ☐ |
 | Verification results | `03` Results row (2026-12-31) | ☑ |
 
 ## Deferred register (canonical)
