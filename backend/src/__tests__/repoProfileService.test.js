@@ -22,7 +22,6 @@ jest.mock('../services/GitHubService', () => ({
 }));
 
 const RepoProfileService = require('../services/RepoProfileService');
-const logger = require('../utils/logger');
 const { validateRepoProfile } = require('../validators/repoProfiles');
 const Project = require('../models/project');
 const GitHubService = require('../services/GitHubService');
@@ -45,7 +44,8 @@ function superAdmin() {
 function clientWith(responses) {
   const client = { query: jest.fn(), release: jest.fn() };
   for (const response of responses) {
-    client.query.mockResolvedValueOnce(response);
+    if (response instanceof Error) client.query.mockRejectedValueOnce(response);
+    else client.query.mockResolvedValueOnce(response);
   }
   pool.connect.mockResolvedValueOnce(client);
   return client;
@@ -143,6 +143,7 @@ describe('RepoProfileService', () => {
         {}, // retire the current draft
         { rows: [{ version: 2 }] }, // max version
         { rows: [stored] }, // INSERT
+        {}, // created event
         {}, // COMMIT
       ]);
 
@@ -164,18 +165,20 @@ describe('RepoProfileService', () => {
         id: 'p2', project_id: 1, version: 2,
         profile: validProfile(), status: 'draft',
       };
-      clientWith([
+      const client = clientWith([
         {}, // BEGIN
         { rows: [{ id: 1 }] }, // project lock
         { rows: [{ id: 'p1', version: 1 }] }, // retired draft
         { rows: [{ version: 2 }] }, // max version
         { rows: [stored] }, // INSERT
+        {}, // created event
+        {}, // retired event
         {}, // COMMIT
       ]);
 
       await RepoProfileService.create(1, validProfile(), owner());
 
-      const events = pool.query.mock.calls.filter(
+      const events = client.query.mock.calls.filter(
         ([sql]) => String(sql).includes('INSERT INTO repo_profile_events')
       );
       expect(events.map((call) => call[1][4])).toEqual(['created', 'retired']);
@@ -216,7 +219,8 @@ describe('RepoProfileService', () => {
         {}, // retire the current draft
         { rows: [{ version: 1 }] },
         { rows: [stored] },
-        {},
+        {}, // created event
+        {}, // COMMIT
       ]);
       const profile = validProfile({
         egress: {
@@ -345,7 +349,8 @@ describe('RepoProfileService', () => {
         {}, // retire the current draft
         { rows: [{ version: 1 }] },
         { rows: [stored] },
-        {},
+        {}, // created event
+        {}, // COMMIT
       ]);
       await expect(RepoProfileService.create(
         1, validProfile({ caches: ['npm', 'maven'] }), owner()
@@ -363,7 +368,8 @@ describe('RepoProfileService', () => {
         {}, // retire the current draft
         { rows: [{ version: 1 }] },
         { rows: [stored] },
-        {},
+        {}, // created event
+        {}, // COMMIT
       ]);
 
       await expect(RepoProfileService.create(
@@ -494,7 +500,8 @@ describe('RepoProfileService', () => {
         {}, // retire the current draft
         { rows: [{ version: 1 }] },
         { rows: [stored] },
-        {},
+        {}, // created event
+        {}, // COMMIT
       ]);
       await expect(RepoProfileService.create(1, validProfile({
         verify: ['PGPASSWORD=$PGPASSWORD psql -c "select 1"'],
@@ -538,29 +545,35 @@ describe('RepoProfileService', () => {
       expect(first).toMatch(/^[a-f0-9]{64}$/);
     });
 
-    it('records an update event with the changed fields', async () => {
+    it('records an update event with the changed fields inside the transaction', async () => {
       const current = {
         id: 'p1', project_id: 1, version: 1,
         status: 'draft', profile: validProfile(),
       };
-      pool.query
-        .mockResolvedValueOnce({ rows: [current] })
-        .mockResolvedValueOnce({
+      const client = clientWith([
+        {}, // BEGIN
+        { rows: [current] }, // locked current draft
+        {
           rows: [{
             ...current,
             profile: validProfile({ verify: ['npm run lint'] }),
           }],
-        });
+        },
+        {}, // updated event
+        {}, // COMMIT
+      ]);
 
       await RepoProfileService.update(
         1, 'p1', validProfile({ verify: ['npm run lint'] }), owner()
       );
 
-      const event = pool.query.mock.calls.find(
+      const event = client.query.mock.calls.find(
         ([sql]) => String(sql).includes('INSERT INTO repo_profile_events')
       );
       expect(event[1][4]).toBe('updated');
       expect(JSON.parse(event[1][7]).changed_fields).toContain('verify');
+      expect(client.query.mock.calls[0][0]).toBe('BEGIN');
+      expect(client.query.mock.calls[client.query.mock.calls.length - 1][0]).toBe('COMMIT');
     });
 
     it('omits a blank base branch so it inherits on update', async () => {
@@ -568,32 +581,41 @@ describe('RepoProfileService', () => {
         id: 'p1', project_id: 1, version: 1,
         status: 'draft', profile: validProfile(),
       };
-      pool.query
-        .mockResolvedValueOnce({ rows: [current] })
-        .mockResolvedValueOnce({
+      const client = clientWith([
+        {}, // BEGIN
+        { rows: [current] },
+        {
           rows: [{
             ...current,
             profile: validProfile({ base_branch: '' }),
           }],
-        });
+        },
+        {}, // updated event
+        {}, // COMMIT
+      ]);
 
       await RepoProfileService.update(
         1, 'p1', validProfile({ base_branch: '' }), owner()
       );
 
-      const update = pool.query.mock.calls.find(
+      const update = client.query.mock.calls.find(
         ([sql]) => String(sql).includes('UPDATE repo_profiles')
       );
       expect(JSON.parse(update[1][0]).base_branch).toBeUndefined();
     });
 
     it('updates only a draft profile', async () => {
-      pool.query
-        .mockResolvedValueOnce({ rows: [{ id: 'p1', status: 'active', profile: {} }] });
+      const client = clientWith([
+        {}, // BEGIN
+        { rows: [{ id: 'p1', status: 'active', profile: {} }] },
+        {}, // ROLLBACK
+      ]);
 
       await expect(
         RepoProfileService.update(1, 'p1', validProfile(), owner())
       ).rejects.toThrow(/Only draft profiles/);
+      expect(client.query.mock.calls[2][0]).toBe('ROLLBACK');
+      expect(client.release).toHaveBeenCalled();
     });
 
 
@@ -629,6 +651,7 @@ describe('RepoProfileService', () => {
         { rows: [{ exists: true }] }, // exact-content validation
         { rows: [{ id: 'p1' }] }, // deactivate old
         { rows: [activated] }, // activate target
+        {}, // activated event
         {}, // COMMIT
       ]);
 
@@ -639,11 +662,12 @@ describe('RepoProfileService', () => {
       expect(client.query.mock.calls[3][0]).toContain("status = 'inactive'");
       expect(client.query.mock.calls[4][0]).toContain("status = 'active'");
       expect(client.release).toHaveBeenCalled();
-      const event = pool.query.mock.calls.find(
+      const event = client.query.mock.calls.find(
         ([sql]) => String(sql).includes('INSERT INTO repo_profile_events')
       );
       expect(event[1][4]).toBe('activated');
       expect(JSON.parse(event[1][7])).toEqual({ previous_active_id: 'p1' });
+      expect(client.query.mock.calls.at(-1)[0]).toBe('COMMIT');
     });
 
 
@@ -681,6 +705,7 @@ describe('RepoProfileService', () => {
         { rows: [{ exists: true }] }, // exact-content validation
         { rows: [] }, // deactivate old
         { rows: [activated] }, // activate target
+        {}, // activated event
         {}, // COMMIT
       ]);
 
@@ -706,6 +731,7 @@ describe('RepoProfileService', () => {
         { rows: [{ exists: true }] }, // exact-content validation
         { rows: [] }, // deactivate old
         { rows: [activated] }, // activate target
+        {}, // reactivated event
         {}, // COMMIT
       ]);
 
@@ -716,7 +742,7 @@ describe('RepoProfileService', () => {
       expect(client.query.mock.calls[3][0]).toContain("status = 'inactive'");
       expect(client.query.mock.calls[4][0]).toContain("status = 'active'");
       expect(client.release).toHaveBeenCalled();
-      const event = pool.query.mock.calls.find(
+      const event = client.query.mock.calls.find(
         ([sql]) => String(sql).includes('INSERT INTO repo_profile_events')
       );
       expect(event[1][4]).toBe('reactivated');
@@ -835,7 +861,7 @@ describe('RepoProfileService', () => {
     });
 
   describe('listEvents', () => {
-    it('returns paginated lifecycle events in newest-first order', async () => {
+    it('FR4: returns paginated lifecycle events in newest-first order', async () => {
       pool.query.mockResolvedValueOnce({
         rows: [{ id: '10', project_id: 1, action: 'activated' }],
       });
@@ -850,14 +876,14 @@ describe('RepoProfileService', () => {
       expect(pool.query.mock.calls[0][1]).toEqual([1, 50, 10]);
     });
 
-    it('rejects invalid bounds', async () => {
+    it('FR4: rejects invalid bounds', async () => {
       await expect(RepoProfileService.listEvents(1, owner(), { limit: 0 }))
         .rejects.toThrow(/limit must be an integer between 1 and 200/);
       await expect(RepoProfileService.listEvents(1, owner(), { offset: -1 }))
         .rejects.toThrow(/offset must be a non-negative integer/);
     });
 
-    it('is restricted to the owner and super admins', async () => {
+    it('FR4: is restricted to the owner and super admins', async () => {
       await expect(
         RepoProfileService.listEvents(1, { userId: 8, role: 'member' })
       ).rejects.toThrow(ForbiddenError);
@@ -870,73 +896,75 @@ describe('RepoProfileService', () => {
     });
   });
 
-  describe('audit event failures', () => {
-    let warn;
-
-    beforeEach(() => {
-      warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-      warn.mockRestore();
-    });
-
-    it('keeps profile changes successful and logs the action and project', async () => {
+  describe('transactional audit events', () => {
+    it('FR1/FR5: fails closed and rolls back create when the event write fails', async () => {
       const stored = {
         id: 'p1', project_id: 1, version: 1,
         profile: validProfile(), status: 'draft',
       };
-      clientWith([
+      const client = clientWith([
         {}, // BEGIN
         { rows: [{ id: 1 }] }, // project lock
         { rows: [] }, // retire
         { rows: [{ version: 1 }] }, // max version
-        { rows: [stored] }, // INSERT
-        {}, // COMMIT
+        { rows: [stored] }, // INSERT profile
+        new Error('audit insert failed'), // created event
+        {}, // ROLLBACK
       ]);
-      pool.query.mockRejectedValueOnce(new Error('audit down'));
-      await expect(RepoProfileService.create(1, validProfile(), owner()))
-        .resolves.toBeTruthy();
 
+      await expect(RepoProfileService.create(1, validProfile(), owner()))
+        .rejects.toThrow('audit insert failed');
+      expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+      expect(client.query.mock.calls.at(-1)[0]).toBe('ROLLBACK');
+      expect(client.release).toHaveBeenCalled();
+    });
+
+    it('FR1/FR5: fails closed and rolls back update when the event write fails', async () => {
       const current = {
         id: 'p2', project_id: 1, version: 1,
         status: 'draft', profile: validProfile(),
       };
-      pool.query.mockReset();
-      pool.query
-        .mockResolvedValueOnce({ rows: [current] })
-        .mockResolvedValueOnce({
-          rows: [{ ...current, profile: validProfile({ verify: ['npm run lint'] }) }],
-        })
-        .mockRejectedValueOnce(new Error('audit down'));
+      const client = clientWith([
+        {}, // BEGIN
+        { rows: [current] }, // locked current draft
+        {
+          rows: [{
+            ...current,
+            profile: validProfile({ verify: ['npm run lint'] }),
+          }],
+        },
+        new Error('audit insert failed'), // updated event
+        {}, // ROLLBACK
+      ]);
+
       await expect(RepoProfileService.update(
         1, 'p2', validProfile({ verify: ['npm run lint'] }), owner()
-      )).resolves.toBeTruthy();
+      )).rejects.toThrow('audit insert failed');
+      expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+      expect(client.query.mock.calls.at(-1)[0]).toBe('ROLLBACK');
+      expect(client.release).toHaveBeenCalled();
+    });
 
+    it('FR1/FR5: fails closed and rolls back activate when the event write fails', async () => {
       const target = {
         id: 'p3', project_id: 1, version: 2, profile: validProfile(),
         profile_hash: 'h1', status: 'draft',
       };
-      pool.query.mockReset();
-      pool.query.mockRejectedValueOnce(new Error('audit down'));
-      clientWith([
+      const client = clientWith([
         {}, // BEGIN
         { rows: [target] }, // target lock
         { rows: [{ exists: true }] }, // exact-content validation
         { rows: [] }, // deactivate old
         { rows: [{ ...target, status: 'active' }] }, // activate target
-        {}, // COMMIT
+        new Error('audit insert failed'), // activated event
+        {}, // ROLLBACK
       ]);
-      await expect(RepoProfileService.activate(1, 'p3', owner()))
-        .resolves.toBeTruthy();
 
-      const messages = warn.mock.calls.map(([message]) => message);
-      expect(messages.some((message) => message.includes('created')
-        && message.includes('project 1') && message.includes('audit down'))).toBe(true);
-      expect(messages.some((message) => message.includes('updated')
-        && message.includes('project 1') && message.includes('audit down'))).toBe(true);
-      expect(messages.some((message) => message.includes('activated')
-        && message.includes('project 1') && message.includes('audit down'))).toBe(true);
+      await expect(RepoProfileService.activate(1, 'p3', owner()))
+        .rejects.toThrow('audit insert failed');
+      expect(client.query.mock.calls.some(([sql]) => sql === 'COMMIT')).toBe(false);
+      expect(client.query.mock.calls.at(-1)[0]).toBe('ROLLBACK');
+      expect(client.release).toHaveBeenCalled();
     });
   });
 
