@@ -607,6 +607,33 @@ describe('ProjectIntake refinement fg-182 (fg-154 D1)', () => {
     ]);
   });
 
+  test('FR2/NFR1 redacts secrets in item templates and fails closed when redaction invalidates them', async () => {
+    const h = makeHarness();
+    const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
+    const items = makeValidItems().map((item, index) => (
+      index === 0 ? { ...item, template: `simple-${sentinel}` } : item
+    ));
+    const result = await proposeTurn(h, OWNER, {
+      result: {
+        summary: 'Template with secret',
+        critique: { summary: 'ok', issues: [] },
+        items,
+      },
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.failureCode).toBe('INTAKE_REFINE_INVALID_OUTPUT');
+    const serialized = JSON.stringify({
+      result,
+      stored: h.state.refinements.get(REFINEMENT_ID),
+      events: h.state.events,
+      proposal: h.state.proposals.get(PROPOSAL_ID),
+    });
+    expect(serialized).not.toContain(sentinel);
+    expect(h.state.proposals.get(PROPOSAL_ID).items[0].template).toBe('simple');
+    expect(h.ticketService.create).not.toHaveBeenCalled();
+  });
+
   test('NFR1 redacts and delimits idea, current items and feedback in model prompts', async () => {
     const { _private } = require('../services/ProjectIntakeService');
     const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
@@ -636,6 +663,15 @@ describe('ProjectIntake refinement fg-182 (fg-154 D1)', () => {
     expect(intakePrompt).toContain('<<<IDEA');
     expect(intakePrompt).toContain('[REDACTED]');
     expect(intakePrompt).not.toContain(sentinel);
+
+    const refinementPrompt = _private.buildRefinementPrompt(
+      { idea: 'Idea' },
+      makeValidItems(),
+      { maxItems: 20, defaultTemplate: `simple-${sentinel}`, baseBranch: 'main' },
+      'Feedback'
+    );
+    expect(refinementPrompt).toContain('[REDACTED]');
+    expect(refinementPrompt).not.toContain(sentinel);
   });
 
   test('FR1/NFR2 recovers a stale generating refinement after the timeout', async () => {

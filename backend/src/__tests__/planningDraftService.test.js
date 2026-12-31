@@ -327,6 +327,27 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
     process.env = { ...originalEnv };
   });
 
+  test('NFR1 redacts prompt fields before clipping and redacts template/file labels', () => {
+    const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
+    const prompt = _private.buildPlanningDraftPrompt({
+      ticket: {
+        title: `Title ${sentinel}`,
+        description: `${'a'.repeat(7979)} ${sentinel}`,
+        priority: 'high',
+        status: 'backlog',
+      },
+      templateName: `arch-${sentinel}`,
+      fileKey: `01-${sentinel}.md`,
+      requiredSections: ['Assumptions', 'Failure modes and recovery'],
+      baseContent: `${'b'.repeat(11979)} ${sentinel}`,
+      guidance: `Guidance ${sentinel}`,
+    });
+    expect(prompt).toContain('[REDACTED]');
+    expect(prompt).not.toContain(sentinel);
+    // Secrets at the clip boundaries must be redacted before clipping.
+    expect(prompt.match(/\[REDACTED\]/g).length).toBeGreaterThanOrEqual(6);
+  });
+
   test('FR1 generates a bounded preview with assumptions/failure-modes validation, redaction and no planning writes', async () => {
     const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
     const h = makeHarness({

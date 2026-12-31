@@ -190,9 +190,48 @@ function submitRefinement(): void {
               </li>
             </ul>
           </div>
+          <div
+            v-if="refinement.proposedItems?.length"
+            class="proposed-items"
+            data-testid="intake-refinement-proposed-items"
+          >
+            <h4>Proposed items ({{ refinement.proposedItems.length }})</h4>
+            <ol>
+              <li
+                v-for="(item, itemIndex) in refinement.proposedItems"
+                :key="itemIndex"
+                data-testid="intake-refinement-proposed-item"
+              >
+                <strong>{{ item.title }}</strong>
+                <span v-if="item.priority" class="item-meta"> · {{ item.priority }}</span>
+                <span v-if="item.template" class="item-meta"> · {{ item.template }}</span>
+                <span v-if="item.estimate != null" class="item-meta"> · {{ item.estimate }} pts</span>
+                <span v-if="item.dependsOn?.length" class="item-meta">
+                  · depends on {{ item.dependsOn.map(i => `#${i + 1}`).join(', ') }}
+                </span>
+              </li>
+            </ol>
+          </div>
           <p class="diff-summary" data-testid="intake-refinement-diff-summary">
             {{ diffSummaryText(refinement) }}
           </p>
+          <div
+            v-if="refinement.diff?.changes?.length"
+            class="diff-changes"
+            data-testid="intake-refinement-diff-changes"
+          >
+            <ul>
+              <li
+                v-for="(change, changeIndex) in refinement.diff.changes"
+                :key="changeIndex"
+                data-testid="intake-refinement-diff-change"
+              >
+                <strong>{{ change.type }}</strong> #{{ change.index + 1 }} {{ change.title || '' }}
+                <span v-if="change.previousTitle"> (was {{ change.previousTitle }})</span>
+                <span v-if="change.fields?.length"> — {{ change.fields.join(', ') }}</span>
+              </li>
+            </ul>
+          </div>
           <p v-if="isStale(refinement)" class="error" data-testid="intake-refinement-stale">
             Based on revision {{ refinement.baseRevision }}; current revision is
             {{ proposal.revision }}. Request a fresh refinement before applying.

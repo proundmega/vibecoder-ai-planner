@@ -183,6 +183,15 @@ describe('ProjectIntake refinement UI fg-182 (FR6)', () => {
       .toContain('~1 modified')
     expect(wrapper.find('[data-testid="intake-refinement-0"]').text())
       .toContain('openai/gpt-4o-mini')
+    expect(wrapper.find('[data-testid="intake-refinement-proposed-items"]').text())
+      .toContain('Build API')
+    expect(wrapper.find('[data-testid="intake-refinement-proposed-items"]').text())
+      .toContain('Build UI')
+    expect(wrapper.findAll('[data-testid="intake-refinement-proposed-item"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="intake-refinement-diff-changes"]').text())
+      .toContain('modified')
+    expect(wrapper.find('[data-testid="intake-refinement-diff-changes"]').text())
+      .toContain('description')
   })
 
   it('FR1 validates empty/oversized feedback locally and shows failed turns safely', async () => {
