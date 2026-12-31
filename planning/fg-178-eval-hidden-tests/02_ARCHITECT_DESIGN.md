@@ -34,7 +34,10 @@ sandbox. No backend/DB/API change is needed.
   `SandboxRunner.putIsolatedFile` to `/tmp/vibecode-eval-hidden/<task>-<nonce>/...`,
   then runs `hidden_setup`/`hidden_verify` with `EVAL_HIDDEN_DIR`,
   `EVAL_WORKSPACE=/workspace`, `EVAL_TASK_ID`, bounded output bytes/time and
-  redaction. Host temp files are deleted in `finally`.
+  redaction. Host temp files are deleted in `finally`. A hidden-configured task
+  that fails before grading reports `configured=true`, `passed=false` and
+  `not_run=true` (with `hidden_tests_not_run` reason) instead of a misleading
+  not-configured success.
 - Grading adds hidden pass/fail (`hidden_tests_failed` reason when configured and
   failed/missing) and per-line removed-test analysis for modified test files
   with non-empty removed lines. Failure reason:
@@ -46,10 +49,16 @@ sandbox. No backend/DB/API change is needed.
   assertion lines, normalizes whitespace/comments, cancels moved/renamed lines
   by normalized multiset, returns bounded evidence (max 20 findings) and fails
   conservatively for inputs over 100k diff lines with removals.
+- Default workspace diff collection only suppresses a content-match rename when
+  the deleted and added paths have the same test/non-test classification and
+  neither path matches `forbidden_paths`; otherwise the deleted path stays in
+  the change list so deleted-test integrity and forbidden-path gates evaluate
+  both paths.
 - Report schema remains `schema_version: 1` with additive task fields:
-  `hidden_tests` (`configured`, `passed`, `setup_passed`, `verify_passed`,
-  `timed_out`, `files_count`, `duration_ms`, bounded `failure_reasons`,
-  bounded/redacted `commands`) and `removed_test_analyses` (path, counts,
+  `hidden_tests` (`configured`, `passed`, `not_run`, `setup_passed`,
+  `verify_passed`, `timed_out`, `files_count`, `duration_ms`, bounded
+  `failure_reasons`, bounded/redacted `commands`) and
+  `removed_test_analyses` (path, counts,
   truncated/large flags, bounded evidence). Changes add bounded `removed_lines`
   and `removed_lines_truncated`. Markdown mirrors the evidence; absent configs
   report `configured=false` and empty analyses.
