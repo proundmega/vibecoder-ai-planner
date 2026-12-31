@@ -37,9 +37,11 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author self-check at `cb71e502` | no blocking findings in self-check; independent PR review pending | targeted tests, matrix and local verification passed | pending independent review |
+| 1 | Jenkins + local real-PG check | Cypress edit-modal selector indexes shifted by the new bug-fix select; PostgreSQL rejected untyped `$3` verdict parameter reuse in QA completion. | Fixed in `d78e3e77`: updated Cypress selectors to the assignee select; cast verdict parameter to `varchar`; reran QA real-PG integration. | targeted backend 24/24, frontend 94 files/912, typecheck/lint, real-PG 5/5 passed. |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `cb71e502` | `bash scripts/verify-local.sh` passed (backend 297 suites / 3943 tests, frontend 94 files / 912 tests, contract 45, agent 1777 tests with 10 skipped, planning checks and generated API artifacts); `node planning/verify-matrix.js --suite fg-170` 3/3 passed; `git diff --check` clean | PR #656 in review; tests passed |
+| 2026-12-30 | `d78e3e77` | Jenkins #1 fix: QA real-PG integration (`qaVerifications.integration.test.js`) 5/5 on disposable pgvector/pg17; backend `qaVerificationService`/`qaRetryPolicy` 24/24; frontend `npm test -- --run` 94 files / 912 tests, typecheck and lint passed; `git diff --check` clean | PR #656 Cypress selector and QA verdict parameter cast fixed. |
