@@ -1,7 +1,112 @@
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateFlowMetrics, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
+  describe('validateFlowMetrics (fg-46 FR12)', () => {
+    const fixture = {
+      generatedAt: '2026-12-30T12:00:00.000Z',
+      projectId: 5,
+      scope: 'project',
+      window: '7d',
+      truncated: false,
+      sampleSize: 2,
+      truncatedAt: null,
+      ageBasis: 'updated_at',
+      ageApproximate: true,
+      stages: [{
+        stage: 'in_progress',
+        count: 2,
+        p50AgeSeconds: 60,
+        p95AgeSeconds: 3600,
+        oldest: { ticketId: '12', ageSeconds: 3600, updatedAt: '2026-12-30T11:00:00.000Z' },
+      }],
+      stageSubstates: { assigned: 1, fixing: 0, approvalRecorded: 0, merged: 0 },
+      wip: 2,
+      doneLast7d: 1,
+      doneInWindow: 1,
+      donePerDay: 0.14,
+      doneApproximate: true,
+      mergeKnown: false,
+      merge: null,
+      agents: { busy: 1, idle: 1, starting: 0, capacity: 2 },
+      providers: {
+        tokens: 100,
+        inputTokens: 60,
+        outputTokens: 40,
+        costUsd: 0.25,
+        requests: 2,
+        latency: null,
+        errors: null,
+        models: [{
+          model: 'model-a', requests: 2, inputTokens: 60, outputTokens: 40, costUsd: 0.25,
+        }],
+      },
+      review: {
+        rounds: 2,
+        requestChanges: 1,
+        requestChangesRate: 0.5,
+        findings: 3,
+        findingsBySeverity: { critical: 0, warning: 2, info: 1 },
+        fixRounds: 1,
+        escalations: 0,
+      },
+      harness: {
+        runs: {
+          total: 2,
+          succeeded: 1,
+          failed: 1,
+          running: 0,
+          successRate: 0.5,
+          durationSeconds: { p50: 100, p95: 200 },
+        },
+        stepDurationSeconds: {
+          claim: null,
+          clone: { samples: 2, p50Seconds: 10, p95Seconds: 20 },
+          prompt: null,
+          verify: null,
+          publish: null,
+        },
+      },
+      qa: { total: 1, pending: 0, verdicts: { pass: 1, fail: 0, partial: 0, error: 0 } },
+      judge: null,
+      tasks: {
+        total: 1,
+        pending: 0,
+        ready: 0,
+        blocked: 0,
+        claiming: 0,
+        running: 0,
+        awaitingApproval: 1,
+        completed: 0,
+        failed: 0,
+        cancelled: 0,
+        deadLetter: 0,
+      },
+      storage: { diskFreeBytes: 4096000, inodesFree: 500 },
+      readiness: {
+        blocked: 1,
+        events: 2,
+        topCodes: [{ code: 'DESCRIPTION_TOO_SHORT', count: 2 }],
+      },
+    };
+
+    it('accepts a complete flow metrics payload including nullable sections', () => {
+      expect(validateFlowMetrics(fixture)).toEqual([]);
+    });
+
+    it('rejects an unknown stage or missing required metric group', () => {
+      const badStage = {
+        ...fixture,
+        stages: [{ ...fixture.stages[0], stage: 'mystery' }],
+      };
+      expect(validateFlowMetrics(badStage).length).toBeGreaterThan(0);
+      const { stages: _stages, ...missingStages } = fixture;
+      expect(validateFlowMetrics(missingStages)).toContain(
+        'root.stages: required field missing'
+      );
+    });
+  });
+
   describe('validateApiResponse', () => {
     it('should accept valid API response', () => {
       const validResponse = {

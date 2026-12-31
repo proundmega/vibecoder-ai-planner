@@ -175,6 +175,13 @@ async function handleTabSwitch(tabId) {
           <span class="quick-link-desc">Budgets, replay, alerts and audit</span>
         </div>
       </router-link>
+      <router-link :to="`/flow?projectId=${projectId}`" class="quick-link-card" data-testid="project-flow-link">
+        <span class="quick-link-icon">🌊</span>
+        <div class="quick-link-info">
+          <span class="quick-link-title">Flow Observability</span>
+          <span class="quick-link-desc">Stage queues, WIP and bottlenecks</span>
+        </div>
+      </router-link>
     </div>
 
     <div class="tabs">

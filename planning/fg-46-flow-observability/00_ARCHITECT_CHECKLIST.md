@@ -1,69 +1,88 @@
 ---
 id: "fg-46"
 title: "Flow and Harness Observability"
-status: deferred
-priority: "P2 - after the project completes a full build -> review -> fix -> merge cycle"
+status: in_progress
+priority: "P2"
 effort: "Large"
-scope: "Backend"
+scope: "Both"
+template: full
+risk: "high"
 created: "2026-10-31"
-updated: "2026-11-03"
+updated: "2026-12-30"
 pr: null
-branch: null
+branch: "feat/fg-46-flow-observability"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-33", "fg-36", "fg-41", "fg-44", "fg-45"]
 ---
 
 # 00 — Flow and Harness Observability (fg-46)
 
-> **Owns:** status, ticket map, deferred scope, user decisions.
-> **Not here:** requirements (`01`), design (`02`), verification matrix (`03`), file operations (`04`).
-
-**Priority:** P2 - after the project completes a full build -> review -> fix -> merge cycle
-**Related code:** `backend/src/metrics.js`, `middleware/slowRequest.js`, `HeartbeatService`, `PhaseService`, `approval_requests`, `ticket_phases`, `usage_logs`, `Dashboard.vue`, `AgentList.vue`
-
-## Relationship to fg-54 (planned)
-
-Flow queries use `tickets.assigned_runtime_id` (not `assigned_agent_id`) and
-attribute harness stages to `runtime_id`/`node_id`. No metric definition
-changes; the deferred suite reads the renamed columns when it starts.
+> **Full suite.** Owns status, evidence, readiness/completion gates, deferred
+> scope and user decisions. Requirements live in `01`, design in `02`,
+> verification/results in `03`.
 
 ## Why this ticket exists
 
-The system has infrastructure metrics and agent heartbeats, but no way to answer “where is work piling up?” or “which stage is the bottleneck?” The answer requires flow metrics (queue depth/age by stage), harness stage timings, provider saturation, review/fix rounds and merge time.
+The system now completes the build -> review -> fix -> merge cycle and has QA,
+completion-judge, budget and multi-agent task tables, but operators still cannot
+answer "where is work piling up and which stage is the bottleneck?" from a
+read-only API or UI. This Phase-0 delivery adds the canonical JavaScript
+`deriveStage` stage model, a JWT-scoped flow metrics endpoint and a Vue flow
+view without adding migrations or the Prometheus/Grafana stack.
 
-**This is wanted, but it is intentionally lower priority than making the full cycle work.** A working end-to-end loop is more valuable than perfect visibility into a loop that does not yet finish.
+## Readiness gate (before implementation)
+
+- [x] `01` has numbered `FR*`/`NFR*`, each with a testable acceptance statement.
+- [x] `01` has assumptions and change impact; `02` has the current-state audit
+      and design, plus failure modes and security for high risk.
+- [x] `03` has a verification-matrix row for every requirement; tests carry the
+      requirement ID.
+- [x] Deferred register and decisions are complete; dependent suites are
+      reconciled.
+- [x] Review policy is applied and status evidence matches the current status.
+
+Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
+
+## Status evidence
+
+| Claim | Evidence | Checked |
+|---|---|---|
+| Plan merged | n/a (legacy deferred suite refreshed with implementation) | ☐ |
+| Implementation completed | pending | ☐ |
+| Implementation in review | pending | ☐ |
+| Verification results | `03` Results row (2026-12-30) | ☐ |
+
+A merged planning PR is **plan merged**, not `done`. Set `status: done` only
+after the implementation PR is merged and `03` has a dated Results row.
 
 ## Deferred register (canonical)
 
-Every deliberate omission and follow-up lives here exactly once. Status and
-deferred scope are owned by this document; `01`–`04` link here.
+Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
+`03` and `04` link here; they never paste this table.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Quality metrics from evaluation | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
-| D2 | Cost/budget metrics | fg-38 | Billing | DONE/fg-38-harness-budgets-routing | open |
-| D3 | Structured harness events and replay | fg-41 | Observability | DONE/fg-41-harness-observability | open |
-| D4 | Readiness and blocked-ticket metrics | fg-45 | Quality | DONE/fg-45-ticket-quality-gates | open |
+| D1 | Evaluation quality metrics panel from fg-37 eval runs | fg-37 | Quality | fg-37 | open |
+| D2 | Provider latency, error/4xx/5xx/429 counters and per-request rate instrumentation (returned as `null`) | fg-41 | Observability | fg-41 | open |
+| D3 | Prometheus gauges/counters, Grafana dashboards, alerts and retention policy | self | Observability | none | open |
+| D4 | Structured completion-judge verdict events (`judge` stays `null` until emitted) | fg-161 | Observability | fg-161 | open |
+| D5 | Time-to-approval metric and PR webhook merge/conflict evidence beyond `merge_queue` | self | Observability | none | open |
+| D6 | Exact stage history from `ticket_phases` (status-first path writes only `status`; ages remain approximate `updated_at`) | self | Observability | fg-45 | open |
+| D7 | Multi-host/agent storage aggregation (Phase 0 reports backend host `statfs` only) | self | Observability | fg-59 | open |
+| D8 | Real-PostgreSQL integration fixture for the full flow scan query set | self | Testing | none | open |
 
-## Important design decisions
+## Decisions needed from the user
 
-1. `deriveStage` is authoritative; SQL never re-derives stages independently.
-2. `tickets.phase`/`ticket_phases` are history, not current truth, because the normal path writes only `status`.
-3. Unmeasurable metrics are `null` with a reason, never `0`.
-4. `run_id` is the fg-33 run ID; legacy runs have `run_id=null`.
-5. Two auth channels: user JWT for the UI, `METRICS_TOKEN` for scrapes.
+*No decisions require user input; the design follows existing JWT,
+`DASHBOARD_READ`, `ProjectAccessService` and harness tables.*
 
-## Known unknowns
+## Completion gate
 
-- Whether pickup/status should emit `ticket_phases` rows for exact history.
-- Stuck/QA/goal-judge telemetry sources from fg-159/160/161; per-project stuck thresholds are owned by fg-160 D2.
-- Whether to instrument provider latency/errors in the agent or wait for fg-41.
-- Whether Phase 0 needs per-model cost.
+- [x] Every requirement is met.
+- [ ] `03` matrix is green and has a dated Results row.
+- [x] No non-waived `missing`/`partial` requirement remains.
+- [ ] `status: done` only after the implementation PR merged, and `pr` is set.
+- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] Review record shows all blocking findings resolved.
+- [x] Deferred register reflects what was actually left out.
 
-## Testing checklist
-
-- [ ] Table-driven `deriveStage` tests (all status/phase/planning/review/approval combinations, including plan_approved-without-ready).
-- [ ] Auth: project member 200, outsider 403, agent owner 200, super_admin global 200, token-only 401.
-- [ ] Stage counts reconcile with the ticket list.
-- [ ] Missing optional tables return `null`.
-- [ ] `run_id` propagation matches `harness_runs.id`.
-- [ ] Flow view renders counts/ages and the bottleneck highlight.
+Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
