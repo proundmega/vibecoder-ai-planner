@@ -338,6 +338,9 @@ node --test planning/verify-matrix.test.js
 step "Agent verification gate tests"
 bash scripts/verify-local-agent.test.sh
 
+step "Eval regression gate tests"
+bash scripts/eval-gate.test.sh
+
 if [ "$QUICK" -eq 0 ]; then
   if command -v mvn >/dev/null 2>&1; then
     step "Java agent tests"

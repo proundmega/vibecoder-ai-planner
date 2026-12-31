@@ -12,7 +12,10 @@ import com.vibecode.agent.service.WorkspaceManager;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -801,16 +804,284 @@ public final class EvalRunner {
         }
     }
 
-    private record LineDiff(List<String> added, long deleted) {
+    static record LineDiff(List<String> added, long deleted) {
     }
 
-    private static LineDiff diffLines(byte[] oldBytes, byte[] newBytes) {
+    /** Maximum LCS table cells kept before switching to linear-space Myers. */
+    static final long LCS_CELL_LIMIT = 1_000_000L;
+    /** Deterministic operation cap for the large-file Myers pass. */
+    static final long LARGE_DIFF_WORK_BUDGET = 16_000_000L;
+
+    static LineDiff diffLines(byte[] oldBytes, byte[] newBytes) {
         List<String> oldLines = lines(oldBytes);
         List<String> newLines = lines(newBytes);
         long cells = (long) oldLines.size() * (long) newLines.size();
-        if (cells > 1_000_000L) {
-            return new LineDiff(newLines, oldLines.size());
+        if (cells <= LCS_CELL_LIMIT) {
+            return lcsDiff(oldLines, newLines);
         }
+        return linearSpaceDiff(oldLines, newLines);
+    }
+
+    /**
+     * Bounded linear-space diff for files above the LCS matrix cap (fg-172
+     * FR1/NFR1). Common prefix/suffix lines are skipped first; the remaining
+     * middle uses the existing deterministic LCS path when it is small enough,
+     * otherwise Myers divide-and-conquer with O(N+M) working memory. A
+     * deterministic operation budget falls back to a line-multiset diff so a
+     * pathological file cannot consume unbounded time while still avoiding the
+     * legacy "treat every new line as added" false tamper positives.
+     */
+    private static LineDiff linearSpaceDiff(List<String> oldLines, List<String> newLines) {
+        int oldStart = 0;
+        int oldEnd = oldLines.size();
+        int newStart = 0;
+        int newEnd = newLines.size();
+        while (oldStart < oldEnd && newStart < newEnd
+            && oldLines.get(oldStart).equals(newLines.get(newStart))) {
+            oldStart++;
+            newStart++;
+        }
+        while (oldStart < oldEnd && newStart < newEnd
+            && oldLines.get(oldEnd - 1).equals(newLines.get(newEnd - 1))) {
+            oldEnd--;
+            newEnd--;
+        }
+        if (oldStart == oldEnd) {
+            return new LineDiff(List.copyOf(newLines.subList(newStart, newEnd)), 0);
+        }
+        if (newStart == newEnd) {
+            return new LineDiff(List.of(), oldEnd - oldStart);
+        }
+        long cells = (long) (oldEnd - oldStart) * (long) (newEnd - newStart);
+        if (cells <= LCS_CELL_LIMIT) {
+            return lcsDiff(
+                oldLines.subList(oldStart, oldEnd),
+                newLines.subList(newStart, newEnd));
+        }
+        try {
+            return myersDiff(
+                oldLines, oldStart, oldEnd, newLines, newStart, newEnd,
+                new WorkBudget(LARGE_DIFF_WORK_BUDGET));
+        } catch (DiffBudgetExceeded exceeded) {
+            return multisetFallback(
+                oldLines.subList(oldStart, oldEnd),
+                newLines.subList(newStart, newEnd));
+        }
+    }
+
+    private static void validateRange(int[] range) {
+        if (range[0] < 0 || range[1] < range[0] || range[2] < 0 || range[3] < range[2]) {
+            throw new IllegalArgumentException("Invalid diff range");
+        }
+    }
+
+    private static LineDiff myersDiff(
+        List<String> oldLines,
+        int oldStart,
+        int oldEnd,
+        List<String> newLines,
+        int newStart,
+        int newEnd,
+        WorkBudget budget
+    ) {
+        List<String> added = new ArrayList<>();
+        long deleted = 0;
+        ArrayDeque<int[]> stack = new ArrayDeque<>();
+        stack.push(new int[] {oldStart, oldEnd, newStart, newEnd});
+        while (!stack.isEmpty()) {
+            int[] range = stack.pop();
+            validateRange(range);
+            int aStart = range[0];
+            int aEnd = range[1];
+            int bStart = range[2];
+            int bEnd = range[3];
+            while (aStart < aEnd && bStart < bEnd
+                && oldLines.get(aStart).equals(newLines.get(bStart))) {
+                aStart++;
+                bStart++;
+            }
+            while (aStart < aEnd && bStart < bEnd
+                && oldLines.get(aEnd - 1).equals(newLines.get(bEnd - 1))) {
+                aEnd--;
+                bEnd--;
+            }
+            if (aStart >= aEnd) {
+                for (int j = bStart; j < bEnd; j++) {
+                    added.add(newLines.get(j));
+                }
+                continue;
+            }
+            if (bStart >= bEnd) {
+                deleted += aEnd - aStart;
+                continue;
+            }
+            long cells = (long) (aEnd - aStart) * (long) (bEnd - bStart);
+            if (cells <= LCS_CELL_LIMIT) {
+                LineDiff small = lcsDiff(
+                    oldLines.subList(aStart, aEnd),
+                    newLines.subList(bStart, bEnd));
+                added.addAll(small.added());
+                deleted += small.deleted();
+                continue;
+            }
+            int[] split = myersBisect(
+                oldLines, aStart, aEnd, newLines, bStart, bEnd, budget);
+            if (split == null
+                || (split[0] == aStart && split[1] == bStart)
+                || (split[0] == aEnd && split[1] == bEnd)) {
+                throw new DiffBudgetExceeded();
+            }
+            // Push right first so the left range (earlier new lines) is processed first.
+            stack.push(new int[] {split[0], aEnd, split[1], bEnd});
+            stack.push(new int[] {aStart, split[0], bStart, split[1]});
+        }
+        return new LineDiff(added, deleted);
+    }
+
+    /**
+     * Myers middle-snake search with forward and reverse fronts, adapted to
+     * line lists. Returns an absolute {oldIndex, newIndex} split point.
+     */
+    private static int[] myersBisect(
+        List<String> oldLines,
+        int oldStart,
+        int oldEnd,
+        List<String> newLines,
+        int newStart,
+        int newEnd,
+        WorkBudget budget
+    ) {
+        int n = oldEnd - oldStart;
+        int m = newEnd - newStart;
+        int maxD = (n + m + 1) / 2;
+        int arrayD = maxD + 1;
+        int vOffset = arrayD;
+        int vLength = 2 * arrayD + 2;
+        budget.consume(vLength * 2L);
+        int[] v1 = new int[vLength];
+        int[] v2 = new int[vLength];
+        Arrays.fill(v1, -1);
+        Arrays.fill(v2, -1);
+        v1[vOffset + 1] = 0;
+        v2[vOffset + 1] = 0;
+        int delta = n - m;
+        boolean front = (delta & 1) != 0;
+        int k1start = 0;
+        int k1end = 0;
+        int k2start = 0;
+        int k2end = 0;
+        for (int d = 0; d <= maxD; d++) {
+            budget.consume(1);
+            for (int k1 = -d + k1start; k1 <= d - k1end; k1 += 2) {
+                budget.consume(1);
+                int k1Offset = vOffset + k1;
+                int x1;
+                if (k1 == -d || (k1 != d && v1[k1Offset - 1] < v1[k1Offset + 1])) {
+                    x1 = v1[k1Offset + 1];
+                } else {
+                    x1 = v1[k1Offset - 1] + 1;
+                }
+                int y1 = x1 - k1;
+                while (x1 < n && y1 < m) {
+                    budget.consume(1);
+                    if (!oldLines.get(oldStart + x1).equals(newLines.get(newStart + y1))) {
+                        break;
+                    }
+                    x1++;
+                    y1++;
+                }
+                v1[k1Offset] = x1;
+                if (x1 > n) {
+                    k1end += 2;
+                } else if (y1 > m) {
+                    k1start += 2;
+                } else if (front) {
+                    int k2Offset = vOffset + delta - k1;
+                    if (k2Offset >= 0 && k2Offset < vLength && v2[k2Offset] != -1) {
+                        int x2 = n - v2[k2Offset];
+                        if (x1 >= x2) {
+                            return new int[] {oldStart + x1, newStart + y1};
+                        }
+                    }
+                }
+            }
+            for (int k2 = -d + k2start; k2 <= d - k2end; k2 += 2) {
+                budget.consume(1);
+                int k2Offset = vOffset + k2;
+                int x2;
+                if (k2 == -d || (k2 != d && v2[k2Offset - 1] < v2[k2Offset + 1])) {
+                    x2 = v2[k2Offset + 1];
+                } else {
+                    x2 = v2[k2Offset - 1] + 1;
+                }
+                int y2 = x2 - k2;
+                while (x2 < n && y2 < m) {
+                    budget.consume(1);
+                    if (!oldLines.get(oldStart + n - x2 - 1)
+                        .equals(newLines.get(newStart + m - y2 - 1))) {
+                        break;
+                    }
+                    x2++;
+                    y2++;
+                }
+                v2[k2Offset] = x2;
+                if (x2 > n) {
+                    k2end += 2;
+                } else if (y2 > m) {
+                    k2start += 2;
+                } else if (!front) {
+                    int k1Offset = vOffset + delta - k2;
+                    if (k1Offset >= 0 && k1Offset < vLength && v1[k1Offset] != -1) {
+                        int x1 = v1[k1Offset];
+                        int y1 = vOffset + x1 - k1Offset;
+                        int x2Abs = n - x2;
+                        if (x1 >= x2Abs) {
+                            return new int[] {oldStart + x1, newStart + y1};
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Deterministic O(N+M) fallback when the Myers work budget is exhausted.
+     * It matches identical line occurrences out of order, so it never marks an
+     * unchanged skip/only marker as newly added unless the new file genuinely
+     * contains more occurrences of that line than the old file.
+     */
+    private static LineDiff multisetFallback(List<String> oldLines, List<String> newLines) {
+        Map<String, Integer> oldCounts = new HashMap<>();
+        for (String line : oldLines) {
+            oldCounts.merge(line, 1, Integer::sum);
+        }
+        Map<String, Integer> newCounts = new HashMap<>();
+        for (String line : newLines) {
+            newCounts.merge(line, 1, Integer::sum);
+        }
+        Map<String, Integer> available = new HashMap<>();
+        for (Map.Entry<String, Integer> entry : oldCounts.entrySet()) {
+            Integer newCount = newCounts.get(entry.getKey());
+            if (newCount != null) {
+                available.put(entry.getKey(), Math.min(entry.getValue(), newCount));
+            }
+        }
+        List<String> added = new ArrayList<>();
+        long common = 0;
+        for (String line : newLines) {
+            Integer left = available.get(line);
+            if (left != null && left > 0) {
+                available.put(line, left - 1);
+                common++;
+            } else {
+                added.add(line);
+            }
+        }
+        return new LineDiff(added, oldLines.size() - common);
+    }
+
+    private static LineDiff lcsDiff(List<String> oldLines, List<String> newLines) {
         int[][] lcs = new int[oldLines.size() + 1][newLines.size() + 1];
         for (int i = oldLines.size() - 1; i >= 0; i--) {
             for (int j = newLines.size() - 1; j >= 0; j--) {
@@ -846,6 +1117,27 @@ public final class EvalRunner {
             deleted++;
         }
         return new LineDiff(added, deleted);
+    }
+
+    private static final class WorkBudget {
+        private long remaining;
+
+        private WorkBudget(long remaining) {
+            this.remaining = remaining;
+        }
+
+        private void consume(long amount) {
+            remaining -= amount;
+            if (remaining < 0) {
+                throw new DiffBudgetExceeded();
+            }
+        }
+    }
+
+    private static final class DiffBudgetExceeded extends RuntimeException {
+        private DiffBudgetExceeded() {
+            super(null, null, false, false);
+        }
     }
 
     private static List<String> lines(byte[] bytes) {

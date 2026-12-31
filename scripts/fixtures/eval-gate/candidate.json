@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "aborted": false,
+  "abort_reason": null,
+  "duration_ms": 1010,
+  "tokens": 1000,
+  "cost_usd": 1.04,
+  "all_passed": true,
+  "aggregate": {
+    "total_tasks": 2,
+    "passed_tasks": 2,
+    "pass_rate": 1.0,
+    "avg_cost_usd": 1.04,
+    "budget_exceeded_tasks": 0
+  },
+  "tasks": []
+}

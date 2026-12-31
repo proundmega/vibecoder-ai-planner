@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Local fast regression gate for evaluation reports (fg-37 FR8/NFR6/NFR4).
+# Local fast regression gate for evaluation reports (fg-37 FR8/NFR6/NFR4;
+# CI wiring completed by fg-172 FR2/NFR2).
 #
 # Compares a candidate JSON or Markdown evaluation report with a baseline and
 # fails closed when pass rate drops or average cost rises beyond the configured
-# thresholds. Jenkinsfile wiring is deferred to fg-37 D5 because Jenkinsfile is a
-# protected path; operators can invoke this script from CI.
+# thresholds. The Jenkinsfile 'Eval Regression Gate' stage runs this script on
+# fixed committed fixtures plus scripts/eval-gate.test.sh, with explicit default
+# thresholds and bounded summary-only output (never report contents or secrets).
 #
 # Usage: scripts/eval-gate.sh --baseline <report.json|report.md> \\
 #                              --candidate <report.json|report.md>
