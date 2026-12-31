@@ -59,40 +59,50 @@ template `requiredSections` (for example `Change impact`, `Security
 considerations`, `Dependencies`, `Verification matrix (canonical)`). The
 latest `ticket_planning` row supplies base content/version/hash.
 
-Generation builds a bounded untrusted-data prompt, resolves the configured
-provider model, enforces privacy, kill switch, budget and prompt/token caps,
-calls `IntakeModelClient.generate` with bounded max tokens/timeout/retry, logs
-usage with stage `planning_draft` and file key, then parses strict JSON
-`{"content":"..."}`. Content is redacted and validated: length bounds, no
-template placeholders, all required section headings present with non-empty,
-non-placeholder body. A bounded line-prefix/suffix diff is computed server-side
-and the preview is stored in `ticket_planning_drafts` with status `draft`.
-Generation never writes `ticket_planning`, never changes `planning_status`,
-never calls readiness approval or ticket creation.
+Generation builds a bounded untrusted-data prompt with all untrusted inputs
+(redacted ticket fields, guidance and existing content) delimited, resolves the
+configured provider model, enforces privacy, kill switch, budget and
+prompt/token caps, calls `IntakeModelClient.generate` with bounded
+max tokens/timeout/retry, logs usage with stage `planning_draft` and file key in
+preview mode (the usage log/telemetry rows are recorded, but
+`UsageLogger.log` skips its `ticket_planning` last-usage-column update), then
+parses strict JSON `{"content":"..."}`. Content is redacted and validated:
+length bounds, no template placeholders, all required section headings present
+with non-empty, non-placeholder body. A bounded line-prefix/suffix diff is
+computed server-side with its preview redacted (existing base content may
+predate redaction) and the preview is stored in `ticket_planning_drafts` with
+status `draft`. Generation never writes `ticket_planning`, never changes
+`planning_status`, never calls readiness approval or ticket creation.
 
-A human must explicitly get/apply or discard a draft. Apply locks the draft,
-rechecks it is `draft`, compares the current latest `ticket_planning` version
-with both `expectedVersion` and the draft's `baseVersion` and verifies the base
-content hash, revalidates stored content, then calls
-`TicketPlanningService.upsertWithClient` inside the same transaction, marks the
-draft applied with the new file version and commits. Readiness refresh runs
-after commit (best-effort logged warning if it fails after the committed file
-write). Replaying apply on an applied draft returns the stored result without
-writing another version. Discard only changes draft status.
+A human must explicitly get/apply or discard a draft. Apply locks the ticket
+row (shared with manual saves so planning-file versions for a ticket/file are
+serialized even when no planning row exists yet) and the draft, rechecks it is
+`draft`, compares the current latest `ticket_planning` version with both
+`expectedVersion` and the draft's `baseVersion` and verifies the base content
+hash, revalidates stored content, then calls
+`TicketPlanningService.upsertWithClient` inside the same transaction. That
+helper locks the ticket row, inserts the next version with `RETURNING version`
+and raises a conflict if the insert is a no-op instead of reporting success.
+Apply marks the draft applied with the new file version and commits. Readiness
+refresh runs after commit (best-effort logged warning if it fails after the
+committed file write). Replaying apply on an applied draft returns the stored
+result without writing another version. Discard only changes draft status.
 
-`PLANNING_DRAFT_ENABLED` defaults to enabled but explicitly false or invalid
-values disable generation/apply with a safe 409; an unconfigured provider,
-privacy denial, kill switch, exhausted/exceeded budget or provider failure all
-fail closed with fixed safe errors and no planning writes.
+`PLANNING_DRAFT_ENABLED` defaults to disabled (opt-in) and only explicit
+true/1/yes/on enables generation/apply; false, unset or invalid values fail
+closed with a safe 409. An unconfigured provider, privacy denial, kill switch,
+exhausted/exceeded budget or provider failure all fail closed with fixed safe
+errors and no planning writes.
 
 ### Configuration
 
 | Variable | Default | Bounds / behavior |
 |---|---|---|
-| `PLANNING_DRAFT_ENABLED` | `true` | Explicit false/0/no/off disables drafting (`PLANNING_DRAFT_DISABLED`); unrecognized values fail closed; invalid values also reported by startup env validation. |
+| `PLANNING_DRAFT_ENABLED` | `false` (off) | Opt-in: only explicit true/1/yes/on enables drafting; false, unset or unrecognized values disable generation/apply (`PLANNING_DRAFT_DISABLED`); invalid values also reported by startup env validation. |
 | `INTAKE_REFINE_MAX_TURNS` | `5` | Integer 1–10; total refinement turns allowed per proposal (including failed turns). |
 | `INTAKE_REFINE_MAX_OUTPUT_TOKENS` | `4096` | Integer 128–8192; capped by model and hard 8192. |
 | `INTAKE_REFINE_MAX_PROMPT_CHARS` | `60000` | Integer 1000–120000; oversized prompt rejects before consuming a turn. |
+| `INTAKE_REFINE_STALE_GENERATING_SECONDS` | `300` | Integer 30–3600; a `generating` refinement older than this is marked failed (`INTAKE_REFINEMENT_TIMEOUT`) with an audit event and recoverable on the next refine request. |
 | `PLANNING_DRAFT_MAX_OUTPUT_TOKENS` | `4096` | Integer 128–8192; capped by model and hard 8192. |
 | `PLANNING_DRAFT_MAX_CONTENT_CHARS` | `20000` | Integer 500–50000; stored output must fit. |
 | `PLANNING_DRAFT_MAX_PROMPT_CHARS` | `60000` | Integer 1000–120000; oversized prompt rejects before provider call. |
@@ -172,10 +182,10 @@ planning version, draft applied) -> readiness refresh -> response.
 | Privacy/kill-switch/budget denial | Project privacy policy, harness kill switch, exhausted/over cap | 409/`failed` codes `PLANNING_PRIVACY_DENIED`, `PLANNING_KILL_SWITCH`, budget codes; refinement failed turn code | Policy failure tests for both features | Adjust policy/cap or provider; failed turns are retained for audit |
 | Malformed/hostile model output | Non-JSON, extra fields, missing required section, placeholders, oversized content, invalid items | Strict parser returns `PLANNING_DRAFT_INVALID_OUTPUT` / `INTAKE_REFINE_INVALID_OUTPUT` or specific item code | Multi-case schema/output tests; no partial writes | Retry with clearer guidance/feedback; inspect failed turn/draft error |
 | Secret/PII exposure | Secret pasted in feedback/guidance/content or echoed by model | Redaction tests with sentinel tokens across responses, rows and audit events; provider error bodies replaced with fixed messages | Prompt labels untrusted data; redaction applied to inputs/outputs; no raw provider bodies | Rotate any leaked credential if a user pasted it externally; audit events hold only metadata |
-| Stale proposal/file race | Manual edit after refinement/draft generated or concurrent apply | Revision/hash/expectedVersion mismatch -> 409 `INTAKE_REVISION_CONFLICT`/`INTAKE_REFINEMENT_STALE`/`PLANNING_DRAFT_STALE` | Transaction locks + stale/hash tests; apply replay idempotent | Reload and request a fresh refinement/draft |
+| Stale proposal/file race | Manual edit after refinement/draft generated or concurrent apply/save | Revision/hash/expectedVersion mismatch or insert conflict -> 409 `INTAKE_REVISION_CONFLICT`/`INTAKE_REFINEMENT_STALE`/`PLANNING_DRAFT_STALE`/`PLANNING_VERSION_CONFLICT` | Ticket-row lock shared by apply and manual save, draft lock, no-op insert conflict, real-PG concurrency test; apply replay idempotent | Reload and request a fresh refinement/draft |
 | Mid-apply write failure | `upsertWithClient`/DB error during draft apply | Error propagates, transaction rolls back, draft remains `draft` | Rollback test asserts draft status and no readiness refresh | Retry apply or regenerate draft after inspecting DB/logs |
 | Draft route shadowed by planning `:fileKey` | Express route ordering regression | Route test calls `/planning/drafts` through app and asserts draft service invocation | Router mounted before generic planning routes; route tests | Fix mount order; generic planning routes unchanged |
-| Turn cap abuse / concurrent refinement | Repeated requests or slow provider | 409 `INTAKE_REFINEMENT_LIMIT` / `INTAKE_REFINEMENT_IN_PROGRESS` | Cap/in-progress tests; turn reservation unique constraint | Wait for in-progress turn or create a new proposal |
+| Turn cap abuse / concurrent refinement | Repeated requests or slow provider | 409 `INTAKE_REFINEMENT_LIMIT` / `INTAKE_REFINEMENT_IN_PROGRESS` | Cap/in-progress tests; turn reservation unique constraint; stale `generating` turns older than `INTAKE_REFINE_STALE_GENERATING_SECONDS` are failed and recovered on the next request | Wait for in-progress turn or create a new proposal |
 
 ## Security considerations
 
@@ -190,14 +200,17 @@ planning version, draft applied) -> readiness refresh -> response.
   `project_id`; every draft query is scoped by `ticket_id` and `project_id`;
   ticket template custom lookup is scoped by project and template name.
 - **Secrets:** provider credentials stay server-side in `IntakeModelClient`;
-  prompts use redacted ticket/guidance/existing content and untrusted-data
-  delimiters; no API keys or credentials are accepted in request bodies or
-  returned. Failure messages use safe fixed mappings instead of raw provider
-  bodies.
+  every untrusted model input (intake/refinement idea, current items, feedback,
+  ticket fields, guidance, existing planning content and diff-preview base
+  lines) is redacted and delimited as untrusted data; no API keys or
+  credentials are accepted in request bodies or returned. Failure messages use
+  safe fixed mappings instead of raw provider bodies.
 - **Audit:** refinement events are append-only with redacted metadata;
   planning draft rows store redacted bounded content/diff, status transitions
   and actors; existing `usage_logs` record tokens/cost/stage (`intake_refinement`
-  and `planning_draft`).
+  and `planning_draft`); planning-draft preview usage skips the
+  `ticket_planning` last-usage-column update so generation never writes
+  `ticket_planning`.
 - **Rate/size limits:** one turn at a time per proposal, turn caps, bounded
   feedback/guidance/file keys/items/strings, bounded prompt/content/output
   tokens, existing provider timeout/one retry and response byte cap.
@@ -234,9 +247,10 @@ planning version, draft applied) -> readiness refresh -> response.
 
 ## Rollout
 
-1. Deploy backend + migration 108 with `PLANNING_DRAFT_ENABLED` default true;
-   existing intake/planning flows continue to work, and unconfigured projects
-   fail closed with safe errors.
+1. Deploy backend + migration 108 with `PLANNING_DRAFT_ENABLED` default false
+   (opt-in); existing intake/planning flows continue to work, and disabled or
+   unconfigured projects fail closed with safe errors. Enable explicitly per
+   environment only after configuring a project provider/model and policy.
 2. Deploy frontend using regenerated OpenAPI client; panels are additive inside
    existing ProjectIntake and TicketDetail planning editor.
 3. Rollback: revert code + run migration 108 rollback; existing proposals,

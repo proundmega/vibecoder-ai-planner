@@ -120,6 +120,15 @@ function makeFakeDb() {
       const row = findProposal(params[0], params[1]);
       return { rows: row ? [clone(row)] : [] };
     }
+    if (s.startsWith("SELECT id, turn_number, metadata FROM project_intake_refinements WHERE proposal_id = $1 AND status = 'generating'")) {
+      const thresholdMs = Date.now() - Number(params[1]) * 1000;
+      const rows = [...state.refinements.values()]
+        .filter(r => String(r.proposal_id) === String(params[0])
+          && r.status === 'generating'
+          && Number.isFinite(Date.parse(r.created_at))
+          && Date.parse(r.created_at) < thresholdMs);
+      return { rows: rows.map(clone) };
+    }
     if (s.startsWith('SELECT COUNT(*)::int AS count')) {
       const rows = [...state.refinements.values()]
         .filter(r => String(r.proposal_id) === String(params[0]));
@@ -385,6 +394,7 @@ describe('ProjectIntake refinement fg-182 (fg-154 D1)', () => {
     delete process.env.INTAKE_REFINE_MAX_TURNS;
     delete process.env.INTAKE_REFINE_MAX_OUTPUT_TOKENS;
     delete process.env.INTAKE_REFINE_MAX_PROMPT_CHARS;
+    delete process.env.INTAKE_REFINE_STALE_GENERATING_SECONDS;
   });
   afterEach(() => {
     process.env = { ...originalEnv };
@@ -595,6 +605,76 @@ describe('ProjectIntake refinement fg-182 (fg-154 D1)', () => {
       'refinement_requested',
       'refinement_suggested',
     ]);
+  });
+
+  test('NFR1 redacts and delimits idea, current items and feedback in model prompts', async () => {
+    const { _private } = require('../services/ProjectIntakeService');
+    const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
+    const h = makeHarness();
+    h.state.proposals.get(PROPOSAL_ID).idea = `Build intake with key ${sentinel}`;
+    h.state.proposals.get(PROPOSAL_ID).items[0].description = `Implement with token ${sentinel}`;
+    h.state.proposals.get(PROPOSAL_ID).items[1].rationale = `Uses key ${sentinel}`;
+
+    const result = await h.service.refineProposal(PROJECT_ID, PROPOSAL_ID, OWNER, {
+      expectedRevision: 1,
+      feedback: `Please tighten feedback with key ${sentinel}`,
+    });
+
+    expect(result.status).toBe('proposed');
+    const prompt = h.modelClient.generate.mock.calls[0][0].prompt;
+    expect(prompt).toContain('<<<IDEA');
+    expect(prompt).toContain('<<<ITEMS');
+    expect(prompt).toContain('<<<FEEDBACK');
+    expect(prompt).toContain('[REDACTED]');
+    expect(prompt).not.toContain(sentinel);
+    expect(result.feedback).not.toContain(sentinel);
+
+    const intakePrompt = _private.buildIntakePrompt(
+      `Project idea with key ${sentinel}`,
+      { maxItems: 20, defaultTemplate: 'simple' }
+    );
+    expect(intakePrompt).toContain('<<<IDEA');
+    expect(intakePrompt).toContain('[REDACTED]');
+    expect(intakePrompt).not.toContain(sentinel);
+  });
+
+  test('FR1/NFR2 recovers a stale generating refinement after the timeout', async () => {
+    process.env.INTAKE_REFINE_STALE_GENERATING_SECONDS = '30';
+    const h = makeHarness();
+    const staleId = '22222222-2222-4222-8222-000000000099';
+    h.state.refinements.set(staleId, {
+      id: staleId,
+      proposal_id: PROPOSAL_ID,
+      project_id: PROJECT_ID,
+      turn_number: 1,
+      status: 'generating',
+      base_revision: 1,
+      feedback: 'stuck request',
+      metadata: { prior: true },
+      created_at: '2000-01-01T00:00:00.000Z',
+    });
+
+    const result = await h.service.refineProposal(PROJECT_ID, PROPOSAL_ID, OWNER, {
+      expectedRevision: 1,
+      feedback: 'continue after crash',
+    });
+
+    expect(result.status).toBe('proposed');
+    expect(result.turn).toBe(2);
+    const stale = h.state.refinements.get(staleId);
+    expect(stale.status).toBe('failed');
+    expect(stale.failure_code).toBe('INTAKE_REFINEMENT_TIMEOUT');
+    expect(stale.metadata).toMatchObject({ prior: true, staleGeneratingRecovered: true });
+    expect(h.state.events.map(e => e.eventType)).toEqual([
+      'refinement_failed',
+      'refinement_requested',
+      'refinement_suggested',
+    ]);
+    expect(h.state.events[0].metadata).toMatchObject({
+      turn: 1,
+      failureCode: 'INTAKE_REFINEMENT_TIMEOUT',
+      staleGeneratingRecovered: true,
+    });
   });
 
   test('FR3/NFR2 enforces turn caps, in-progress guard and prompt-size cap', async () => {

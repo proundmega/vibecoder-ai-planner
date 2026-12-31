@@ -42,6 +42,10 @@ const planningDraftController = require('../controllers/planningDraftController'
  *         description: Ticket or template file not found
  *       409:
  *         description: Drafting disabled or provider policy/budget denial
+ *       502:
+ *         description: Planning provider error or invalid model output
+ *       504:
+ *         description: Planning provider request timed out
  */
 router.post(
   '/tickets/:ticketId/planning/drafts',

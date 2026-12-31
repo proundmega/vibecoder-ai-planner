@@ -110,6 +110,13 @@ function makeFakeDb({ latestByKey = {}, customTemplates = {}, seedDraft = true }
       const value = state.customTemplates.get(key);
       return { rows: value ? [{ file_definitions: clone(value) }] : [] };
     }
+    if (s.startsWith('SELECT id FROM tickets WHERE id = $1 FOR UPDATE')) {
+      return {
+        rows: Number(params[0]) === TICKET_ID && !state.ticket.deleted_at
+          ? [{ id: state.ticket.id }]
+          : [],
+      };
+    }
     if (s.startsWith('SELECT content, version FROM ticket_planning WHERE ticket_id = $1 AND file_key = $2')) {
       const file = state.planning.get(params[1]);
       return { rows: file ? [{ content: file.content, version: file.version }] : [] };
@@ -311,7 +318,7 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     delete process.env.AI_REGION;
-    delete process.env.PLANNING_DRAFT_ENABLED;
+    process.env.PLANNING_DRAFT_ENABLED = 'true';
     delete process.env.PLANNING_DRAFT_MAX_OUTPUT_TOKENS;
     delete process.env.PLANNING_DRAFT_MAX_CONTENT_CHARS;
     delete process.env.PLANNING_DRAFT_MAX_PROMPT_CHARS;
@@ -395,6 +402,7 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
       expect.objectContaining({
         planningStage: 'planning_draft',
         fileKey: '01_ARCHITECT_REQUIREMENT.md',
+        skipPlanningUpdate: true,
       })
     );
     expect(h.planningService.upsertWithClient).not.toHaveBeenCalled();
@@ -403,6 +411,30 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
       && !/ticket_planning_drafts/i.test(c.sql) && /^\s*(?:INSERT|UPDATE|DELETE)/i.test(c.sql));
     expect(planningWrites).toEqual([]);
     expect(h.state.calls.filter(c => /INSERT INTO ticket_planning_drafts/.test(c.sql))).toHaveLength(1);
+  });
+
+  test('FR4/NFR2 preview generation through the real UsageLogger never updates ticket_planning', async () => {
+    const UsageLogger = require('../services/UsageLogger');
+    const { pool } = require('../db');
+    pool.query.mockResolvedValue({ rows: [] });
+    const h = makeHarness({
+      db: makeFakeDb({
+        seedDraft: false,
+        latestByKey: {
+          '01_ARCHITECT_REQUIREMENT.md': { content: '# Existing\n', version: 2 },
+        },
+      }),
+      usageLogger: UsageLogger,
+    });
+
+    await h.service.generateDraft(TICKET_ID, OWNER, {
+      fileKey: '01_ARCHITECT_REQUIREMENT.md',
+    });
+
+    const sqls = pool.query.mock.calls.map(call => String(call[0]).replace(/\s+/g, ' ').trim());
+    expect(sqls.some(sql => sql.startsWith('INSERT INTO usage_logs'))).toBe(true);
+    expect(sqls.some(sql => /^UPDATE\s+ticket_planning/i.test(sql))).toBe(false);
+    expect(sqls.some(sql => /^UPDATE\s+tickets/i.test(sql))).toBe(false);
   });
 
   test('FR1 supports existing files, custom templates, inferred templates and input bounds', async () => {
@@ -533,6 +565,7 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
       fileKey: '01_ARCHITECT_REQUIREMENT.md',
     })).rejects.toMatchObject({ code: 'PLANNING_DRAFT_DISABLED' });
     delete process.env.PLANNING_DRAFT_ENABLED;
+    process.env.PLANNING_DRAFT_ENABLED = 'true';
 
     const unconfigured = makeHarness({
       modelClient: {
@@ -680,6 +713,12 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
       { type: 'user', userId: OWNER.userId }
     );
     expect(h.state.calls.map(c => c.sql)).toEqual(expect.arrayContaining(['BEGIN', 'COMMIT']));
+    const sqls = h.state.calls.map(c => c.sql);
+    const ticketLockIndex = sqls.findIndex(sql => sql.startsWith('SELECT id FROM tickets WHERE id = $1 FOR UPDATE'));
+    const latestReadIndex = sqls.findIndex((sql, index) => index > ticketLockIndex
+      && sql.startsWith('SELECT content, version FROM ticket_planning WHERE ticket_id = $1 AND file_key = $2'));
+    expect(ticketLockIndex).toBeGreaterThan(-1);
+    expect(latestReadIndex).toBeGreaterThan(ticketLockIndex);
   });
 
   test('FR3/FR5/NFR2 rejects stale drafts, proven hash changes, discarded drafts and rolls back failures', async () => {
@@ -769,8 +808,17 @@ describe('PlanningDraftService fg-182 (fg-45 D1)', () => {
     expect(_private.validateRequiredSections('# Empty\n', ['Assumptions'])).toEqual(['Assumptions']);
     expect(() => _private.validateDraftContent(validContent(), ['Assumptions'], 100))
       .toThrow(/exceeds 100/);
-    expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: '' })).toBe(true);
+    const sentinel = 'sk-abcdefghijklmnopqrstuvwxyz123456';
+    const redactedDiff = _private.computeTextDiff(
+      `before\nremoved key ${sentinel}\nafter`,
+      'before\nafter'
+    );
+    expect(redactedDiff.preview).toContain('[REDACTED]');
+    expect(redactedDiff.preview).not.toContain(sentinel);
+    expect(_private.isEnabled({})).toBe(false);
+    expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: '' })).toBe(false);
     expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: 'on' })).toBe(true);
+    expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: 'true' })).toBe(true);
     expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: 'off' })).toBe(false);
     expect(_private.isEnabled({ PLANNING_DRAFT_ENABLED: 'typo' })).toBe(false);
   });

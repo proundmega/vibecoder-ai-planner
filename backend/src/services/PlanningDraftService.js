@@ -58,7 +58,7 @@ function envInt(name, fallback, min, max) {
 
 function isEnabled(env = process.env) {
   const raw = env.PLANNING_DRAFT_ENABLED;
-  if (raw === undefined || raw === null || String(raw).trim() === '') return true;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return false;
   const normalized = String(raw).trim().toLowerCase();
   if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
   // Invalid or explicit-off values fail closed.
@@ -357,7 +357,9 @@ function computeTextDiff(baseContent, newContent) {
   for (const line of removedLines) out.push(`-${line}`);
   for (const line of addedLines) out.push(`+${line}`);
   for (const line of after) out.push(` ${line}`);
-  let preview = out.join('\n');
+  // Base content may predate redaction; never persist secrets/PII in the
+  // preview diff even when only unchanged/removed base lines contain them.
+  let preview = redactText(out.join('\n'));
   if (preview.length > MAX_PREVIEW_CHARS) {
     preview = `${preview.slice(0, MAX_PREVIEW_CHARS)}\n… (diff preview truncated)`;
   }
@@ -706,7 +708,14 @@ class PlanningDraftService {
       { input_tokens: inputTokens, output_tokens: outputTokens },
       durationMs,
       id,
-      { planningStage: 'planning_draft', fileKey: parsedInput.fileKey, rawUsage: telemetryUsage }
+      {
+        planningStage: 'planning_draft',
+        fileKey: parsedInput.fileKey,
+        rawUsage: telemetryUsage,
+        // Preview generation must never write ticket_planning, including its
+        // last-usage columns.
+        skipPlanningUpdate: true,
+      }
     );
     if (Number(policy?.limits?.maxInputTokens) > 0
         && inputTokens > Number(policy.limits.maxInputTokens)) {
@@ -818,6 +827,13 @@ class PlanningDraftService {
     let applied;
     try {
       await client.query('BEGIN');
+      // Serialize planning-file version allocation for this ticket with manual
+      // saves and other draft applies. Locking the ticket row also covers the
+      // case where no ticket_planning row exists yet.
+      await client.query(
+        'SELECT id FROM tickets WHERE id = $1 FOR UPDATE',
+        [id]
+      );
       const draftResult = await client.query(
         `SELECT *
            FROM ticket_planning_drafts

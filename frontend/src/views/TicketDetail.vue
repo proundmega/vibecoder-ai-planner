@@ -482,7 +482,22 @@ async function handlePlanningDraftApplied(payload) {
   editingContent.value = payload.file.content
   planningError.value = null
   planningSuccess.value = `AI planning draft applied as version ${payload.file.version}`
-  await loadReadiness()
+  try {
+    const files = await listPlanningFiles(ticketId)
+    planningFiles.value = files
+    const current = files.find(file => file.key === payload.file.key)
+      || files.find(file => file.key === 'planning.md')
+      || files[0]
+    if (current) {
+      planningStatus.value = current.status || planningStatus.value
+      if (editingFile.value) {
+        editingFile.value = { ...editingFile.value, ...current }
+      }
+    }
+  } catch (err) {
+    console.error('Failed to refresh planning files:', err)
+  }
+  await Promise.all([loadReadiness(), loadPlanningUsage()])
 }
 
 async function loadPlanningUsage() {

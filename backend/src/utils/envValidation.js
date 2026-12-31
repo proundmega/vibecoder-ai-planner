@@ -62,6 +62,7 @@ const optionalEnvVars = {
   INTAKE_REFINE_MAX_TURNS: { type: 'int', default: 5, min: 1, max: 10 },
   INTAKE_REFINE_MAX_OUTPUT_TOKENS: { type: 'int', default: 4096, min: 128, max: 8192 },
   INTAKE_REFINE_MAX_PROMPT_CHARS: { type: 'int', default: 60000, min: 1000, max: 120000 },
+  INTAKE_REFINE_STALE_GENERATING_SECONDS: { type: 'int', default: 300, min: 30, max: 3600 },
   PLANNING_DRAFT_MAX_OUTPUT_TOKENS: { type: 'int', default: 4096, min: 128, max: 8192 },
   PLANNING_DRAFT_MAX_CONTENT_CHARS: { type: 'int', default: 20000, min: 500, max: 50000 },
   PLANNING_DRAFT_MAX_PROMPT_CHARS: { type: 'int', default: 60000, min: 1000, max: 120000 },

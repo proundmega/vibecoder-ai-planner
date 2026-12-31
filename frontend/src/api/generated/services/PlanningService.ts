@@ -143,6 +143,8 @@ export class PlanningService {
                 403: `Project membership required`,
                 404: `Ticket or template file not found`,
                 409: `Drafting disabled or provider policy/budget denial`,
+                502: `Planning provider error or invalid model output`,
+                504: `Planning provider request timed out`,
             },
         });
     }

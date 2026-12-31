@@ -7522,6 +7522,12 @@
           },
           "409": {
             "description": "Drafting disabled or provider policy/budget denial"
+          },
+          "502": {
+            "description": "Planning provider error or invalid model output"
+          },
+          "504": {
+            "description": "Planning provider request timed out"
           }
         }
       }
