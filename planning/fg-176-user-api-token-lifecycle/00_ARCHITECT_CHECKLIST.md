@@ -48,7 +48,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | Bundled with PR #669 (open, unmerged) | ☐ |
-| Implementation in review | PR #669 (open, unmerged) | ☐ |
+| Implementation in review | PR #669 (open, unmerged) | ☑ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)

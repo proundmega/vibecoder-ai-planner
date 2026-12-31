@@ -41,9 +41,10 @@ the returned `replacedToken`.
 Frontend adds `frontend/src/api/userApiTokens.ts` wrapping existing `client.ts`
 helpers, `ApiTokensPanel.vue` embedded in `views/AccountSettings.vue` at
 `/settings` with an Account nav link. The panel keeps the raw token only in
-memory, clears it on dismiss/unmount, copies via `navigator.clipboard` with a
-manual-select fallback, and requires an inline confirmation step before rotate
-or revoke.
+memory, tracks it by the created/rotated token id (not name), clears it on
+dismiss/unmount or when that same token id is revoked, copies via
+`navigator.clipboard` with a manual-select fallback, and requires an inline
+confirmation step before rotate or revoke.
 
 Session expiry adds `utils/sessionExpiry.js` (`getTokenExpiryMinutes(env)`
 defaulting blank/unset to 30, accepting plain digits 1–10080 and throwing
@@ -92,7 +93,7 @@ response schemas (including lineage fields) plus the rotate route/request;
 | Foreign token id | Another user's id guessed | Ownership predicate in SELECT | 404, no token disclosure | None |
 | Invalid `expiresInDays` | Bad request/body | Joi + service normalization | 400 before transaction | Correct value 1–365 |
 | Raw token lost after reveal | Client closes/dismisses | One-time in-memory reveal | UI warns and allows copy before dismiss; token remains usable until revoked/rotated | Rotate or revoke from settings |
-| Invalid `TOKEN_EXPIRY_MINUTES` | Bad env value | Startup `validateEnv` invalid report; sign-time `ValidationError` | Fail closed; tests for non-digit/range/overflow | Set integer 1–10080 or unset for 30 |
+| Invalid `TOKEN_EXPIRY_MINUTES` | Bad env value | Startup `validateEnv` invalid report; sign-time `ValidationError` | Fail closed; tests for non-digit/range/overflow. If startup validation is bypassed, `auth.js` throws before `jwt.sign`, so the existing login/register error handlers return an error without issuing a token (login 401, register 400); no separate route handling is needed | Set integer 1–10080 or unset for 30 |
 | Clipboard unavailable | Browser permission/API missing | `navigator.clipboard?.writeText` check | Manual-select fallback message; readonly input remains selectable | Copy manually |
 
 ## Security considerations
