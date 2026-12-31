@@ -1,8 +1,8 @@
 const jwt = require('jsonwebtoken');
 const UserService = require('./services/UserService');
 const User = require('./models/user');
-const TOKEN_EXPIRY_MINUTES = parseInt(process.env.TOKEN_EXPIRY_MINUTES) || 30;
 const { getSecret } = require('./utils/jwt');
+const { getTokenExpiryMinutes } = require('./utils/sessionExpiry');
 
 class AuthService {
   async register(name, email, password, role = 'project_admin', userCreatedBy = null) {
@@ -34,7 +34,7 @@ class AuthService {
     const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role },
       getSecret(),
-      { expiresIn: `${TOKEN_EXPIRY_MINUTES}m` }
+      { expiresIn: `${getTokenExpiryMinutes()}m` }
     );
     
     return this.createSession(user, token);
@@ -46,7 +46,7 @@ class AuthService {
     const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role },
       getSecret(),
-      { expiresIn: `${TOKEN_EXPIRY_MINUTES}m` }
+      { expiresIn: `${getTokenExpiryMinutes()}m` }
     );
     
     return this.createSession(user, token);

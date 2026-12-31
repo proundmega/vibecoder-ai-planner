@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../db');
 const logger = require('../utils/logger');
-const { ValidationError, NotFoundError } = require('../errors/HttpError');
+const { ValidationError, NotFoundError, ConflictError } = require('../errors/HttpError');
 
 const TOKEN_PREFIX = 'pat_';
 const LOOKUP_PREFIX_LENGTH = 12;
@@ -66,7 +66,25 @@ function formatToken(row) {
     lastUsedAt,
     createdAt,
     active: !revokedAt && Boolean(expiresAt && expiresAt.getTime() > Date.now()),
+    rotatedFromId: row.rotated_from_id === undefined ? null : row.rotated_from_id,
+    replacedByTokenId: row.replaced_by_token_id === undefined ? null : row.replaced_by_token_id,
   };
+}
+
+function rotationConflict(message, code) {
+  const error = new ConflictError(message);
+  error.code = code;
+  return error;
+}
+
+function defaultRotationExpiryDays(row) {
+  const created = row.created_at ? new Date(row.created_at).getTime() : NaN;
+  const expires = row.expires_at ? new Date(row.expires_at).getTime() : NaN;
+  if (!Number.isFinite(created) || !Number.isFinite(expires) || expires <= created) {
+    return DEFAULT_EXPIRY_DAYS;
+  }
+  const days = Math.round((expires - created) / 86400000);
+  return Math.min(MAX_EXPIRY_DAYS, Math.max(1, days));
 }
 
 class UserApiTokenService {
@@ -120,7 +138,7 @@ class UserApiTokenService {
          (user_id, name, token_prefix, token_hash, scopes, expires_at)
        VALUES ($1, $2, $3, $4, $5::text[], NOW() + ($6::int * INTERVAL '1 day'))
        RETURNING id, name, token_prefix, scopes, expires_at, revoked_at,
-                 last_used_at, created_at`,
+                 last_used_at, created_at, rotated_from_id`,
       [ownerId, tokenName, generated.prefix, generated.hash, tokenScopes, expiryDays]
     );
 
@@ -133,11 +151,16 @@ class UserApiTokenService {
   static async list(userId) {
     const ownerId = positiveInt(userId, 'userId');
     const result = await pool.query(
-      `SELECT id, name, token_prefix, scopes, expires_at, revoked_at,
-              last_used_at, created_at
-         FROM user_api_tokens
-        WHERE user_id = $1
-        ORDER BY created_at DESC, id DESC`,
+      `SELECT t.id, t.name, t.token_prefix, t.scopes, t.expires_at, t.revoked_at,
+              t.last_used_at, t.created_at, t.rotated_from_id,
+              (SELECT r.id
+                 FROM user_api_tokens r
+                WHERE r.rotated_from_id = t.id
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT 1) AS replaced_by_token_id
+         FROM user_api_tokens t
+        WHERE t.user_id = $1
+        ORDER BY t.created_at DESC, t.id DESC`,
       [ownerId]
     );
     return result.rows.map(formatToken);
@@ -151,13 +174,114 @@ class UserApiTokenService {
           SET revoked_at = COALESCE(revoked_at, NOW())
         WHERE id = $1 AND user_id = $2
         RETURNING id, name, token_prefix, scopes, expires_at, revoked_at,
-                  last_used_at, created_at`,
+                  last_used_at, created_at, rotated_from_id`,
       [id, ownerId]
     );
     if (result.rows.length === 0) {
       throw new NotFoundError('API token not found');
     }
     return formatToken(result.rows[0]);
+  }
+
+  /**
+   * Atomically issue a replacement token with the same scopes and a renewed
+   * bounded expiry, then revoke the old token. The row lock plus the unique
+   * rotated_from_id index ensure concurrent callers never mint two
+   * replacements: one wins, the rest get a 409 conflict. The raw replacement
+   * token is returned once and never stored or logged.
+   */
+  static async rotate(userId, tokenId, { expiresInDays } = {}) {
+    const ownerId = positiveInt(userId, 'userId');
+    const id = positiveInt(tokenId, 'tokenId');
+    const requestedDays = expiresInDays === undefined || expiresInDays === null
+      ? null
+      : normalizeExpiryDays(expiresInDays);
+    const client = await pool.connect();
+    let committed = false;
+    try {
+      await client.query('BEGIN');
+      const existingResult = await client.query(
+        `SELECT id, name, token_prefix, scopes, expires_at, revoked_at,
+                last_used_at, created_at, rotated_from_id
+           FROM user_api_tokens
+          WHERE id = $1 AND user_id = $2
+          FOR UPDATE`,
+        [id, ownerId]
+      );
+      const existing = existingResult.rows[0];
+      if (!existing) {
+        throw new NotFoundError('API token not found');
+      }
+      if (existing.revoked_at) {
+        throw rotationConflict(
+          'API token has already been revoked or rotated',
+          'TOKEN_REVOKED'
+        );
+      }
+      if (!existing.expires_at || new Date(existing.expires_at).getTime() <= Date.now()) {
+        throw rotationConflict('API token has expired and cannot be rotated', 'TOKEN_EXPIRED');
+      }
+
+      const tokenScopes = normalizeScopes(existing.scopes === undefined ? [] : existing.scopes);
+      const expiryDays = requestedDays === null
+        ? defaultRotationExpiryDays(existing)
+        : requestedDays;
+      const generated = UserApiTokenService.generate();
+
+      const createdResult = await client.query(
+        `INSERT INTO user_api_tokens
+           (user_id, name, token_prefix, token_hash, scopes, expires_at, rotated_from_id)
+         VALUES ($1, $2, $3, $4, $5::text[], NOW() + ($6::int * INTERVAL '1 day'), $7)
+         RETURNING id, name, token_prefix, scopes, expires_at, revoked_at,
+                   last_used_at, created_at, rotated_from_id`,
+        [
+          ownerId,
+          existing.name,
+          generated.prefix,
+          generated.hash,
+          tokenScopes,
+          expiryDays,
+          existing.id,
+        ]
+      );
+      const revokedResult = await client.query(
+        `UPDATE user_api_tokens
+            SET revoked_at = COALESCE(revoked_at, NOW())
+          WHERE id = $1 AND user_id = $2
+          RETURNING id, name, token_prefix, scopes, expires_at, revoked_at,
+                    last_used_at, created_at, rotated_from_id`,
+        [existing.id, ownerId]
+      );
+      if (revokedResult.rows.length === 0) {
+        throw rotationConflict('API token could not be revoked', 'TOKEN_REVOKED');
+      }
+
+      await client.query('COMMIT');
+      committed = true;
+      const created = createdResult.rows[0];
+      const revoked = revokedResult.rows[0];
+      return {
+        token: generated.token,
+        apiToken: formatToken(created),
+        replacedToken: {
+          ...formatToken(revoked),
+          replacedByTokenId: created.id,
+        },
+      };
+    } catch (error) {
+      if (!committed) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
+      if (error && error.code === '23505') {
+        throw rotationConflict(
+          'API token has already been rotated',
+          'TOKEN_REVOKED'
+        );
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**

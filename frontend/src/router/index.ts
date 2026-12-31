@@ -50,6 +50,12 @@ const routes = [
     meta: { requiresAuth: true, requiredPermission: 'DASHBOARD_READ' },
   },
   {
+    path: '/settings',
+    name: 'AccountSettings',
+    component: () => import('../views/AccountSettings.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/approvals',
     name: 'ApprovalsQueue',
     component: () => import('../views/ApprovalsQueue.vue'),

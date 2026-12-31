@@ -147,7 +147,7 @@ the migration tests and `scripts/check-env-policy.js` to enforce that contract.
 | `PORT` | API port (1–65535) | `3001` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:changeme@localhost:5432/vibecode` |
 | `JWT_SECRET` | JWT signing secret | _(required)_ |
-| `TOKEN_EXPIRY_MINUTES` | JWT token expiry (minutes) | `30` |
+| `TOKEN_EXPIRY_MINUTES` | JWT token expiry (minutes, 1–10080) | `30` |
 | `DATABASE_POOL_MAX` | Max DB pool connections (1–1000) | `20` |
 | `DATABASE_IDLE_TIMEOUT_MS` | Pool idle timeout (1–3600000) | `30000` |
 | `DATABASE_CONNECTION_TIMEOUT_MS` | Connection timeout (1–600000) | `5000` |

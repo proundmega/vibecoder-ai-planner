@@ -1,13 +1,13 @@
 const crypto = require('crypto');
 
 jest.mock('../db', () => ({
-  pool: { query: jest.fn() },
+  pool: { query: jest.fn(), connect: jest.fn() },
 }));
 
 const UserApiTokenService = require('../services/UserApiTokenService');
 const { pool } = require('../db');
 
-describe('UserApiTokenService (AUTH-2)', () => {
+describe('UserApiTokenService (AUTH-2; fg-176 FR1/NFR1/NFR2)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -116,9 +116,18 @@ describe('UserApiTokenService (AUTH-2)', () => {
 
       const tokens = await UserApiTokenService.list(7);
 
-      expect(pool.query.mock.calls[0][0]).toContain('WHERE user_id = $1');
+      expect(pool.query.mock.calls[0][0]).toContain('WHERE t.user_id = $1');
       expect(pool.query.mock.calls[0][0]).not.toContain('token_hash');
-      expect(tokens[0]).toMatchObject({ id: '2', prefix: 'pat_aaaaaaaa', scopes: ['read', 'write'], active: true });
+      expect(pool.query.mock.calls[0][0]).toContain('rotated_from_id');
+      expect(pool.query.mock.calls[0][0]).toContain('replaced_by_token_id');
+      expect(tokens[0]).toMatchObject({
+        id: '2',
+        prefix: 'pat_aaaaaaaa',
+        scopes: ['read', 'write'],
+        active: true,
+        rotatedFromId: null,
+        replacedByTokenId: null,
+      });
       expect(tokens[0]).not.toHaveProperty('hash');
     });
 
@@ -226,6 +235,201 @@ describe('UserApiTokenService (AUTH-2)', () => {
       const result = await UserApiTokenService.authenticate(token, { method: 'GET' });
 
       expect(result.status).toBe(status);
+    });
+  });
+
+  describe('rotate (fg-176 FR1)', () => {
+    const now = new Date('2026-12-30T12:00:00.000Z');
+
+    function existingRow(overrides = {}) {
+      return {
+        id: '5',
+        name: 'CI automation',
+        token_prefix: 'pat_oldprefix',
+        scopes: ['read', 'write'],
+        expires_at: new Date(now.getTime() + 7 * 86400000),
+        revoked_at: null,
+        last_used_at: null,
+        created_at: now,
+        rotated_from_id: null,
+        ...overrides,
+      };
+    }
+
+    function setupRotationClient(existing, options = {}) {
+      let inserted = null;
+      const client = {
+        query: jest.fn(async (sql, params) => {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+          if (sql.includes('FOR UPDATE')) return { rows: existing ? [existing] : [] };
+          if (sql.includes('INSERT INTO user_api_tokens')) {
+            if (options.uniqueViolation) {
+              const error = new Error('duplicate key value violates unique constraint');
+              error.code = '23505';
+              throw error;
+            }
+            inserted = {
+              id: '10',
+              name: params[1],
+              token_prefix: params[2],
+              scopes: params[4],
+              expires_at: new Date(now.getTime() + params[5] * 86400000),
+              revoked_at: null,
+              last_used_at: null,
+              created_at: now,
+              rotated_from_id: params[6],
+            };
+            return { rows: [inserted] };
+          }
+          if (sql.includes('UPDATE user_api_tokens')) {
+            return {
+              rows: [{
+                ...existing,
+                revoked_at: now,
+              }],
+            };
+          }
+          throw new Error(`Unexpected SQL: ${sql}`);
+        }),
+        release: jest.fn(),
+      };
+      pool.connect.mockResolvedValueOnce(client);
+      return { client, getInserted: () => inserted };
+    }
+
+    test('atomically creates a same-scope replacement, revokes the old token and returns the raw token once', async () => {
+      const { client, getInserted } = setupRotationClient(existingRow());
+
+      const result = await UserApiTokenService.rotate(7, '5');
+
+      expect(pool.connect).toHaveBeenCalledTimes(1);
+      const sqls = client.query.mock.calls.map(([sql]) => sql);
+      expect(sqls[0]).toBe('BEGIN');
+      expect(sqls[sqls.length - 1]).toBe('COMMIT');
+      expect(sqls.some(sql => sql.includes('ROLLBACK'))).toBe(false);
+      expect(client.release).toHaveBeenCalledTimes(1);
+
+      const selectCall = client.query.mock.calls.find(([sql]) => sql.includes('FOR UPDATE'));
+      expect(selectCall[0]).toContain('WHERE id = $1 AND user_id = $2');
+      expect(selectCall[1]).toEqual([5, 7]);
+
+      const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO user_api_tokens'));
+      expect(insertCall[0]).toContain('rotated_from_id');
+      const params = insertCall[1];
+      expect(params[0]).toBe(7);
+      expect(params[1]).toBe('CI automation');
+      expect(params[2]).toBe(result.token.slice(0, 12));
+      expect(params[3]).toBe(UserApiTokenService.hash(result.token));
+      expect(params[3]).not.toBe(result.token);
+      expect(params[4]).toEqual(['read', 'write']);
+      expect(params[5]).toBe(7);
+      expect(params[6]).toBe('5');
+
+      const updateCall = client.query.mock.calls.find(([sql]) => sql.includes('UPDATE user_api_tokens'));
+      expect(updateCall[0]).toContain('COALESCE(revoked_at, NOW())');
+      expect(updateCall[1]).toEqual(['5', 7]);
+
+      expect(result.token).toMatch(/^pat_/);
+      expect(result.apiToken).toMatchObject({
+        id: '10',
+        name: 'CI automation',
+        prefix: result.token.slice(0, 12),
+        scopes: ['read', 'write'],
+        rotatedFromId: '5',
+        active: true,
+      });
+      expect(result.replacedToken).toMatchObject({
+        id: '5',
+        replacedByTokenId: '10',
+        active: false,
+      });
+      expect(result.replacedToken.revokedAt).toBeInstanceOf(Date);
+      expect(JSON.stringify(result.apiToken)).not.toContain(result.token);
+      expect(JSON.stringify(result.apiToken)).not.toContain(params[3]);
+      expect(JSON.stringify(result.replacedToken)).not.toContain(result.token);
+      expect(getInserted().token_prefix).toBe(result.token.slice(0, 12));
+    });
+
+    test('never escalates scopes or accepts them from the request body', async () => {
+      const { client } = setupRotationClient(existingRow({ scopes: ['read'] }));
+
+      await UserApiTokenService.rotate(7, '5', {
+        scopes: ['read', 'write'],
+        expiresInDays: 14,
+      });
+
+      const insertCall = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO user_api_tokens'));
+      expect(insertCall[1][4]).toEqual(['read']);
+      expect(insertCall[1][5]).toBe(14);
+    });
+
+    test('defaults rotation expiry to the original token lifetime within bounds', async () => {
+      const longLived = existingRow({
+        expires_at: new Date(now.getTime() + 700 * 86400000),
+      });
+      const first = setupRotationClient(longLived);
+      await UserApiTokenService.rotate(7, '5');
+      expect(
+        first.client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO user_api_tokens'))[1][5]
+      ).toBe(365);
+
+      const invalidLifetime = existingRow({
+        expires_at: new Date(now.getTime() - 1),
+      });
+      // An expired token is rejected before any expiry computation.
+      const second = setupRotationClient(invalidLifetime);
+      await expect(UserApiTokenService.rotate(7, '5')).rejects.toMatchObject({ code: 'TOKEN_EXPIRED' });
+      expect(second.client.query.mock.calls.some(([sql]) => sql.includes('INSERT'))).toBe(false);
+    });
+
+    test('rejects invalid expiry before opening a transaction', async () => {
+      await expect(UserApiTokenService.rotate(7, '5', { expiresInDays: 0 }))
+        .rejects.toThrow('expiresInDays must be an integer between 1 and 365');
+      await expect(UserApiTokenService.rotate(7, '5', { expiresInDays: 366 }))
+        .rejects.toThrow('expiresInDays must be an integer between 1 and 365');
+      expect(pool.connect).not.toHaveBeenCalled();
+    });
+
+    test('returns 404 and rolls back for a missing or foreign token', async () => {
+      const { client } = setupRotationClient(null);
+
+      await expect(UserApiTokenService.rotate(7, '99')).rejects.toMatchObject({
+        statusCode: 404,
+        message: 'API token not found',
+      });
+      const sqls = client.query.mock.calls.map(([sql]) => sql);
+      expect(sqls).toContain('ROLLBACK');
+      expect(sqls).not.toContain('COMMIT');
+      expect(sqls.some(sql => sql.includes('INSERT'))).toBe(false);
+      expect(client.release).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ['already revoked', existingRow({ revoked_at: now }), 'TOKEN_REVOKED'],
+      ['expired', existingRow({ expires_at: new Date(now.getTime() - 1000) }), 'TOKEN_EXPIRED'],
+    ])('rejects an %s token without creating a replacement', async (_label, row, code) => {
+      const { client } = setupRotationClient(row);
+
+      await expect(UserApiTokenService.rotate(7, '5')).rejects.toMatchObject({
+        statusCode: 409,
+        code,
+      });
+      const sqls = client.query.mock.calls.map(([sql]) => sql);
+      expect(sqls).toContain('ROLLBACK');
+      expect(sqls).not.toContain('COMMIT');
+      expect(sqls.some(sql => sql.includes('INSERT'))).toBe(false);
+      expect(client.release).toHaveBeenCalledTimes(1);
+    });
+
+    test('maps a unique rotation race to a conflict and rolls back', async () => {
+      const { client } = setupRotationClient(existingRow(), { uniqueViolation: true });
+
+      await expect(UserApiTokenService.rotate(7, '5')).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'TOKEN_REVOKED',
+      });
+      expect(client.query.mock.calls.map(([sql]) => sql)).toContain('ROLLBACK');
+      expect(client.release).toHaveBeenCalledTimes(1);
     });
   });
 });
