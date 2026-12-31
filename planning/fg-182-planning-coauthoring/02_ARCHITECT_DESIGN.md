@@ -111,7 +111,7 @@ All are documented in `.env.example`; no provider/API keys are added.
 
 ## Data model & migrations
 
-Migration `108_planning_coauthoring.sql` (registered after 098 in
+Migration `108_planning_coauthoring.sql` (registered after 109 in
 `backend/src/migrations/apply.js`, with `108_planning_coauthoring_rollback.sql`):
 
 - `project_intake_refinements`: UUID primary key, foreign keys to proposal,
