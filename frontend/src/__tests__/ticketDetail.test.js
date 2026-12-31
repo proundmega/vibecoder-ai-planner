@@ -1,3 +1,4 @@
+// fg-173 FR4: ticket work panel visibility.
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -117,6 +118,24 @@ vi.mock('@/api/traceability', () => ({
   fetchTraceabilityEvents: vi.fn(() => Promise.resolve([])),
 }))
 
+vi.mock('@/api/work', () => ({
+  approveWorkPlan: vi.fn(),
+  fetchTicketWorkApprovals: vi.fn(() => Promise.resolve([])),
+  fetchTicketWorkHandoffs: vi.fn(() => Promise.resolve([])),
+  fetchTicketWorkPlanDetail: vi.fn(() => Promise.resolve({ plan: null, tasks: [] })),
+  fetchTicketWorkPlans: vi.fn(() => Promise.resolve([])),
+  fetchTicketWorkStatus: vi.fn(() => Promise.resolve({
+    enabled: false,
+    plan: null,
+    tasks: [],
+    summary: { total: 0, completed: 0, failed: 0, running: 0, pending: 0, cancelled: 0 },
+    pendingApproval: null,
+  })),
+  rejectWorkPlan: vi.fn(),
+  submitWorkIntegrationApproval: vi.fn(),
+  submitWorkTaskApproval: vi.fn(),
+}))
+
 import TicketDetail from '@/views/TicketDetail.vue'
 import TicketEditModal from '@/components/TicketEditModal.vue'
 import * as ticketsApi from '@/api/tickets'
@@ -210,6 +229,7 @@ describe('TicketDetail', () => {
     expect(wrapper.find('.planning-editor').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'ReadinessPanel' }).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'TicketAutonomyPanel' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'WorkOperationsPanel' }).exists()).toBe(false)
 
     const restore = findButton(wrapper, 'Restore Ticket')
     expect(restore).toBeTruthy()
@@ -228,6 +248,16 @@ describe('TicketDetail', () => {
 
     expect(wrapper.find('.autonomy-panel').exists()).toBe(true)
     expect(wrapper.text()).toContain('Autonomy')
+  })
+
+  it('renders the multi-agent work panel and links to project work', async () => {
+    const wrapper = await mountDetail(baseTicket())
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="work-panel"]').exists()).toBe(true)
+    expect(wrapper.find('#work-operations').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Multi-Agent Work')
+    expect(wrapper.find('[data-testid="work-project-link"]').exists()).toBe(true)
   })
 
   it('FR3 renders the Merge action for an approved review ticket and refreshes after merge', async () => {

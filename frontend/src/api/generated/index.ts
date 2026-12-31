@@ -29,6 +29,7 @@ export type { ProjectCiTestResult } from './models/ProjectCiTestResult';
 export type { ProjectCiWebhookSecret } from './models/ProjectCiWebhookSecret';
 export { Ticket } from './models/Ticket';
 export { User } from './models/User';
+export { WorkApproval } from './models/WorkApproval';
 
 export { ApprovalsService } from './services/ApprovalsService';
 export { AttachmentsService } from './services/AttachmentsService';

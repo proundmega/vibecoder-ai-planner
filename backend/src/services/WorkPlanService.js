@@ -667,6 +667,33 @@ class WorkPlanService {
     return normalizeTaskRow(result.rows[0]);
   }
 
+  async listApprovalsForTicket(ticketId, { limit = 100, taskId = null, db = pool } = {}) {
+    if (!ticketId) throw new ValidationError('ticketId is required');
+    const boundedLimit = Math.min(200, Math.max(1, Number(limit) || 100));
+    const params = [Number(ticketId)];
+    let clause = '';
+    if (taskId != null && taskId !== '') {
+      const task = String(taskId);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(task)) {
+        throw new ValidationError('taskId must be a UUID');
+      }
+      params.push(task);
+      clause = `AND task_id = $${params.length}`;
+    }
+    params.push(boundedLimit);
+    const result = await db.query(
+      `SELECT id, project_id, ticket_id, plan_id, task_id, plan_version,
+              attempt, head_sha, scope_type, decision, actor_id, reason,
+              checksum, created_at
+         FROM work_task_approvals
+        WHERE ticket_id = $1 ${clause}
+        ORDER BY created_at DESC, id DESC
+        LIMIT $${params.length}`,
+      params
+    );
+    return result.rows || [];
+  }
+
   async getTaskByKey(planId, taskKey, { db = pool } = {}) {
     const result = await db.query(
       'SELECT * FROM work_tasks WHERE plan_id = $1 AND task_key = $2',
@@ -1105,6 +1132,42 @@ class WorkPlanService {
     };
   }
 
+  async getPendingIntegrationApproval({ plan, db = pool } = {}) {
+    if (!plan || plan.status !== 'integrating'
+        || plan.error_code !== 'INTEGRATION_APPROVAL_REQUIRED') {
+      return null;
+    }
+    try {
+      const result = await db.query(
+        `SELECT payload
+           FROM harness_events
+          WHERE ticket_id = $1
+            AND type = 'work.approval_required'
+            AND payload->>'scopeType' = 'integration'
+            AND payload->>'planId' = $2
+          ORDER BY created_at DESC, event_id DESC
+          LIMIT 1`,
+        [Number(plan.ticket_id), String(plan.id)]
+      );
+      let payload = result.rows?.[0]?.payload;
+      if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch { payload = null; }
+      }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+      const rawHead = typeof payload.headSha === 'string' ? payload.headSha.trim().toLowerCase() : '';
+      const headSha = /^[0-9a-f]{7,64}$/.test(rawHead) ? rawHead : null;
+      const hits = Array.isArray(payload.hits)
+        ? payload.hits.slice(0, 50).map((hit) => ({
+          path: hit?.path != null ? String(hit.path).slice(0, 512) : null,
+          category: hit?.category != null ? String(hit.category).slice(0, 64) : null,
+        }))
+        : [];
+      return { scopeType: 'integration', headSha, hits };
+    } catch {
+      return null;
+    }
+  }
+
   async getStatus({ ticketId = null, projectId = null, db = pool } = {}) {
     const plans = ticketId
       ? await this.listPlansForTicket(ticketId, { db, limit: 1 })
@@ -1116,6 +1179,7 @@ class WorkPlanService {
         plan: null,
         tasks: [],
         summary: { total: 0, completed: 0, failed: 0, running: 0, pending: 0 },
+        pendingApproval: null,
       };
     }
     const tasks = await this.listTasksForPlan(plan.id, { db });
@@ -1127,7 +1191,8 @@ class WorkPlanService {
       pending: tasks.filter((t) => ['pending', 'ready', 'blocked'].includes(t.status)).length,
       cancelled: tasks.filter((t) => t.status === 'cancelled').length,
     };
-    return { enabled: isEnabled(), plan, tasks, summary };
+    const pendingApproval = await this.getPendingIntegrationApproval({ plan, db });
+    return { enabled: isEnabled(), plan, tasks, summary, pendingApproval };
   }
 }
 

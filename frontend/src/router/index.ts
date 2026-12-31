@@ -134,6 +134,12 @@ const routes = [
         meta: { requiresAuth: true },
       },
       {
+        path: 'work',
+        name: 'ProjectWork',
+        component: () => import('../views/ProjectWork.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: 'git',
         name: 'ProjectGit',
         component: () => import('../views/GitConnections.vue'),

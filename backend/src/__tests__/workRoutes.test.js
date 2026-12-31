@@ -36,6 +36,7 @@ jest.mock('../services/WorkPlanService', () => ({
   rejectPlan: jest.fn(),
   cancelPlan: jest.fn(),
   approveTaskHead: jest.fn(),
+  listApprovalsForTicket: jest.fn(),
   hasApproval: jest.fn(),
   requiresRiskyApproval: jest.fn(),
   getActivePlanForTicket: jest.fn(),
@@ -156,6 +157,28 @@ describe('fg-40 work orchestration routes', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  test('fg-173 FR3 integration rejection records decision and fails the integrating plan', async () => {
+    WorkPlanService.getActivePlanForTicket.mockResolvedValue({
+      id: PLAN_ID, ticket_id: 42, version: 1, status: 'integrating',
+    });
+    WorkPlanService.approveTaskHead.mockResolvedValue({
+      id: 10, scope_type: 'integration', decision: 'reject', head_sha: 'fedcba9876543',
+    });
+    const res = await request(app)
+      .post('/api/v1/tickets/42/work/integration/approvals')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ decision: 'reject', headSha: 'fedcba9876543', reason: 'too risky' });
+    expect(res.statusCode).toBe(201);
+    expect(WorkPlanService.approveTaskHead).toHaveBeenCalledWith(expect.objectContaining({
+      scopeType: 'integration', planId: PLAN_ID, decision: 'reject',
+      headSha: 'fedcba9876543', reason: 'too risky', actorId: 7, actorType: 'human',
+    }));
+    const planUpdate = pool.query.mock.calls.find(([sql]) => sql.includes('INTEGRATION_REJECTED'));
+    expect(planUpdate).toBeTruthy();
+    expect(planUpdate[1]).toEqual([PLAN_ID, 'failed']);
+    expect(planUpdate[0]).toContain("status = CASE WHEN status = 'integrating' THEN $2 ELSE status END");
   });
 
   test('FR2 human member can create/approve a plan and version-scoped checks apply', async () => {
@@ -398,6 +421,39 @@ describe('fg-40 work orchestration routes', () => {
       .get('/api/v1/projects/10/work/plans')
       .set('X-API-Key', RAW_TOKEN);
     expect(agent.statusCode).toBe(401);
+  });
+
+  test('fg-173 FR1 approvals read is bounded, member-scoped and rejects agents/previously invalid queries', async () => {
+    WorkPlanService.listApprovalsForTicket.mockResolvedValue([{
+      id: '1', ticket_id: '42', plan_id: PLAN_ID, scope_type: 'task',
+      decision: 'approve', actor_id: '7', head_sha: 'abcdef1234567',
+    }]);
+    const ok = await request(app)
+      .get('/api/v1/tickets/42/work/approvals?limit=25')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body.data[0].scope_type).toBe('task');
+    expect(WorkPlanService.listApprovalsForTicket).toHaveBeenCalledWith('42', {
+      limit: 25, taskId: null,
+    });
+    expect(ProjectAccessService.assertProjectMember).toHaveBeenCalledWith(7, 10, { role: 'project_admin' });
+
+    const invalid = await request(app)
+      .get('/api/v1/tickets/42/work/approvals?limit=500')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(invalid.statusCode).toBe(400);
+    expect(WorkPlanService.listApprovalsForTicket).toHaveBeenCalledTimes(1);
+
+    const agent = await request(app)
+      .get('/api/v1/tickets/42/work/approvals')
+      .set('X-API-Key', RAW_TOKEN);
+    expect(agent.statusCode).toBe(401);
+
+    ProjectAccessService.assertProjectMember.mockRejectedValue(new ForbiddenError('Not a project member'));
+    const denied = await request(app)
+      .get('/api/v1/tickets/42/work/approvals')
+      .set('Authorization', 'Bearer jwt-token');
+    expect(denied.statusCode).toBe(403);
   });
 
   test('FR7 integration trigger and FR10 retry route require human project membership', async () => {

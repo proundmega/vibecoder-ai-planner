@@ -6,6 +6,7 @@ import MergeQueuePanel from '@/components/MergeQueuePanel.vue'
 import ProjectAutonomyPanel from '@/components/ProjectAutonomyPanel.vue'
 import ProjectCiPanel from '@/components/ProjectCiPanel.vue'
 import RepoProfileEditor from '@/components/RepoProfileEditor.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useGit } from '@/composables/useGit'
 import { useUsage } from '@/composables/useUsage'
 import { useMemory } from '@/composables/useMemory'
@@ -13,6 +14,7 @@ import { useTabNavigation } from '@/composables/useTabNavigation'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const projectId = route.params.id
 // fg-135: a param-only navigation (/projects/1 -> /projects/2) reuses this
 // component, so live consumers must read the current id rather than the one
@@ -20,6 +22,16 @@ const projectId = route.params.id
 const currentProjectId = computed(() => String(route.params.id))
 
 const isChildRoute = computed(() => route.name !== 'ProjectDetail')
+const canViewWork = computed(() => {
+  if (typeof authStore.isSuperAdmin === 'function' && authStore.isSuperAdmin()) return true
+  if (typeof authStore.hasAnyPermission === 'function') {
+    return authStore.hasAnyPermission(['PROJECT_READ', 'TICKET_READ'])
+  }
+  if (typeof authStore.hasPermission === 'function') {
+    return Boolean(authStore.hasPermission('PROJECT_READ') || authStore.hasPermission('TICKET_READ'))
+  }
+  return false
+})
 
 const tabs = [
   { id: 'tickets', label: 'Tickets' },
@@ -88,6 +100,7 @@ const ROUTE_TAB_MAP = {
   ProjectHarness: 'tickets',
   AIAssistant: 'ai',
   ProjectApprovals: 'approvals',
+  ProjectWork: 'tickets',
   ProjectGit: 'github',
   ProjectGitHub: 'github',
 }
@@ -180,6 +193,18 @@ async function handleTabSwitch(tabId) {
         <div class="quick-link-info">
           <span class="quick-link-title">Flow Observability</span>
           <span class="quick-link-desc">Stage queues, WIP and bottlenecks</span>
+        </div>
+      </router-link>
+      <router-link
+        v-if="canViewWork"
+        :to="`/projects/${projectId}/work`"
+        class="quick-link-card"
+        data-testid="project-work-link"
+      >
+        <span class="quick-link-icon">🧩</span>
+        <div class="quick-link-info">
+          <span class="quick-link-title">Multi-Agent Work</span>
+          <span class="quick-link-desc">Plans, tasks, handoffs and approvals</span>
         </div>
       </router-link>
     </div>

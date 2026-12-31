@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { NumericId } from '../models/NumericId';
+import type { WorkApproval } from '../models/WorkApproval';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -246,6 +247,34 @@ export class WorkService {
             url: '/tickets/{ticketId}/work/plans/{planId}/integrate',
             path: {
                 'ticketId': ticketId,
+            },
+        });
+    }
+    /**
+     * List bounded work plan/task/integration approval records for a ticket
+     * @param ticketId
+     * @param limit
+     * @param taskId
+     * @returns any Bounded work plan/task/integration approval rows
+     * @throws ApiError
+     */
+    public static getTicketsWorkApprovals(
+        ticketId: NumericId,
+        limit?: number,
+        taskId?: string,
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: Array<WorkApproval>;
+    }> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/work/approvals',
+            path: {
+                'ticketId': ticketId,
+            },
+            query: {
+                'limit': limit,
+                'taskId': taskId,
             },
         });
     }

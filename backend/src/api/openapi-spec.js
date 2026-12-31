@@ -333,6 +333,28 @@ const options = {
             },
           },
         },
+        // fg-173: bounded, allowlisted work_task_approvals row. No actor name,
+        // payload or extra columns are exposed.
+        WorkApproval: {
+          type: 'object',
+          required: ['id', 'ticket_id', 'scope_type', 'decision', 'actor_id', 'checksum'],
+          properties: {
+            id: { $ref: '#/components/schemas/NumericId' },
+            project_id: { $ref: '#/components/schemas/NumericId' },
+            ticket_id: { $ref: '#/components/schemas/NumericId' },
+            plan_id: { type: 'string', format: 'uuid', nullable: true },
+            task_id: { type: 'string', format: 'uuid', nullable: true },
+            plan_version: { type: 'integer', nullable: true },
+            attempt: { type: 'integer', nullable: true },
+            head_sha: { type: 'string', nullable: true },
+            scope_type: { type: 'string', enum: ['plan', 'task', 'integration'] },
+            decision: { type: 'string', enum: ['approve', 'reject'] },
+            actor_id: { $ref: '#/components/schemas/NumericId' },
+            reason: { type: 'string', nullable: true },
+            checksum: { type: 'string' },
+            created_at: { type: 'string', format: 'date-time', nullable: true },
+          },
+        },
         ErrorDetailsObject: {
           type: 'object',
           additionalProperties: true,

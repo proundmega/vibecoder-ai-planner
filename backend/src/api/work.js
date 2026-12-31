@@ -775,6 +775,56 @@ router.post(
 
 /**
  * @openapi
+ * /tickets/{ticketId}/work/approvals:
+ *   get:
+ *     tags: [Work]
+ *     summary: List bounded work plan/task/integration approval records for a ticket
+ *     parameters:
+ *       - in: path
+ *         name: ticketId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema: { type: integer, minimum: 1, maximum: 200 }
+ *       - in: query
+ *         name: taskId
+ *         required: false
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Bounded work plan/task/integration approval rows
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/WorkApproval' }
+ */
+router.get(
+  '/tickets/:ticketId/work/approvals',
+  verifyToken,
+  requireAnyPermission('PROJECT_READ', 'TICKET_READ'),
+  validate(validators.approvalsQuerySchema),
+  async (req, res, next) => {
+    try {
+      const projectId = await projectForTicket(req.params.ticketId);
+      await assertHumanProject(req, projectId);
+      const approvals = await WorkPlanService.listApprovalsForTicket(req.params.ticketId, {
+        limit: req.query.limit,
+        taskId: req.query.taskId || null,
+      });
+      res.json({ success: true, data: approvals });
+    } catch (error) { next(error); }
+  }
+);
+
+/**
+ * @openapi
  * /tickets/{ticketId}/work/tasks/{taskId}/approvals:
  *   post:
  *     tags: [Work]

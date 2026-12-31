@@ -1,3 +1,4 @@
+// fg-173 FR4: project work navigation entry.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
@@ -109,6 +110,7 @@ async function makeRouter(path: string): Promise<Router> {
           { path: 'tickets', name: 'ProjectTickets', component: TicketsChild },
           { path: 'templates', name: 'ProjectTemplates', component: { template: '<div />' } },
           { path: 'harness', name: 'ProjectHarness', component: { template: '<div />' } },
+          { path: 'work', name: 'ProjectWork', component: { template: '<div class="work-child" />' } },
         ],
       },
     ],
@@ -165,6 +167,12 @@ describe('ProjectDetail child routes', () => {
 
     expect(router.currentRoute.value.path).toBe('/projects/1/git')
     expect(wrapper.find('.git-child').exists()).toBe(true)
+  })
+
+  it('links to the project multi-agent work page', async () => {
+    const { wrapper } = await mountAt('/projects/1')
+    expect(wrapper.find('[data-testid="project-work-link"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="project-work-link"]').attributes('href')).toBe('/projects/1/work')
   })
 
   it('renders a directly loaded child route and highlights its tab', async () => {
