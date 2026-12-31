@@ -345,4 +345,21 @@ describe('fg-40 WorkPlanService', () => {
     expect(sql).toContain("type = 'work.approval_required'");
     expect(params).toEqual([42, 'plan-1']);
   });
+
+  test('fg-173 FR1 task-head escalation without an integration approval event yields no pendingApproval', async () => {
+    const plan = {
+      id: 'plan-1', project_id: 10, ticket_id: 42, version: 1,
+      status: 'integrating', error_code: 'INTEGRATION_APPROVAL_REQUIRED',
+      graph: { tasks: [] },
+    };
+    const service = new WorkPlanService.WorkPlanService();
+    service.listPlansForTicket = jest.fn().mockResolvedValue([plan]);
+    service.listTasksForPlan = jest.fn().mockResolvedValue([
+      { id: 'task-1', task_key: 'a', status: 'awaiting_approval', error_code: 'APPROVAL_REQUIRED' },
+    ]);
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    const status = await service.getStatus({ ticketId: 42 });
+    expect(status.pendingApproval).toBeNull();
+    expect(status.tasks[0].status).toBe('awaiting_approval');
+  });
 });

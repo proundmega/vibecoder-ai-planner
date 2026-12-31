@@ -365,6 +365,152 @@ describe('WorkOperationsPanel (fg-173)', () => {
     })
   })
 
+  it('gates the integration form on event-derived pendingApproval and distinguishes task-head escalation', async () => {
+    const integrating = plan({ status: 'integrating', errorCode: 'INTEGRATION_APPROVAL_REQUIRED' })
+    api.fetchTicketWorkStatus.mockResolvedValue(status({
+      plan: integrating,
+      tasks: [task({ status: 'awaiting_approval', attempts: 1, errorCode: 'APPROVAL_REQUIRED' })],
+      pendingApproval: null,
+    }))
+    api.fetchTicketWorkPlans.mockResolvedValue([integrating])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="integration-approval-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="integration-approval-required"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="task-head-approval-required"]').text()).toContain('build')
+    expect(wrapper.find(`[data-testid="task-approval-${TASK_ID}"]`).exists()).toBe(true)
+
+    await wrapper.get(`[data-testid="task-head-sha-${TASK_ID}"]`).setValue(HEAD)
+    await wrapper.get(`[data-testid="task-reason-${TASK_ID}"]`).setValue('Risky task head reviewed')
+    await wrapper.get(`[data-testid="approve-task-${TASK_ID}"]`).trigger('click')
+    await flushPromises()
+    expect(api.submitWorkTaskApproval).toHaveBeenCalledWith('42', TASK_ID, {
+      decision: 'approve', scopeType: 'task', reason: 'Risky task head reviewed',
+      headSha: HEAD, attempt: 1,
+    })
+    expect(api.submitWorkIntegrationApproval).not.toHaveBeenCalled()
+  })
+
+  it('hides the integration form when no integration approval event exists', async () => {
+    const integrating = plan({ status: 'integrating', errorCode: 'INTEGRATION_APPROVAL_REQUIRED' })
+    api.fetchTicketWorkStatus.mockResolvedValue(status({
+      plan: integrating,
+      tasks: [task({ status: 'completed', attempts: 1 })],
+      pendingApproval: null,
+    }))
+    api.fetchTicketWorkPlans.mockResolvedValue([integrating])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="integration-approval-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="integration-approval-required"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="task-head-approval-required"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="integration-approval-unavailable"]').exists()).toBe(true)
+  })
+
+  it('scopes pending integration approval to the latest plan version and clears stale head SHAs', async () => {
+    const latest = plan({ version: 2, status: 'integrating', errorCode: 'INTEGRATION_APPROVAL_REQUIRED' })
+    const oldPlan = plan({
+      id: OLD_PLAN_ID, version: 1, status: 'integrating', errorCode: 'INTEGRATION_APPROVAL_REQUIRED',
+    })
+    const pendingStatus = status({
+      plan: latest,
+      tasks: [task({ status: 'completed', attempts: 1 })],
+      pendingApproval: {
+        scopeType: 'integration',
+        headSha: 'fedcba9876543',
+        hits: [],
+      },
+    })
+    api.fetchTicketWorkStatus.mockResolvedValue(pendingStatus)
+    api.fetchTicketWorkPlans.mockResolvedValue([latest, oldPlan])
+    api.fetchTicketWorkPlanDetail.mockResolvedValue({
+      plan: oldPlan,
+      tasks: [task({ planId: OLD_PLAN_ID, status: 'completed', attempts: 1 })],
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="integration-head-sha"]').element).toHaveProperty('value', 'fedcba9876543')
+
+    await wrapper.get(`[data-testid="plan-version-${OLD_PLAN_ID}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="integration-approval-required"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="integration-approval-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="integration-approval-unavailable"]').exists()).toBe(false)
+
+    await wrapper.get(`[data-testid="plan-version-${PLAN_ID}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="integration-head-sha"]').element).toHaveProperty('value', 'fedcba9876543')
+
+    const refresh = wrapper.findAll('button').find((button) => button.text() === 'Refresh')
+    expect(refresh).toBeTruthy()
+    api.fetchTicketWorkStatus.mockResolvedValue(status({
+      plan: latest,
+      tasks: [task({ status: 'completed', attempts: 1 })],
+      pendingApproval: null,
+    }))
+    await refresh!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="integration-approval-form"]').exists()).toBe(false)
+
+    api.fetchTicketWorkStatus.mockResolvedValue(status({
+      plan: latest,
+      tasks: [task({ status: 'completed', attempts: 1 })],
+      pendingApproval: { scopeType: 'integration', headSha: null, hits: [] },
+    }))
+    await refresh!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="integration-head-sha"]').element).toHaveProperty('value', '')
+  })
+
+  it('records integration and task rejections with rationale and head SHAs', async () => {
+    const integrating = plan({ status: 'integrating', errorCode: 'INTEGRATION_APPROVAL_REQUIRED' })
+    api.fetchTicketWorkStatus.mockResolvedValue(status({
+      plan: integrating,
+      tasks: [task({ status: 'awaiting_approval', attempts: 1, errorCode: 'APPROVAL_REQUIRED' })],
+      pendingApproval: {
+        scopeType: 'integration',
+        headSha: 'fedcba9876543',
+        hits: [],
+      },
+    }))
+    api.fetchTicketWorkPlans.mockResolvedValue([integrating])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="reject-integration"]').trigger('click')
+    await flushPromises()
+    expect(api.submitWorkIntegrationApproval).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="work-action-error"]').text()).toContain('rationale is required')
+
+    await wrapper.get('[data-testid="integration-reason"]').setValue('Risky migration head')
+    await wrapper.get('[data-testid="reject-integration"]').trigger('click')
+    await flushPromises()
+    expect(api.submitWorkIntegrationApproval).toHaveBeenCalledWith('42', {
+      decision: 'reject',
+      headSha: 'fedcba9876543',
+      planId: PLAN_ID,
+      reason: 'Risky migration head',
+    })
+
+    await wrapper.get(`[data-testid="task-head-sha-${TASK_ID}"]`).setValue(HEAD)
+    await wrapper.get(`[data-testid="task-reason-${TASK_ID}"]`).setValue('Task scope too broad')
+    await wrapper.get(`[data-testid="reject-task-${TASK_ID}"]`).trigger('click')
+    await flushPromises()
+    expect(api.submitWorkTaskApproval).toHaveBeenCalledWith('42', TASK_ID, {
+      decision: 'reject',
+      scopeType: 'task',
+      reason: 'Task scope too broad',
+      headSha: HEAD,
+      attempt: 1,
+    })
+  })
+
   it('surfaces approval API errors without clearing the plan', async () => {
     api.fetchTicketWorkStatus.mockResolvedValue(status({
       plan: plan({ status: 'pending_approval' }),

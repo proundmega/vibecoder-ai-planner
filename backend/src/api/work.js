@@ -795,6 +795,15 @@ router.post(
  *     responses:
  *       200:
  *         description: Bounded work plan/task/integration approval rows
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/WorkApproval' }
  */
 router.get(
   '/tickets/:ticketId/work/approvals',

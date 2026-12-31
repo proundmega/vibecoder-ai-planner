@@ -89,6 +89,14 @@ function uniquePaths(paths) {
   return Array.from(new Set((Array.isArray(paths) ? paths : []).map(String)));
 }
 
+function boundedApprovalHits(hits) {
+  if (!Array.isArray(hits)) return [];
+  return hits.slice(0, 50).map((hit) => ({
+    path: hit?.path != null ? String(hit.path).slice(0, 512) : null,
+    category: hit?.category != null ? String(hit.category).slice(0, 64) : null,
+  }));
+}
+
 function safeReviewUrl(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -828,6 +836,7 @@ class WorkIntegrationService {
             planId: plan.id,
             scopeType: 'integration',
             headSha: integrationHeadPrecomputed,
+            hits: boundedApprovalHits(integrationRisk.hits),
           },
         });
         return {

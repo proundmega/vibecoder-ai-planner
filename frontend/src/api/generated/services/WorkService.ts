@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { NumericId } from '../models/NumericId';
+import type { WorkApproval } from '../models/WorkApproval';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -261,7 +262,10 @@ export class WorkService {
         ticketId: NumericId,
         limit?: number,
         taskId?: string,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success?: boolean;
+        data?: Array<WorkApproval>;
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/tickets/{ticketId}/work/approvals',

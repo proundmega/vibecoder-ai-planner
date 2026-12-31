@@ -5,6 +5,7 @@ jest.mock('../services/HarnessEventService', () => ({
   emit: jest.fn().mockResolvedValue({}),
 }));
 
+const HarnessEventService = require('../services/HarnessEventService');
 const { WorkIntegrationService } = require('../services/WorkIntegrationService');
 
 function makeTask(id, key, overrides = {}) {
@@ -452,6 +453,58 @@ describe('fg-40 WorkIntegrationService', () => {
     const done = await service.integrate({ ticketId: 42, planId: 'plan-1', env: ENV });
     expect(done.integrated).toBe(true);
     expect(verificationDriver.verify).toHaveBeenCalled();
+  });
+
+  test('fg-173 FR1 integration approval event emits bounded sanitized hits', async () => {
+    const tasks = [makeTask('t1', 'a', { write_scope: ['backend/**'] })];
+    const handoffs = [handoff(tasks[0], {
+      diffSummary: { files: [{ path: 'backend/src/migrations/099.sql' }] },
+    })];
+    const hits = Array.from({ length: 60 }, (_, index) => ({
+      path: `backend/src/migrations/${index}.sql`,
+      category: 'migrations',
+      secret: 'SUPER_SECRET',
+    }));
+    const risky = ({ paths }) => ({
+      requiresApproval: Array.isArray(paths) && paths.some((p) => p.includes('migrations')),
+      hits: Array.isArray(paths) && paths.some((p) => p.includes('migrations')) ? hits : [],
+    });
+    const driver = {
+      integrate: jest.fn().mockResolvedValue({
+        headSha: 'FEDCBA9876543',
+        diffPaths: ['backend/src/migrations/099.sql'],
+        integrationBranch: 'vibecode/ticket-42/integration',
+      }),
+    };
+    const { service, planService } = setup({
+      tasks, handoffs, risky, approved: false, driver,
+    });
+    planService.hasApproval.mockImplementation(async ({ scopeType }) => scopeType === 'task');
+
+    const pending = await service.integrate({ ticketId: 42, planId: 'plan-1', env: ENV });
+    expect(pending).toMatchObject({
+      integrated: false,
+      reason: 'INTEGRATION_APPROVAL_REQUIRED',
+      headSha: 'fedcba9876543',
+    });
+
+    const eventCall = HarnessEventService.emit.mock.calls.find(
+      ([event]) => event.type === 'work.approval_required'
+    );
+    expect(eventCall).toBeTruthy();
+    const payload = eventCall[0].payload;
+    expect(payload).toEqual({
+      planId: 'plan-1',
+      scopeType: 'integration',
+      headSha: 'fedcba9876543',
+      hits: expect.any(Array),
+    });
+    expect(payload.hits).toHaveLength(50);
+    expect(payload.hits[0]).toEqual({
+      path: 'backend/src/migrations/0.sql',
+      category: 'migrations',
+    });
+    expect(JSON.stringify(payload)).not.toContain('SUPER_SECRET');
   });
 
   test('FR6 merge conflict from git driver escalates', async () => {

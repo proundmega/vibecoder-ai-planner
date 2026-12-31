@@ -70,11 +70,30 @@ const activeTasks = computed<WorkTask[]>(() => {
 const plansTruncated = computed(() => plans.value.length >= PLAN_LIMIT)
 const handoffsTruncated = computed(() => handoffs.value.length >= HANDOFF_LIMIT)
 const approvalsTruncated = computed(() => approvals.value.length >= APPROVAL_LIMIT)
-const showIntegrationApproval = computed(() => {
+const pendingApproval = computed(() => (
+  isLatestPlan.value ? status.value?.pendingApproval || null : null
+))
+const awaitingTask = computed(() => (
+  activeTasks.value.find((task) => task.status === 'awaiting_approval') || null
+))
+const integrationApprovalPlan = computed(() => {
+  if (!isLatestPlan.value) return false
   const plan = activePlan.value
   if (!plan) return false
   return plan.status === 'integrating' || plan.errorCode === 'INTEGRATION_APPROVAL_REQUIRED'
 })
+const taskHeadEscalation = computed(() => (
+  integrationApprovalPlan.value
+  && !pendingApproval.value
+  && Boolean(awaitingTask.value)
+))
+const showIntegrationApproval = computed(() => (
+  Boolean(pendingApproval.value)
+  && pendingApproval.value?.scopeType === 'integration'
+))
+const integrationApprovalMissing = computed(() => (
+  integrationApprovalPlan.value && !pendingApproval.value && !taskHeadEscalation.value
+))
 const actorContext = computed(() => {
   const user = authStore.user?.value
   if (!user) return 'current user'
@@ -197,8 +216,11 @@ async function load(): Promise<void> {
     } else {
       selectedDetail.value = null
     }
-    if (statusData.pendingApproval?.headSha) {
+    const latestPlanId = statusData.plan?.id || ''
+    if (selectedPlanId.value === latestPlanId && statusData.pendingApproval?.headSha) {
       integrationHeadSha.value = statusData.pendingApproval.headSha
+    } else {
+      integrationHeadSha.value = ''
     }
   } catch (err) {
     if (seq !== loadSeq) return
@@ -216,8 +238,10 @@ async function selectPlan(planId: string): Promise<void> {
   notice.value = null
   if (status.value?.plan?.id === planId) {
     selectedDetail.value = null
+    integrationHeadSha.value = status.value?.pendingApproval?.headSha || ''
     return
   }
+  integrationHeadSha.value = ''
   const seq = loadSeq
   loading.value = true
   try {
@@ -621,14 +645,30 @@ watch(() => props.ticketId, () => {
             Integration completed without recorded evidence.
           </p>
 
-          <div v-if="status.pendingApproval" class="integration-approval" data-testid="integration-approval-required">
+          <div v-if="pendingApproval" class="integration-approval" data-testid="integration-approval-required">
             <p class="error-code">Approval required for integration head</p>
-            <ul v-if="status.pendingApproval.hits.length" class="approval-hits">
-              <li v-for="(hit, index) in status.pendingApproval.hits" :key="index">
+            <ul v-if="pendingApproval.hits.length" class="approval-hits">
+              <li v-for="(hit, index) in pendingApproval.hits" :key="index">
                 <span class="mono">{{ hit.path || 'unknown path' }}</span>
                 <span v-if="hit.category" class="badge">{{ hit.category }}</span>
               </li>
             </ul>
+          </div>
+
+          <div v-if="taskHeadEscalation" class="integration-approval" data-testid="task-head-approval-required">
+            <p class="error-code">Task head approval required</p>
+            <p class="muted">
+              Integration is paused for a risky task head
+              <template v-if="awaitingTask"> (task <span class="mono">{{ awaitingTask.taskKey }}</span>)</template>.
+              Approve or reject the awaiting task in the task list; no integration approval is pending.
+            </p>
+          </div>
+
+          <div v-else-if="integrationApprovalMissing" class="integration-approval" data-testid="integration-approval-unavailable">
+            <p class="muted">
+              No event-derived integration approval is pending. Refresh after integration advances,
+              or use the task approval form for task-head approvals.
+            </p>
           </div>
 
           <div v-if="showIntegrationApproval" class="integration-approval-form" data-testid="integration-approval-form">

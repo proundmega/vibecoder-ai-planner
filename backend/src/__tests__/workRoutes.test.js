@@ -159,6 +159,28 @@ describe('fg-40 work orchestration routes', () => {
     jest.restoreAllMocks();
   });
 
+  test('fg-173 FR3 integration rejection records decision and fails the integrating plan', async () => {
+    WorkPlanService.getActivePlanForTicket.mockResolvedValue({
+      id: PLAN_ID, ticket_id: 42, version: 1, status: 'integrating',
+    });
+    WorkPlanService.approveTaskHead.mockResolvedValue({
+      id: 10, scope_type: 'integration', decision: 'reject', head_sha: 'fedcba9876543',
+    });
+    const res = await request(app)
+      .post('/api/v1/tickets/42/work/integration/approvals')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ decision: 'reject', headSha: 'fedcba9876543', reason: 'too risky' });
+    expect(res.statusCode).toBe(201);
+    expect(WorkPlanService.approveTaskHead).toHaveBeenCalledWith(expect.objectContaining({
+      scopeType: 'integration', planId: PLAN_ID, decision: 'reject',
+      headSha: 'fedcba9876543', reason: 'too risky', actorId: 7, actorType: 'human',
+    }));
+    const planUpdate = pool.query.mock.calls.find(([sql]) => sql.includes('INTEGRATION_REJECTED'));
+    expect(planUpdate).toBeTruthy();
+    expect(planUpdate[1]).toEqual([PLAN_ID, 'failed']);
+    expect(planUpdate[0]).toContain("status = CASE WHEN status = 'integrating' THEN $2 ELSE status END");
+  });
+
   test('FR2 human member can create/approve a plan and version-scoped checks apply', async () => {
     WorkPlanService.createPlan.mockResolvedValue({
       plan: { id: PLAN_ID, version: 1, status: 'pending_approval' },
