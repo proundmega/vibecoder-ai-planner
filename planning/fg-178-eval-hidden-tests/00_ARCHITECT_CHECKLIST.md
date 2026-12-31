@@ -1,7 +1,7 @@
 ---
 id: "fg-178"
 title: "Eval Hidden Tests and Removed-Test Analysis"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: full
 risk: "medium"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 671
 branch: "feat/fg-178-eval-hidden-tests"
 depends_on: ["fg-37"]
 ---
@@ -45,8 +45,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Planning/implementation PR | Pending PR (branch `feat/fg-178-eval-hidden-tests`) | ☐ |
-| Verification results | `03` Results row (pending PR) | ☐ |
+| Implementation PR | PR #671 (`feat/fg-178-eval-hidden-tests`; unmerged, in review) | ☑ |
+| Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
 

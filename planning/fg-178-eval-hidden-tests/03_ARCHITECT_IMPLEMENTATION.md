@@ -63,4 +63,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | Implementation in progress |
+| 2026-12-30 | `47cb5e6c` (PR #671) | `bash scripts/verify-local.sh` passed (backend 293 suites / 3922 tests, frontend 94 files / 908 tests, contract 45, agent 1797 tests with 10 skipped); `cd backend && npx jest --runInBand src/__tests__/evalRoutes.test.js src/__tests__/evalService.test.js src/__tests__/evalMigration.test.js` 34 passed; `bash scripts/eval-gate.test.sh` 43 passed; `node planning/verify-matrix.js --suite fg-178 --timeout 300` 5/5 passed; `node planning/check-planning.js`, `node planning/check-templates.js`, `git diff --check` passed | PR #671 in review; hidden tests, per-line removed-test analysis, additive report evidence and planning suite implemented; no migration |
