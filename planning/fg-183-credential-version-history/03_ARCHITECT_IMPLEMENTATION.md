@@ -68,3 +68,4 @@ a disposable `pgvector/pgvector:pg17` container.
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `5de9bb31` | Backend 295 suites / 3941 tests; frontend 94 files / 916 tests; targeted real-PG `providerCredentialVersions.integration.test.js` 2/2; typecheck + lint clean; migration 109 apply/rollback/re-apply verified on disposable PG | Passed; PR #666 in review (unmerged) |
+| 2026-12-30 | `4f3bc935` | `bash scripts/verify-local.sh` passed (backend 295 suites / 3941 tests + coverage, frontend 94 files / 916 tests + coverage/build, contract 47, generated API artifacts, credential hygiene, planning checks, agent 1773 tests with 10 skipped); full real-PG integration 50 suites / 372 tests passed (1 skipped); `node planning/verify-matrix.js --suite fg-183` 6/6 passed | Passed; PR #666 in review (unmerged) |
