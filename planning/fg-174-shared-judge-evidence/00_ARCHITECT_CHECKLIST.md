@@ -1,7 +1,7 @@
 ---
 id: "fg-174"
 title: "Shared Goal-Judge Evidence Collector Extraction"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Small"
 scope: "Agent"
@@ -9,7 +9,7 @@ template: light
 risk: "medium"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 653
 branch: "feat/fg-166-shared-judge-evidence"
 depends_on: ["fg-166"]
 ---
@@ -84,9 +84,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a (bundled with implementation PR) | ☐ |
-| Implementation completed | pending | ☐ |
-| Verification results | pending | ☐ |
+| Plan merged | n/a (bundled with implementation PR #653) | ☐ |
+| Implementation completed | PR #653 (`1247bffc`) | ☑ |
+| Verification results | `03` Results row | ☑ |
 
 ## Deferred register (canonical)
 

@@ -63,4 +63,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | pending |
+| 2026-12-30 | `1247bffc` | `cd agent && mvn -B test` passed (1796 tests, 10 skipped); targeted collector/task/ticket judge tests passed; `node planning/verify-matrix.js --suite fg-174` 3/3 passed; planning checks and `git diff --check` clean | PR #653 open (stacked on #652 `feat/fg-166-multi-agent-qa-judge`, retarget to `master` after #652 merges); shared collector extracted, taskless boundary leak fixed, both judge paths preserved. |
