@@ -36,6 +36,11 @@ vi.mock('@/api/portfolio', () => ({
     items: [],
     page: { limit: 50, hasMore: false, nextCursor: null },
   }),
+  fetchPortfolioViews: vi.fn().mockResolvedValue({ views: [] }),
+  savePortfolioView: vi.fn().mockResolvedValue({ view: {} }),
+  deletePortfolioView: vi.fn().mockResolvedValue({ deleted: true }),
+  setPortfolioAttentionState: vi.fn().mockResolvedValue({ state: {} }),
+  openPortfolioAttentionStream: vi.fn(() => ({ close: vi.fn() })),
 }))
 vi.mock('@/api/approvals', () => ({
   approveRequest: vi.fn(),
