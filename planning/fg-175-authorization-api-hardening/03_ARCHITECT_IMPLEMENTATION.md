@@ -1,0 +1,75 @@
+# 03 — Implementation (fg-175)
+
+## Plan
+
+1. Enforce project/ticket read authorization in services, model SQL and
+   controllers; add service/route/model tests — verify targeted Jest tests.
+2. Gate `run=false` second-pass decisions in service, route, OpenAPI/client and
+   agent consumer; add service/route/agent tests — verify backend + agent tests.
+3. Add bounded batch readiness projection and wire `findBacklog`; add parity,
+   ordering, query-count and custom-template tests — verify targeted Jest tests.
+4. Reconcile fg-45/fg-47 deferred registers and indexes; run planning checks,
+   matrix and local verification.
+
+## Per-file changes
+
+| File | Action | Change |
+|---|---|---|
+| `backend/src/services/ProjectAccessService.js` | MODIFY | Add loaded-project membership/access assertion; owner/member/super_admin, fail closed. |
+| `backend/src/services/ProjectService.js` | MODIFY | `getOne` enforces project access; membership read accepts actor. |
+| `backend/src/models/ticket.js` | MODIFY | SQL owner/member/super_admin predicate on project ticket reads. |
+| `backend/src/services/TicketService.js` | MODIFY | Authorize findByProject/findArchived/findByStatus/findBacklog/getOne; batch readiness call; role passed to dependency read. |
+| `backend/src/controllers/projectController.js` | MODIFY | Pass caller role to project/ticket reads; gate memberships; status actor. |
+| `backend/src/controllers/ticketController.js` | MODIFY | Pass caller role/actor to ticket reads, detail and backlog. |
+| `backend/src/services/SecondReviewService.js` | MODIFY | Null pass identity/second/prior findings when decision is not selected. |
+| `backend/src/api/review.js` | MODIFY | Explicit skipped response shape and OpenAPI description. |
+| `backend/src/api/openapi-generated.json` | MODIFY | Regenerated spec description. |
+| `frontend/src/api/generated/services/TicketsService.ts` | MODIFY | Regenerated client comment. |
+| `agent/src/main/java/com/vibecode/agent/service/ApiService.java` | MODIFY | Gate flattened pass/caps/second/previousFindings on `decision.run`. |
+| `backend/src/services/TicketReadinessService.js` | MODIFY | Batch `loadContexts`, `filterReadyForExecution`, custom-template row helper; single check delegates. |
+| `backend/src/__tests__/projectReadAuthorization.test.js` | CREATE | Service authorization owner/member/super_admin/outsider/missing identity. |
+| `backend/src/__tests__/projectReadAuthRoute.test.js` | CREATE | Route 200/403/404 coverage for project and ticket reads. |
+| `backend/src/__tests__/ticketReadinessProjection.test.js` | CREATE | Parity, ordering, grandfather/waiver, query-count and custom-template tests. |
+| `backend/src/__tests__/persistence-layer.test.js` | MODIFY | Model SQL authorization predicate assertions. |
+| `backend/src/__tests__/secondReviewService.test.js` | MODIFY | No-run decision hides pass/second/prior findings. |
+| `backend/src/__tests__/secondPassRoute.test.js` | MODIFY | Explicit skipped response and leaked-data gating. |
+| `backend/src/__tests__/ticketReadinessBacklog.test.js` | MODIFY | Backlog uses batch projection once; ordering preserved. |
+| Existing backend test fixtures | MODIFY | Update expected role/actor args and realistic owner/JWT mocks. |
+| `agent/src/test/java/.../ApiServiceHarnessTest.java` | MODIFY | Run=false client gating test. |
+| `agent/src/test/java/.../ReviewWorkerTest.java` | MODIFY | No-run decision ignores completed second attempt. |
+| `planning/fg-175-authorization-api-hardening/` | CREATE | Planning suite 00–03. |
+| `planning/DONE/fg-45-ticket-quality-gates/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D4/D9 done via fg-175. |
+| `planning/DONE/fg-47-independent-review-pass/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D11 done via fg-175. |
+| `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index fg-175 status and deferred notes. |
+
+## Dependencies
+
+- `ProjectAccessService` (fg-45), `SecondReviewService`/`ReviewWorker` (fg-47),
+  readiness evaluator (fg-45).
+- No downstream implementation dependency; fg-46 may reuse projection (`00` D1).
+
+## Migration notes
+
+- None. No SQL migration or rollback file is required.
+
+## Verification matrix (canonical)
+
+| Req | Layer | Test file | Test case | Command |
+|---|---|---|---|---|
+| FR1 | Backend unit/route/model | `backend/src/__tests__/projectReadAuthorization.test.js`, `backend/src/__tests__/projectReadAuthRoute.test.js`, `backend/src/__tests__/persistence-layer.test.js` | Owner/member/super_admin positives; outsider 403; 404; archived/status/backlog; SQL predicate | `cd backend && npx jest --runInBand src/__tests__/projectReadAuthorization.test.js src/__tests__/projectReadAuthRoute.test.js src/__tests__/persistence-layer.test.js` |
+| FR2 | Backend unit/route + agent unit | `backend/src/__tests__/secondReviewService.test.js`, `backend/src/__tests__/secondPassRoute.test.js`, `agent/src/test/java/com/vibecode/agent/service/ApiServiceHarnessTest.java`, `agent/src/test/java/com/vibecode/agent/harness/ReviewWorkerTest.java` | No-run hides pass/second/prior findings; route skipped shape; agent ignores leaked pass/second | `cd backend && npx jest --runInBand src/__tests__/secondReviewService.test.js src/__tests__/secondPassRoute.test.js` `cd agent && mvn test` |
+| FR3 | Backend unit | `backend/src/__tests__/ticketReadinessProjection.test.js`, `backend/src/__tests__/ticketReadinessBacklog.test.js` | Parity with single checks; waiver/expiry/grandfather; ordering; bounded query count; custom template | `cd backend && npx jest --runInBand src/__tests__/ticketReadinessProjection.test.js src/__tests__/ticketReadinessBacklog.test.js` |
+| NFR1 | Backend regression/contract | `backend/src/__tests__/ticketController.test.js`, `backend/src/__tests__/ticketService.test.js`, `backend/src/__tests__/openapiGitWebhookContract.test.js` | Existing controller/service behavior; generated OpenAPI matches live JSDoc | `cd backend && npx jest --runInBand src/__tests__/ticketController.test.js src/__tests__/ticketService.test.js src/__tests__/openapiGitWebhookContract.test.js` |
+| NFR2 | Backend security regression | `backend/src/__tests__/projectReadAuthorization.test.js`, `backend/src/__tests__/projectReadAuthRoute.test.js`, `backend/src/__tests__/secondPassRoute.test.js` | Missing identity/outsider/project_admin denied; no cross-project rows; skipped decision exposes no verdict | `cd backend && npx jest --runInBand src/__tests__/projectReadAuthorization.test.js src/__tests__/projectReadAuthRoute.test.js src/__tests__/secondPassRoute.test.js` |
+
+## Review record
+
+| Round | Reviewer | Blocking findings | Resolution | Re-review |
+|---|---|---|---|---|
+| 0 | author self-check | None. | — | — |
+
+## Results
+
+| Date | Commit | Suites | Outcome |
+|---|---|---|---|
+| 2026-12-30 | `98762e65` | `bash scripts/verify-local.sh` passed: backend 296 suites / 3946 tests + coverage, backend lint 0 errors, frontend 94 files / 908 tests + lint/typecheck/build, agent 1775 tests (10 skipped), planning checks clean; `node planning/verify-matrix.js --suite fg-175` 5/5 passed; OpenAPI generated + frontend client refreshed | PR #663 open for review; tests passed |

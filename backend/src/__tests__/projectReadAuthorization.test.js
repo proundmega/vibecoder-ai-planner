@@ -183,5 +183,14 @@ describe('fg-175 FR1 project read authorization', () => {
       await expect(TicketService.getOne('t1', '900', 'member'))
         .resolves.toMatchObject({ id: 't1', planning: null });
     });
+
+    test('fg-175 NFR2 fails closed when the caller identity is missing', async () => {
+      await expect(TicketService.findByProject('10', null, 'member'))
+        .rejects.toBeInstanceOf(ForbiddenError);
+      expect(Ticket.findByProject).not.toHaveBeenCalled();
+
+      await expect(ProjectService.getOne('10', undefined, 'member'))
+        .rejects.toBeInstanceOf(ForbiddenError);
+    });
   });
 });
