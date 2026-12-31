@@ -13,4 +13,8 @@ const createApiTokenSchema = Joi.object({
   expiresInDays: Joi.number().integer().min(1).max(365).optional(),
 }).unknown(false);
 
-module.exports = { createApiTokenSchema };
+const rotateApiTokenSchema = Joi.object({
+  expiresInDays: Joi.number().integer().min(1).max(365).optional(),
+}).unknown(false).default({});
+
+module.exports = { createApiTokenSchema, rotateApiTokenSchema };

@@ -15,7 +15,22 @@ export class AuthService {
      * @returns any Token metadata list
      * @throws ApiError
      */
-    public static getUserApiTokens(): CancelablePromise<any> {
+    public static getUserApiTokens(): CancelablePromise<{
+        success: boolean;
+        data: Array<{
+            id: NumericId;
+            name: string;
+            prefix: string;
+            scopes: Array<'read' | 'write'>;
+            expiresAt: string | null;
+            revokedAt: string | null;
+            lastUsedAt: string | null;
+            createdAt: string | null;
+            active: boolean;
+            rotatedFromId: NumericId | null;
+            replacedByTokenId: NumericId | null;
+        }>;
+    }> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/user/api-tokens',
@@ -39,7 +54,25 @@ export class AuthService {
             scopes?: Array<'read' | 'write'>;
             expiresInDays?: number;
         },
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success: boolean;
+        data: {
+            token: string;
+            apiToken: {
+                id: NumericId;
+                name: string;
+                prefix: string;
+                scopes: Array<'read' | 'write'>;
+                expiresAt: string | null;
+                revokedAt: string | null;
+                lastUsedAt: string | null;
+                createdAt: string | null;
+                active: boolean;
+                rotatedFromId: NumericId | null;
+                replacedByTokenId: NumericId | null;
+            };
+        };
+    }> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/user/api-tokens',
@@ -52,6 +85,68 @@ export class AuthService {
         });
     }
     /**
+     * Rotate a personal API token
+     * Atomically creates a replacement token with the same scopes and a renewed bounded expiry, then revokes the old token. The raw replacement token is returned once; the old token is unusable immediately. Only an active token owned by the signed-in user can be rotated. Requires a login session JWT, never a personal API token.
+     *
+     * @param tokenId
+     * @param requestBody
+     * @returns any Replacement token created and old token revoked
+     * @throws ApiError
+     */
+    public static postUserApiTokensRotate(
+        tokenId: NumericId,
+        requestBody?: {
+            expiresInDays?: number;
+        },
+    ): CancelablePromise<{
+        success: boolean;
+        data: {
+            token: string;
+            apiToken: {
+                id: NumericId;
+                name: string;
+                prefix: string;
+                scopes: Array<'read' | 'write'>;
+                expiresAt: string | null;
+                revokedAt: string | null;
+                lastUsedAt: string | null;
+                createdAt: string | null;
+                active: boolean;
+                rotatedFromId: NumericId | null;
+                replacedByTokenId: NumericId | null;
+            };
+            replacedToken: {
+                id: NumericId;
+                name: string;
+                prefix: string;
+                scopes: Array<'read' | 'write'>;
+                expiresAt: string | null;
+                revokedAt: string | null;
+                lastUsedAt: string | null;
+                createdAt: string | null;
+                active: boolean;
+                rotatedFromId: NumericId | null;
+                replacedByTokenId: NumericId | null;
+            };
+        };
+    }> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/user/api-tokens/{tokenId}/rotate',
+            path: {
+                'tokenId': tokenId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                403: `Personal API tokens cannot manage API tokens`,
+                404: `Token not found or not owned by the caller`,
+                409: `Token was already revoked/rotated or has expired`,
+            },
+        });
+    }
+    /**
      * Revoke a personal API token
      * Idempotently revokes a token owned by the signed-in user.
      * @param tokenId
@@ -60,7 +155,22 @@ export class AuthService {
      */
     public static deleteUserApiTokens(
         tokenId: NumericId,
-    ): CancelablePromise<any> {
+    ): CancelablePromise<{
+        success: boolean;
+        data: {
+            id: NumericId;
+            name: string;
+            prefix: string;
+            scopes: Array<'read' | 'write'>;
+            expiresAt: string | null;
+            revokedAt: string | null;
+            lastUsedAt: string | null;
+            createdAt: string | null;
+            active: boolean;
+            rotatedFromId: NumericId | null;
+            replacedByTokenId: NumericId | null;
+        };
+    }> {
         return __request(OpenAPI, {
             method: 'DELETE',
             url: '/user/api-tokens/{tokenId}',

@@ -295,6 +295,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
 | **fg-163** | `DONE/fg-163-autonomy-policy-overrides` | P2 | fg-52, fg-139, fg-156 | **Merged (#647)** — Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel. Closes fg-52 D10. |
+## User API token lifecycle (fg-176)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-176** | `fg-176-user-api-token-lifecycle` | P2 | fg-53 | **In review (#669)** — Close the remaining AUTH-2 personal API token lifecycle gaps: owner-only login-JWT rotation with atomic single-winner concurrency and lineage metadata (migration 103), account settings UI to list/create/reveal/copy/rotate/revoke tokens, fail-closed `TOKEN_EXPIRY_MINUTES` validation, and typed OpenAPI/generated artifacts. |
+
 ## Repo profile audit events (fg-169)
 
 | ID | Directory | Priority | Depends on | Description |
@@ -361,7 +367,7 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 
 | ID | Directory | Priority | Depends on | Description |
 |----|-----------|----------|------------|-------------|
-| ~~**fg-53**~~ | `DONE/fg-53-agent-enrollment` | P1 | none | ✅ **Merged (#174, #175)** — One-time project-scoped join tokens, `POST /agent-enrollment/enroll`, and short-lived agent access tokens with rotating refresh tokens. First-boot enrollment and a 0600 credential store in the Java agent; uniform expiry/revocation (including heartbeat); admin mint/list/revoke API + minimal UI. Enables true self-registration for remote workers and closes `AGENT-1`/`AGENT-2`/`AUTH-1`/`AUTH-3`. User PATs remain deferred (`00` D1). Plan merged in PR #173; implementation #174 and follow-up #175 merged. |
+| ~~**fg-53**~~ | `DONE/fg-53-agent-enrollment` | P1 | none | ✅ **Merged (#174, #175)** — One-time project-scoped join tokens, `POST /agent-enrollment/enroll`, and short-lived agent access tokens with rotating refresh tokens. First-boot enrollment and a 0600 credential store in the Java agent; uniform expiry/revocation (including heartbeat); admin mint/list/revoke API + minimal UI. Enables true self-registration for remote workers and closes `AGENT-1`/`AGENT-2`/`AUTH-1`/`AUTH-3`. User PAT core tokens shipped as AUTH-2; remaining rotation/UI/lifecycle gaps are handled by fg-176. Plan merged in PR #173; implementation #174 and follow-up #175 merged. |
 | **fg-168** | `fg-168-credential-hardening` | P1 | fg-39, fg-53 | **In review (#661)** — Closes fg-53 D13 (project membership/ownership scoping on credential decrypt/list/mutations, project-scoped delete/rotate, agent rejection) and fg-39 D15 (idempotent batched data migration scrubbing legacy literal credentials from repo-profile and validation snapshots with counts-only logging and real-PG coverage). |
 
 ## Agent Fleet and Model Registry (fg-54)

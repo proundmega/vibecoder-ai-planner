@@ -21,6 +21,7 @@
         </div>
         <div class="nav-right">
           <NotificationBell />
+          <router-link to="/settings" class="nav-link">Account</router-link>
           <span class="nav-user">{{ authStore.user?.value?.name || 'User' }}</span>
           <VButton variant="ghost" size="small" @click="handleLogout">Logout</VButton>
         </div>

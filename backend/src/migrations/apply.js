@@ -113,6 +113,7 @@ SQL_FILES.push(path.join(__dirname, './107_portfolio_attention_state.sql'));
 SQL_FILES.push(path.join(__dirname, './104_runtime_credentials.sql'));
 SQL_FILES.push(path.join(__dirname, './109_provider_credential_versions.sql'));
 SQL_FILES.push(path.join(__dirname, './108_planning_coauthoring.sql'));
+SQL_FILES.push(path.join(__dirname, './103_user_api_token_rotation.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),

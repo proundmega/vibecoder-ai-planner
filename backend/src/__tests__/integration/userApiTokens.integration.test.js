@@ -120,4 +120,119 @@ describe('AUTH-2 personal API tokens (real PostgreSQL)', () => {
       await global.db.query('DELETE FROM users WHERE id = $1', [otherId]);
     }
   });
+
+  test('rotates atomically with lineage metadata and rejects reuse/foreign/expired tokens', async () => {
+    const other = await global.db.query(
+      `INSERT INTO users (email, name, password_hash, role, is_active)
+       VALUES ($1, 'Foreign User', 'x', 'member', TRUE) RETURNING id`,
+      [`pat-rotate-other-${suffix}@example.test`]
+    );
+    const otherId = other.rows[0].id;
+    try {
+      const created = await UserApiTokenService.create(userId, {
+        name: 'Rotate me',
+        scopes: ['read', 'write'],
+        expiresInDays: 3,
+      });
+
+      const rotated = await UserApiTokenService.rotate(userId, created.apiToken.id);
+
+      expect(rotated.token).toMatch(/^pat_/);
+      expect(rotated.token).not.toBe(created.token);
+      expect(rotated.apiToken).toMatchObject({
+        name: 'Rotate me',
+        scopes: ['read', 'write'],
+        rotatedFromId: String(created.apiToken.id),
+        active: true,
+      });
+      expect(rotated.replacedToken).toMatchObject({
+        id: String(created.apiToken.id),
+        replacedByTokenId: String(rotated.apiToken.id),
+        active: false,
+      });
+      expect(rotated.replacedToken.revokedAt).toBeTruthy();
+      expect(JSON.stringify(rotated.apiToken)).not.toContain(rotated.token);
+      expect(JSON.stringify(rotated.replacedToken)).not.toContain(rotated.token);
+
+      const rows = (await global.db.query(
+        `SELECT id, token_hash, rotated_from_id, revoked_at, expires_at, created_at
+           FROM user_api_tokens
+          WHERE user_id = $1 AND id IN ($2, $3)
+          ORDER BY id`,
+        [userId, created.apiToken.id, rotated.apiToken.id]
+      )).rows;
+      expect(rows).toHaveLength(2);
+      const oldRow = rows.find(row => String(row.id) === String(created.apiToken.id));
+      const newRow = rows.find(row => String(row.id) === String(rotated.apiToken.id));
+      expect(oldRow.revoked_at).not.toBeNull();
+      expect(oldRow.rotated_from_id).toBeNull();
+      expect(String(newRow.rotated_from_id)).toBe(String(created.apiToken.id));
+      expect(newRow.token_hash).toBe(UserApiTokenService.hash(rotated.token));
+      expect(newRow.token_hash).not.toContain(rotated.token);
+      const newLifetimeMs = new Date(newRow.expires_at).getTime() - new Date(newRow.created_at).getTime();
+      expect(newLifetimeMs).toBeGreaterThan(2.5 * 86400000);
+
+      const listed = await UserApiTokenService.list(userId);
+      const listedOld = listed.find(token => String(token.id) === String(created.apiToken.id));
+      const listedNew = listed.find(token => String(token.id) === String(rotated.apiToken.id));
+      expect(String(listedOld.replacedByTokenId)).toBe(String(rotated.apiToken.id));
+      expect(String(listedNew.rotatedFromId)).toBe(String(created.apiToken.id));
+      expect(JSON.stringify(listed)).not.toContain(rotated.token);
+
+      await expect(UserApiTokenService.authenticate(created.token, { method: 'GET' }))
+        .resolves.toMatchObject({ status: 'revoked' });
+      await expect(UserApiTokenService.authenticate(rotated.token, { method: 'POST' }))
+        .resolves.toMatchObject({ status: 'ok' });
+
+      await expect(UserApiTokenService.rotate(userId, created.apiToken.id))
+        .rejects.toMatchObject({ statusCode: 409, code: 'TOKEN_REVOKED' });
+      await expect(UserApiTokenService.rotate(otherId, created.apiToken.id))
+        .rejects.toMatchObject({ statusCode: 404 });
+    } finally {
+      await global.db.query('DELETE FROM user_api_tokens WHERE user_id = $1', [otherId]);
+      await global.db.query('DELETE FROM users WHERE id = $1', [otherId]);
+    }
+
+    const expired = await UserApiTokenService.create(userId, { name: 'Expired', scopes: ['read'] });
+    await global.db.query(
+      `UPDATE user_api_tokens SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`,
+      [expired.apiToken.id]
+    );
+    await expect(UserApiTokenService.rotate(userId, expired.apiToken.id))
+      .rejects.toMatchObject({ statusCode: 409, code: 'TOKEN_EXPIRED' });
+  });
+
+  test('allows only one concurrent rotation and creates exactly one replacement', async () => {
+    const created = await UserApiTokenService.create(userId, {
+      name: 'Race',
+      scopes: ['read'],
+      expiresInDays: 2,
+    });
+
+    const results = await Promise.allSettled([
+      UserApiTokenService.rotate(userId, created.apiToken.id),
+      UserApiTokenService.rotate(userId, created.apiToken.id),
+    ]);
+
+    const fulfilled = results.filter(result => result.status === 'fulfilled');
+    const rejected = results.filter(result => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ statusCode: 409, code: 'TOKEN_REVOKED' });
+
+    const replacements = await global.db.query(
+      'SELECT id FROM user_api_tokens WHERE rotated_from_id = $1',
+      [created.apiToken.id]
+    );
+    expect(replacements.rows).toHaveLength(1);
+    expect(String(replacements.rows[0].id)).toBe(String(fulfilled[0].value.apiToken.id));
+
+    const oldState = await global.db.query(
+      'SELECT revoked_at FROM user_api_tokens WHERE id = $1',
+      [created.apiToken.id]
+    );
+    expect(oldState.rows[0].revoked_at).not.toBeNull();
+    await expect(UserApiTokenService.authenticate(fulfilled[0].value.token, { method: 'GET' }))
+      .resolves.toMatchObject({ status: 'ok' });
+  });
 });

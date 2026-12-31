@@ -2,7 +2,7 @@ const express = require('express');
 const UserApiTokenService = require('../services/UserApiTokenService');
 const { verifyToken, requireJwtSession } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { createApiTokenSchema } = require('../validators/userApiTokens');
+const { createApiTokenSchema, rotateApiTokenSchema } = require('../validators/userApiTokens');
 
 const router = express.Router();
 
@@ -22,6 +22,32 @@ router.use(verifyToken, requireJwtSession);
  *     responses:
  *       200:
  *         description: Token metadata list
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     required: [id, name, prefix, scopes, expiresAt, revokedAt, lastUsedAt, createdAt, active, rotatedFromId, replacedByTokenId]
+ *                     properties:
+ *                       id: { $ref: '#/components/schemas/NumericId' }
+ *                       name: { type: string }
+ *                       prefix: { type: string }
+ *                       scopes:
+ *                         type: array
+ *                         items: { type: string, enum: [read, write] }
+ *                       expiresAt: { type: string, format: date-time, nullable: true }
+ *                       revokedAt: { type: string, format: date-time, nullable: true }
+ *                       lastUsedAt: { type: string, format: date-time, nullable: true }
+ *                       createdAt: { type: string, format: date-time, nullable: true }
+ *                       active: { type: boolean }
+ *                       rotatedFromId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                       replacedByTokenId: { $ref: '#/components/schemas/NumericId', nullable: true }
  *       401:
  *         description: Unauthorized
  *       403:
@@ -65,6 +91,35 @@ router.get('/', async (req, res, next) => {
  *     responses:
  *       201:
  *         description: Token created; raw token is returned once
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   required: [token, apiToken]
+ *                   properties:
+ *                     token: { type: string }
+ *                     apiToken:
+ *                       type: object
+ *                       required: [id, name, prefix, scopes, expiresAt, revokedAt, lastUsedAt, createdAt, active, rotatedFromId, replacedByTokenId]
+ *                       properties:
+ *                         id: { $ref: '#/components/schemas/NumericId' }
+ *                         name: { type: string }
+ *                         prefix: { type: string }
+ *                         scopes:
+ *                           type: array
+ *                           items: { type: string, enum: [read, write] }
+ *                         expiresAt: { type: string, format: date-time, nullable: true }
+ *                         revokedAt: { type: string, format: date-time, nullable: true }
+ *                         lastUsedAt: { type: string, format: date-time, nullable: true }
+ *                         createdAt: { type: string, format: date-time, nullable: true }
+ *                         active: { type: boolean }
+ *                         rotatedFromId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                         replacedByTokenId: { $ref: '#/components/schemas/NumericId', nullable: true }
  *       400:
  *         description: Validation error
  *       403:
@@ -78,6 +133,108 @@ router.post('/', validate({ body: createApiTokenSchema }), async (req, res, next
     next(error);
   }
 });
+
+/**
+ * @openapi
+ * /user/api-tokens/{tokenId}/rotate:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Rotate a personal API token
+ *     description: >
+ *       Atomically creates a replacement token with the same scopes and a
+ *       renewed bounded expiry, then revokes the old token. The raw replacement
+ *       token is returned once; the old token is unusable immediately. Only an
+ *       active token owned by the signed-in user can be rotated. Requires a
+ *       login session JWT, never a personal API token.
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: tokenId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               expiresInDays: { type: integer, minimum: 1, maximum: 365 }
+ *     responses:
+ *       201:
+ *         description: Replacement token created and old token revoked
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   required: [token, apiToken, replacedToken]
+ *                   properties:
+ *                     token: { type: string }
+ *                     apiToken:
+ *                       type: object
+ *                       required: [id, name, prefix, scopes, expiresAt, revokedAt, lastUsedAt, createdAt, active, rotatedFromId, replacedByTokenId]
+ *                       properties:
+ *                         id: { $ref: '#/components/schemas/NumericId' }
+ *                         name: { type: string }
+ *                         prefix: { type: string }
+ *                         scopes:
+ *                           type: array
+ *                           items: { type: string, enum: [read, write] }
+ *                         expiresAt: { type: string, format: date-time, nullable: true }
+ *                         revokedAt: { type: string, format: date-time, nullable: true }
+ *                         lastUsedAt: { type: string, format: date-time, nullable: true }
+ *                         createdAt: { type: string, format: date-time, nullable: true }
+ *                         active: { type: boolean }
+ *                         rotatedFromId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                         replacedByTokenId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                     replacedToken:
+ *                       type: object
+ *                       required: [id, name, prefix, scopes, expiresAt, revokedAt, lastUsedAt, createdAt, active, rotatedFromId, replacedByTokenId]
+ *                       properties:
+ *                         id: { $ref: '#/components/schemas/NumericId' }
+ *                         name: { type: string }
+ *                         prefix: { type: string }
+ *                         scopes:
+ *                           type: array
+ *                           items: { type: string, enum: [read, write] }
+ *                         expiresAt: { type: string, format: date-time, nullable: true }
+ *                         revokedAt: { type: string, format: date-time, nullable: true }
+ *                         lastUsedAt: { type: string, format: date-time, nullable: true }
+ *                         createdAt: { type: string, format: date-time, nullable: true }
+ *                         active: { type: boolean }
+ *                         rotatedFromId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                         replacedByTokenId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *       400:
+ *         description: Validation error
+ *       403:
+ *         description: Personal API tokens cannot manage API tokens
+ *       404:
+ *         description: Token not found or not owned by the caller
+ *       409:
+ *         description: Token was already revoked/rotated or has expired
+ */
+router.post(
+  '/:tokenId/rotate',
+  validate({ body: rotateApiTokenSchema }),
+  async (req, res, next) => {
+    try {
+      const rotated = await UserApiTokenService.rotate(
+        req.user.userId,
+        req.params.tokenId,
+        req.body
+      );
+      res.status(201).json({ success: true, data: rotated });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 /**
  * @openapi
@@ -96,6 +253,30 @@ router.post('/', validate({ body: createApiTokenSchema }), async (req, res, next
  *     responses:
  *       200:
  *         description: Token revoked
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   required: [id, name, prefix, scopes, expiresAt, revokedAt, lastUsedAt, createdAt, active, rotatedFromId, replacedByTokenId]
+ *                   properties:
+ *                     id: { $ref: '#/components/schemas/NumericId' }
+ *                     name: { type: string }
+ *                     prefix: { type: string }
+ *                     scopes:
+ *                       type: array
+ *                       items: { type: string, enum: [read, write] }
+ *                     expiresAt: { type: string, format: date-time, nullable: true }
+ *                     revokedAt: { type: string, format: date-time, nullable: true }
+ *                     lastUsedAt: { type: string, format: date-time, nullable: true }
+ *                     createdAt: { type: string, format: date-time, nullable: true }
+ *                     active: { type: boolean }
+ *                     rotatedFromId: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                     replacedByTokenId: { $ref: '#/components/schemas/NumericId', nullable: true }
  *       404:
  *         description: Token not found
  */

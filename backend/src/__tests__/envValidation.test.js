@@ -286,6 +286,7 @@ describe('BP-10: Environment Variable Validation', () => {
 
       const cases = [
         ['PORT', '3001', '1', '65535'],
+        ['TOKEN_EXPIRY_MINUTES', '30', '1', '10080'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_INTERVAL_SECONDS', '21600', '60', '604800'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE', '1000', '1', '1000'],
         ['GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES', '20', '1', '20'],

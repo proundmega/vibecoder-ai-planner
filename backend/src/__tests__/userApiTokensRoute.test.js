@@ -13,6 +13,7 @@ jest.mock('../services/UserApiTokenService', () => ({
   list: jest.fn(),
   create: jest.fn(),
   revoke: jest.fn(),
+  rotate: jest.fn(),
 }));
 
 jest.mock('../services/PermissionService', () => ({
@@ -29,8 +30,9 @@ jest.mock('jsonwebtoken', () => ({
 
 const app = require('../index');
 const UserApiTokenService = require('../services/UserApiTokenService');
+const { ConflictError, NotFoundError } = require('../errors/HttpError');
 
-describe('personal API token routes (AUTH-2)', () => {
+describe('personal API token routes (AUTH-2; fg-176 FR1)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -80,6 +82,76 @@ describe('personal API token routes (AUTH-2)', () => {
     expect(UserApiTokenService.create).not.toHaveBeenCalled();
   });
 
+  test('POST /api/v1/user/api-tokens/:id/rotate returns the replacement raw token once', async () => {
+    UserApiTokenService.rotate.mockResolvedValue({
+      token: 'pat_replacement',
+      apiToken: { id: '3', name: 'CI', prefix: 'pat_replacem' },
+      replacedToken: { id: '2', name: 'CI', prefix: 'pat_oldprefix', revokedAt: new Date().toISOString() },
+    });
+
+    const res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ expiresInDays: 14 });
+
+    expect(res.statusCode).toBe(201);
+    expect(UserApiTokenService.rotate).toHaveBeenCalledWith(7, '2', { expiresInDays: 14 });
+    expect(res.body.data.token).toBe('pat_replacement');
+    expect(res.body.data.replacedToken.id).toBe('2');
+  });
+
+  test('POST rotate accepts an empty body and uses the service default expiry', async () => {
+    UserApiTokenService.rotate.mockResolvedValue({
+      token: 'pat_replacement',
+      apiToken: { id: '3' },
+      replacedToken: { id: '2' },
+    });
+
+    const res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', 'Bearer jwt-token');
+
+    expect(res.statusCode).toBe(201);
+    expect(UserApiTokenService.rotate).toHaveBeenCalledWith(7, '2', {});
+  });
+
+  test('POST rotate rejects invalid expiry values', async () => {
+    let res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ expiresInDays: 0 });
+    expect(res.statusCode).toBe(400);
+    expect(UserApiTokenService.rotate).not.toHaveBeenCalled();
+
+    res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({ expiresInDays: 366 });
+    expect(res.statusCode).toBe(400);
+    expect(UserApiTokenService.rotate).not.toHaveBeenCalled();
+  });
+
+  test('POST rotate maps revoked/expired and missing tokens to 409 and 404', async () => {
+    const conflict = new ConflictError('API token has expired and cannot be rotated');
+    conflict.code = 'TOKEN_EXPIRED';
+    UserApiTokenService.rotate.mockRejectedValueOnce(conflict);
+
+    let res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({});
+    expect(res.statusCode).toBe(409);
+    expect(res.body.error.code).toBe('TOKEN_EXPIRED');
+
+    UserApiTokenService.rotate.mockRejectedValueOnce(new NotFoundError('API token not found'));
+
+    res = await request(app)
+      .post('/api/v1/user/api-tokens/99/rotate')
+      .set('Authorization', 'Bearer jwt-token')
+      .send({});
+    expect(res.statusCode).toBe(404);
+  });
+
   test('DELETE /api/v1/user/api-tokens/:id revokes an owned token', async () => {
     UserApiTokenService.revoke.mockResolvedValue({ id: '2', revokedAt: new Date().toISOString() });
 
@@ -120,5 +192,23 @@ describe('personal API token routes (AUTH-2)', () => {
     expect(res.statusCode).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
     expect(UserApiTokenService.list).not.toHaveBeenCalled();
+  });
+
+  test('rejects a personal API token on rotation', async () => {
+    UserApiTokenService.isToken.mockReturnValue(true);
+    UserApiTokenService.authenticate.mockResolvedValue({
+      status: 'ok',
+      user: { userId: 7, id: 7, role: 'member', authType: 'pat', scopes: ['read', 'write'] },
+      token: { id: 1, name: 'CI', scopes: ['read', 'write'] },
+    });
+
+    const res = await request(app)
+      .post('/api/v1/user/api-tokens/2/rotate')
+      .set('Authorization', `Bearer pat_${'d'.repeat(43)}`)
+      .send({});
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+    expect(UserApiTokenService.rotate).not.toHaveBeenCalled();
   });
 });

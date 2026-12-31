@@ -14,6 +14,7 @@ const optionalEnvVars = {
   NODE_ENV: { validValues: ['development', 'test', 'production'], default: 'development' },
   PORT: { type: 'int', default: 3001, min: 1, max: 65535 },
   LOG_LEVEL: { validValues: ['error', 'warn', 'info', 'debug'], default: 'info' },
+  TOKEN_EXPIRY_MINUTES: { type: 'int', default: 30, min: 1, max: 10080 },
   AUTH_LOCKOUT_ATTEMPTS: { type: 'int', default: 10, min: 1, max: 1000 },
   AUTH_LOCKOUT_WINDOW_MS: { type: 'int', default: 900000, min: 1, max: 86400000 },
   REQUEST_TIMEOUT_MS: { type: 'int', default: 30000, min: 1000, max: 600000 },
