@@ -771,11 +771,14 @@ public final class GoalJudgeCalibration {
         }
         List<String> values = new ArrayList<>();
         if (node.isTextual()) {
-            String value = node.asText().trim();
-            if (value.isEmpty()) {
+            String raw = node.asText();
+            if (hasControlCharacters(raw)) {
+                throw invalid(label + " must not contain control characters");
+            }
+            if (raw.isBlank()) {
                 return List.of();
             }
-            values.add(requireText(value, label, maxChars));
+            values.add(requireText(raw, label, maxChars));
             return List.copyOf(values);
         }
         if (!node.isArray()) {
@@ -828,12 +831,15 @@ public final class GoalJudgeCalibration {
         if (!value.isTextual()) {
             throw invalid(label + " must be a string");
         }
-        String text = value.asText().trim();
-        if (text.isEmpty()) {
+        String raw = value.asText();
+        if (hasControlCharacters(raw)) {
+            throw invalid(label + " must not contain control characters");
+        }
+        if (raw == null || raw.isBlank()) {
             if (required) throw invalid(label + " is required");
             return null;
         }
-        return text;
+        return raw;
     }
 
     private static void requireOnlyFields(JsonNode node, String label, Set<String> allowed) {
@@ -888,12 +894,19 @@ public final class GoalJudgeCalibration {
         return List.copyOf(out);
     }
 
+    private static boolean hasControlCharacters(String value) {
+        return value != null && value.codePoints().anyMatch(Character::isISOControl);
+    }
+
     private static String requireText(String value, String field, int max) {
-        if (value == null || value.isBlank()) {
+        if (value == null) {
             throw invalid(field + " is required");
         }
-        if (value.chars().anyMatch(ch -> ch < 0x20 || ch == 0x7f)) {
+        if (hasControlCharacters(value)) {
             throw invalid(field + " must not contain control characters");
+        }
+        if (value.isBlank()) {
+            throw invalid(field + " is required");
         }
         String trimmed = value.trim();
         if (trimmed.length() > max) {

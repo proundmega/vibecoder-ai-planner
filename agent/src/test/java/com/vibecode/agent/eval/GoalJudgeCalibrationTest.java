@@ -155,6 +155,32 @@ class GoalJudgeCalibrationTest {
     }
 
     @Test
+    @DisplayName("FR1 rejects leading/trailing and C1 control characters in text fields")
+    void FR1_rejectsLeadingTrailingAndC1ControlCharacters() {
+        String bs = String.valueOf((char) 92);
+        List<String> controlDocs = List.of(
+            "[{\"id\":\"x" + bs + "n\",\"complete\":true,\"score\":0.5,\"missing\":[]}]",
+            "[{\"id\":\"x\",\"complete\":false,\"score\":0.5,\"missing\":\"" + bs + "nfoo\"}]",
+            "[{\"id\":\"x\",\"expected_missing\":[\"" + bs + "tfoo\"],"
+                + "\"judge\":{\"complete\":true,\"score\":0.5,\"missing\":[]}}]",
+            "[{\"id\":\"x\",\"expected_missing\":\"" + bs + "tfoo\","
+                + "\"judge\":{\"complete\":true,\"score\":0.5,\"missing\":[]}}]",
+            "[{\"id\":\"" + bs + "u0085foo\",\"complete\":true,\"score\":0.5,\"missing\":[]}]",
+            "[{\"id\":\"x\",\"complete\":false,\"score\":0.5,\"missing\":[\""
+                + bs + "u0085foo\"]}]",
+            "[{\"id\":\"x\",\"expected_missing\":[\"" + bs + "u0085foo\"],"
+                + "\"judge\":{\"complete\":true,\"score\":0.5,\"missing\":[]}}]"
+        );
+        for (String doc : controlDocs) {
+            GoalJudgeCalibration.InvalidCalibrationException error = assertThrows(
+                GoalJudgeCalibration.InvalidCalibrationException.class,
+                () -> calibration.parse(doc), "doc: " + doc);
+            assertTrue(error.getMessage().contains("control characters"),
+                "doc: " + doc + " message: " + error.getMessage());
+        }
+    }
+
+    @Test
     @DisplayName("FR2 computes confusion metrics, false-complete rate and bounded frequencies")
     void FR2_computesConfusionMetricsFalseCompleteRateAndFrequencies() throws Exception {
         GoalJudgeCalibration.Result result = calibration.evaluate(
