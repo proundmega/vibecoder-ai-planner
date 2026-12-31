@@ -100,7 +100,9 @@ planning, criteria and template tables. No backfill or rollback risk.
 - Authorization / permissions: project reads now require owner, active member or
   `super_admin`; project admins without membership are denied; missing identity
   fails closed. Ticket-detail reads additionally allow the ticket owner so the
-  existing ticket-owner edit/status flow remains functional.
+  existing ticket-owner edit/status flow remains functional, and the assignee
+  lookup (`getProjectUsers`) allows a non-member who owns a ticket in the
+  project to load project assignees.
 - Project / tenant scoping: service checks plus SQL predicate scope ticket rows
   to the requested project and caller; no cross-project rows leak.
 - Secrets: no secrets added or returned; second-pass provider config unchanged.
