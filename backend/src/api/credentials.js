@@ -140,7 +140,7 @@ router.post('/:projectId/credentials/:credentialId/rotate', verifyToken, require
  *       400:
  *         description: Missing credential type
  *       403:
- *         description: Caller is not a member of the project, or used an agent credential
+ *         description: Caller is not a member of the project
  *       404:
  *         description: Project or active credential not found
  */

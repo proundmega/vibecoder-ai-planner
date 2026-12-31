@@ -1,11 +1,16 @@
 const CredentialService = require('../services/CredentialService');
 const ProjectAccessService = require('../services/ProjectAccessService');
+const Project = require('../models/project');
 const { NotFoundError, ForbiddenError } = require('../errors/HttpError');
 
 async function assertProjectAccess(req, projectId) {
   if (req.agent) {
     throw new ForbiddenError('Agent credentials cannot access project credentials');
   }
+  // Assert existence independently of the super_admin membership bypass so
+  // missing projects stay 404 instead of leaking 200/empty or an FK 500.
+  const project = await Project.findById(projectId);
+  if (!project) throw new NotFoundError('Project not found');
   const userId = ProjectAccessService.actorUserId(req.user || {});
   await ProjectAccessService.assertProjectMember(userId, projectId, {
     role: req.user?.role,

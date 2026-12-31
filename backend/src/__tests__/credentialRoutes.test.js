@@ -43,9 +43,12 @@ function authAs(user) {
 
 function mockProjectAndMembership({ ownerId = 7, member = false, exists = true } = {}) {
   if (!exists) {
+    // Project.findById existence check.
     pool.query.mockResolvedValueOnce({ rows: [] });
     return;
   }
+  // Project.findById existence check, then ProjectAccessService.isProjectMember lookup.
+  pool.query.mockResolvedValueOnce({ rows: [{ id: 5, owner_id: ownerId }] });
   pool.query.mockResolvedValueOnce({ rows: [{ id: 5, owner_id: ownerId }] });
   if (member) {
     pool.query.mockResolvedValueOnce({ rows: [{ ok: 1 }] });
@@ -177,16 +180,44 @@ describe('Credential routes project membership scoping (fg-168 FR1/FR2)', () => 
     expect(CredentialService.getDecryptedKey).not.toHaveBeenCalled();
   });
 
-  it('lets super_admin bypass membership scoping', async () => {
+  it('lets super_admin bypass membership scoping after the project existence check', async () => {
     authAs({ userId: '1', role: 'super_admin' });
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 5, owner_id: 99 }] });
 
     const res = await request(app)
       .get('/api/v1/credentials/5/credentials/decrypt?type=api_key')
       .set('Authorization', 'Bearer token');
 
     expect(res.statusCode).toBe(200);
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][0]).toContain('FROM projects');
     expect(CredentialService.getDecryptedKey).toHaveBeenCalledWith('5', 'api_key');
+  });
+
+  it('returns 404 for super_admin on a missing project for decrypt, list and add', async () => {
+    authAs({ userId: '1', role: 'super_admin' });
+
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    const decrypt = await request(app)
+      .get('/api/v1/credentials/404/credentials/decrypt?type=api_key')
+      .set('Authorization', 'Bearer token');
+    expect(decrypt.statusCode).toBe(404);
+    expect(CredentialService.getDecryptedKey).not.toHaveBeenCalled();
+
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    const list = await request(app)
+      .get('/api/v1/credentials/404/credentials')
+      .set('Authorization', 'Bearer token');
+    expect(list.statusCode).toBe(404);
+    expect(CredentialService.listCredentials).not.toHaveBeenCalled();
+
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    const add = await request(app)
+      .post('/api/v1/credentials/404/credentials')
+      .set('Authorization', 'Bearer token')
+      .send({ name: 'API key', type: 'api_key', key: SECRET });
+    expect(add.statusCode).toBe(404);
+    expect(CredentialService.addCredential).not.toHaveBeenCalled();
   });
 
   it('requires the existing permission on writes in addition to membership', async () => {

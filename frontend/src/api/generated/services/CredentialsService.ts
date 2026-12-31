@@ -136,7 +136,7 @@ export class CredentialsService {
             },
             errors: {
                 400: `Missing credential type`,
-                403: `Caller is not a member of the project, or used an agent credential`,
+                403: `Caller is not a member of the project`,
                 404: `Project or active credential not found`,
             },
         });

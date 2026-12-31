@@ -1,12 +1,16 @@
 const credentialController = require('../controllers/credentialController');
 const CredentialService = require('../services/CredentialService');
 const ProjectAccessService = require('../services/ProjectAccessService');
+const Project = require('../models/project');
 const { encrypt, decrypt, maskToken } = require('../utils/crypto');
 
 jest.mock('../services/CredentialService');
 jest.mock('../services/ProjectAccessService', () => ({
   assertProjectMember: jest.fn(),
   actorUserId: jest.fn((user) => user?.userId ?? user?.id ?? null),
+}));
+jest.mock('../models/project', () => ({
+  findById: jest.fn(),
 }));
 jest.mock('../utils/crypto');
 
@@ -25,6 +29,7 @@ describe('Credential Controller', () => {
       query: {},
       user: { userId: 1, role: 'project_admin' },
     };
+    Project.findById.mockResolvedValue({ id: 1, ownerId: 1 });
     encrypt.mockReturnValue('encrypted-key');
     decrypt.mockReturnValue('decrypted-key');
     maskToken.mockImplementation((key) => '••••' + key.slice(-4));
