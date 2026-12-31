@@ -1,7 +1,7 @@
 ---
 id: "fg-176"
 title: "User API Token Lifecycle"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 669
 branch: "feat/fg-176-user-api-token-lifecycle"
 depends_on: ["fg-53"]
 ---
@@ -47,8 +47,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
-| Implementation in review | pending | ☐ |
+| Plan merged | Bundled with PR #669 (open, unmerged) | ☐ |
+| Implementation in review | PR #669 (open, unmerged) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)

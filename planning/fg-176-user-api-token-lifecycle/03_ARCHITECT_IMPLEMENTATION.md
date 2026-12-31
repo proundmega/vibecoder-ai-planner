@@ -67,4 +67,6 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | Targeted backend tests, real-PG integration, frontend tests, full local verification pending | In progress |
+| 2026-12-30 | `56a5f0fc` | Targeted backend `npx jest --runInBand` (`userApiTokenService`, `userApiTokensRoute`, `userApiTokensMigration`, `userApiTokenOpenapi`, `sessionExpiry`, `envValidation`: 6 suites / 97 tests); real disposable `pgvector/pgvector:pg17` PostgreSQL `userApiTokens.integration.test.js` 5/5 passed and migration 103 apply/rollback/reapply verified; frontend `npx vitest run` (`apiTokensPanel`, `userApiTokensApi`: 2 files / 11 tests), `npm run typecheck`, `npm run lint` passed | Passed; PR #669 in review |
+| 2026-12-30 | `56a5f0fc` | `bash scripts/verify-local.sh` exit 0 (backend 295 suites / 3952 tests; frontend 96 files / 919 tests; contract 1 file / 45 tests; Java agent 1773 tests with 10 skipped; coverage, build, generated API artifacts, credential hygiene and planning checks clean) | Passed |
+| 2026-12-30 | `56a5f0fc` | `node planning/verify-matrix.js --suite fg-176 --timeout 900` 7/7 requirements passed (7/7 commands); `node planning/check-planning.js`, `check-templates.js`, `check-claims.js` passed; `git diff --check` clean | PR #669 in review (unmerged; independent review pending) |

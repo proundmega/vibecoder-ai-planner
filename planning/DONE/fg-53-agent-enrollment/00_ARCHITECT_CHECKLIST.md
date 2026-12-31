@@ -74,7 +74,7 @@ after the implementation PR is merged and `03` has a dated Results row.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Scoped, expiring user/CI API tokens (and token refresh) for human API access. AUTH-2 core tokens shipped; remaining rotation, account UI and `TOKEN_EXPIRY_MINUTES` validation are handled by fg-176 | AUTH-2 (FUTURE_IDEAS) | Security / DX | fg-176 | in review (fg-176) |
+| D1 | Scoped, expiring user/CI API tokens (and token refresh) for human API access. AUTH-2 core tokens shipped; remaining rotation, account UI and `TOKEN_EXPIRY_MINUTES` validation are handled by fg-176 | AUTH-2 (FUTURE_IDEAS) | Security / DX | fg-176 | in review (#669) |
 | D2 | mTLS or SPIFFE/SPIRE node identity instead of bearer tokens | self | Security | none | open |
 | D3 | Multi-host enrollment/scheduling (remote Docker or SSH control plane) | fg-40, fg-43 | Infrastructure | fg-40 / fg-43 | open |
 | D4 | HMAC/KMS-peppered token hashes and automatic hash migration | self | Security | none | open |
