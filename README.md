@@ -110,6 +110,35 @@ The complete Docker Compose-interpolated server reference — including every
 explanation and default — lives in `.env.example`. The equivalent agent
 Compose reference is in `agent/.env.example`.
 
+### Updating an existing `.env`
+
+When a release adds or changes flags, merge the new template into your existing
+env file instead of copy/pasting by hand:
+
+```bash
+# root local development env
+bash scripts/env-migrate.sh --template .env.example --target .env.local --diff
+bash scripts/env-migrate.sh --template .env.example --target .env.local --write
+
+# remote agent checkout (or from a deployment package's agent/ directory)
+bash scripts/env-migrate.sh --template agent/.env.example --target agent/.env --diff
+bash scripts/env-migrate.sh --template agent/.env.example --target agent/.env --write
+```
+
+The tool previews by default, preserves existing values and unknown keys, adds
+missing active template keys with their comments, masks secret-like values in
+output, and atomically writes mode `0600` with a timestamped backup (`--check`
+exits 1 when migration is needed; `--no-backup` skips the backup). Generated
+deployment packages ship the same tool as `server/env-migrate.sh` and
+`agent/env-migrate.sh`; `deploy.sh` warns when `.env` is behind `.env.example`
+but never rewrites it.
+
+Operator settings belong in `.env` files, not direct edits to
+`docker-compose.yml`/`agent/docker-compose.yml` (generated deployment Compose
+files are overwritten on each release). New flags must be documented in
+`.env.example` and interpolated as `${VAR:-default}`; `verify-local.sh` runs
+the migration tests and `scripts/check-env-policy.js` to enforce that contract.
+
 ### Backend `.env`
 
 | Variable | Description | Default |

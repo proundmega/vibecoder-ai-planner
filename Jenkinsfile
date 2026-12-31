@@ -198,6 +198,15 @@ pipeline {
                         }
                     }
                 }
+                stage('Scripts Policy') {
+                    steps {
+                        nodejs('Node') {
+                            sh 'bash scripts/env-migrate.test.sh'
+                            sh 'bash scripts/check-env-policy.test.sh'
+                            sh 'node scripts/check-env-policy.js'
+                        }
+                    }
+                }
                 stage('Agent') {
                     steps {
                         dir('agent') {

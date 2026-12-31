@@ -139,7 +139,207 @@ describe('deployment package release tooling', () => {
     const zip = fs.readFileSync(zipPath);
     expect(zip.subarray(0, 2).toString()).toBe('PK');
     expect(zip.includes(Buffer.from('vibecode-deploy-test-1/server/docker-compose.yml'))).toBe(true);
+    expect(zip.includes(Buffer.from('vibecode-deploy-test-1/server/env-migrate.sh'))).toBe(true);
+    expect(zip.includes(Buffer.from('vibecode-deploy-test-1/agent/env-migrate.sh'))).toBe(true);
     expect(zip.includes(Buffer.from('vibecode-deploy-test-1/agent/deploy.sh'))).toBe(true);
+  });
+
+  test('FR3 generated packages ship env-migrate and deploy scripts warn without rewriting .env', () => {
+    const envPath = path.join(tmp, 'release.env');
+    fs.writeFileSync(envPath, releaseEnv());
+    const outDir = path.join(tmp, 'package');
+    const built = runNode([
+      'scripts/build-deploy-package.js',
+      '--release-env', envPath,
+      '--out-dir', outDir,
+    ]);
+    expect(built.status).toBe(0);
+
+    for (const rel of ['server/env-migrate.sh', 'agent/env-migrate.sh']) {
+      const full = path.join(outDir, rel);
+      expect(fs.existsSync(full)).toBe(true);
+      const mode = fs.statSync(full).mode & 0o777;
+      expect(mode & 0o111).not.toBe(0);
+      expect(fs.readFileSync(full, 'utf8'))
+        .toBe(fs.readFileSync(path.join(ROOT, 'scripts/env-migrate.sh'), 'utf8'));
+    }
+
+    const packageReadme = fs.readFileSync(path.join(outDir, 'README.md'), 'utf8');
+    expect(packageReadme).toContain('env-migrate.sh');
+    expect(packageReadme).toContain('--diff');
+    expect(packageReadme).toContain('--write');
+    expect(packageReadme).toContain('must not be edited directly');
+
+    // Generated server template must be mergeable with an existing env file.
+    const serverEnv = path.join(tmp, 'legacy-server.env');
+    fs.writeFileSync(serverEnv,
+      'POSTGRES_PASSWORD=keep-server-secret\n'
+      + 'COMPOSE_PROJECT_NAME=custom-proj\n'
+      + 'LEGACY_CUSTOM=keep-extra\n');
+    const preview = spawnSync('bash', [
+      path.join(outDir, 'server/env-migrate.sh'),
+      '--template', path.join(outDir, 'server/.env.example'),
+      '--target', serverEnv,
+      '--diff',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(preview.status).toBe(0);
+    expect(preview.stdout).toContain('+ API_PORT=3001');
+    expect(preview.stdout).toContain('[REDACTED]');
+    expect(preview.stdout).not.toContain('keep-server-secret');
+    expect(fs.readFileSync(serverEnv, 'utf8')).not.toContain('API_PORT=');
+
+    const serverWrite = spawnSync('bash', [
+      path.join(outDir, 'server/env-migrate.sh'),
+      '--template', path.join(outDir, 'server/.env.example'),
+      '--target', serverEnv,
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(serverWrite.status).toBe(0);
+    const migratedServer = fs.readFileSync(serverEnv, 'utf8');
+    expect(migratedServer).toContain('POSTGRES_PASSWORD=keep-server-secret');
+    expect(migratedServer).toContain('COMPOSE_PROJECT_NAME=custom-proj');
+    expect(migratedServer).toContain('LEGACY_CUSTOM=keep-extra');
+    expect(migratedServer).toMatch(/^NODE_ENV=production$/m);
+    expect(migratedServer).toMatch(/^API_PORT=3001$/m);
+    expect(migratedServer).toMatch(/^FRONTEND_PORT=3002$/m);
+    expect(fs.statSync(serverEnv).mode & 0o777).toBe(0o600);
+    expect(fs.readdirSync(tmp).some((name) => name.startsWith('legacy-server.env.bak.')))
+      .toBe(true);
+    expect(serverWrite.stdout).not.toContain('template-secret-value');
+    expect(serverWrite.stdout).not.toContain('keep-server-secret');
+
+    // Generated agent template must merge existing values and add required keys.
+    const agentEnv = path.join(tmp, 'legacy-agent.env');
+    fs.writeFileSync(agentEnv,
+      'BACKEND_URL=http://old-backend:3001\n'
+      + 'CUSTOM_AGENT_KEY=keep-agent\n');
+    const agentCheck = spawnSync('bash', [
+      path.join(outDir, 'agent/env-migrate.sh'),
+      '--check',
+      '--template', path.join(outDir, 'agent/.env.example'),
+      '--target', agentEnv,
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(agentCheck.status).toBe(1);
+    const agentWrite = spawnSync('bash', [
+      path.join(outDir, 'agent/env-migrate.sh'),
+      '--template', path.join(outDir, 'agent/.env.example'),
+      '--target', agentEnv,
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(agentWrite.status).toBe(0);
+    const migratedAgent = fs.readFileSync(agentEnv, 'utf8');
+    expect(migratedAgent).toContain('BACKEND_URL=http://old-backend:3001');
+    expect(migratedAgent).toContain('CUSTOM_AGENT_KEY=keep-agent');
+    expect(migratedAgent).toMatch(/^SUPERVISOR_CONFIG=\/config\/agent\.ini$/m);
+    expect(migratedAgent).toMatch(/^ENROLLMENT_TOKEN=.*$/m);
+
+    // Deploy scripts must warn about stale .env but leave it untouched.
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    const fakeDocker = path.join(bin, 'docker');
+    fs.writeFileSync(fakeDocker, `#!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = "inspect" ]; then
+  echo healthy
+  exit 0
+fi
+if [ "\${1:-}" = "compose" ]; then
+  case " $* " in
+    *" ps -q api "*) echo api-container; exit 0 ;;
+    *" ps -q frontend "*) echo frontend-container; exit 0 ;;
+    *) exit 0 ;;
+  esac
+fi
+exit 0
+`);
+    fs.chmodSync(fakeDocker, 0o755);
+    const deployEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+    };
+
+    const serverDir = path.join(outDir, 'server');
+    const staleServerEnv = 'POSTGRES_PASSWORD=keep-deploy-secret\n';
+    fs.writeFileSync(path.join(serverDir, '.env'), staleServerEnv);
+    const serverDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: serverDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    if (serverDeploy.status !== 0) {
+      throw new Error(`server deploy failed: ${serverDeploy.stderr || serverDeploy.stdout}`);
+    }
+    expect(serverDeploy.stderr).toContain('warning: .env is missing new keys');
+    expect(serverDeploy.stderr).toContain('env-migrate.sh');
+    expect(serverDeploy.stderr).toContain('--write');
+    expect(serverDeploy.stderr).not.toContain('keep-deploy-secret');
+    expect(fs.readFileSync(path.join(serverDir, '.env'), 'utf8')).toBe(staleServerEnv);
+    expect(fs.readdirSync(serverDir).some((name) => name.includes('.env.bak.'))).toBe(false);
+
+    // After migration, deploy runs with no drift warning.
+    const serverMigrate = spawnSync('bash', [
+      path.join(serverDir, 'env-migrate.sh'),
+      '--template', path.join(serverDir, '.env.example'),
+      '--target', path.join(serverDir, '.env'),
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(serverMigrate.status).toBe(0);
+    const cleanServerDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: serverDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(cleanServerDeploy.status).toBe(0);
+    expect(cleanServerDeploy.stderr).not.toContain('warning: .env is missing new keys');
+
+    // A malformed/ambiguous env makes the pre-deploy check abort deployment.
+    const brokenEnv = 'DUPLICATE_KEY=1\nDUPLICATE_KEY=2\n';
+    fs.writeFileSync(path.join(serverDir, '.env'), brokenEnv);
+    const brokenDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: serverDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(brokenDeploy.status).not.toBe(0);
+    expect(brokenDeploy.stderr).toContain('env migration check failed');
+    expect(fs.readFileSync(path.join(serverDir, '.env'), 'utf8')).toBe(brokenEnv);
+
+    const agentDir = path.join(outDir, 'agent');
+    fs.writeFileSync(path.join(agentDir, 'agent.ini'), '');
+    const staleAgentEnv = 'BACKEND_URL=http://old-backend:3001\n';
+    fs.writeFileSync(path.join(agentDir, '.env'), staleAgentEnv);
+    const agentDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: agentDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    if (agentDeploy.status !== 0) {
+      throw new Error(`agent deploy failed: ${agentDeploy.stderr || agentDeploy.stdout}`);
+    }
+    expect(agentDeploy.stderr).toContain('warning: .env is missing new keys');
+    expect(agentDeploy.stderr).toContain('env-migrate.sh');
+    expect(fs.readFileSync(path.join(agentDir, '.env'), 'utf8')).toBe(staleAgentEnv);
+    expect(fs.readdirSync(agentDir).some((name) => name.includes('.env.bak.'))).toBe(false);
+
+    const agentMigrate = spawnSync('bash', [
+      path.join(agentDir, 'env-migrate.sh'),
+      '--template', path.join(agentDir, '.env.example'),
+      '--target', path.join(agentDir, '.env'),
+      '--write',
+    ], { encoding: 'utf8', timeout: 30000 });
+    expect(agentMigrate.status).toBe(0);
+    const cleanAgentDeploy = spawnSync('bash', ['deploy.sh'], {
+      cwd: agentDir,
+      env: deployEnv,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    expect(cleanAgentDeploy.status).toBe(0);
+    expect(cleanAgentDeploy.stderr).not.toContain('warning: .env is missing new keys');
   });
 
   test('rejects unpinned image references instead of emitting mutable tags', () => {

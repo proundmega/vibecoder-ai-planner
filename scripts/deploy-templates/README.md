@@ -14,20 +14,26 @@ release.env                  image references pinned by digest (no secrets)
 server/
   docker-compose.yml         production stack (api, manager, migrate, frontend, postgres, redis, docker-proxy)
   .env.example               server configuration template (NODE_ENV=production)
+  env-migrate.sh             merge new template keys into an existing server/.env
   deploy.sh                  pull images and start the stack
 agent/
   docker-compose.yml         remote supervisor host, host-mode-only (trusted repositories only)
   .env.example               agent configuration template
   agent.ini.example          declared runtime roles/models list
+  env-migrate.sh             merge new template keys into an existing agent/.env
   deploy.sh                  pull the agent image and start the supervisor
 ```
 
 Both `.env.example` files document every Compose-interpolated variable with
-its explanation and safe default; edit only the settings you need.
+its explanation and safe default; edit only the settings you need. Configure
+operator flags in `.env` only: generated `docker-compose.yml` files are release
+artifacts and must not be edited directly. New flags belong in `.env.example`
+and are interpolated into Compose as `${VAR:-default}`.
 
 ## Prerequisites
 
 - Docker Engine with the Compose plugin on both the server and remote agent hosts.
+- Bash 4+ and standard coreutils (used by `deploy.sh` and `env-migrate.sh`).
 - The Gitea registry is reachable from both hosts. If it is served over plain
   HTTP (for example `192.168.3.51:3300`), add it to `insecure-registries` in the
   Docker daemon configuration on each host and restart Docker.
@@ -90,8 +96,27 @@ unless you intend to re-enroll the host.
 ## Updates
 
 Unzip the new package, keeping your existing `.env`, `agent.ini` and Docker
-volumes, then run the corresponding `deploy.sh` again. The generated Compose
-files reference the new digest-pinned images, so no source checkout or image
-build is required on the server or agent host. Keep `NODE_ENV=production` in
-`server/.env`; image references such as `POOL_AGENT_IMAGE` update through the
-generated Compose file rather than `.env`.
+volumes. Before deploying, preview and merge any new flags from the new
+`.env.example` template into your existing `.env`:
+
+```bash
+cd server
+./env-migrate.sh --template .env.example --target .env --diff
+./env-migrate.sh --template .env.example --target .env --write
+./deploy.sh
+```
+
+Use the same commands under `agent/` for a remote agent host. The migration
+tool preserves every existing value and unknown key, adds missing active
+template keys with their comments, masks secret-like values in output, and
+writes atomically with a timestamped backup (mode `0600`). Use `--check` for a
+nonzero exit when `.env` misses template keys, or `--no-backup` to skip the
+backup. `deploy.sh` warns when `.env` is behind `.env.example` but never
+rewrites it automatically.
+
+Generated Compose files reference the new digest-pinned images, so no source
+checkout or image build is required on the server or agent host. Keep
+`NODE_ENV=production` in `server/.env`; image references such as
+`POOL_AGENT_IMAGE` update through the generated Compose file rather than
+`.env`. Do not edit generated `docker-compose.yml` files directly: settings
+belong in `.env` and the `.env.example` template.
