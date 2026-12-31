@@ -1,7 +1,7 @@
 ---
 id: "fg-46"
 title: "Flow and Harness Observability"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Large"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-10-31"
 updated: "2026-12-30"
-pr: null
+pr: 657
 branch: "feat/fg-46-flow-observability"
 depends_on: ["fg-30", "fg-31", "fg-32", "fg-33", "fg-36", "fg-41", "fg-44", "fg-45"]
 ---
@@ -47,9 +47,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Claim | Evidence | Checked |
 |---|---|---|
 | Plan merged | n/a (legacy deferred suite refreshed with implementation) | ☐ |
-| Implementation completed | pending | ☐ |
-| Implementation in review | pending | ☐ |
-| Verification results | `03` Results row (2026-12-30) | ☐ |
+| Implementation completed | PR #657 (`a667b68d`) | ☑ |
+| Implementation in review | PR #657 | ☑ |
+| Verification results | `03` Results row (2026-12-30) | ☑ |
 
 A merged planning PR is **plan merged**, not `done`. Set `status: done` only
 after the implementation PR is merged and `03` has a dated Results row.
@@ -78,10 +78,10 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 ## Completion gate
 
 - [x] Every requirement is met.
-- [ ] `03` matrix is green and has a dated Results row.
+- [x] `03` matrix is green and has a dated Results row.
 - [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 - [x] Review record shows all blocking findings resolved.
 - [x] Deferred register reflects what was actually left out.
 

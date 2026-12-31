@@ -71,10 +71,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Author self-review (implementation commit pending; independent reviewer pending) | None blocking; tightened nullable validator handling, `METRICS_TOKEN` rejection and null-table tests during implementation | Covered in backend/frontend test files listed above | pending independent review |
+| 0 | Author self-review at `a667b68d` (independent reviewer pending) | None blocking; tightened nullable object/array validator handling, `METRICS_TOKEN` rejection and missing-table/null tests during implementation | Covered in `flowMetricsService.test.js`, `flowMetricsRoutes.test.js`, `flowMetricsApi.test.ts` and `flowObservabilityView.test.ts` | pending independent review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending initial verification | pending |
+| 2026-12-30 | `a667b68d` | `bash scripts/verify-local.sh` (backend 295 suites / 3980 tests, coverage 81.02% lines; frontend 96 files / 921 tests, coverage 92.46% lines; contract 47 tests; agent 1773 tests with 10 skipped; generated artifacts + planning + build passed); `node planning/verify-matrix.js --suite fg-46` 15/15 passed | PR #657 in review; tests passed |
