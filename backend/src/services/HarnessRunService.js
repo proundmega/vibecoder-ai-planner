@@ -1785,6 +1785,225 @@ class HarnessRunService {
   }
 
   /**
+   * Operator action (fg-33 FR10 / fg-179): force-clean-restart a stuck run.
+   *
+   * Explicit confirmation and a caller idempotency key are required. Inside
+   * one transaction the run row is locked, an existing audit replay is
+   * returned without mutation, active ticket/task leases are deleted, a live
+   * or dead-letter run is terminated as `failed`, pending questions expire and
+   * the append-only `audit.operator` event is written with the actor/reason.
+   * Publish evidence columns are never overwritten and the normal
+   * reconcileRun path applies all publish/review/fix/QA guards afterwards.
+   */
+  async forceCleanRestart(runId, {
+    reason,
+    confirm,
+    idempotencyKey,
+    actor = null,
+  } = {}) {
+    const id = requiredUuid(runId, 'runId');
+    if (confirm !== true) {
+      throw new ValidationError('confirm must be true to force-clean-restart a harness run');
+    }
+    if (typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 500) {
+      throw new ValidationError('reason must be between 3 and 500 characters');
+    }
+    if (
+      typeof idempotencyKey !== 'string'
+      || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey.trim())
+    ) {
+      throw new ValidationError('idempotencyKey must be 8-128 safe characters');
+    }
+    const safeReason = redactText(reason.trim());
+    const key = idempotencyKey.trim();
+    const dedupeKey = `force-clean-restart:${id}:${key}`;
+    const HarnessAuditService = require('./HarnessAuditService');
+
+    const client = await pool.connect();
+    let outcome = null;
+    let runPurpose = null;
+    try {
+      await client.query('BEGIN');
+      const runResult = await client.query(
+        'SELECT * FROM harness_runs WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      const run = runResult.rows[0];
+      if (!run) throw new NotFoundError('Harness run not found');
+      runPurpose = run.purpose || 'build';
+
+      const replay = await client.query(
+        `SELECT * FROM harness_events
+         WHERE type = 'audit.operator'
+           AND run_id = $1
+           AND payload->>'action' = 'force_clean_restart'
+           AND payload->>'idempotencyKey' = $2
+         ORDER BY created_at ASC, event_id ASC
+         LIMIT 1`,
+        [id, key]
+      );
+      if (replay.rows.length > 0) {
+        const event = replay.rows[0];
+        await client.query('COMMIT');
+        const stored = event.payload?.result && typeof event.payload.result === 'object'
+          ? event.payload.result
+          : {};
+        return { ...stored, audit_event_id: event.event_id, idempotent_replay: true };
+      }
+
+      const leaseResult = await client.query(
+        'DELETE FROM harness_leases WHERE run_id = $1 RETURNING ticket_id',
+        [id]
+      );
+      const taskLeaseResult = await client.query(
+        `DELETE FROM harness_task_leases
+         WHERE run_id = $1
+         RETURNING work_task_id, ticket_id`,
+        [id]
+      );
+      const clearedLeases = leaseResult.rows ? leaseResult.rows.length : 0;
+      const clearedTaskLeases = taskLeaseResult.rows ? taskLeaseResult.rows.length : 0;
+      const hasActiveLease = clearedLeases + clearedTaskLeases > 0;
+
+      if (run.status === 'succeeded') {
+        if (!hasActiveLease) {
+          throw new ConflictError('Harness run has already succeeded');
+        }
+      } else if (run.status !== 'running' && run.status !== 'dead_letter') {
+        if (!hasActiveLease) {
+          throw new ConflictError('Harness run is already terminal and has no active lease');
+        }
+      }
+
+      let updatedRun = run;
+      if (run.status === 'running' || run.status === 'dead_letter') {
+        const updatedResult = await client.query(
+          `WITH updated AS (
+             UPDATE harness_runs
+             SET status = 'failed',
+                 error = $2,
+                 budget_reserved_usd = 0,
+                 finished_at = NOW(),
+                 waiting_since = NULL,
+                 waited_ms = waited_ms
+                   + CASE
+                       WHEN waiting_since IS NULL THEN 0
+                       ELSE GREATEST(0,
+                         ROUND(EXTRACT(EPOCH FROM (NOW() - waiting_since)) * 1000))::bigint
+                     END,
+                 reconciled_at = NULL
+             WHERE id = $1
+               AND status IN ('running', 'dead_letter')
+             RETURNING *
+           ),
+           expired_questions AS (
+             UPDATE ticket_questions q
+             SET status = 'expired'
+             FROM updated u
+             WHERE q.run_id = u.id AND q.status = 'pending'
+             RETURNING q.id
+           )
+           SELECT * FROM updated`,
+          [id, safeReason]
+        );
+        if (updatedResult.rows.length > 0) {
+          updatedRun = updatedResult.rows[0];
+        }
+      }
+
+      const workTaskId = run.work_task_id
+        || (taskLeaseResult.rows[0] && taskLeaseResult.rows[0].work_task_id)
+        || null;
+      let workTask = null;
+      if (workTaskId) {
+        const taskResult = await client.query(
+          `UPDATE work_tasks
+           SET status = CASE
+                 WHEN attempts > max_retries THEN 'dead_letter'
+                 ELSE 'pending'
+               END,
+               error_code = CASE
+                 WHEN attempts > max_retries THEN 'RETRY_LIMIT'
+                 ELSE 'OPERATOR_FORCE_CLEAN_RESTART'
+               END,
+               claim_lease_id = NULL,
+               claimed_runtime_id = NULL,
+               finished_at = CASE
+                 WHEN attempts > max_retries THEN COALESCE(finished_at, NOW())
+                 ELSE finished_at
+               END,
+               updated_at = NOW()
+           WHERE id = $1 AND status IN ('claiming', 'running')
+           RETURNING id, status, error_code`,
+          [workTaskId]
+        );
+        workTask = taskResult.rows[0] || null;
+      }
+
+      const publishEvidencePreserved = Boolean(
+        (run.head_sha && String(run.head_sha).trim() !== '')
+        || (run.pr_url && String(run.pr_url).trim() !== '')
+      );
+      const result = {
+        action: 'force_clean_restart',
+        run_id: id,
+        ticket_id: run.ticket_id ?? null,
+        project_id: run.project_id ?? null,
+        runtime_id: run.runtime_id ?? null,
+        previous_status: run.status,
+        status: updatedRun.status,
+        reason: safeReason,
+        idempotency_key: key,
+        cleared_leases: clearedLeases,
+        cleared_task_leases: clearedTaskLeases,
+        work_task_id: workTaskId,
+        work_task_status: workTask ? workTask.status : null,
+        work_task_error_code: workTask ? workTask.error_code : null,
+        publish_evidence_preserved: publishEvidencePreserved,
+        head_sha: run.head_sha || null,
+        pr_url: run.pr_url || null,
+      };
+
+      const event = await HarnessAuditService.recordOperator({
+        action: 'force_clean_restart',
+        runId: id,
+        projectId: run.project_id || null,
+        ticketId: run.ticket_id ?? null,
+        runtimeId: run.runtime_id ?? null,
+        actorType: actor && actor.type ? actor.type : 'user',
+        actorId: actor && actor.id != null ? actor.id : null,
+        reason: safeReason,
+        dedupeKey,
+        payload: { idempotencyKey: key, result },
+        db: client,
+      });
+      await client.query('COMMIT');
+      outcome = {
+        ...result,
+        audit_event_id: event.event_id,
+        idempotent_replay: false,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    let reconciled = null;
+    if (outcome && runPurpose !== 'task') {
+      try {
+        reconciled = await this.reconcileRun(id);
+      } catch (error) {
+        logger.warn(
+          `Force clean restart reconcile failed for run ${id}: ${error.message}`
+        );
+      }
+    }
+    return { ...outcome, reconciled };
+  }
+
+  /**
    * Operator action: stop a run and hand its ticket to manual recovery.
    * A running run loses its lease immediately. The next sweep may adopt
    * publish evidence, but a dead_letter run is never auto-released: the ticket

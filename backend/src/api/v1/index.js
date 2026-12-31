@@ -49,6 +49,7 @@ const workRouter = require('../work');
 const ciRouter = require('../ci');
 const qaRouter = require('../qa');
 const computeNodesRouter = require('../compute-nodes');
+const fleetHealthRouter = require('../fleetHealth');
 const IpWhitelistService = require('../../services/IpWhitelistService');
 const GitWebhookDeliveryRetentionService = require('../../services/GitWebhookDeliveryRetentionService');
 
@@ -234,6 +235,9 @@ router.use('/pool', poolRouter);
 
 // Compute nodes routes
 router.use('/compute-nodes', computeNodesRouter);
+
+// fg-179: bounded fleet health and alerts (fg-54 D13).
+router.use('/fleet', fleetHealthRouter);
 
 // Mount all route modules under /v1
 router.use('/users-management', userRouter);

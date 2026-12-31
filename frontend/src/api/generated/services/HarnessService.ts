@@ -268,6 +268,37 @@ export class HarnessService {
         });
     }
     /**
+     * Force-clean-restart a stuck operator-visible harness run (fg-33 FR10)
+     * @param runId
+     * @param requestBody
+     * @returns any Run restarted, stale leases cleared, audit written (or idempotent replay)
+     * @throws ApiError
+     */
+    public static postHarnessRunsForceCleanRestart(
+        runId: string,
+        requestBody: {
+            reason: string;
+            confirm: boolean;
+            idempotencyKey: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/harness/runs/{runId}/force-clean-restart',
+            path: {
+                'runId': runId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Validation error`,
+                403: `Operator permission or project membership required`,
+                404: `Harness run not found`,
+                409: `Run is already terminal with no active lease or succeeded`,
+            },
+        });
+    }
+    /**
      * Append a structured harness event
      * @param requestBody
      * @returns any Event stored (or an existing idempotent duplicate)
@@ -679,6 +710,43 @@ export class HarnessService {
             url: '/harness/kill-switch',
             errors: {
                 403: `super_admin required`,
+            },
+        });
+    }
+    /**
+     * Bounded fleet health and alerts (node down, runtime crash loops, model verification failures)
+     * @param projectId
+     * @param severity
+     * @param kind
+     * @param nodeId
+     * @param runtimeId
+     * @param limit
+     * @returns any Bounded fleet health snapshot
+     * @throws ApiError
+     */
+    public static getFleetHealth(
+        projectId?: NumericId,
+        severity?: 'warning' | 'critical',
+        kind?: 'node_down' | 'runtime_crash_loop' | 'model_verification_failure',
+        nodeId?: NumericId,
+        runtimeId?: NumericId,
+        limit?: number,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/fleet/health',
+            query: {
+                'projectId': projectId,
+                'severity': severity,
+                'kind': kind,
+                'nodeId': nodeId,
+                'runtimeId': runtimeId,
+                'limit': limit,
+            },
+            errors: {
+                400: `Invalid query`,
+                403: `Operator permission or project membership required`,
+                404: `Project not found`,
             },
         });
     }

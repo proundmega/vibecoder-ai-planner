@@ -18,6 +18,7 @@ import {
 } from '@/api/agentNodes'
 import { fetchProjectsStrict, type Project } from '@/api/projects'
 import { useAuthStore } from '@/stores/auth'
+import FleetHealthPanel from '@/components/FleetHealthPanel.vue'
 import VButton from '@/components/VButton.vue'
 
 const authStore = useAuthStore()
@@ -47,6 +48,9 @@ const ROLE_OPTIONS: AgentRuntimeRole[] = ['worker', 'reviewer', 'planner']
 let pollInterval: ReturnType<typeof setInterval> | null = null
 
 const canView = computed(() => authStore.hasAnyPermission(['AGENT_READ']))
+const canViewHealth = computed(
+  () => canView.value && authStore.hasAnyPermission(['DASHBOARD_READ'])
+)
 const canCreateGrant = computed(() => authStore.hasAnyPermission(['AGENT_CREATE']))
 const canRevokeNode = computed(() => authStore.hasAnyPermission(['AGENT_REVOKE']))
 
@@ -322,6 +326,8 @@ onUnmounted(() => {
         </VButton>
       </div>
     </div>
+
+    <FleetHealthPanel v-if="canViewHealth" />
 
     <div v-if="showMint && canCreateGrant" class="mint-panel">
       <h3>Mint a node join token</h3>

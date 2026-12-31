@@ -17,11 +17,12 @@ const AUDIT_TYPES = Object.freeze(new Set([
   'audit.merge',
   'audit.rollback',
   'audit.privacy',
+  'audit.operator',
 ]));
 
-async function traceIdForRun(runId) {
+async function traceIdForRun(runId, db = pool) {
   if (!runId) return crypto.randomUUID();
-  const result = await pool.query(
+  const result = await db.query(
     `SELECT trace_id FROM harness_events
      WHERE run_id = $1
      ORDER BY created_at ASC, event_id ASC
@@ -65,6 +66,7 @@ class HarnessAuditService {
     prUrl = null,
     dedupeKey = null,
     payload = {},
+    db = pool,
   } = {}) {
     if (!AUDIT_TYPES.has(type)) {
       throw new Error(`Unsupported audit type: ${type}`);
@@ -73,7 +75,7 @@ class HarnessAuditService {
     const eventId = dedupeKey
       ? deterministicEventId(type, runId, projectId, dedupeKey)
       : crypto.randomUUID();
-    const traceId = await traceIdForRun(runId);
+    const traceId = await traceIdForRun(runId, db);
     const auditPayload = {
       ...payload,
       actor: { type: actorType, id: actorId === null ? null : String(actorId) },
@@ -85,7 +87,7 @@ class HarnessAuditService {
     };
 
     if (dedupeKey) {
-      const existing = await pool.query(
+      const existing = await db.query(
         `SELECT * FROM harness_events
          WHERE type = $1
            AND (($2::uuid IS NOT NULL AND run_id = $2::uuid)
@@ -110,8 +112,29 @@ class HarnessAuditService {
       type,
       version: 1,
       payload: auditPayload,
+      db,
     });
     return event;
+  }
+
+  async recordOperator({
+    action,
+    reason,
+    actorType = 'user',
+    actorId = null,
+    dedupeKey = null,
+    payload = {},
+    ...scope
+  } = {}) {
+    return this.record({
+      ...scope,
+      type: 'audit.operator',
+      actorType,
+      actorId,
+      reason,
+      dedupeKey,
+      payload: { action, ...payload },
+    });
   }
 
   async recordPublish({
