@@ -24,9 +24,13 @@ const DEFAULTS = Object.freeze({
 const MAX_ID_LIMIT = 1000;
 
 function envInt(name, fallback, { min = 1, max = MAX_ID_LIMIT } = {}) {
-  const parsed = Number(process.env[name]);
-  if (!Number.isInteger(parsed)) return fallback;
-  return Math.min(max, Math.max(min, parsed));
+  const raw = process.env[name];
+  if (raw === undefined || raw === null) return fallback;
+  const trimmed = String(raw).trim();
+  if (!/^-?\d+$/.test(trimmed)) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) return fallback;
+  return parsed;
 }
 
 function positiveInt(value, field, max = Number.MAX_SAFE_INTEGER) {
@@ -120,17 +124,11 @@ class FleetHealthService {
     const params = [nodeIds, limit + 1];
     let where = 'TRUE';
     if (scope.projectId != null) {
+      // Match AgentNodeService.withRuntimes: shared-project views only show
+      // runtimes pinned to that project. Null-project runtimes stay visible to
+      // the node owner/super_admin (covered by the user/global scopes).
       params.push(scope.projectId);
-      where = `(
-        r.current_project_id = $3
-        OR (
-          r.current_project_id IS NULL
-          AND EXISTS (
-            SELECT 1 FROM agent_node_grants g
-            WHERE g.node_id = r.node_id AND g.project_id = $3 AND g.revoked_at IS NULL
-          )
-        )
-      )`;
+      where = 'r.current_project_id = $3';
     } else if (!scope.allProjects) {
       params.push(scope.userId);
       where = `(
@@ -168,21 +166,43 @@ class FleetHealthService {
     return { rows: truncated ? rows.slice(0, limit) : rows, truncated };
   }
 
-  async getFailureCounts(runtimeIds, windowMinutes) {
+  async getFailureCounts(runtimeIds, windowMinutes, scope = null) {
     if (!runtimeIds.length) return new Map();
+    const params = [runtimeIds, windowMinutes, runtimeIds.length];
+    let scopePredicate;
+    if (scope && scope.projectId != null) {
+      params.push(scope.projectId);
+      scopePredicate = `AND COALESCE(r.project_id, t.project_id) = $${params.length}`;
+    } else if (scope && scope.allProjects) {
+      scopePredicate = '';
+    } else if (scope && scope.userId != null) {
+      params.push(scope.userId);
+      scopePredicate = `AND EXISTS (
+        SELECT 1 FROM projects p
+        WHERE p.id = COALESCE(r.project_id, t.project_id)
+          AND (p.owner_id = $${params.length} OR EXISTS (
+            SELECT 1 FROM project_memberships pm
+            WHERE pm.project_id = p.id AND pm.user_id = $${params.length}
+          ))
+      )`;
+    } else {
+      scopePredicate = 'AND FALSE';
+    }
     const result = await pool.query(
-      `SELECT runtime_id,
+      `SELECT r.runtime_id,
               COUNT(*)::int AS failed_runs,
-              MAX(COALESCE(finished_at, started_at)) AS last_failure_at,
-              (ARRAY_AGG(NULLIF(BTRIM(error), '') ORDER BY COALESCE(finished_at, started_at) DESC))[1]
+              MAX(COALESCE(r.finished_at, r.started_at)) AS last_failure_at,
+              (ARRAY_AGG(NULLIF(BTRIM(r.error), '') ORDER BY COALESCE(r.finished_at, r.started_at) DESC))[1]
                 AS last_error
-       FROM harness_runs
-       WHERE runtime_id = ANY($1::bigint[])
-         AND status IN ('failed', 'dead_letter', 'budget_exceeded')
-         AND COALESCE(finished_at, started_at) >= NOW() - ($2::int * INTERVAL '1 minute')
-       GROUP BY runtime_id
+       FROM harness_runs r
+       JOIN tickets t ON t.id = r.ticket_id
+       WHERE r.runtime_id = ANY($1::bigint[])
+         AND r.status IN ('failed', 'dead_letter', 'budget_exceeded')
+         AND COALESCE(r.finished_at, r.started_at) >= NOW() - ($2::int * INTERVAL '1 minute')
+         ${scopePredicate}
+       GROUP BY r.runtime_id
        LIMIT $3`,
-      [runtimeIds, windowMinutes, runtimeIds.length]
+      params
     );
     const byRuntime = new Map();
     for (const row of result.rows || []) {
@@ -262,7 +282,7 @@ class FleetHealthService {
     ));
 
     const [failures, modelsResult] = await Promise.all([
-      this.getFailureCounts(runtimeIds, config.crashLoopWindowMinutes),
+      this.getFailureCounts(runtimeIds, config.crashLoopWindowMinutes, scope),
       this.listModelFailures(scope, modelIds, config.maxModels),
     ]);
 

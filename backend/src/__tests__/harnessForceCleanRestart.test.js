@@ -292,6 +292,24 @@ describe('HarnessRunService.forceCleanRestart (fg-33 FR10 / fg-179 FR3, NFR2)', 
       .toContain('ROLLBACK');
   });
 
+  it('rejects a succeeded run even when an active lease remains', async () => {
+    const client = setup({
+      run: baseRun({ status: 'succeeded' }),
+      leases: [{ ticket_id: 42 }],
+    });
+
+    await expect(HarnessRunService.forceCleanRestart(RUN_ID, {
+      reason: 'operator reset', confirm: true, idempotencyKey: IDEM,
+    })).rejects.toThrow('already succeeded');
+
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    expect(sqls.some((sql) => sql.includes('DELETE FROM harness_leases'))).toBe(false);
+    expect(sqls).toContain('ROLLBACK');
+    expect(sqls).not.toContain('COMMIT');
+    expect(HarnessAuditService.recordOperator).not.toHaveBeenCalled();
+    expect(HarnessRunService.reconcileRun).not.toHaveBeenCalled();
+  });
+
   it('resets a task run work task and skips ticket reconcile', async () => {
     const run = baseRun({
       purpose: 'task', work_task_id: TASK_ID, status: 'running',

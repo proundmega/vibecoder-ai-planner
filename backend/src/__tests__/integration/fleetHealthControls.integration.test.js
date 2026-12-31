@@ -192,6 +192,50 @@ describe('Fleet health and force-clean-restart (real PostgreSQL)', () => {
     await resetTicket(ticketId, runtimeId);
   });
 
+  test('project health hides null-project runtimes and cross-project failed runs', async () => {
+    const nullRuntime = await insertRuntime(ownerId, null, nodeId, 'null-project');
+    const crossRuntime = await insertRuntime(ownerId, projectId, nodeId, 'cross-scope');
+    const secret = 'sk-crossproject1234567890abcdef';
+    for (let i = 0; i < 3; i += 1) {
+      await pool.query(
+        `INSERT INTO harness_runs
+           (ticket_id, runtime_id, project_id, branch, status, error, started_at, finished_at)
+         VALUES ($1, $2, $3, $4, 'failed', $5,
+                 NOW() - INTERVAL '10 minutes', NOW() - INTERVAL '5 minutes')`,
+        [
+          otherTicketId,
+          crossRuntime.runtimeId,
+          otherProjectId,
+          `fleet-cross-failed-${suffix}-${i}`,
+          `cross-project secret ${secret}`,
+        ]
+      );
+    }
+
+    const projectHealth = await FleetHealthService.getHealth({
+      scope: { projectId, userId: ownerId, allProjects: false },
+    });
+    expect(projectHealth.runtimes.map((runtime) => String(runtime.id)))
+      .not.toContain(String(nullRuntime.runtimeId));
+    const crossEntry = projectHealth.runtimes.find(
+      (runtime) => String(runtime.id) === String(crossRuntime.runtimeId)
+    );
+    expect(crossEntry).toMatchObject({
+      failedRuns: 0,
+      crashLoop: false,
+      lastError: null,
+    });
+    expect(projectHealth.alerts.map((alert) => alert.id))
+      .not.toContain(`runtime_crash_loop:${crossRuntime.runtimeId}`);
+    expect(JSON.stringify(projectHealth)).not.toContain(secret);
+
+    const ownerHealth = await FleetHealthService.getHealth({
+      scope: { userId: ownerId, allProjects: false },
+    });
+    expect(ownerHealth.runtimes.map((runtime) => String(runtime.id)))
+      .toContain(String(nullRuntime.runtimeId));
+  });
+
   test('forceCleanRestart atomically restarts a stuck run, audits it and is idempotent', async () => {
     await resetTicket(ticketId, runtimeId);
     const run = await HarnessRunService.startRun({
@@ -346,5 +390,39 @@ describe('Fleet health and force-clean-restart (real PostgreSQL)', () => {
       status: 'review',
       pr_url: 'https://example.test/pr/77',
     });
+  });
+
+  test('forceCleanRestart rejects a succeeded run even when an active lease exists', async () => {
+    await resetTicket(otherTicketId, otherRuntimeId);
+    const run = await HarnessRunService.startRun({
+      ticketId: otherTicketId,
+      runtimeId: otherRuntimeId,
+      branch: `fleet-succeeded-${suffix}`,
+    });
+    const lease = await HarnessRunService.claimLease({
+      ticketId: otherTicketId, runId: run.id, runtimeId: otherRuntimeId,
+    });
+    expect(lease).toBeTruthy();
+    await pool.query(
+      "UPDATE harness_runs SET status = 'succeeded', finished_at = NOW() WHERE id = $1",
+      [run.id]
+    );
+
+    await expect(HarnessRunService.forceCleanRestart(run.id, {
+      reason: 'succeeded must not restart',
+      confirm: true,
+      idempotencyKey: `restart-succeeded-${suffix}`,
+    })).rejects.toThrow(/already succeeded/);
+
+    const storedRun = await pool.query('SELECT status FROM harness_runs WHERE id = $1', [run.id]);
+    expect(storedRun.rows[0].status).toBe('succeeded');
+    const leases = await pool.query('SELECT * FROM harness_leases WHERE run_id = $1', [run.id]);
+    expect(leases.rows).toHaveLength(1);
+    const events = await pool.query(
+      `SELECT count(*)::int AS n FROM harness_events
+       WHERE run_id = $1 AND type = 'audit.operator'`,
+      [run.id]
+    );
+    expect(events.rows[0].n).toBe(0);
   });
 });

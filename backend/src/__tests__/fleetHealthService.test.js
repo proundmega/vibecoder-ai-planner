@@ -135,12 +135,48 @@ describe('FleetHealthService (fg-54 D13 / fg-179 FR1, FR2, NFR1)', () => {
 
     const sqlCalls = pool.query.mock.calls.map((call) => call[0]);
     expect(sqlCalls.every((sql) => /LIMIT \$/.test(sql))).toBe(true);
-    expect(sqlCalls.find((sql) => sql.includes('FROM harness_runs'))).toContain(
-      'runtime_id = ANY($1::bigint[])'
-    );
+    const failureCall = pool.query.mock.calls.find((call) =>
+      String(call[0]).includes('FROM harness_runs'));
+    expect(failureCall[0]).toContain('r.runtime_id = ANY($1::bigint[])');
+    expect(failureCall[0]).toContain('JOIN tickets t ON t.id = r.ticket_id');
+    expect(failureCall[0]).toContain('COALESCE(r.project_id, t.project_id) = $4');
+    expect(failureCall[1]).toEqual([[11, 12], 60, 2, 5]);
     expect(sqlCalls.find((sql) => sql.includes('FROM agent_nodes n'))).toContain(
       'n.status <> \'revoked\''
     );
+  });
+
+  it('restricts shared-project runtimes to the pinned project and scopes failed runs per tenant', async () => {
+    await FleetHealthService.getHealth({
+      scope: { projectId: 5, userId: 7, allProjects: false },
+    });
+    const projectRuntimeCall = pool.query.mock.calls.find((call) =>
+      String(call[0]).includes('FROM agent_runtimes r'));
+    expect(projectRuntimeCall[0]).toContain('r.current_project_id = $3');
+    expect(projectRuntimeCall[0]).not.toContain('r.current_project_id IS NULL');
+    expect(projectRuntimeCall[1][2]).toBe(5);
+
+    jest.clearAllMocks();
+    mockPool();
+    await FleetHealthService.getHealth({
+      scope: { userId: 7, allProjects: false },
+    });
+    const userFailureCall = pool.query.mock.calls.find((call) =>
+      String(call[0]).includes('FROM harness_runs r'));
+    expect(userFailureCall[0]).toContain('COALESCE(r.project_id, t.project_id)');
+    expect(userFailureCall[0]).toContain('project_memberships');
+    expect(userFailureCall[1][3]).toBe(7);
+
+    jest.clearAllMocks();
+    mockPool();
+    await FleetHealthService.getHealth({
+      scope: { userId: 1, allProjects: true },
+    });
+    const globalFailureCall = pool.query.mock.calls.find((call) =>
+      String(call[0]).includes('FROM harness_runs r'));
+    expect(globalFailureCall[0]).not.toContain('project_memberships');
+    expect(globalFailureCall[0]).not.toContain('COALESCE(r.project_id, t.project_id) = $');
+    expect(globalFailureCall[0]).not.toContain('AND FALSE');
   });
 
   it('returns healthy with empty collections when no fleet data is visible', async () => {
@@ -223,7 +259,7 @@ describe('FleetHealthService (fg-54 D13 / fg-179 FR1, FR2, NFR1)', () => {
     })).rejects.toThrow('limit must be a positive integer');
   });
 
-  it('honors env thresholds with safe bounds', () => {
+  it('honors valid env thresholds and falls back to defaults for invalid or out-of-range values', () => {
     process.env.FLEET_NODE_DOWN_MINUTES = '25';
     process.env.FLEET_CRASH_LOOP_THRESHOLD = '5';
     process.env.FLEET_CRASH_LOOP_WINDOW_MINUTES = '90';
@@ -234,9 +270,19 @@ describe('FleetHealthService (fg-54 D13 / fg-179 FR1, FR2, NFR1)', () => {
     });
     process.env.FLEET_NODE_DOWN_MINUTES = 'not-a-number';
     process.env.FLEET_CRASH_LOOP_THRESHOLD = '999';
+    process.env.FLEET_CRASH_LOOP_WINDOW_MINUTES = '0';
     expect(FleetHealthService.thresholds()).toMatchObject({
       nodeDownMinutes: 10,
-      crashLoopThreshold: 100,
+      crashLoopThreshold: 3,
+      crashLoopWindowMinutes: 60,
+    });
+    process.env.FLEET_NODE_DOWN_MINUTES = '';
+    process.env.FLEET_CRASH_LOOP_THRESHOLD = '5.5';
+    process.env.FLEET_CRASH_LOOP_WINDOW_MINUTES = '-5';
+    expect(FleetHealthService.thresholds()).toMatchObject({
+      nodeDownMinutes: 10,
+      crashLoopThreshold: 3,
+      crashLoopWindowMinutes: 60,
     });
   });
 });

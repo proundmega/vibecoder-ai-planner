@@ -29,10 +29,15 @@ the existing reconcile gates; no migration or agent change is needed.
 
 1. Visible non-revoked nodes (tenant-scoped by project grant, project
    ownership/membership or super-admin global), `LIMIT maxNodes + 1`.
-2. Visible non-stopped runtimes for those node ids, additionally scoped to
-   project/current-project visibility for shared nodes, `LIMIT maxRuntimes + 1`.
+2. Visible non-stopped runtimes for those node ids, scoped to the caller's
+   project/tenant: shared-project views only include runtimes pinned to that
+   project (`current_project_id`), matching `AgentNodeService.withRuntimes`;
+   null-project runtimes stay visible to the node owner/super-admin,
+   `LIMIT maxRuntimes + 1`.
 3. Failed/dead-letter/budget-exceeded `harness_runs` grouped by the fetched
-   runtime ids within the crash-loop window, `LIMIT runtimeIds.length`.
+   runtime ids within the crash-loop window and scoped to the caller's project
+   (or accessible projects for user scope; global only for super-admin) via
+   `COALESCE(r.project_id, t.project_id)`, `LIMIT runtimeIds.length`.
 4. Unverified active-credential `provider_models` with a non-empty
    `last_verify_error`, scoped to project credentials/visible runtime models,
    `LIMIT maxModels + 1`.
@@ -67,11 +72,11 @@ actor })` opens one PostgreSQL transaction:
 2. Look up an existing `audit.operator` event for `(run_id, action,
    idempotencyKey)`; if found, commit and return the stored result with
    `idempotent_replay: true` and the audit event id.
-3. Determine eligibility: `running` and `dead_letter` are restartable;
-   `succeeded` requires no active lease (otherwise 409); other terminal statuses
-   require an active lease (otherwise 409).
+3. Reject a `succeeded` run unconditionally with 409 before mutating leases.
 4. Delete `harness_leases` and `harness_task_leases` for the run (counts
-   returned).
+   returned). Eligibility for remaining statuses: `running` and `dead_letter`
+   are restartable; other terminal statuses require an active lease (otherwise
+   409).
 5. For `running`/`dead_letter`: update the run to `failed` with redacted
    `force-clean-restart: <reason>` error, clear budget reservation, finish
    timestamps/wait tracking, `reconciled_at = NULL`, expire pending
@@ -101,7 +106,7 @@ actor })` opens one PostgreSQL transaction:
 
 ## Data model & migrations
 
-No migration (reserved 105 unused). Reuses `agent_nodes`, `agent_runtimes`,
+No migration. Reuses `agent_nodes`, `agent_runtimes`,
 `agent_node_grants`, `provider_models`, `provider_credentials`, `harness_runs`,
 `harness_leases`, `harness_task_leases`, `ticket_questions`, `work_tasks` and
 `harness_events`. `harness_events.type` accepts `audit.operator` (allowlists in
@@ -113,7 +118,7 @@ check). Existing `harness_events` append-only trigger and retention paths apply.
 | Method | Path | Auth | Request | Response | Errors |
 |---|---|---|---|---|---|
 | GET | `/api/v1/fleet/health` | JWT `member`/`project_admin`/`super_admin` + `DASHBOARD_READ`; project membership for `projectId` (super-admin exempt); global only for super-admin | Query `projectId`, `severity` (`warning|critical`), `kind` (`node_down|runtime_crash_loop|model_verification_failure`), `nodeId`, `runtimeId`, `limit` (1–200) | `{ success: true, data: { generatedAt, scope, thresholds, summary, nodes, runtimes, models, alerts, filters } }` | 400 validation, 401 auth, 403 role/permission/membership, 404 project |
-| POST | `/api/v1/harness/runs/:runId/force-clean-restart` | JWT `member`/`project_admin`/`super_admin` + `TICKET_UPDATE`; project membership (super-admin exempt); agents rejected | Body `{ reason: 3–500 chars, confirm: true, idempotencyKey: 8–128 safe chars }`; path UUID | `{ success: true, data: { action: "force_clean_restart", run_id, ticket_id, project_id, runtime_id, previous_status, status, reason, idempotency_key, cleared_leases, cleared_task_leases, work_task_id, work_task_status, work_task_error_code, publish_evidence_preserved, head_sha, pr_url, audit_event_id, idempotent_replay, reconciled } }` | 400 validation, 401 auth, 403 role/permission/membership, 404 run, 409 succeeded/terminal without lease |
+| POST | `/api/v1/harness/runs/:runId/force-clean-restart` | JWT `member`/`project_admin`/`super_admin` + `TICKET_UPDATE`; project membership (super-admin exempt); agents rejected | Body `{ reason: 3–500 chars, confirm: true, idempotencyKey: 8–128 safe chars }`; path UUID | `{ success: true, data: { action: "force_clean_restart", run_id, ticket_id, project_id, runtime_id, previous_status, status, reason, idempotency_key, cleared_leases, cleared_task_leases, work_task_id, work_task_status, work_task_error_code, publish_evidence_preserved, head_sha, pr_url, audit_event_id, idempotent_replay, reconciled } }` | 400 validation, 401 auth, 403 role/permission/membership, 404 run, 409 succeeded (always) or terminal without lease |
 
 ## Failure modes and recovery
 
@@ -122,7 +127,7 @@ check). Existing `harness_events` append-only trigger and retention paths apply.
 | Health query scan too large | Many fleet rows | Truncation flags `summary.truncated` / `alertsTruncated` | Every query `LIMIT max+1`; bounded fetched runtime ids for run aggregation; tests | Narrow project/node/runtime filters |
 | Secret/PII in model verification error | Provider error includes key/token | Redaction result and test | `redactText` on error/alert text; tests assert secret absent and `[REDACTED]` present | Rotate credential if needed |
 | Cross-tenant fleet leakage | Non-member projectId or global request | Route 403/404 and SQL scope tests | Tenant predicates before `LIMIT`; route scope resolution; tests | None |
-| Force restart on a succeeded run / concurrent second operator | Run already finished or another operator won | 409 conflict after row lock | `FOR UPDATE` re-check; rollback; tests | Refresh run state |
+| Force restart on a succeeded run / concurrent second operator | Run already succeeded or another operator won | 409 conflict after row lock | `FOR UPDATE` re-check; unconditional succeeded rejection; rollback; tests | Refresh run state |
 | Concurrent same-key retry double-mutates | Client retries or two operators share key | Audit dedupe lookup inside run lock | Deterministic audit id + early replay; real-PG race test | None |
 | Audit write fails | DB/audit insert error | Error propagated; rollback | Same transaction; rollback test | Retry operator action with new/same key after DB recovers |
 | Restart of published run discards evidence | Run has `head_sha`/`pr_url` | Result `publish_evidence_preserved`; reconcile summary | Update never overwrites evidence; normal reconcile promotes/adopts and routes review; tests | Follow review gate |
@@ -161,8 +166,9 @@ check). Existing `harness_events` append-only trigger and retention paths apply.
 
 - Fleet health is read-only, typically tiny per tenant but bounded: nodes ≤200,
   runtimes ≤500, models ≤200, alerts ≤200 (filters capped at 200). Run outcome
-  aggregation uses `runtime_id = ANY($ids)` and a time window over bounded ids;
-  all queries have `LIMIT`. No N+1 per node/runtime.
+  aggregation uses `r.runtime_id = ANY($ids)`, the caller's project/tenant
+  predicate via `COALESCE(r.project_id, t.project_id)`, and a time window over
+  bounded ids; all queries have `LIMIT`. No N+1 per node/runtime.
 - Force restart locks one run row and touches only rows keyed by that run/task
   plus one audit insert; bounded and indexed.
 
@@ -171,7 +177,7 @@ check). Existing `harness_events` append-only trigger and retention paths apply.
 | Risk / edge case | Impact | Mitigation |
 |---|---|---|
 | Node with `last_seen_at = NULL` active | Alert noise for newly enrolled nodes | Warning severity and explicit message; threshold documented. |
-| Runtime has failed runs across multiple tickets | Crash-loop alert | Counts per runtime in window; bounded by fetched runtime list. |
+| Runtime has failed runs across multiple projects/tickets | Cross-project false alert or leaked error | Counts per runtime in window within the caller's project/tenant scope; cross-project integration test. |
 | Model failed but unused | Warning not critical | Critical only when used by running/pending runtime; still visible. |
 | Force restart of dead_letter run | Manual hold removed | Only explicit operator action with confirmation; audit records actor/reason; evidence preserved. |
 | Task attempts at/over max_retries | Infinite retry | Reset to `dead_letter` with `RETRY_LIMIT`, mirroring reaper. |
@@ -195,7 +201,7 @@ check). Existing `harness_events` append-only trigger and retention paths apply.
    opt-in by explicit operator call, health panel is read-only.
 2. Optional tuning: `FLEET_NODE_DOWN_MINUTES` (1–1440, default 10),
    `FLEET_CRASH_LOOP_THRESHOLD` (1–100, default 3),
-   `FLEET_CRASH_LOOP_WINDOW_MINUTES` (1–44640, default 60). Invalid values fall
-   back to defaults; no startup failure.
+   `FLEET_CRASH_LOOP_WINDOW_MINUTES` (1–44640, default 60). Invalid or
+   out-of-range values fall back to defaults (no clamping); no startup failure.
 3. Rollback: revert code/docs; no schema/data rollback needed. Audit events
    remain append-only historical records.

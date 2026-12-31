@@ -1851,6 +1851,10 @@ class HarnessRunService {
         return { ...stored, audit_event_id: event.event_id, idempotent_replay: true };
       }
 
+      if (run.status === 'succeeded') {
+        throw new ConflictError('Harness run has already succeeded');
+      }
+
       const leaseResult = await client.query(
         'DELETE FROM harness_leases WHERE run_id = $1 RETURNING ticket_id',
         [id]
@@ -1865,14 +1869,8 @@ class HarnessRunService {
       const clearedTaskLeases = taskLeaseResult.rows ? taskLeaseResult.rows.length : 0;
       const hasActiveLease = clearedLeases + clearedTaskLeases > 0;
 
-      if (run.status === 'succeeded') {
-        if (!hasActiveLease) {
-          throw new ConflictError('Harness run has already succeeded');
-        }
-      } else if (run.status !== 'running' && run.status !== 'dead_letter') {
-        if (!hasActiveLease) {
-          throw new ConflictError('Harness run is already terminal and has no active lease');
-        }
+      if (run.status !== 'running' && run.status !== 'dead_letter' && !hasActiveLease) {
+        throw new ConflictError('Harness run is already terminal and has no active lease');
       }
 
       let updatedRun = run;

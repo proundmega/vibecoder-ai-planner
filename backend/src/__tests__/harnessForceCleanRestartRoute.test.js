@@ -86,6 +86,15 @@ describe('Force-clean-restart route (fg-33 FR10 / fg-179 FR3, NFR2)', () => {
     expect(noConfirm.statusCode).toBe(400);
     expect(noConfirm.body.error.code).toBe('VALIDATION_ERROR');
 
+    for (const badConfirm of ['true', 1]) {
+      const coercedConfirm = await request(app)
+        .post(`/api/v1/harness/runs/${RUN_ID}/force-clean-restart`)
+        .set('Authorization', 'Bearer token')
+        .send({ ...BODY, confirm: badConfirm });
+      expect(coercedConfirm.statusCode).toBe(400);
+      expect(coercedConfirm.body.error.code).toBe('VALIDATION_ERROR');
+    }
+
     const shortKey = await request(app)
       .post(`/api/v1/harness/runs/${RUN_ID}/force-clean-restart`)
       .set('Authorization', 'Bearer token')

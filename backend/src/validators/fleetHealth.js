@@ -23,7 +23,7 @@ const fleetHealthQuerySchema = Joi.object({
 
 const forceCleanRestartSchema = Joi.object({
   reason: Joi.string().trim().min(3).max(500).required(),
-  confirm: Joi.boolean().valid(true).required(),
+  confirm: Joi.boolean().strict().valid(true).required(),
   idempotencyKey: Joi.string()
     .trim()
     .min(8)
