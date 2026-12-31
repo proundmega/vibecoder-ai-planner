@@ -62,4 +62,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | Pending final verification and PR open | In progress |
+| 2026-12-30 | 8ce6dc43 | `bash scripts/verify-local.sh --quick` passed (backend 297 suites / 3952 tests, frontend 96 files / 916 tests, build, contract 45 tests, generated API artifacts, credential hygiene, planning checks, agent gate tests 30); `node planning/verify-matrix.js --suite fg-179` 5/5 passed; real-PG `fleetHealthControls.integration.test.js` 5/5 passed; `git diff --check` clean | PR #664 opened for review |

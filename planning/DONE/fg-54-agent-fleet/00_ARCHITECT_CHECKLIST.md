@@ -97,7 +97,7 @@ after the implementation PR is merged and `03` has a dated Results row.
 | D10 | Reviewer authority beyond comment-only: bounded approval/close for **small tickets** (risk threshold, evidence, audit); explicitly not in this suite | self | Product | new ticket | open |
 | D11 | Bulk fleet operations (import/export, clone a node config) in the UI | self | UX | none | open |
 | D12 | Credential version-history UI and rollback to a previous secret version | self | Security / UX | none | open |
-| D13 | Fleet dashboards and alerts (node down, runtime crash-loop, model verification failures) | fg-41 | Observability | fg-179-fleet-health-controls | scheduled (in progress) |
+| D13 | Fleet dashboards and alerts (node down, runtime crash-loop, model verification failures) | fg-41 | Observability | fg-179-fleet-health-controls | scheduled (in review #664) |
 | D14 | Organization/tenant-scoped credentials and grants above the project level | self | Authorization | none | open |
 | D15 | Planner runtimes with their own planning-template authoring loop (fg-40 handoffs) | fg-40 | Product | fg-40 | open |
 | D16 | Let an in-flight run finish, publish and log usage while its runtime is `draining`; #183 currently requires `running` on those routes | #183 review | Operations | Track A follow-up | open |

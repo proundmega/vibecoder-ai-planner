@@ -1,7 +1,7 @@
 ---
 id: "fg-179"
 title: "Fleet Health Controls and Force-Clean-Restart"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 664
 branch: "feat/fg-179-fleet-health-controls"
 depends_on: ["fg-33", "fg-41", "fg-54", "fg-38"]
 ---
@@ -46,9 +46,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending (bundled with implementation PR) | ☐ |
-| Implementation merged | pending | ☐ |
-| Verification results | `03` Results row | ☐ |
+| Plan merged | pending (bundled with PR #664) | ☐ |
+| Implementation merged | pending (PR #664 open) | ☐ |
+| Verification results | `03` Results row | ☑ |
 
 Plan and implementation are delivered in the same PR; the suite moves to
 `done` only after merge.
