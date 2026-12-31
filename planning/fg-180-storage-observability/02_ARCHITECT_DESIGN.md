@@ -48,7 +48,7 @@
   (`AGENT_DOCKER_INVENTORY_MAX_ENTRIES`, default 500, bounded 1–5000). Parse
   Docker size units; scan `AGENT_DOCKER_LOG_DIR` (default
   `/var/lib/docker/containers`) bounded at the same entry cap for `*-json.log`
-  regular files, depth 2. Any failure yields `dockerAvailable=false`/`logsAvailable=false`
+  regular files, depth 2, and cap total directory traversal visits (`10k–100k`, scaled from the entry cap) so non-matching entries cannot cause unbounded walking. Any failure yields `dockerAvailable=false`/`logsAvailable=false`
   and a fixed warning; truncation sets `truncated=true`; no prune/rm command is
   ever issued. Supervisor emits `storage.inventory` asynchronously (single
   flight, default enabled only in Docker sandbox mode, `AGENT_DOCKER_INVENTORY_INTERVAL_SECONDS=300`;
@@ -81,7 +81,7 @@
 | `df` missing/timeout/invalid/out-of-range | `StorageUsage` returns unavailable with reason; supervisor emits `storage.sample_failed` and logs warning | Retain prior percentages for unavailable metrics; next tick retries; no crash |
 | Interrupted `df` probe | `InterruptedException` restores interrupt flag | returns unavailable; tick ends cleanly |
 | Docker missing/exits non-zero/times out | runner IOException/exit/timeout -> `dockerAvailable=false` warning | `storage.inventory` still emitted with zero counts and `dockerAvailable=false`; script exits 0 with warning |
-| Huge Docker output / many images or logs | byte/line/entry caps set `truncated=true` | counts are capped, warning notes truncation; no unbounded memory/output |
+| Huge Docker output / many images or logs | byte/line/entry/traversal caps set `truncated=true` | counts are capped, warning notes truncation; no unbounded memory/output or directory walk |
 | Log directory missing/unreadable | `Files.isDirectory`/walk failure | `logsAvailable=false`, `logBytes=0`, warning; Docker fields still reported |
 | Sink/log failure or bad metric | `emitStorage` catches sink errors; sampler catches runtime errors | supervisor continues; no crash/duplicate side effects |
 | Secret in warning/error string | payload redactor + 256-char bound; backend ingest re-redacts | token never persisted/logged; tests assert absence |
