@@ -81,7 +81,7 @@ CREATE UNIQUE INDEX uq_provider_credential_versions_active
 - Rollback: `backend/src/migrations/109_provider_credential_versions_rollback.sql`
 - Backfill: yes — one active version per existing `provider_credentials` row,
   idempotent `WHERE NOT EXISTS` + `ON CONFLICT DO NOTHING`.
-- Apply order: appended after `098_work_orchestration.sql` in `apply.js`.
+- Apply order: appended after upstream migrations (`099`/`101`/`102`/`107`/`104`) at the end of the array in `apply.js`.
 
 ## API contract
 

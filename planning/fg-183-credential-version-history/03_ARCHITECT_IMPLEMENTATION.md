@@ -16,7 +16,7 @@
 |---|---|---|
 | `backend/src/migrations/109_provider_credential_versions.sql` | CREATE | Bounded encrypted version table, active partial unique index, backfill. |
 | `backend/src/migrations/109_provider_credential_versions_rollback.sql` | CREATE | Drops the version table without touching current credentials. |
-| `backend/src/migrations/apply.js` | MODIFY | Registers 109 after 098. |
+| `backend/src/migrations/apply.js` | MODIFY | Registers 109 at the end of the array after upstream 099/101/102/107/104 migrations. |
 | `backend/src/services/ProviderRegistryService.js` | MODIFY | Transactional create/rotation versioning, retention, metadata list, atomic/idempotent rollback, scoped/redacted audit. |
 | `backend/src/validators/providerRegistry.js` | MODIFY | Optional rotation `label` (requires `apiKey`). |
 | `backend/src/api/providerRegistry.js` | MODIFY | `GET .../versions` and `POST .../versions/:versionId/rollback` with OpenAPI docs. |
@@ -37,7 +37,7 @@
 ## Migration notes
 
 - File: `109_provider_credential_versions.sql` + `109_provider_credential_versions_rollback.sql`.
-- Apply order: appended after `098_work_orchestration.sql` in `apply.js`.
+- Apply order: appended at the end of the array after upstream `099`/`101`/`102`/`107`/`104` migrations in `apply.js`.
 - Backfill: existing `provider_credentials` rows get one active version from
   their current ciphertext; rollback drops only the history table.
 
@@ -62,12 +62,13 @@ a disposable `pgvector/pgvector:pg17` container.
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | Author self-review | None blocking | Targeted unit/real-PG/UI tests, generated artifact check and planning checks green | Pending PR/human review |
-| 1 | Independent review (PR #666) | Blocking: rotation/rollback transactions called `assertScope` through the global pool while holding a transaction client, risking pool re-entrancy/self-deadlock for project-scoped credentials. Non-blocking: integration cleanup left orphaned `provider_registry_events` rows after `ON DELETE SET NULL`; FR5 component test did not assert the History control is hidden without permission. | Passed the transaction client into `canManageProject`/`assertScope` for rotation and rollback; added a constrained-pool (max 1) regression test that fails pre-fix; scoped integration cleanup by project and actor; added the FR5 History-hidden assertion (`b50f7bc8`). | Pending re-review |
+| 1 | Independent review (PR #666) | Blocking: rotation/rollback transactions called `assertScope` through the global pool while holding a transaction client, risking pool re-entrancy/self-deadlock for project-scoped credentials. Non-blocking: integration cleanup left orphaned `provider_registry_events` rows after `ON DELETE SET NULL`; FR5 component test did not assert the History control is hidden without permission. | Passed the transaction client into `canManageProject`/`assertScope` for rotation and rollback; added a constrained-pool (max 1) regression test that fails pre-fix; scoped integration cleanup by project and actor; added the FR5 History-hidden assertion (`975e75f2`). | Pending re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | `5de9bb31` | Backend 295 suites / 3941 tests; frontend 94 files / 916 tests; targeted real-PG `providerCredentialVersions.integration.test.js` 2/2; typecheck + lint clean; migration 109 apply/rollback/re-apply verified on disposable PG | Passed; PR #666 in review (unmerged) |
-| 2026-12-30 | `4f3bc935` | `bash scripts/verify-local.sh` passed (backend 295 suites / 3941 tests + coverage, frontend 94 files / 916 tests + coverage/build, contract 47, generated API artifacts, credential hygiene, planning checks, agent 1773 tests with 10 skipped); full real-PG integration 50 suites / 372 tests passed (1 skipped); `node planning/verify-matrix.js --suite fg-183` 6/6 passed | Passed; PR #666 in review (unmerged) |
-| 2026-12-30 | `b50f7bc8` | Targeted backend `providerCredentialVersions.test.js` 13/13 (constrained-pool regression confirmed failing before fix); full backend 295 suites / 3942 tests; frontend 94 files / 916 tests; real-PG integration 50 suites / 372 tests passed (1 skipped, fg-183 2/2, no residual fg-183 rows); `verify-matrix.js --suite fg-183` 6/6; planning checks, lint, typecheck and `git diff --check` clean | Passed; Round 1 blocking finding resolved; PR #666 in review (unmerged) |
+| 2026-12-30 | `c44d0f2f` | Backend 295 suites / 3941 tests; frontend 94 files / 916 tests; targeted real-PG `providerCredentialVersions.integration.test.js` 2/2; typecheck + lint clean; migration 109 apply/rollback/re-apply verified on disposable PG | Passed; PR #666 in review (unmerged) |
+| 2026-12-30 | `5efb9e6a` | `bash scripts/verify-local.sh` passed (backend 295 suites / 3941 tests + coverage, frontend 94 files / 916 tests + coverage/build, contract 47, generated API artifacts, credential hygiene, planning checks, agent 1773 tests with 10 skipped); full real-PG integration 50 suites / 372 tests passed (1 skipped); `node planning/verify-matrix.js --suite fg-183` 6/6 passed | Passed; PR #666 in review (unmerged) |
+| 2026-12-30 | `975e75f2` | Targeted backend `providerCredentialVersions.test.js` 13/13 (constrained-pool regression confirmed failing before fix); full backend 295 suites / 3942 tests; frontend 94 files / 916 tests; real-PG integration 50 suites / 372 tests passed (1 skipped, fg-183 2/2, no residual fg-183 rows); `verify-matrix.js --suite fg-183` 6/6; planning checks, lint, typecheck and `git diff --check` clean | Passed; Round 1 blocking finding resolved; PR #666 in review (unmerged) |
+| 2026-12-31 | `975e75f2` (rebased) | Rebased onto `master` after #661/#662/#663/#664/#665; resolved `apply.js` (109 registered after upstream 099/101/102/107/104), `frontend/src/api/validator.ts`, and `api-contract.test.ts` conflicts while keeping flow/quality contracts and provider version metadata validation; generated API artifacts check passed; `bash scripts/verify-local.sh --quick` passed (backend 324 suites / 4230 tests, frontend 107 files / 1004 tests, contract 51, planning checks, credential hygiene, agent gate tests 30); real-PG `providerCredentialVersions.integration.test.js` 2/2 on disposable pg17 after full migration apply; `git diff --check` clean | PR #666 rebased, unmerged |
