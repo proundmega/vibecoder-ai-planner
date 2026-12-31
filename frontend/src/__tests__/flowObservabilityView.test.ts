@@ -277,6 +277,37 @@ describe('FlowObservability view', () => {
     expect(api.getFlowMetrics).toHaveBeenLastCalledWith('6', '30d')
   })
 
+  it('loads a new selection while an earlier request is unresolved and ignores the stale response', async () => {
+    authState.superAdmin = true
+    const resolvers: {
+      initial?: (value: unknown) => void
+      project?: (value: unknown) => void
+    } = {}
+    api.getFlowMetrics
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvers.initial = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvers.project = resolve }))
+    const wrapper = mount(FlowObservability, { props: { pollIntervalMs: 0 } })
+    await flushPromises()
+
+    expect(api.getFlowMetrics).toHaveBeenCalledTimes(1)
+    expect(api.getFlowMetrics).toHaveBeenNthCalledWith(1, null, '7d')
+
+    const select = wrapper.find('[data-testid="flow-project-select"]')
+    await select.setValue('6')
+    expect(api.getFlowMetrics).toHaveBeenCalledTimes(2)
+    expect(api.getFlowMetrics).toHaveBeenNthCalledWith(2, '6', '7d')
+
+    resolvers.project?.(flowFixture({ projectId: 6, wip: 6 }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="flow-wip"]').text()).toContain('6')
+
+    resolvers.initial?.(flowFixture({ scope: 'global', projectId: null, wip: 42 }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="flow-wip"]').text()).toContain('6')
+    expect(wrapper.find('[data-testid="flow-wip"]').text()).not.toContain('42')
+    expect(wrapper.find('[data-testid="flow-loading"]').exists()).toBe(false)
+  })
+
   it('FR11 hides the global option from non-super_admin users', async () => {
     const wrapper = mount(FlowObservability, { props: { pollIntervalMs: 0 } })
     await flushPromises()

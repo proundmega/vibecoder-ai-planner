@@ -26,7 +26,8 @@ const metrics = ref<FlowMetrics | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 let pollTimer: ReturnType<typeof setInterval> | null = null
-let inFlight = false
+let requestSeq = 0
+let loadedScopeKey = ''
 
 const isSuperAdmin = computed(() => authStore.isSuperAdmin())
 const canViewGlobal = computed(() => isSuperAdmin.value)
@@ -110,27 +111,40 @@ function formatBytes(value: number): string {
   return `${amount.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
 }
 
-async function loadMetrics(): Promise<void> {
-  if (inFlight) return
+async function loadMetrics(options: { background?: boolean } = {}): Promise<void> {
+  const seq = ++requestSeq
   if (!selected.value) {
     metrics.value = null
+    error.value = null
+    loadedScopeKey = ''
     loading.value = false
     return
   }
-  inFlight = true
-  loading.value = true
+  const projectId = selected.value === GLOBAL ? null : selected.value
+  const requestedWindow = windowKey.value
+  const scopeKey = `${selected.value}:${requestedWindow}`
+  const background = options.background === true
+    && loadedScopeKey === scopeKey
+    && metrics.value !== null
+  if (!background) {
+    metrics.value = null
+    loading.value = true
+  }
   error.value = null
   try {
-    const projectId = selected.value === GLOBAL ? null : selected.value
-    metrics.value = await getFlowMetrics(projectId, windowKey.value)
+    const result = await getFlowMetrics(projectId, requestedWindow)
+    if (seq !== requestSeq) return
+    metrics.value = result
+    loadedScopeKey = scopeKey
   } catch (err) {
+    if (seq !== requestSeq) return
     error.value = err instanceof Error && err.message
       ? err.message
       : 'Could not load flow metrics'
     metrics.value = null
+    loadedScopeKey = ''
   } finally {
-    loading.value = false
-    inFlight = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -159,7 +173,7 @@ async function loadProjectsThenMetrics(): Promise<void> {
 
 function pollTick(): void {
   if (document.hidden || loading.value) return
-  loadMetrics()
+  void loadMetrics({ background: true })
 }
 
 onMounted(async () => {
@@ -190,7 +204,7 @@ onUnmounted(() => {
             v-model="selected"
             data-testid="flow-project-select"
             aria-label="Flow project scope"
-            @change="loadMetrics"
+            @change="loadMetrics()"
           >
             <option v-if="canViewGlobal" :value="GLOBAL">All projects (global)</option>
             <option
@@ -208,7 +222,7 @@ onUnmounted(() => {
             v-model="windowKey"
             data-testid="flow-window-select"
             aria-label="Flow window"
-            @change="loadMetrics"
+            @change="loadMetrics()"
           >
             <option v-for="option in windowOptions" :key="option" :value="option">
               {{ option }}
@@ -220,7 +234,7 @@ onUnmounted(() => {
           class="flow-refresh"
           data-testid="flow-refresh"
           :disabled="loading"
-          @click="loadMetrics"
+          @click="loadMetrics()"
         >
           Refresh
         </button>

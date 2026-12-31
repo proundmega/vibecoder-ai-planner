@@ -185,8 +185,10 @@ function percentile(values, quantile) {
 
 function isUndefinedTable(error) {
   if (!error) return false;
-  if (error.code === '42P01') return true;
-  return /relation .* does not exist/i.test(String(error.message || ''));
+  if (error.code === '42P01' || error.code === '42703') return true;
+  const message = String(error.message || '');
+  return /relation .* does not exist/i.test(message)
+    || /column .* does not exist/i.test(message);
 }
 
 function safeLabel(value, maxLength = 120) {
@@ -403,8 +405,12 @@ class FlowMetricsService {
     let truncatedAt = null;
 
     while (tickets.length < maxScan) {
-      const remainingPlusOne = maxScan - tickets.length + 1;
-      const limit = Math.max(1, Math.min(this.pageSize, remainingPlusOne));
+      const remaining = maxScan - tickets.length;
+      // Request one extra probe row once the remaining budget fits in a page
+      // so an exact-multiple cap still detects additional tickets.
+      const limit = remaining <= this.pageSize
+        ? remaining + 1
+        : this.pageSize;
       const params = [cursor, limit];
       let where = 't.deleted_at IS NULL AND t.id > $1';
       if (projectId !== null) {

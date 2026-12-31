@@ -249,6 +249,43 @@ describe('FR1/FR10 flow aggregation, pagination and soft delete', () => {
     }
   });
 
+  test('FR10 exact-multiple scan cap still probes and reports truncation', async () => {
+    const previous = process.env.FLOW_MAX_SCAN_TICKETS;
+    process.env.FLOW_MAX_SCAN_TICKETS = '4';
+    try {
+      const tickets = [ticket(1), ticket(2), ticket(3), ticket(4), ticket(5)];
+      const db = fakeDb({ tickets, responders: BASE_RESPONDERS });
+      const payload = await serviceWith(db, { pageSize: 2 })
+        .getFlowMetrics({ projectId: 5, window: '7d' });
+
+      expect(payload.truncated).toBe(true);
+      expect(payload.sampleSize).toBe(4);
+      expect(payload.truncatedAt).toBe('5');
+      expect(payload.stages.reduce((sum, s) => sum + s.count, 0)).toBe(4);
+    } finally {
+      if (previous === undefined) delete process.env.FLOW_MAX_SCAN_TICKETS;
+      else process.env.FLOW_MAX_SCAN_TICKETS = previous;
+    }
+  });
+
+  test('FR10 exact-multiple scan cap with no extra ticket is not truncated', async () => {
+    const previous = process.env.FLOW_MAX_SCAN_TICKETS;
+    process.env.FLOW_MAX_SCAN_TICKETS = '4';
+    try {
+      const tickets = [ticket(1), ticket(2), ticket(3), ticket(4)];
+      const db = fakeDb({ tickets, responders: BASE_RESPONDERS });
+      const payload = await serviceWith(db, { pageSize: 2 })
+        .getFlowMetrics({ projectId: 5, window: '7d' });
+
+      expect(payload.truncated).toBe(false);
+      expect(payload.sampleSize).toBe(4);
+      expect(payload.truncatedAt).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.FLOW_MAX_SCAN_TICKETS;
+      else process.env.FLOW_MAX_SCAN_TICKETS = previous;
+    }
+  });
+
   test('FR10 soft-deleted tickets are excluded from stage counts and done totals', async () => {
     const tickets = [
       ticket(1, { status: 'backlog' }),
@@ -635,6 +672,31 @@ describe('NFR1 token-free payload and NFR2 optional degradation', () => {
     expect(payload.readiness).toBeNull();
     expect(payload.storage).toBeNull();
     expect(payload.review.rounds).toBeNull();
+  });
+
+  test('NFR2 optional column missing on an old schema degrades to null', async () => {
+    const base = fakeDb({ tickets: [ticket(1)], responders: BASE_RESPONDERS });
+    const db = {
+      queries: base.queries,
+      async query(sql, params) {
+        if (String(sql).includes('FROM qa_verifications')) {
+          const error = new Error('column "verdict" does not exist');
+          error.code = '42703';
+          throw error;
+        }
+        return base.query(sql, params);
+      },
+    };
+    const payload = await serviceWith(db).getFlowMetrics({ projectId: 5 });
+    expect(payload.qa).toBeNull();
+    expect(payload.sampleSize).toBe(1);
+    expect(FlowMetricsHelpers.isUndefinedTable({
+      code: '42703',
+      message: 'column "verdict" does not exist',
+    })).toBe(true);
+    expect(FlowMetricsHelpers.isUndefinedTable({
+      message: 'column "verdict" does not exist',
+    })).toBe(true);
   });
 
   test('NFR2 missing provider/agent tables return null fields instead of throwing', async () => {

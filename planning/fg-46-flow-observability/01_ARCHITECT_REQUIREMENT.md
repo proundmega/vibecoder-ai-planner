@@ -31,7 +31,7 @@ view, and existing harness dashboards expose only run/cost aggregates.
 | ID | Assumption | Impact if wrong | Validation / evidence | State |
 |---|---|---|---|---|
 | A1 | `ProjectAccessService.assertProjectMember`/`actorUserId` is the shared membership contract for new project-scoped reads. | Membership checks could drift; tests cover member/outsider/global/agent-owner identity. | `flowMetricsRoutes.test.js`, existing fg-45 helper | validated |
-| A2 | Target databases have the fg-31/32/33/36/40/41/44/45/159 tables; if an optional table is absent the section degrades to `null`. | Missing tables would error or fabricate zero instead of rendering not-instrumented. | Service tests simulate `42P01` for every optional table | validated |
+| A2 | Target databases have the fg-31/32/33/36/40/41/44/45/159 tables; if an optional table or column is absent the section degrades to `null`. | Missing tables/columns would error or fabricate zero instead of rendering not-instrumented. | Service tests simulate `42P01` for every optional table and `42703` for old-schema columns | validated |
 | A3 | Backend process `statfs` is an acceptable Phase-0 host storage signal; absence returns `null`. | Storage pressure would look wrong or leak a path; UI shows not-instrumented. | `queryStorage` tests + no path in payload | validated |
 | A4 | Status-first derivation is sufficient because normal pickup/status writes only `status`. | Stage counts would misclassify active work; table-driven precedence tests cover it. | `deriveStage` table tests | validated |
 
@@ -57,7 +57,7 @@ view, and existing harness dashboards expose only run/cost aggregates.
 | ID | Requirement | Acceptance |
 |---|---|---|
 | NFR1 | Payloads and UI never expose prompts, secrets, source content, ticket descriptions/titles, QA summaries/evidence, review messages, fix feedback or raw DB rows. | Service sentinel test scans serialized payload; view test checks no raw JSON. |
-| NFR2 | Read-only and bounded: no migrations or writes; optional table/column probes degrade to `null`; scan/rows/reads bounded and cached for 30s by default (`FLOW_CACHE_TTL_SECONDS`, 0 disables). | Missing-table suite, cap tests, cache test; no migration diff. |
+| NFR2 | Read-only and bounded: no migrations or writes; optional table/column probes (`42P01`/`42703`) degrade to `null`; scan/rows/reads bounded and cached for 30s by default (`FLOW_CACHE_TTL_SECONDS`, 0 disables). | Missing-table/column suite, cap tests, cache test; no migration diff. |
 | NFR3 | Existing `/metrics` scrape auth, routes, services, UI suites and contract stay intact; generated artifacts are current and lint/typecheck/build/planning checks pass. | Full `verify-local`, existing `metricsApi.test.js`, generated API check, planning checks. |
 
 ## In scope

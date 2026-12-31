@@ -23,7 +23,7 @@
 ```
 tickets (keyset scan, live) + approval_requests pending flag
   -> FlowMetricsService.deriveStage (JS only) -> stage counts/ages/WIP/done
-optional read-only aggregate queries (each 42P01 -> null):
+optional read-only aggregate queries (each 42P01/42703 -> null):
   merge_queue, usage_logs, pool_leases + agent_runtimes,
   ticket_review_attempts/findings, ticket_fix_requests,
   harness_runs/checkpoints, qa_verifications, work_tasks,
@@ -99,10 +99,13 @@ Prometheus `/metrics` route is unchanged.
 
 Live tickets are fetched with keyset pagination (`ORDER BY id`, page size 2000,
 `deleted_at IS NULL`) until exhausted or `FLOW_MAX_SCAN_TICKETS` (default 50000)
-is reached; one extra row signals truncation with `truncatedAt` and
-`sampleSize`. Stage derivation and age percentiles run over the same sample.
+is reached; once the remaining budget fits in a page, one extra probe row is
+fetched so an exact-multiple cap still reports `truncated:true` with
+`truncatedAt` and `sampleSize`. Stage derivation and age percentiles run over
+the same sample.
 Optional aggregates use parameterized SQL with project filters where scoped;
-`42P01` (undefined table) is caught per section and mapped to null. Done timestamps
+`42P01` (undefined table) and `42703` (undefined column) are caught per optional
+query and mapped to null. Done timestamps
 use `merge_queue.merged_at` when present, else `updated_at` (approximate flagged).
 Payloads are cached per scope/window for `FLOW_CACHE_TTL_SECONDS` (default 30,
 0 disables). No raw rows/titles/descriptions/prompts/messages are selected.
@@ -116,13 +119,15 @@ links. The view fetches accessible projects, defaults to `global` only for
 super_admin (otherwise first project), highlights the active stage with the
 largest `count * max(p95Age, oldestAge)` as Bottleneck, and renders loading,
 empty, error, truncated and per-section not-instrumented states without raw
-JSON. It refreshes every 30s by default.
+JSON. It refreshes every 30s by default; background refreshes keep the current
+data visible, and selection/window changes use a request token so stale
+responses cannot overwrite the newly selected scope.
 
 ## Failure modes and recovery
 
 | Failure | Detection | Behavior / recovery |
 |---|---|---|
-| Optional table missing (`42P01`) or old schema | Per-query optional wrapper | Section fields become `null`; UI shows Not instrumented; no 500 |
+| Optional table/column missing (`42P01`/`42703`) or old schema | Per-query optional wrapper | Section fields become `null`; UI shows Not instrumented; no 500 |
 | Invalid `projectId`/`window` | Joi validator | 400 `VALIDATION_ERROR` before DB/membership queries |
 | Non-member or missing JWT/permission | Middleware/membership helper | 403/401 standard envelope; global non-super_admin 403 |
 | Large project exceeds scan cap | Extra row fetched in keyset loop | `truncated:true`, bounded memory/time; UI warns with sample/cursor |
