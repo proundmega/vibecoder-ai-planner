@@ -54,6 +54,36 @@ export interface UpdateCredentialInput {
   apiKey?: string
   baseUrl?: string
   status?: ProviderCredentialStatus
+  /** Optional label for the new secret version when rotating the key. */
+  label?: string
+}
+
+export interface ProviderCredentialVersionModel {
+  model: string
+  display_name?: string | null
+}
+
+export interface ProviderCredentialVersion {
+  id: ResourceId
+  credential_id: ResourceId
+  version_number: number
+  label: string | null
+  provider_type: string | null
+  base_url: string | null
+  api_key_masked: string
+  model_info: ProviderCredentialVersionModel[]
+  metadata: Record<string, unknown>
+  created_by: ResourceId | null
+  actor_name?: string | null
+  actor_email?: string | null
+  is_active: boolean
+  created_at: string
+}
+
+export interface RollbackCredentialVersionResult {
+  credential: ProviderCredential
+  version: ProviderCredentialVersion
+  changed: boolean
 }
 
 export interface CreateModelInput {
@@ -133,6 +163,19 @@ export function deleteCredential(credentialId: ResourceId): Promise<void> {
     }
     throw error
   })
+}
+
+export function listCredentialVersions(credentialId: ResourceId): Promise<ProviderCredentialVersion[]> {
+  return get<ProviderCredentialVersion[]>(`/api/v1/provider-credentials/${credentialId}/versions`)
+}
+
+export function rollbackCredentialVersion(
+  credentialId: ResourceId,
+  versionId: ResourceId
+): Promise<RollbackCredentialVersionResult> {
+  return post<RollbackCredentialVersionResult>(
+    `/api/v1/provider-credentials/${credentialId}/versions/${versionId}/rollback`
+  )
 }
 
 export function discoverModels(credentialId: ResourceId): Promise<ProviderModel[]> {

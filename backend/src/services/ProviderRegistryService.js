@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { encrypt, decrypt } = require('../utils/crypto');
+const { encrypt, decrypt, maskToken } = require('../utils/crypto');
 const { providerFailureMessage } = require('../utils/providerDiagnostics');
 const crypto = require('crypto');
 const dns = require('dns');
@@ -32,6 +32,45 @@ function invalidateRoutingCache(projectId) {
 
 function fail(status, code, message, details = null) {
   return new RegistryError(status, code, message, details);
+}
+
+const DEFAULT_VERSION_RETENTION = 10;
+const MAX_VERSION_RETENTION = 50;
+const SENSITIVE_METADATA_KEY = /(api_?key|secret|token|password|authorization|encrypted)/i;
+
+function parseVersionRetention(raw = process.env.PROVIDER_CREDENTIAL_VERSION_RETENTION) {
+  if (raw == null || String(raw).trim() === '') return DEFAULT_VERSION_RETENTION;
+  const parsed = Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_VERSION_RETENTION;
+  return Math.min(parsed, MAX_VERSION_RETENTION);
+}
+
+function redactAuditMetadata(value) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(redactAuditMetadata);
+  if (typeof value !== 'object') return value;
+  const safe = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (SENSITIVE_METADATA_KEY.test(key)) continue;
+    safe[key] = redactAuditMetadata(entry);
+  }
+  return safe;
+}
+
+async function runInTransaction(work) {
+  if (typeof pool.connect !== 'function') return work(pool);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    if (typeof client.release === 'function') client.release();
+  }
 }
 
 function isPrivateIp(address) {
@@ -78,7 +117,7 @@ async function audit({ projectId = null, credentialId = null, modelId = null, ac
     `INSERT INTO provider_registry_events
        (project_id, credential_id, model_id, actor_id, event_type, metadata)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-    [projectId, credentialId, modelId, actorId, eventType, JSON.stringify(metadata)]
+    [projectId, credentialId, modelId, actorId, eventType, JSON.stringify(redactAuditMetadata(metadata))]
   ).catch(() => {});
 }
 
@@ -86,6 +125,18 @@ function publicCredential(row) {
   if (!row) return row;
   const copy = { ...row };
   delete copy.api_key_encrypted;
+  delete copy.api_key;
+  return copy;
+}
+
+function publicVersion(row) {
+  if (!row) return row;
+  const copy = { ...row };
+  delete copy.api_key_encrypted;
+  delete copy.api_key;
+  if (copy.metadata && typeof copy.metadata === 'object') {
+    copy.metadata = redactAuditMetadata(copy.metadata);
+  }
   return copy;
 }
 
@@ -243,26 +294,44 @@ class ProviderRegistryService {
       throw fail(403, 'FORBIDDEN', 'Project admin required');
     }
     try {
-      const result = await pool.query(
-        `INSERT INTO provider_credentials
-           (owner_id, project_id, name, provider_type, api_key_encrypted, base_url, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $1)
-         RETURNING *`,
-        [user.userId, projectId, name, providerType, encrypt(apiKey), baseUrl]
-      );
+      const encrypted = encrypt(apiKey);
+      const masked = maskToken(apiKey);
+      const { credential, versionId } = await runInTransaction(async (client) => {
+        const result = await client.query(
+          `INSERT INTO provider_credentials
+             (owner_id, project_id, name, provider_type, api_key_encrypted, base_url, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $1)
+           RETURNING *`,
+          [user.userId, projectId, name, providerType, encrypted, baseUrl]
+        );
+        const created = result.rows[0];
+        const version = await client.query(
+          `INSERT INTO provider_credential_versions
+             (credential_id, version_number, api_key_encrypted, api_key_masked,
+              provider_type, base_url, label, model_info, metadata, created_by, is_active)
+           VALUES ($1, 1, $2, $3, $4, $5, 'Initial version', '[]'::jsonb, $6::jsonb, $7, TRUE)
+           RETURNING id`,
+          [
+            created.id, encrypted, masked, created.provider_type, created.base_url,
+            JSON.stringify({ action: 'created', previous_version: null }), user.userId,
+          ]
+        );
+        return { credential: created, versionId: version.rows[0]?.id ?? null };
+      });
       await audit({
-        projectId, credentialId: result.rows[0].id, actorId: user.userId,
+        projectId, credentialId: credential.id, actorId: user.userId,
         eventType: 'provider.credential_created',
+        metadata: { version_id: versionId, version_number: 1, label: 'Initial version' },
       });
       invalidateRoutingCache(projectId);
-      return publicCredential(result.rows[0]);
+      return publicCredential(credential);
     } catch (error) {
       if (error.code === '23505') throw fail(409, 'CREDENTIAL_EXISTS', 'Credential name already exists');
       throw error;
     }
   }
 
-  async update(user, id, { apiKey, baseUrl, status, providerType }) {
+  async update(user, id, { apiKey, baseUrl, status, providerType, label }) {
     const credential = await this.loadCredential(id);
     await this.assertScope(user, credential);
     const nextStatus = status || credential.status;
@@ -273,29 +342,257 @@ class ProviderRegistryService {
       throw fail(400, 'INVALID_PROVIDER_TYPE', 'Unsupported provider type');
     }
     const rotating = apiKey != null && String(apiKey).length > 0;
-    const result = await pool.query(
-      `UPDATE provider_credentials
-       SET api_key_encrypted = COALESCE($2, api_key_encrypted),
-           base_url = COALESCE($3, base_url),
-           status = $4,
-           provider_type = COALESCE($5, provider_type),
-           version = version + CASE WHEN $6 THEN 1 ELSE 0 END,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
-      [id, rotating ? encrypt(apiKey) : null, baseUrl ?? null, nextStatus, providerType ?? null, rotating]
-    );
+    if (!rotating) {
+      const result = await pool.query(
+        `UPDATE provider_credentials
+         SET api_key_encrypted = COALESCE($2, api_key_encrypted),
+             base_url = COALESCE($3, base_url),
+             status = $4,
+             provider_type = COALESCE($5, provider_type),
+             version = version + CASE WHEN $6 THEN 1 ELSE 0 END,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id, null, baseUrl ?? null, nextStatus, providerType ?? null, false]
+      );
+      await audit({
+        projectId: credential.project_id, credentialId: id, actorId: user.userId,
+        eventType: 'provider.credential_updated',
+        metadata: {
+          status: nextStatus,
+          version: result.rows[0].version,
+          providerType: result.rows[0].provider_type,
+        },
+      });
+      invalidateRoutingCache(credential.project_id);
+      return publicCredential(result.rows[0]);
+    }
+
+    const encrypted = encrypt(apiKey);
+    const masked = maskToken(apiKey);
+    const versionLabel = label && String(label).trim()
+      ? String(label).trim().slice(0, 100)
+      : 'Rotated';
+    const rotated = await runInTransaction(async (client) => {
+      const locked = await client.query(
+        'SELECT * FROM provider_credentials WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (locked.rows.length === 0) throw fail(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
+      const current = locked.rows[0];
+      await this.assertScope(user, current);
+      const existing = await client.query(
+        `SELECT id FROM provider_credential_versions
+         WHERE credential_id = $1
+         ORDER BY version_number DESC LIMIT 1`,
+        [id]
+      );
+      if (existing.rows.length === 0) {
+        await client.query(
+          `INSERT INTO provider_credential_versions
+             (credential_id, version_number, api_key_encrypted, api_key_masked,
+              provider_type, base_url, label, model_info, metadata, created_by, is_active)
+           VALUES ($1, $2, $3, '****', $4, $5, 'Initial version', '[]'::jsonb, $6::jsonb, $7, TRUE)`,
+          [
+            id, Math.max(Number(current.version) || 1, 1), current.api_key_encrypted,
+            current.provider_type, current.base_url,
+            JSON.stringify({ action: 'backfilled', previous_version: null }),
+            current.created_by ?? null,
+          ]
+        );
+      }
+      const maxRes = await client.query(
+        `SELECT COALESCE(MAX(version_number), 0) AS max_version
+         FROM provider_credential_versions WHERE credential_id = $1`,
+        [id]
+      );
+      const nextVersion = Number(maxRes.rows[0]?.max_version || 0) + 1;
+      await client.query(
+        `UPDATE provider_credential_versions
+         SET is_active = FALSE
+         WHERE credential_id = $1 AND is_active = TRUE`,
+        [id]
+      );
+      const updated = await client.query(
+        `UPDATE provider_credentials
+         SET api_key_encrypted = $2,
+             base_url = COALESCE($3, base_url),
+             status = $4,
+             provider_type = COALESCE($5, provider_type),
+             version = $6,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id, encrypted, baseUrl ?? null, nextStatus, providerType ?? null, nextVersion]
+      );
+      const updatedCredential = updated.rows[0];
+      let modelInfo = [];
+      try {
+        const models = await client.query(
+          `SELECT model, display_name FROM provider_models
+           WHERE credential_id = $1 ORDER BY created_at ASC`,
+          [id]
+        );
+        modelInfo = models.rows.map((row) => ({
+          model: row.model,
+          display_name: row.display_name ?? null,
+        }));
+      } catch {
+        modelInfo = [];
+      }
+      const version = await client.query(
+        `INSERT INTO provider_credential_versions
+           (credential_id, version_number, api_key_encrypted, api_key_masked,
+            provider_type, base_url, label, model_info, metadata, created_by, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, TRUE)
+         RETURNING id`,
+        [
+          id, nextVersion, encrypted, masked, updatedCredential.provider_type,
+          updatedCredential.base_url, versionLabel, JSON.stringify(modelInfo),
+          JSON.stringify({ action: 'rotated', previous_version: current.version }),
+          user.userId,
+        ]
+      );
+      const retention = parseVersionRetention();
+      await client.query(
+        `DELETE FROM provider_credential_versions
+         WHERE credential_id = $1
+           AND is_active = FALSE
+           AND id NOT IN (
+             SELECT id FROM provider_credential_versions
+             WHERE credential_id = $1
+             ORDER BY version_number DESC
+             LIMIT $2
+           )`,
+        [id, retention]
+      );
+      return {
+        credential: updatedCredential,
+        versionId: version.rows[0]?.id ?? null,
+        versionNumber: nextVersion,
+        previousVersion: current.version,
+      };
+    });
     await audit({
-      projectId: credential.project_id, credentialId: id, actorId: user.userId,
-      eventType: rotating ? 'provider.credential_rotated' : 'provider.credential_updated',
+      projectId: rotated.credential.project_id, credentialId: id, actorId: user.userId,
+      eventType: 'provider.credential_rotated',
       metadata: {
         status: nextStatus,
-        version: result.rows[0].version,
-        providerType: result.rows[0].provider_type,
+        version: rotated.versionNumber,
+        version_id: rotated.versionId,
+        previous_version: rotated.previousVersion,
+        label: versionLabel,
+        providerType: rotated.credential.provider_type,
       },
     });
-    invalidateRoutingCache(credential.project_id);
-    return publicCredential(result.rows[0]);
+    await audit({
+      projectId: rotated.credential.project_id, credentialId: id, actorId: user.userId,
+      eventType: 'provider.credential_version_created',
+      metadata: {
+        version_id: rotated.versionId,
+        version_number: rotated.versionNumber,
+        previous_version: rotated.previousVersion,
+        label: versionLabel,
+        source_action: 'rotated',
+      },
+    });
+    invalidateRoutingCache(rotated.credential.project_id);
+    return publicCredential(rotated.credential);
+  }
+
+  async listVersions(user, credentialId) {
+    if (!user) throw fail(401, 'UNAUTHORIZED', 'Authentication required');
+    const credential = await this.loadCredential(credentialId);
+    await this.assertScope(user, credential);
+    const result = await pool.query(
+      `SELECT v.id, v.credential_id, v.version_number, v.label, v.provider_type,
+              v.base_url, v.api_key_masked, v.model_info, v.metadata, v.created_by,
+              v.is_active, v.created_at,
+              u.name AS actor_name, u.email AS actor_email
+       FROM provider_credential_versions v
+       LEFT JOIN users u ON u.id = v.created_by
+       WHERE v.credential_id = $1
+       ORDER BY v.version_number DESC`,
+      [credentialId]
+    );
+    return result.rows.map(publicVersion);
+  }
+
+  async rollbackVersion(user, credentialId, versionId) {
+    if (!user) throw fail(401, 'UNAUTHORIZED', 'Authentication required');
+    if (!versionId || !/^\d+$/.test(String(versionId))) {
+      throw fail(404, 'VERSION_NOT_FOUND', 'Version not found');
+    }
+    const rolled = await runInTransaction(async (client) => {
+      const locked = await client.query(
+        'SELECT * FROM provider_credentials WHERE id = $1 FOR UPDATE',
+        [credentialId]
+      );
+      if (locked.rows.length === 0) throw fail(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
+      const credential = locked.rows[0];
+      await this.assertScope(user, credential);
+      const targetResult = await client.query(
+        `SELECT * FROM provider_credential_versions
+         WHERE id = $1 AND credential_id = $2 FOR UPDATE`,
+        [versionId, credentialId]
+      );
+      if (targetResult.rows.length === 0) {
+        throw fail(404, 'VERSION_NOT_FOUND', 'Version not found');
+      }
+      const target = targetResult.rows[0];
+      if (target.is_active) {
+        return { credential, version: target, changed: false, previousVersion: credential.version };
+      }
+      await client.query(
+        `UPDATE provider_credential_versions
+         SET is_active = FALSE
+         WHERE credential_id = $1 AND is_active = TRUE`,
+        [credentialId]
+      );
+      const activated = await client.query(
+        `UPDATE provider_credential_versions
+         SET is_active = TRUE
+         WHERE id = $1
+         RETURNING *`,
+        [target.id]
+      );
+      const updated = await client.query(
+        `UPDATE provider_credentials
+         SET api_key_encrypted = $2,
+             version = $3,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [credentialId, target.api_key_encrypted, target.version_number]
+      );
+      return {
+        credential: updated.rows[0],
+        version: activated.rows[0],
+        changed: true,
+        previousVersion: credential.version,
+      };
+    });
+    if (rolled.changed) {
+      await audit({
+        projectId: rolled.credential.project_id,
+        credentialId,
+        actorId: user.userId,
+        eventType: 'provider.credential_rolled_back',
+        metadata: {
+          version_id: rolled.version.id,
+          from_version: rolled.previousVersion,
+          to_version: rolled.version.version_number,
+          label: rolled.version.label,
+          provider_type: rolled.credential.provider_type,
+        },
+      });
+    }
+    invalidateRoutingCache(rolled.credential.project_id);
+    return {
+      credential: publicCredential(rolled.credential),
+      version: publicVersion(rolled.version),
+      changed: rolled.changed,
+    };
   }
 
   async remove(user, id) {
@@ -563,3 +860,7 @@ module.exports = new ProviderRegistryService();
 module.exports.RegistryError = RegistryError;
 module.exports.ROLES = ROLES;
 module.exports.EFFORTS = EFFORTS;
+module.exports.DEFAULT_VERSION_RETENTION = DEFAULT_VERSION_RETENTION;
+module.exports.MAX_VERSION_RETENTION = MAX_VERSION_RETENTION;
+module.exports.parseVersionRetention = parseVersionRetention;
+module.exports.redactAuditMetadata = redactAuditMetadata;

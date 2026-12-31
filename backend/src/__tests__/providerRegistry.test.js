@@ -1,6 +1,7 @@
 jest.mock('../utils/crypto', () => ({
   encrypt: (value) => `enc:${value}`,
   decrypt: (value) => String(value).replace(/^enc:/, ''),
+  maskToken: (value) => (value ? `***${String(value).slice(-4)}` : '****'),
 }));
 const dns = require('dns');
 const { pool } = require('../db');

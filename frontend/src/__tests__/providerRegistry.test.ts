@@ -20,6 +20,8 @@ vi.mock('@/api/providerRegistry', () => ({
   updateCredential: vi.fn(),
   deleteCredential: vi.fn(),
   discoverModels: vi.fn(),
+  listCredentialVersions: vi.fn(),
+  rollbackCredentialVersion: vi.fn(),
   addModel: vi.fn(),
   testModel: vi.fn(),
   deleteModel: vi.fn(),
@@ -108,6 +110,26 @@ describe('Provider registry view', () => {
     ;(registryApi.discoverModels as ReturnType<typeof vi.fn>).mockResolvedValue(
       credential.models.slice(0, 2)
     )
+    ;(registryApi.listCredentialVersions as ReturnType<typeof vi.fn>).mockResolvedValue([])
+    ;(registryApi.rollbackCredentialVersion as ReturnType<typeof vi.fn>).mockResolvedValue({
+      credential,
+      version: {
+        id: 101,
+        credential_id: 1,
+        version_number: 1,
+        label: 'Initial version',
+        provider_type: 'openai',
+        base_url: 'https://api.example.com/v1',
+        api_key_masked: '***1111',
+        model_info: [],
+        metadata: {},
+        created_by: 9,
+        actor_name: 'Owner',
+        is_active: true,
+        created_at: '2026-11-01T10:00:00.000Z',
+      },
+      changed: true,
+    })
     ;(registryApi.addModel as ReturnType<typeof vi.fn>).mockResolvedValue(credential.models[0])
     ;(registryApi.testModel as ReturnType<typeof vi.fn>).mockResolvedValue({
       verified: true,
@@ -623,5 +645,180 @@ describe('Provider registry view', () => {
     expect(checkCoverage).toBeTruthy()
     await checkCoverage!.trigger('click')
     expect(wrapper.find('.role-coverage').exists()).toBe(true)
+  })
+
+  const versionRows = [
+    {
+      id: 102,
+      credential_id: 1,
+      version_number: 2,
+      label: 'Q4 rotation',
+      provider_type: 'openai',
+      base_url: 'https://api.example.com/v1',
+      api_key_masked: '***2222',
+      model_info: [{ model: 'gpt-4o', display_name: 'GPT-4o' }],
+      metadata: { action: 'rotated', previous_version: 1 },
+      created_by: 9,
+      actor_name: 'Owner',
+      actor_email: 'owner@example.test',
+      is_active: true,
+      created_at: '2026-11-20T10:00:00.000Z',
+    },
+    {
+      id: 101,
+      credential_id: 1,
+      version_number: 1,
+      label: 'Initial version',
+      provider_type: 'openai',
+      base_url: 'https://api.example.com/v1',
+      api_key_masked: '***1111',
+      model_info: [],
+      metadata: { action: 'created' },
+      created_by: null,
+      actor_name: null,
+      actor_email: null,
+      is_active: false,
+      created_at: '2026-11-01T10:00:00.000Z',
+    },
+  ]
+
+  it('FR5 loads credential version history metadata without exposing secrets', async () => {
+    ;(registryApi.listCredentialVersions as ReturnType<typeof vi.fn>)
+      .mockResolvedValue(versionRows)
+    wrapper = await mountView()
+
+    const history = getButton(wrapper, 'History')
+    expect(history).toBeTruthy()
+    await history!.trigger('click')
+    await flushPromises()
+
+    expect(registryApi.listCredentialVersions).toHaveBeenCalledWith(1)
+    const panel = wrapper.get('[data-testid="version-history"]')
+    expect(panel.text()).toContain('Version history')
+    expect(panel.text()).toContain('Metadata only')
+    expect(panel.text()).toContain('v2')
+    expect(panel.text()).toContain('active')
+    expect(panel.text()).toContain('Q4 rotation')
+    expect(panel.text()).toContain('Owner')
+    expect(panel.text()).toContain('GPT-4o')
+    expect(panel.text()).toContain('v1')
+    expect(panel.text()).toContain('Initial version')
+    expect(panel.text()).toContain('System')
+    expect(panel.text()).toContain('***1111')
+    expect(panel.text()).not.toContain('api_key_encrypted')
+    const rows = panel.findAll('.version-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].findAll('button').some((button) => button.text().includes('Roll back'))).toBe(false)
+    expect(rows[1].findAll('button').some((button) => button.text() === 'Roll back to v1')).toBe(true)
+  })
+
+  it('FR5 shows version history loading, error, retry and empty states', async () => {
+    let resolveHistory: ((rows: unknown[]) => void) | undefined
+    ;(registryApi.listCredentialVersions as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveHistory = resolve }))
+      .mockRejectedValueOnce(new Error('history unavailable'))
+      .mockResolvedValueOnce([])
+    wrapper = await mountView()
+
+    await getButton(wrapper, 'History')!.trigger('click')
+    expect(wrapper.text()).toContain('Loading version history...')
+    resolveHistory!([])
+    await flushPromises()
+    expect(wrapper.text()).toContain('No version history recorded for this credential.')
+
+    const hide = getButton(wrapper, 'Hide history')
+    await hide!.trigger('click')
+    await getButton(wrapper, 'History')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.history-error').text()).toContain('history unavailable')
+
+    const retry = wrapper.findAll('button').find((button) => button.text() === 'Retry')
+    expect(retry).toBeTruthy()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No version history recorded for this credential.')
+  })
+
+  it('FR5 confirms before rollback and refreshes credentials and history', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    ;(registryApi.listCredentialVersions as ReturnType<typeof vi.fn>)
+      .mockResolvedValue(versionRows)
+    wrapper = await mountView()
+
+    await getButton(wrapper, 'History')!.trigger('click')
+    await flushPromises()
+    const rollback = wrapper.findAll('button')
+      .find((button) => button.text() === 'Roll back to v1')
+    expect(rollback).toBeTruthy()
+    await rollback!.trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Acme production'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('v1'))
+    expect(registryApi.rollbackCredentialVersion).toHaveBeenCalledWith(1, 101)
+    expect(wrapper.text()).toContain('Credential rolled back to version v1.')
+    expect(registryApi.listCredentials).toHaveBeenCalledTimes(2)
+    expect(registryApi.listCredentialVersions).toHaveBeenCalledTimes(2)
+  })
+
+  it('FR5 cancels rollback when confirmation is declined and surfaces rollback errors', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    ;(registryApi.listCredentialVersions as ReturnType<typeof vi.fn>)
+      .mockResolvedValue(versionRows)
+    wrapper = await mountView()
+
+    await getButton(wrapper, 'History')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button')
+      .find((button) => button.text() === 'Roll back to v1')!.trigger('click')
+    await flushPromises()
+    expect(registryApi.rollbackCredentialVersion).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    ;(registryApi.rollbackCredentialVersion as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error('rollback failed'))
+    await wrapper.findAll('button')
+      .find((button) => button.text() === 'Roll back to v1')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.history-error').text()).toContain('rollback failed')
+    expect(wrapper.text()).toContain('Q4 rotation')
+  })
+
+  it('FR5 sends an optional version label only when rotating the key', async () => {
+    wrapper = await mountView()
+    await wrapper.find('.card-actions').findAll('button')
+      .find((button) => button.text() === 'Edit')!.trigger('click')
+    await flushPromises()
+
+    await wrapper.find('#edit-credential-label-1').setValue('Emergency rotation')
+    const save = wrapper.find('.edit-form').findAll('button')
+      .find((button) => button.text() === 'Save credential')
+    await save!.trigger('click')
+    await flushPromises()
+
+    expect(registryApi.updateCredential).toHaveBeenCalledWith(1, {
+      providerType: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      status: 'active',
+    })
+
+    await wrapper.find('.card-actions').findAll('button')
+      .find((button) => button.text() === 'Edit')!.trigger('click')
+    await flushPromises()
+    await wrapper.find('#edit-credential-key-1').setValue('sk-rotated')
+    await wrapper.find('#edit-credential-label-1').setValue('Emergency rotation')
+    const saveWithKey = wrapper.find('.edit-form').findAll('button')
+      .find((button) => button.text() === 'Save credential')
+    await saveWithKey!.trigger('click')
+    await flushPromises()
+    expect(registryApi.updateCredential).toHaveBeenLastCalledWith(1, {
+      providerType: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      status: 'active',
+      apiKey: 'sk-rotated',
+      label: 'Emergency rotation',
+    })
   })
 })

@@ -52,6 +52,7 @@ export { PlanningService } from './services/PlanningService';
 export { PoolService } from './services/PoolService';
 export { PortfolioService } from './services/PortfolioService';
 export { ProjectsService } from './services/ProjectsService';
+export { ProviderCredentialsService } from './services/ProviderCredentialsService';
 export { ProvidersService } from './services/ProvidersService';
 export { RepoProfilesService } from './services/RepoProfilesService';
 export { SystemService } from './services/SystemService';

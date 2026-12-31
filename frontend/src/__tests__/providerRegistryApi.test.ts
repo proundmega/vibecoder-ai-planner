@@ -101,4 +101,23 @@ describe('providerRegistry API client', () => {
       effort: 'max',
     })
   })
+
+  it('lists credential versions and rolls back a version', async () => {
+    ;(client.get as ReturnType<typeof vi.fn>).mockResolvedValue([])
+    ;(client.post as ReturnType<typeof vi.fn>).mockResolvedValue({ changed: true })
+    ;(client.patch as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 1 })
+
+    await registryApi.listCredentialVersions(7)
+    await registryApi.rollbackCredentialVersion(7, 42)
+    await registryApi.updateCredential(7, { apiKey: 'sk-new', label: 'Q4 rotation' })
+
+    expect(client.get).toHaveBeenCalledWith('/api/v1/provider-credentials/7/versions')
+    expect(client.post).toHaveBeenCalledWith(
+      '/api/v1/provider-credentials/7/versions/42/rollback'
+    )
+    expect(client.patch).toHaveBeenCalledWith('/api/v1/provider-credentials/7', {
+      apiKey: 'sk-new',
+      label: 'Q4 rotation',
+    })
+  })
 })
