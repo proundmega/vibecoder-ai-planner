@@ -6,4 +6,3 @@ export type ProjectCiTestResult = {
     ok?: boolean;
     message?: string;
 };
-

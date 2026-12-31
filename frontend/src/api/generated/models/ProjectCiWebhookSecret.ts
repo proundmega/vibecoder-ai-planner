@@ -12,4 +12,3 @@ export type ProjectCiWebhookSecret = {
     secret?: string;
     createdAt?: string | null;
 };
-

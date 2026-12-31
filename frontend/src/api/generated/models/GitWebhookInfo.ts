@@ -20,4 +20,3 @@ export type GitWebhookInfo = {
      */
     previousSecretExpiresAt: string | null;
 };
-

@@ -7,4 +7,3 @@ export type CiBuildLogs = {
     nextOffset?: number;
     truncated?: boolean;
 };
-

@@ -15,4 +15,3 @@ export type ProjectCiConfigUpdate = {
     requiredCheck?: boolean;
     enabled?: boolean;
 };
-

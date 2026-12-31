@@ -33,6 +33,8 @@ public final class DockerStorageInventory {
     public static final int DEFAULT_MAX_ENTRIES = 500;
     public static final String DEFAULT_LOG_DIR = "/var/lib/docker/containers";
     private static final int MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
+    private static final int MIN_LOG_SCAN_ENTRIES = 10_000;
+    private static final int MAX_LOG_SCAN_ENTRIES = 100_000;
     private static final Pattern SIZE_PATTERN =
         Pattern.compile("^([0-9]+(?:\\.[0-9]+)?)\\s*([kKMGTP]?i?B)$");
 
@@ -248,20 +250,36 @@ public final class DockerStorageInventory {
         return left + right;
     }
 
-    private record LogTotals(long bytes, boolean available, boolean truncated) {
+    record LogTotals(long bytes, boolean available, boolean truncated) {
     }
 
-    private static LogTotals scanLogs(Path dir, int maxEntries) {
+    private static int logScanLimit(int maxEntries) {
+        long scaled = Math.max(MIN_LOG_SCAN_ENTRIES, (long) maxEntries * 20L);
+        return (int) Math.min(MAX_LOG_SCAN_ENTRIES, scaled);
+    }
+
+    static LogTotals scanLogs(Path dir, int maxEntries) {
+        return scanLogs(dir, maxEntries, logScanLimit(maxEntries));
+    }
+
+    static LogTotals scanLogs(Path dir, int maxEntries, int maxVisitedEntries) {
         if (dir == null || !Files.isDirectory(dir)) {
             return new LogTotals(0, false, false);
         }
         long bytes = 0;
         int matched = 0;
+        int visited = 0;
+        int visitLimit = Math.max(1, maxVisitedEntries);
         boolean truncated = false;
         try (Stream<Path> stream = Files.walk(dir, 2)) {
             var iterator = stream.iterator();
             while (iterator.hasNext()) {
                 Path path = iterator.next();
+                if (visited >= visitLimit) {
+                    truncated = true;
+                    break;
+                }
+                visited++;
                 try {
                     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                         && path.getFileName().toString().endsWith("-json.log")) {
