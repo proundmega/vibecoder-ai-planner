@@ -65,8 +65,9 @@ Every deliberate omission and follow-up lives here exactly once. Status and
 deferred scope are owned by this document; `01`–`04` link here.
 
 **Scheduled follow-up:** `planning/fg-139-auto-merge-milestone/` consumes D6,
-D7, D9, D13, D14, D15 and D16; D10, D12 and D2 remain unscheduled here, and
-D11 shipped in #555 (`757d599c`).
+D7, D9, D13, D15 and D16 (its D14 shadow smoke is already complete); D10
+closed via fg-163 (#647, `0a45dd02`); D11 shipped in #555 (`757d599c`); D12
+and D2 remain open.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
@@ -83,7 +84,7 @@ D11 shipped in #555 (`757d599c`).
 | D14 | Live shadow smoke for the model-driven spec passes | self | Testing | fg-52 follow-up | done — live shadow smoke completed in the local disposable pilot on 2026-12-30 (fg-139; evidence in `planning/fg-139-auto-merge-milestone/03_ARCHITECT_IMPLEMENTATION.md`); canary stage/allowlist remain off/empty pending human enablement |
 | D15 | Per-ticket failure backoff/rotation for the spec passes | reviewer | Reliability | fg-52 follow-up | open — a ticket whose pass fails every poll consumes the single-call budget and can starve later planning tickets |
 | D16 | Independent merge actor (FR9) and merge-only client | self | Merge | fg-52 follow-up / D9 | open — merge only after an `allow` decision; gated by D6/D7 and the D9 rollout |
-| D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-163 | open — implementation in review (#647, review fix `f8734fde`) via `planning/fg-163-autonomy-policy-overrides/` |
+| D10 | Per-project threshold, required-gate and quota overrides beyond tier selection (additive deny paths shipped) | self | Administration | fg-163 | done — via fg-163 (#647, `0a45dd02`) in `planning/DONE/fg-163-autonomy-policy-overrides/` |
 | D11 | Final-diff re-score before merge | self | Quality | fg-52 follow-up | done (#555, `757d599c`) — shadow re-score merged; the reviewer-granted endpoint is for the merge actor slice (D16), which owns the merger role and must call /final-diff |
 | D12 | Autonomy metrics/calibration dashboard UI | self | Observability | fg-52 follow-up | open — deferred (FR11/FR12) |
 

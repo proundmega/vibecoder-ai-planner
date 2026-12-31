@@ -48,7 +48,7 @@ allowlist remain `off`/empty pending a human canary decision.
 > **Owns:** status, deferred scope, readiness, decisions.
 > **Not here:** requirements (`01`), design (`02`), verification matrix (`03`).
 
-## Relationship to fg-156 (planned)
+## Relationship to fg-156 (merged #606)
 
 `fg-156` builds on this suite for deterministic risk-tier templates, multi-project cohort rollout/pause triggers, human audit sampling and outcome/escaped-defect metrics. `fg-139` remains the owner of the merger role, canary stage/allowlist, `autonomy_canary_evidence` gate, daily caps and the D14 live shadow smoke prerequisite; no baseline or canary gate is weakened by `fg-156`. The percentage/cohort rollout slice of `fg-139` D1 is owned and fulfilled by `fg-156`; only multi-tenant scheduling remains under `fg-139` D1.
 
@@ -92,8 +92,8 @@ with their suite prefix (for example **fg-52 D2** calibration; **fg-139 D2** is 
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Multi-tenant scheduling beyond single-tenant project cohorts (percentage/cohort rollout is owned by fg-156) | self | Rollout | fg-139 follow-up | open — only multi-tenant scheduling remains here; the cohort rollout slice is fulfilled by fg-156 after the first canary passes its exit criteria |
-| D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — canary starts with providers whose merge API is already wired; local/SSH stays branch-only |
+| D1 | Multi-tenant scheduling beyond single-tenant project cohorts (percentage/cohort rollout is owned by fg-156) | self | Rollout | fg-139 follow-up | open — only multi-tenant scheduling remains here; the cohort rollout slice is fulfilled by fg-156 (#606) after the first canary passes its exit criteria |
+| D2 | Auto-merge canary parity for providers without a merge API path in scope (GitLab/Forgejo/local/SSH) | self | Providers | fg-139 follow-up | open — Forgejo/Gitea merge support merged via fg-150 (#597, `7f003722`); GitLab and local/SSH remain |
 | D3 | Atomic reservation for the per-project daily auto-merge cap (`assertDailyCap` is check-then-enqueue; concurrent requests for one project can briefly overshoot the cap) | self | Backend / Concurrency | fg-139 follow-up | closed — PR #607 adds migration 094 and a per-project advisory-locked quota reservation counted alongside merged decisions while its queue entry is active or merged without a merged decision; queue failures reconcile conservatively and only proven pre-enqueue/terminal failures release the slot; unit + real-PG tests cover concurrent cap overshoot, retries, terminal transitions and release |
 
 ## Decisions needed from the user
