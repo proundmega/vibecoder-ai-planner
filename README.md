@@ -143,6 +143,10 @@ Compose reference is in `agent/.env.example`.
 | `GIT_WEBHOOK_DELIVERY_RETENTION_BATCH_SIZE` | Rows deleted per batch (1–1000) | `1000` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_MAX_BATCHES` | Batches per pass (1–20) | `20` |
 | `GIT_WEBHOOK_DELIVERY_RETENTION_FAILURE_ALERT_THRESHOLD` | Consecutive failed passes before alerting (1–100) | `3` |
+| `ARTIFACT_RETENTION_INTERVAL_SECONDS` | Seconds between per-project artifact retention passes (0 disables; otherwise 60–604800) | `21600` |
+| `ARTIFACT_RETENTION_BATCH_SIZE` | Artifacts processed per batch (1–1000) | `500` |
+| `ARTIFACT_RETENTION_MAX_BATCHES` | Batches per project/class per pass (1–100) | `20` |
+| `ARTIFACT_RETENTION_MAX_PROJECTS` | Projects per pass (1–1000) | `100` |
 | `GIT_WEBHOOK_SECRET_GRACE_SECONDS` | Seconds the previous webhook secret remains valid after rotation (`0–2592000`; `0` disables) | `86400` |
 | `GIT_WEBHOOK_SECRET_CLEANUP_INTERVAL_SECONDS` | Seconds between expired previous-secret cleanup passes (60–604800) | `86400` |
 | `GIT_WEBHOOK_SECRET_CLEANUP_BATCH_SIZE` | Rows cleared per cleanup batch (1–1000) | `1000` |

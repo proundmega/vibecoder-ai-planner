@@ -290,6 +290,13 @@ if (process.env.NODE_ENV !== 'test') {
   // Purge once at startup so a restarted/upgraded API does not wait a day.
   agentTokenPurgeTick();
 
+  // fg-167 (fg-42 D8): bounded per-project artifact retention. Projects must
+  // explicitly enable the policy; the worker runs once at startup and on the
+  // configured cadence, with interval/batch/cap clamps. A top-level query error
+  // fails closed without deleting anything.
+  const ArtifactRetentionService = require('./services/ArtifactRetentionService');
+  const stopArtifactRetention = ArtifactRetentionService.start();
+
   // fg-66/fg-74: bound git_webhook_deliveries and expose the retained
   // inventory. Runs once at startup and every configured interval (6h
   // default); GIT_WEBHOOK_DELIVERY_RETENTION_DAYS=0 disables deletion while
@@ -335,6 +342,7 @@ if (process.env.NODE_ENV !== 'test') {
     },
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
+    () => stopArtifactRetention(),
     () => stopGitWebhookDeliveryRetention(),
     () => stopRepoProfileEventRetention(),
     () => stopWebhookSecretCleanup(),

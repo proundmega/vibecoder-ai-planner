@@ -175,6 +175,7 @@ export interface HarnessPrivacyPolicy {
   redactPii: boolean
   eventRetentionDays: number
   artifactRetentionDays: number
+  artifactRetentionEnabled: boolean
   policyVersion: number
   updatedAt: string | null
 }
