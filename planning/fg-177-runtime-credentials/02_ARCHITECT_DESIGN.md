@@ -122,7 +122,7 @@ a runtime token on config/declare/credential routes fails `agentNodeAuth`
 ### Migration and rollout
 
 Migration `104_runtime_credentials.sql` is additive and registered after
-`098_work_orchestration.sql`; rollback drops only its indexes/table. Credential
+`107_portfolio_attention_state.sql`; rollback drops only its indexes/table. Credential
 rows are retained for rotation/audit history and cascade-delete with the
 runtime; a scheduled purge of expired/revoked rows is deferred to D5. Rollout:
 apply migration → deploy backend (flag default off accepts `rt_` and legacy

@@ -68,7 +68,7 @@ Out of scope: see `00` → Deferred register.
 | Area | Impact |
 |---|---|
 | API | New node-authenticated `POST`/`DELETE /api/v1/agent-nodes/:id/runtimes/:runtimeId/credential`; provider-config and heartbeat accept runtime credentials (and legacy node credentials unless enforced); runtime-scoped `verifyTokenOrAgent` routes accept `rt_` credentials and enforce mismatch/enforcement rules. OpenAPI and generated client regenerated. |
-| DB | Additive migration 104 (`agent_runtime_credentials` + unique active index + lookup/expiry indexes) and rollback; registered in `apply.js` after 098. No existing table/column change. |
+| DB | Additive migration 104 (`agent_runtime_credentials` + unique active index + lookup/expiry indexes) and rollback; registered in `apply.js` after 107. No existing table/column change. |
 | Frontend | Generated API artifacts only (`AgentNodesService.ts`, index export); no product UI (D1). |
 | Agent | `RuntimeApi.issueRuntimeCredential`, `RuntimeCredentialStore`, `RuntimeCredentialManager` sync/invalidate/suspended cleanup, `AgentConfig` credential-file + kill-switch env, `SupervisorMain` sync/rotation/stop invalidation, `Supervisor` child env isolation, `ApiService` runtime-credential injection/reload/terminal-401 invalidation, `AgentApp` runtime-only boot, `PlanningDocFetcher` header omission; node-credential fallback preserved when disabled/no file. |
 | Permissions | No new permission codes; runtime credential inherits the runtime's role/grant/project checks. Node control-plane authority remains node-credential only. |
