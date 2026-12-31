@@ -23,10 +23,12 @@ migration; no new table, permission, route or frontend surface.
 ## Design summary
 
 Credentials: every controller handler calls a small `assertProjectAccess`
-wrapper that rejects `req.agent` and delegates to
-`ProjectAccessService.assertProjectMember(actorUserId, projectId, { role })`.
-That preserves the shared policy (owner or `project_memberships` row, explicit
-`super_admin` bypass, 404 for missing project, 403 for outsiders). Existing
+wrapper that rejects `req.agent`, checks project existence with
+`Project.findById` (404 for missing/deleted projects before any bypass), then
+delegates to `ProjectAccessService.assertProjectMember(actorUserId, projectId,
+{ role })`. That preserves the shared policy (owner or `project_memberships`
+row, explicit `super_admin` bypass for existing projects, 403 for outsiders)
+and keeps missing-project handling independent of the super_admin bypass. Existing
 route-level `requireAnyPermission('PROJECT_MANAGE_MEMBERS')` on writes remains,
 so managers need permission **and** membership; read/decrypt require
 membership only, matching existing repo-profile read policy. Delete/rotate pass
@@ -94,7 +96,7 @@ two read/decrypt routes:
 |---|---|---|---|---|
 | Cross-project decrypt/list | Outsider with valid JWT calls another project id | 403 with no decrypted key; `CredentialService.getDecryptedKey` not called | `credentialRoutes.test.js` outsider/missing tests; `02` security wrapper | None; verify logs for repeated 403 |
 | Cross-project credential mutation by id | Member of project A supplies project B credential id | 403 outsider and SQL scopes `id` + `project_id` | Route outsider test + `credentialService.test.js` SQL assertions | None |
-| Missing project leaks existence | Deleted/unknown project id | `ProjectAccessService` throws NotFoundError before service | `credentialRoutes.test.js` 404 case | None |
+| Missing project leaks existence | Deleted/unknown project id | `assertProjectAccess` checks `Project.findById` before membership/super_admin bypass and throws NotFoundError | `credentialRoutes.test.js` 404 cases including super_admin decrypt/list/add | None |
 | Decrypt error leaks secret | Crypto failure or injected error | Error response only generic message/stack, no key field; test asserts secret absent | `credentialRoutes.test.js` decrypt-failure test | Check logs; rotate credential if suspected compromise |
 | Scrub fails mid-run | DB error in a batch | Batch `ROLLBACK`, non-zero exit, ledger not recorded | Unit rollback test; per-batch transactions; rerun idempotent | Fix DB issue, rerun `npm run db:migrate` |
 | Scrub second run repeats or corrupts rows | Manual rerun or ledger replay | `scrubbed=0`, compact/no-op logs, rows unchanged | Unit idempotency + real-PG second-run equality test | None |
@@ -105,8 +107,9 @@ two read/decrypt routes:
 
 - Authentication: JWT via `verifyToken`; agent `X-API-Key`/`at_` bearer is
   rejected (401) and controller explicitly refuses `req.agent`.
-- Authorization: `ProjectAccessService.assertProjectMember` — owner or
-  `project_memberships` row, only `super_admin` bypass; mutation routes retain
+- Authorization: controller `Project.findById` existence check first, then
+  `ProjectAccessService.assertProjectMember` — owner or `project_memberships`
+  row, only `super_admin` bypass; mutation routes retain
   `requireAnyPermission('PROJECT_MANAGE_MEMBERS')`.
 - Input validation: existing Joi body schemas and required `type` query remain;
   no new parser.
