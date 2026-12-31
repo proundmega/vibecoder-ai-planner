@@ -5,7 +5,11 @@ import { useAuthStore } from '@/stores/auth'
 import { fetchProjects } from '@/api/projects'
 import { getUserUsage, getModelPricing, getProjectUsage } from '@/api/usage'
 import { listAgentNodes } from '@/api/agentNodes'
-import { fetchPortfolioOverview, fetchPortfolioAttention } from '@/api/portfolio'
+import {
+  fetchPortfolioOverview,
+  fetchPortfolioAttention,
+  openPortfolioAttentionStream,
+} from '@/api/portfolio'
 import PortfolioProjectCard from '@/components/PortfolioProjectCard.vue'
 import PortfolioAttentionInbox from '@/components/PortfolioAttentionInbox.vue'
 
@@ -39,8 +43,15 @@ const portfolioRefreshing = ref(false)
 const portfolioError = ref(null)
 const portfolioProjects = ref([])
 const attentionItems = ref([])
+const streamStatus = ref('connecting')
 let portfolioPollInterval = null
 let portfolioInFlight = false
+let streamHandle = null
+let streamReconnectTimer = null
+let streamReconnectAttempts = 0
+let portfolioUnmounted = false
+const STREAM_BACKOFF_BASE_MS = 2000
+const STREAM_BACKOFF_MAX_MS = 30000
 
 async function loadPortfolio({ background = false } = {}) {
   if (portfolioInFlight) return
@@ -50,7 +61,7 @@ async function loadPortfolio({ background = false } = {}) {
   try {
     const [overview, attention] = await Promise.all([
       fetchPortfolioOverview({ limit: 50 }),
-      fetchPortfolioAttention({ limit: 50 }),
+      fetchPortfolioAttention({ limit: 50, state: 'all' }),
     ])
     portfolioProjects.value = Array.isArray(overview?.projects) ? overview.projects : []
     attentionItems.value = Array.isArray(attention?.items) ? attention.items : []
@@ -77,6 +88,70 @@ function portfolioPollTick() {
   loadPortfolio({ background: true })
 }
 
+function closeAttentionStream() {
+  if (!streamHandle) return
+  try {
+    streamHandle.close()
+  } catch {
+    // Stream is already closed.
+  }
+  streamHandle = null
+}
+
+function scheduleAttentionReconnect() {
+  closeAttentionStream()
+  streamStatus.value = 'polling'
+  if (portfolioUnmounted || streamReconnectTimer) return
+  const exponent = Math.min(streamReconnectAttempts, 4)
+  const delay = Math.min(
+    STREAM_BACKOFF_MAX_MS,
+    STREAM_BACKOFF_BASE_MS * (2 ** exponent),
+  )
+  streamReconnectAttempts += 1
+  streamReconnectTimer = setTimeout(() => {
+    streamReconnectTimer = null
+    connectAttentionStream()
+  }, delay)
+}
+
+function connectAttentionStream() {
+  if (portfolioUnmounted) return
+  if (typeof openPortfolioAttentionStream !== 'function') {
+    streamStatus.value = 'polling'
+    return
+  }
+  try {
+    streamHandle = openPortfolioAttentionStream(
+      { limit: 50, state: 'all' },
+      {
+        onOpen: () => {
+          streamStatus.value = 'connected'
+          streamReconnectAttempts = 0
+        },
+        onEvent: (event) => {
+          const data = event && typeof event.data === 'object' && event.data !== null
+            ? event.data
+            : null
+          if (
+            (event?.event === 'snapshot' || event?.event === 'attention')
+            && data
+            && Array.isArray(data.items)
+          ) {
+            attentionItems.value = data.items
+            streamStatus.value = 'connected'
+            streamReconnectAttempts = 0
+          }
+        },
+        onError: () => {
+          scheduleAttentionReconnect()
+        },
+      },
+    )
+  } catch {
+    streamStatus.value = 'polling'
+  }
+}
+
 async function loadAgentSummary() {
   try {
     const nodes = await listAgentNodes()
@@ -94,7 +169,9 @@ async function loadAgentSummary() {
 }
 
 onMounted(async () => {
+  portfolioUnmounted = false
   loadPortfolio()
+  connectAttentionStream()
   loadAgentSummary()
   agentPollInterval = setInterval(loadAgentSummary, 10000)
   if (props.pollIntervalMs > 0) {
@@ -111,6 +188,12 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  portfolioUnmounted = true
+  if (streamReconnectTimer) {
+    clearTimeout(streamReconnectTimer)
+    streamReconnectTimer = null
+  }
+  closeAttentionStream()
   if (agentPollInterval) clearInterval(agentPollInterval)
   if (portfolioPollInterval) clearInterval(portfolioPollInterval)
 })
@@ -199,15 +282,26 @@ watch(activeTab, (newTab) => {
             <h2>Mission Control</h2>
             <p class="mission-subtitle">Health and human actions across your projects.</p>
           </div>
-          <button
-            type="button"
-            class="btn-refresh"
-            data-testid="portfolio-refresh"
-            :disabled="portfolioLoading || portfolioRefreshing"
-            @click="refreshPortfolio"
-          >
-            {{ portfolioRefreshing ? 'Refreshing…' : 'Refresh' }}
-          </button>
+          <div class="mission-actions">
+            <span
+              class="stream-status"
+              :class="`stream-${streamStatus}`"
+              data-testid="portfolio-stream-status"
+            >
+              {{ streamStatus === 'connected'
+                ? 'Live updates'
+                : streamStatus === 'connecting' ? 'Connecting…' : 'Polling fallback' }}
+            </span>
+            <button
+              type="button"
+              class="btn-refresh"
+              data-testid="portfolio-refresh"
+              :disabled="portfolioLoading || portfolioRefreshing"
+              @click="refreshPortfolio"
+            >
+              {{ portfolioRefreshing ? 'Refreshing…' : 'Refresh' }}
+            </button>
+          </div>
         </div>
 
         <div v-if="portfolioLoading" class="loading" data-testid="portfolio-loading">
@@ -641,6 +735,21 @@ watch(activeTab, (newTab) => {
   margin: 4px 0 0;
   color: #6b7280;
   font-size: 14px;
+}
+
+.mission-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stream-status {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.stream-status.stream-connected {
+  color: #047857;
 }
 
 .btn-refresh {

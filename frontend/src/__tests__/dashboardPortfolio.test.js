@@ -4,6 +4,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 const portfolioApi = vi.hoisted(() => ({
   fetchPortfolioOverview: vi.fn(),
   fetchPortfolioAttention: vi.fn(),
+  fetchPortfolioViews: vi.fn(),
+  savePortfolioView: vi.fn(),
+  deletePortfolioView: vi.fn(),
+  setPortfolioAttentionState: vi.fn(),
+  openPortfolioAttentionStream: vi.fn(),
 }))
 
 const approvalsApi = vi.hoisted(() => ({
@@ -152,6 +157,11 @@ describe('Dashboard portfolio Mission Control fg-153', () => {
       items: [approvalItem()],
       page: PAGE,
     })
+    portfolioApi.fetchPortfolioViews.mockResolvedValue({ views: [] })
+    portfolioApi.savePortfolioView.mockResolvedValue({ view: { id: 'v1' } })
+    portfolioApi.deletePortfolioView.mockResolvedValue({ deleted: true })
+    portfolioApi.setPortfolioAttentionState.mockResolvedValue({ state: {} })
+    portfolioApi.openPortfolioAttentionStream.mockReturnValue({ close: vi.fn() })
     approvalsApi.approveRequest.mockResolvedValue({ id: '10', status: 'approved' })
     approvalsApi.rejectRequest.mockResolvedValue({ id: '10', status: 'rejected' })
     questionsApi.answerQuestion.mockResolvedValue({ id: '7', status: 'answered' })
@@ -175,7 +185,7 @@ describe('Dashboard portfolio Mission Control fg-153', () => {
     await flushPromises()
 
     expect(portfolioApi.fetchPortfolioOverview).toHaveBeenCalledWith({ limit: 50 })
-    expect(portfolioApi.fetchPortfolioAttention).toHaveBeenCalledWith({ limit: 50 })
+    expect(portfolioApi.fetchPortfolioAttention).toHaveBeenCalledWith({ limit: 50, state: 'all' })
     expect(wrapper.find('[data-testid="portfolio-mission-control"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Mission Control')
     expect(wrapper.text()).toContain('Alpha')
@@ -271,5 +281,94 @@ describe('Dashboard portfolio Mission Control fg-153', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(portfolioApi.fetchPortfolioOverview).toHaveBeenCalledTimes(2)
     expect(portfolioApi.fetchPortfolioAttention).toHaveBeenCalledTimes(2)
+  })
+
+  it('FR1 consumes SSE snapshot and attention events and closes on unmount', async () => {
+    let handlers
+    const handle = { close: vi.fn() }
+    portfolioApi.openPortfolioAttentionStream.mockImplementation((filters, nextHandlers) => {
+      handlers = nextHandlers
+      return handle
+    })
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(portfolioApi.openPortfolioAttentionStream).toHaveBeenCalledWith(
+      { limit: 50, state: 'all' },
+      expect.objectContaining({
+        onOpen: expect.any(Function),
+        onEvent: expect.any(Function),
+        onError: expect.any(Function),
+      }),
+    )
+    handlers.onOpen()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="portfolio-stream-status"]').text()).toBe('Live updates')
+
+    handlers.onEvent({
+      event: 'attention',
+      data: {
+        items: [approvalItem({ id: 'ticket_blocked:43', type: 'ticket_blocked', title: 'Streamed alert' })],
+      },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Streamed alert')
+    expect(wrapper.find('[data-testid="portfolio-stream-status"]').text()).toBe('Live updates')
+
+    wrapper.unmount()
+    expect(handle.close).toHaveBeenCalled()
+  })
+
+  it('FR2 reconnects with exponential backoff and falls back to polling on stream errors', async () => {
+    vi.useFakeTimers()
+    const handlersList = []
+    const handles = []
+    portfolioApi.openPortfolioAttentionStream.mockImplementation((_filters, handlers) => {
+      handlersList.push(handlers)
+      const handle = { close: vi.fn() }
+      handles.push(handle)
+      return handle
+    })
+    const wrapper = mountDashboard({ pollIntervalMs: 1000 })
+    await flushPromises()
+    expect(handlersList).toHaveLength(1)
+    const pollCountBefore = portfolioApi.fetchPortfolioOverview.mock.calls.length
+
+    handlersList[0].onError(new Error('stream down'))
+    await flushPromises()
+    expect(handles[0].close).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="portfolio-stream-status"]').text()).toBe('Polling fallback')
+
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(handlersList).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(handlersList).toHaveLength(2)
+    expect(portfolioApi.fetchPortfolioOverview.mock.calls.length)
+      .toBeGreaterThan(pollCountBefore)
+
+    handlersList[1].onError(new Error('still down'))
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(handlersList).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(handlersList).toHaveLength(3)
+
+    wrapper.unmount()
+    handlersList[2].onError(new Error('after unmount'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(handlersList).toHaveLength(3)
+  })
+
+  it('FR2 falls back to existing polling when SSE is unavailable', async () => {
+    vi.useFakeTimers()
+    portfolioApi.openPortfolioAttentionStream.mockImplementation(() => {
+      throw new Error('SSE unavailable')
+    })
+    const wrapper = mountDashboard({ pollIntervalMs: 1000 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="portfolio-stream-status"]').text()).toBe('Polling fallback')
+    expect(portfolioApi.fetchPortfolioAttention).toHaveBeenCalledWith({ limit: 50, state: 'all' })
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(portfolioApi.fetchPortfolioAttention).toHaveBeenCalledTimes(2)
+    expect(portfolioApi.openPortfolioAttentionStream).toHaveBeenCalledTimes(1)
   })
 })

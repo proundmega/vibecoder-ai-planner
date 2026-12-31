@@ -12,8 +12,15 @@ const questionsApi = vi.hoisted(() => ({
   answerQuestion: vi.fn(),
 }))
 const authState = vi.hoisted(() => ({ permissions: ['PROJECT_UPDATE'], superAdmin: false }))
+const portfolioApi = vi.hoisted(() => ({
+  fetchPortfolioViews: vi.fn().mockResolvedValue({ views: [] }),
+  savePortfolioView: vi.fn(),
+  deletePortfolioView: vi.fn(),
+  setPortfolioAttentionState: vi.fn(),
+}))
 
 vi.mock('@/api/autonomy', () => api)
+vi.mock('@/api/portfolio', () => portfolioApi)
 vi.mock('@/api/approvals', () => approvalsApi)
 vi.mock('@/api/questions', () => questionsApi)
 vi.mock('@/stores/auth', () => ({

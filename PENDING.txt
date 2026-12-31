@@ -295,6 +295,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 | **fg-169** | `fg-169-profile-event-audit` | P1 | fg-39 | **In review (#658)** — Audit-grade repo profile events: transactional fail-closed writes, DB append-only trigger/constraints, bounded redacted metadata and configurable bounded retention; closes fg-39 D18 without rewriting fg-39 DONE history. |
 | **fg-173** | `fg-173-multi-agent-ui` | P2 | fg-40 | **In review (#654)** — Bounded read-and-approve multi-agent work operations UI (project/ticket plans, task DAG state, handoffs/findings/verification, integration evidence, human approvals, default-off/permission states) plus a bounded approvals read endpoint; closes the read/approve slice of fg-40 D3. |
 
+## Portfolio attention state (fg-181)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-181** | `fg-181-portfolio-attention-state` | P2 | fg-153 | **In review (#662)** — Bounded authenticated SSE attention stream with reconnect/backoff and polling fallback plus per-user read/dismiss state, bounded saved views and Mission Control controls; closes fg-153 D1/D3 without a second action store. |
+
 ## Autonomy calibration dashboard (fg-164)
 
 | ID | Directory | Priority | Depends on | Description |

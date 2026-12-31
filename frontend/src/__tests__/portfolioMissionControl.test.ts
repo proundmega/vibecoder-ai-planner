@@ -10,12 +10,20 @@ const questionsApi = vi.hoisted(() => ({
   answerQuestion: vi.fn(),
 }))
 
+const portfolioApi = vi.hoisted(() => ({
+  fetchPortfolioViews: vi.fn(),
+  savePortfolioView: vi.fn(),
+  deletePortfolioView: vi.fn(),
+  setPortfolioAttentionState: vi.fn(),
+}))
+
 const authState = vi.hoisted(() => ({
   permissions: ['APPROVAL_APPROVE', 'APPROVAL_REJECT', 'AGENT_READ'],
 }))
 
 vi.mock('@/api/approvals', () => approvalsApi)
 vi.mock('@/api/questions', () => questionsApi)
+vi.mock('@/api/portfolio', () => portfolioApi)
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     hasPermission: (permission: string) => authState.permissions.includes(permission),
@@ -187,6 +195,18 @@ describe('PortfolioAttentionInbox fg-153', () => {
     approvalsApi.approveRequest.mockResolvedValue({ id: '10', status: 'approved' })
     approvalsApi.rejectRequest.mockResolvedValue({ id: '10', status: 'rejected' })
     questionsApi.answerQuestion.mockResolvedValue({ id: '7', status: 'answered' })
+    portfolioApi.fetchPortfolioViews.mockResolvedValue({ views: [] })
+    portfolioApi.savePortfolioView.mockResolvedValue({
+      view: {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Critical Alpha',
+        filters: { projectId: 1, severity: 'critical', state: 'active' },
+        createdAt: '2026-12-10T10:00:00.000Z',
+        updatedAt: '2026-12-10T10:00:00.000Z',
+      },
+    })
+    portfolioApi.deletePortfolioView.mockResolvedValue({ deleted: true })
+    portfolioApi.setPortfolioAttentionState.mockResolvedValue({ state: {} })
   })
 
   it('FR3 renders items in backend order and filters by project, type and severity', async () => {
@@ -257,8 +277,14 @@ describe('PortfolioAttentionInbox fg-153', () => {
     authState.permissions = []
     const wrapper = mountInbox([attentionItem()])
     expect(wrapper.text()).toContain('Approval requested')
-    expect(wrapper.findAll('button')).toHaveLength(0)
+    const actionButtons = wrapper.findAll('button').filter(button => (
+      ['Approve', 'Reject', 'Answer'].includes(button.text())
+    ))
+    expect(actionButtons).toHaveLength(0)
     expect(wrapper.find('[data-testid="attention-link"]').exists()).toBe(true)
+    // Presentation state controls remain available to the human viewer.
+    expect(wrapper.find('[data-testid="attention-mark-read-approval:10"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="attention-dismiss-approval:10"]').exists()).toBe(true)
   })
 
   it('FR3 question actions cover permission, doom_loop and free-form answers', async () => {
@@ -306,7 +332,7 @@ describe('PortfolioAttentionInbox fg-153', () => {
     })
     const freeformWrapper = mountInbox([freeform])
     await freeformWrapper.find('textarea').setValue('Use the helper.')
-    await freeformWrapper.find('form').trigger('submit')
+    await freeformWrapper.find('.answer-form').trigger('submit')
     await flushPromises()
     expect(questionsApi.answerQuestion).toHaveBeenLastCalledWith(
       '33333333-3333-4333-8333-333333333333', 9, 'Use the helper.')
@@ -326,5 +352,130 @@ describe('PortfolioAttentionInbox fg-153', () => {
     ;(noActions as unknown as Record<string, unknown>).apiToken = 'ghp_SENTINELSECRET1234567890'
     const dom = mountInbox([noActions])
     expect(dom.html()).not.toContain('SENTINELSECRET')
+  })
+
+  it('FR4 mark-read, dismiss, restore and state filters update presentation state only', async () => {
+    const wrapper = mountInbox([attentionItem({ state: 'unread' })])
+    await flushPromises()
+
+    await wrapper.find('[data-testid="attention-mark-read-approval:10"]').trigger('click')
+    await flushPromises()
+    expect(portfolioApi.setPortfolioAttentionState).toHaveBeenCalledWith({
+      itemId: 'approval:10',
+      projectId: 1,
+      state: 'read',
+    })
+    expect(wrapper.find('[data-testid="attention-state-badge-approval:10"]').text()).toBe('read')
+    expect(wrapper.emitted('state-changed')).toEqual([
+      [{ id: 'approval:10', state: 'read' }],
+    ])
+
+    await wrapper.find('[data-testid="attention-mark-unread-approval:10"]').trigger('click')
+    await flushPromises()
+    expect(portfolioApi.setPortfolioAttentionState).toHaveBeenLastCalledWith({
+      itemId: 'approval:10',
+      projectId: 1,
+      state: 'unread',
+    })
+
+    await wrapper.find('[data-testid="attention-dismiss-approval:10"]').trigger('click')
+    await flushPromises()
+    expect(portfolioApi.setPortfolioAttentionState).toHaveBeenLastCalledWith({
+      itemId: 'approval:10',
+      projectId: 1,
+      state: 'dismissed',
+    })
+    expect(wrapper.find('[data-testid="attention-item-approval:10"]').exists()).toBe(false)
+
+    const dismissedWrapper = mountInbox([attentionItem({ state: 'dismissed' })])
+    await flushPromises()
+    expect(dismissedWrapper.find('[data-testid="attention-item-approval:10"]').exists()).toBe(false)
+    await dismissedWrapper.find('[data-testid="attention-state-filter"]').setValue('dismissed')
+    expect(dismissedWrapper.find('[data-testid="attention-item-approval:10"]').exists()).toBe(true)
+    await dismissedWrapper.find('[data-testid="attention-restore-approval:10"]').trigger('click')
+    await flushPromises()
+    expect(portfolioApi.setPortfolioAttentionState).toHaveBeenLastCalledWith({
+      itemId: 'approval:10',
+      projectId: 1,
+      state: 'unread',
+    })
+    expect(dismissedWrapper.find('[data-testid="attention-item-approval:10"]').exists()).toBe(false)
+  })
+
+  it('FR4 state mutation failure shows an error and keeps the item state', async () => {
+    portfolioApi.setPortfolioAttentionState.mockRejectedValueOnce(new Error('state failed'))
+    const wrapper = mountInbox([attentionItem({ state: 'unread' })])
+    await flushPromises()
+    await wrapper.find('[data-testid="attention-dismiss-approval:10"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="portfolio-action-error"]').text()).toContain('state failed')
+    expect(wrapper.find('[data-testid="attention-state-badge-approval:10"]').text()).toBe('unread')
+    expect(wrapper.find('[data-testid="attention-item-approval:10"]').exists()).toBe(true)
+  })
+
+  it('FR5 saved views render, apply filters, save current filters and delete', async () => {
+    const view = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Blocked Beta',
+      filters: { projectId: 2, type: 'ticket_blocked', severity: 'normal', state: 'read' },
+      createdAt: '2026-12-10T10:00:00.000Z',
+      updatedAt: '2026-12-10T10:00:00.000Z',
+    }
+    portfolioApi.fetchPortfolioViews.mockResolvedValue({ views: [view] })
+    const items = [
+      attentionItem(),
+      attentionItem({
+        id: 'ticket_blocked:43',
+        type: 'ticket_blocked',
+        projectId: 2,
+        projectName: 'Beta',
+        ticketId: 43,
+        approvalId: null,
+        severity: 'normal',
+        title: 'Ticket blocked',
+        summary: 'Beta blocked',
+        link: '/projects/2/tickets/43',
+        action: null,
+        state: 'read',
+      }),
+    ]
+    const wrapper = mountInbox(items)
+    await flushPromises()
+    expect(portfolioApi.fetchPortfolioViews).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="saved-view-Blocked Beta"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="saved-view-Blocked Beta"]').trigger('click')
+    expect((wrapper.find('[data-testid="attention-project-filter"]').element as HTMLSelectElement).value).toBe('2')
+    expect((wrapper.find('[data-testid="attention-type-filter"]').element as HTMLSelectElement).value).toBe('ticket_blocked')
+    expect((wrapper.find('[data-testid="attention-severity-filter"]').element as HTMLSelectElement).value).toBe('normal')
+    expect((wrapper.find('[data-testid="attention-state-filter"]').element as HTMLSelectElement).value).toBe('read')
+    expect(wrapper.text()).toContain('Ticket blocked')
+    expect(wrapper.text()).not.toContain('Approval requested')
+
+    await wrapper.find('[data-testid="saved-view-name"]').setValue('Critical All')
+    await wrapper.find('.save-view-form').trigger('submit')
+    await flushPromises()
+    expect(portfolioApi.savePortfolioView).toHaveBeenCalledWith({
+      name: 'Critical All',
+      filters: {
+        projectId: 2,
+        type: 'ticket_blocked',
+        severity: 'normal',
+        state: 'read',
+      },
+    })
+
+    await wrapper.find('[data-testid="saved-view-delete-Blocked Beta"]').trigger('click')
+    await flushPromises()
+    expect(portfolioApi.deletePortfolioView).toHaveBeenCalledWith(view.id)
+    expect(portfolioApi.fetchPortfolioViews).toHaveBeenCalledTimes(3)
+  })
+
+  it('FR5 saved view errors are shown without blocking the attention feed', async () => {
+    portfolioApi.fetchPortfolioViews.mockRejectedValueOnce(new Error('views unavailable'))
+    const wrapper = mountInbox([attentionItem()])
+    await flushPromises()
+    expect(wrapper.find('[data-testid="saved-views-error"]').text()).toContain('views unavailable')
+    expect(wrapper.text()).toContain('Approval requested')
   })
 })

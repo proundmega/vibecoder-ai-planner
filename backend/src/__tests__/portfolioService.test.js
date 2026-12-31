@@ -721,10 +721,12 @@ describe('PortfolioService fg-153', () => {
   test('NFR2 bounds attention scans and query count for one project', async () => {
     mockAttentionDb(attentionRows());
     await PortfolioService.getAttention(OWNER, { limit: 1 });
-    expect(pool.query).toHaveBeenCalledTimes(12);
+    expect(pool.query).toHaveBeenCalledTimes(13);
     for (const [sql, params] of pool.query.mock.calls) {
       expect(sql.trim().startsWith('SELECT')).toBe(true);
-      expect(params[3]).toBeLessThanOrEqual(500);
+      if (params[3] !== undefined) {
+        expect(params[3]).toBeLessThanOrEqual(500);
+      }
     }
   });
 

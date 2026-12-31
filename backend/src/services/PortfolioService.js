@@ -4,6 +4,7 @@ const AutonomyPolicyService = require('./AutonomyPolicyService');
 const {
   ValidationError,
   ForbiddenError,
+  ConflictError,
 } = require('../errors/HttpError');
 
 /**
@@ -24,6 +25,27 @@ const DEFAULT_WARN_RATIO = 0.8;
 const MAX_TITLE_CHARS = 120;
 const MAX_SUMMARY_CHARS = 220;
 const DEFAULT_DAILY_COST_USD = 20;
+const DEFAULT_MAX_STATES = 500;
+const DEFAULT_SAVED_VIEWS_LIMIT = 20;
+const MAX_SAVED_VIEWS_LIMIT = 50;
+const ATTENTION_STATE_VALUES = Object.freeze(['unread', 'read', 'dismissed']);
+const ATTENTION_STATE_FILTERS = Object.freeze(['active', 'unread', 'read', 'dismissed', 'all']);
+const ATTENTION_ID_PREFIXES = new Set([
+  'approval',
+  'question',
+  'ticket_blocked',
+  'ticket_stale',
+  'ci',
+  'merge_queue',
+  'external_merge',
+  'run_stale',
+  'run_error',
+  'budget',
+  'kill_switch',
+  'canary_not_ready',
+  'autonomy_sample',
+]);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SEVERITY_RANK = Object.freeze({
   critical: 4,
@@ -136,6 +158,106 @@ function parseOptionalSeverity(value) {
     throw new ValidationError('severity must be one of: critical, high, normal, info');
   }
   return severity;
+}
+
+function parseOptionalStateFilter(value) {
+  if (value === undefined || value === null || value === '') return 'active';
+  const state = String(value).trim().toLowerCase();
+  if (!ATTENTION_STATE_FILTERS.includes(state)) {
+    throw new ValidationError(`state must be one of: ${ATTENTION_STATE_FILTERS.join(', ')}`);
+  }
+  return state;
+}
+
+function parseAttentionStateValue(value) {
+  const state = String(value || '').trim().toLowerCase();
+  if (!ATTENTION_STATE_VALUES.includes(state)) {
+    throw new ValidationError(`state must be one of: ${ATTENTION_STATE_VALUES.join(', ')}`);
+  }
+  return state;
+}
+
+function parseAttentionItemId(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (raw.length < 3 || raw.length > 200) {
+    throw new ValidationError('itemId is invalid');
+  }
+  const match = /^([a-z][a-z0-9_]{0,40}):([A-Za-z0-9._-]{1,140})$/.exec(raw);
+  if (!match || !ATTENTION_ID_PREFIXES.has(match[1])) {
+    throw new ValidationError('itemId is invalid');
+  }
+  return { itemId: raw, itemType: match[1] };
+}
+
+function matchesStateFilter(itemState, filter) {
+  if (filter === 'all') return true;
+  if (filter === 'active') return itemState !== 'dismissed';
+  return itemState === filter;
+}
+
+function parseViewName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new ValidationError('name must be 1 to 60 printable characters');
+  }
+  return name;
+}
+
+function parseSavedViewFilters(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ValidationError('filters must be an object');
+  }
+  const allowedKeys = new Set(['projectId', 'type', 'severity', 'state']);
+  for (const key of Object.keys(value)) {
+    if (!allowedKeys.has(key)) {
+      throw new ValidationError(`filters.${key} is not supported`);
+    }
+  }
+  const filters = {};
+  if (value.projectId !== undefined && value.projectId !== null && value.projectId !== '') {
+    filters.projectId = parsePositiveId(value.projectId, 'projectId');
+  }
+  if (value.type !== undefined && value.type !== null && value.type !== '') {
+    filters.type = parseOptionalType(value.type);
+  }
+  if (value.severity !== undefined && value.severity !== null && value.severity !== '') {
+    filters.severity = parseOptionalSeverity(value.severity);
+  }
+  if (value.state !== undefined && value.state !== null && value.state !== '') {
+    filters.state = parseOptionalStateFilter(value.state);
+  }
+  return filters;
+}
+
+function maxSavedViews() {
+  const parsed = Number.parseInt(process.env.PORTFOLIO_MAX_SAVED_VIEWS, 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return DEFAULT_SAVED_VIEWS_LIMIT;
+  return Math.min(parsed, MAX_SAVED_VIEWS_LIMIT);
+}
+
+function mapStateRow(row) {
+  return {
+    itemId: String(row.attention_id),
+    projectId: Number(row.project_id),
+    itemType: row.item_type,
+    state: row.state,
+    createdAt: isoDate(row.created_at),
+    updatedAt: isoDate(row.updated_at),
+  };
+}
+
+function mapViewRow(row) {
+  let filters = row.filters;
+  if (typeof filters === 'string') {
+    filters = parseJsonObject(filters) || {};
+  }
+  return {
+    id: String(row.id),
+    name: row.name,
+    filters: filters && typeof filters === 'object' && !Array.isArray(filters) ? filters : {},
+    createdAt: isoDate(row.created_at),
+    updatedAt: isoDate(row.updated_at),
+  };
 }
 
 function defaultDailyCostUsd() {
@@ -375,6 +497,8 @@ function buildAttentionItem({
     createdAt: isoDate(createdAt),
     link,
     action,
+    state: 'unread',
+    stateUpdatedAt: null,
   };
 }
 
@@ -739,6 +863,7 @@ class PortfolioService {
     const projectId = parseOptionalProjectId(filters.projectId);
     const typeFilter = parseOptionalType(filters.type);
     const severityFilter = parseOptionalSeverity(filters.severity);
+    const stateFilter = parseOptionalStateFilter(filters.state);
 
     if (projectId !== null) {
       await this.assertVisibleProject(actor, projectId);
@@ -1271,10 +1396,34 @@ class PortfolioService {
     for (const item of items) {
       if (!seen.has(item.id)) seen.set(item.id, item);
     }
+
+    const itemIds = [...seen.keys()];
+    if (itemIds.length > 0) {
+      const stateResult = await pool.query(
+        `SELECT attention_id, project_id, state, updated_at
+           FROM portfolio_attention_states
+          WHERE user_id = $1 AND attention_id = ANY($2::text[])`,
+        [actor.userId, itemIds]
+      );
+      const statesByKey = new Map();
+      for (const row of Array.isArray(stateResult.rows) ? stateResult.rows : []) {
+        const key = `${Number(row.project_id)}:${row.attention_id}`;
+        statesByKey.set(key, row);
+      }
+      for (const item of seen.values()) {
+        const stateRow = statesByKey.get(`${item.projectId}:${item.id}`);
+        if (stateRow) {
+          item.state = stateRow.state;
+          item.stateUpdatedAt = isoDate(stateRow.updated_at);
+        }
+      }
+    }
+
     let filtered = [...seen.values()].filter((item) => (
       (projectId === null || item.projectId === projectId)
       && (typeFilter === null || item.type === typeFilter)
       && (severityFilter === null || item.severity === severityFilter)
+      && matchesStateFilter(item.state, stateFilter)
     ));
     filtered.sort((a, b) => {
       const severityDiff = (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0);
@@ -1298,9 +1447,140 @@ class PortfolioService {
       },
     };
   }
+
+  async setAttentionState(user, input = {}) {
+    const actor = requireHumanActor(user);
+    const { itemId, itemType } = parseAttentionItemId(input.itemId);
+    const projectId = parsePositiveId(input.projectId, 'projectId');
+    const state = parseAttentionStateValue(input.state);
+    await this.assertVisibleProject(actor, projectId);
+
+    const result = await pool.query(
+      `INSERT INTO portfolio_attention_states
+         (user_id, attention_id, project_id, item_type, state, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+       ON CONFLICT (user_id, attention_id) DO UPDATE
+         SET project_id = EXCLUDED.project_id,
+             item_type = EXCLUDED.item_type,
+             state = EXCLUDED.state,
+             updated_at = CASE
+               WHEN portfolio_attention_states.state IS DISTINCT FROM EXCLUDED.state
+                 OR portfolio_attention_states.project_id IS DISTINCT FROM EXCLUDED.project_id
+                 OR portfolio_attention_states.item_type IS DISTINCT FROM EXCLUDED.item_type
+               THEN NOW()
+               ELSE portfolio_attention_states.updated_at
+             END
+       RETURNING attention_id, project_id, item_type, state, created_at, updated_at`,
+      [actor.userId, itemId, projectId, itemType, state]
+    );
+    const row = (result.rows || [])[0];
+    if (!row) throw new ValidationError('Could not update attention state');
+    return { state: mapStateRow(row) };
+  }
+
+  async listAttentionStates(user, filters = {}) {
+    const actor = requireHumanActor(user);
+    const projectId = parseOptionalProjectId(filters.projectId);
+    if (projectId !== null) {
+      await this.assertVisibleProject(actor, projectId);
+    }
+    const params = [actor.superAdmin, actor.userId];
+    let projectClause = '';
+    if (projectId !== null) {
+      params.push(projectId);
+      projectClause = `AND s.project_id = $${params.length}`;
+    }
+    params.push(DEFAULT_MAX_STATES);
+    const result = await pool.query(
+      `SELECT s.attention_id, s.project_id, s.item_type, s.state,
+              s.created_at, s.updated_at
+         FROM portfolio_attention_states s
+         JOIN projects p ON p.id = s.project_id AND p.deleted_at IS NULL
+        WHERE s.user_id = $2
+          AND ${VISIBILITY_PREDICATE}
+          ${projectClause}
+        ORDER BY s.updated_at DESC, s.attention_id ASC
+        LIMIT $${params.length}`,
+      params
+    );
+    return {
+      states: (result.rows || []).map(mapStateRow),
+      limit: DEFAULT_MAX_STATES,
+    };
+  }
+
+  async listSavedViews(user) {
+    const actor = requireHumanActor(user);
+    const result = await pool.query(
+      `SELECT id, name, filters, created_at, updated_at
+         FROM portfolio_saved_views
+        WHERE user_id = $1
+        ORDER BY updated_at DESC, name ASC
+        LIMIT $2`,
+      [actor.userId, maxSavedViews()]
+    );
+    return { views: (result.rows || []).map(mapViewRow) };
+  }
+
+  async saveView(user, input = {}) {
+    const actor = requireHumanActor(user);
+    const name = parseViewName(input.name);
+    const filters = parseSavedViewFilters(input.filters);
+    if (filters.projectId !== undefined) {
+      await this.assertVisibleProject(actor, filters.projectId);
+    }
+
+    const limit = maxSavedViews();
+    const existing = await pool.query(
+      `SELECT id FROM portfolio_saved_views WHERE user_id = $1 AND name = $2 LIMIT 1`,
+      [actor.userId, name]
+    );
+    if ((existing.rows || []).length === 0) {
+      const countResult = await pool.query(
+        `SELECT COUNT(*)::int AS count FROM portfolio_saved_views WHERE user_id = $1`,
+        [actor.userId]
+      );
+      const count = Number((countResult.rows || [])[0]?.count || 0);
+      if (count >= limit) {
+        throw new ConflictError(`Saved view limit reached (${limit})`);
+      }
+    }
+
+    const result = await pool.query(
+      `INSERT INTO portfolio_saved_views (user_id, name, filters, created_at, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW(), NOW())
+       ON CONFLICT (user_id, name) DO UPDATE
+         SET filters = EXCLUDED.filters,
+             updated_at = CASE
+               WHEN portfolio_saved_views.filters IS DISTINCT FROM EXCLUDED.filters
+               THEN NOW()
+               ELSE portfolio_saved_views.updated_at
+             END
+       RETURNING id, name, filters, created_at, updated_at`,
+      [actor.userId, name, JSON.stringify(filters)]
+    );
+    const row = (result.rows || [])[0];
+    if (!row) throw new ValidationError('Could not save view');
+    return { view: mapViewRow(row) };
+  }
+
+  async deleteView(user, id) {
+    const actor = requireHumanActor(user);
+    const viewId = String(id || '').trim();
+    if (!UUID_PATTERN.test(viewId)) {
+      throw new ValidationError('view id is invalid');
+    }
+    const result = await pool.query(
+      `DELETE FROM portfolio_saved_views WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [viewId, actor.userId]
+    );
+    return { id: viewId, deleted: (result.rows || []).length > 0 };
+  }
 }
 
 module.exports = new PortfolioService();
 module.exports.PortfolioService = PortfolioService;
 module.exports.ATTENTION_TYPES = ATTENTION_TYPES;
 module.exports.encodeCursor = encodeCursor;
+module.exports.ATTENTION_STATE_VALUES = ATTENTION_STATE_VALUES;
+module.exports.ATTENTION_STATE_FILTERS = ATTENTION_STATE_FILTERS;
