@@ -11,6 +11,7 @@ jest.mock('../services/DependencyService', () => ({
 jest.mock('../services/TicketReadinessService', () => ({
   gateMode: jest.fn(() => 'enforce'),
   isReadyForExecution: jest.fn(),
+  filterReadyForExecution: jest.fn(),
   assertReadyForExecution: jest.fn(),
   emitBlocked: jest.fn(),
   refreshReadyState: jest.fn(),
@@ -31,11 +32,14 @@ describe('fg-45 agent backlog readiness filtering', () => {
       { id: 2, title: 'Ready', ready: true },
     ]);
     TicketReadinessService.gateMode.mockReturnValue('enforce');
-    TicketReadinessService.isReadyForExecution.mockImplementation(async (id) => id === 2);
+    TicketReadinessService.filterReadyForExecution.mockResolvedValue([2]);
 
     const tickets = await TicketService.findBacklog('1');
 
     expect(tickets.map(ticket => ticket.id)).toEqual([2]);
+    expect(TicketReadinessService.filterReadyForExecution).toHaveBeenCalledTimes(1);
+    expect(TicketReadinessService.filterReadyForExecution).toHaveBeenCalledWith([1, 2]);
+    expect(TicketReadinessService.isReadyForExecution).not.toHaveBeenCalled();
   });
 
   test('warn keeps both tickets because the gate allows the transition', async () => {
@@ -49,18 +53,34 @@ describe('fg-45 agent backlog readiness filtering', () => {
 
     expect(tickets.map(ticket => ticket.id)).toEqual([1, 2]);
     expect(TicketReadinessService.isReadyForExecution).not.toHaveBeenCalled();
+    expect(TicketReadinessService.filterReadyForExecution).not.toHaveBeenCalled();
   });
 
-  test('dependency-blocked tickets stay excluded', async () => {
+  test('dependency-blocked tickets stay excluded and skip the readiness projection', async () => {
     Ticket.findByStatus.mockResolvedValue([
       { id: 1, title: 'Blocked', ready: false },
       { id: 2, title: 'Ready', ready: true },
     ]);
     TicketReadinessService.gateMode.mockReturnValue('enforce');
-    TicketReadinessService.isReadyForExecution.mockResolvedValue(true);
+    TicketReadinessService.filterReadyForExecution.mockResolvedValue([2]);
 
     const tickets = await TicketService.findBacklog('1');
 
     expect(tickets.map(ticket => ticket.id)).toEqual([2]);
+    expect(TicketReadinessService.filterReadyForExecution).toHaveBeenCalledWith([2]);
+  });
+
+  test('enforce preserves backlog ordering returned by the batch projection', async () => {
+    Ticket.findByStatus.mockResolvedValue([
+      { id: 3, title: 'Third', ready: true },
+      { id: 1, title: 'First', ready: true },
+      { id: 2, title: 'Second', ready: true },
+    ]);
+    TicketReadinessService.gateMode.mockReturnValue('enforce');
+    TicketReadinessService.filterReadyForExecution.mockResolvedValue([3, 2]);
+
+    const tickets = await TicketService.findBacklog('1');
+
+    expect(tickets.map(ticket => ticket.id)).toEqual([3, 2]);
   });
 });

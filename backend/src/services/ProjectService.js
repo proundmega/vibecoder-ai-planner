@@ -1,6 +1,7 @@
 const Project = require('../models/project');
 const { pool } = require('../db');
 const TicketService = require('../services/TicketService');
+const ProjectAccessService = require('./ProjectAccessService');
 const { NotFoundError, ForbiddenError, ValidationError } = require('../errors/HttpError');
 
 class ProjectService {
@@ -8,9 +9,10 @@ class ProjectService {
     return await Project.findAll(userId);
   }
 
-  async getOne(id, _userId) {
+  async getOne(id, userId, role = null) {
     const project = await Project.findById(id);
     if (!project) throw new NotFoundError('Project not found');
+    await ProjectAccessService.assertProjectAccess(project, userId, { role });
     return project;
   }
 
@@ -104,7 +106,11 @@ class ProjectService {
     return { success: true };
   }
 
-  async getMemberships(projectId) {
+  async getMemberships(projectId, userId = null, role = null) {
+    if (userId !== null || role !== null) {
+      const project = await this.getOne(projectId, userId, role);
+      if (!project) throw new NotFoundError('Project not found');
+    }
     
     const result = await pool.query(
       `SELECT pm.*, u.name as user_name, u.email as user_email 

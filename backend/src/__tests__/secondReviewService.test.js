@@ -113,11 +113,48 @@ describe('fg-47 SecondReviewService.decide', () => {
       run: false,
       reason: 'mode_off',
       mode: 'off',
+      provider: null,
+      model: null,
+      promptVersion: null,
+      independent: false,
+      fallback: null,
+      second: null,
+      previousFindings: [],
     });
     expect(pool.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO ticket_review_pass_events'),
       expect.arrayContaining([TICKET_ID, PRIMARY_ID])
     );
+  }));
+
+  test('fg-175 FR2 a skipped decision never returns an existing executed second pass', () => withEnv({
+    SECOND_REVIEW_MODE: 'off',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes("event = 'finalized'")) return Promise.resolve({ rows: [] });
+      if (sql.includes('FROM ticket_review_attempts')) {
+        return Promise.resolve({
+          rows: [{
+            id: SECOND_ID,
+            status: 'completed',
+            verdict: 'approve',
+            failure_reason: null,
+          }],
+        });
+      }
+      return Promise.resolve({ rows: [eventRow({ event: 'skipped', reason: 'mode_off' })] });
+    });
+
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision.run).toBe(false);
+    expect(decision.provider).toBeNull();
+    expect(decision.model).toBeNull();
+    expect(decision.independent).toBe(false);
+    expect(decision.second).toBeNull();
+    expect(decision.previousFindings).toEqual([]);
   }));
 
   test('high_risk selects a different model and returns the pass identity', () => withEnv({

@@ -2061,19 +2061,36 @@ public class ApiService implements QuestionBridge.Transport {
             return Collections.emptyMap();
         }
         // #535 exposes { decision, pass, caps }; flatten it for the worker.
-        Map<String, Object> flat = new HashMap<>(asMap(data.get("decision")));
-        Map<String, Object> pass = asMap(data.get("pass"));
-        flat.put("provider", pass.get("provider"));
-        flat.put("model", pass.get("model"));
-        flat.put("promptVersion", pass.get("promptVersion"));
-        flat.put("independent", pass.get("independent"));
-        flat.put("fallback", pass.get("fallback"));
-        Map<String, Object> caps = asMap(data.get("caps"));
-        flat.put("maxTokens", caps.get("maxTokens"));
-        flat.put("maxDurationMinutes", caps.get("maxDurationMinutes"));
-        flat.put("previousFindings", data.get("previousFindings"));
+        // fg-175 D11: gate the resolved pass/verdict on decision.run so a
+        // skipped response can never leak a pass or executed second attempt,
+        // even if a future/legacy backend includes one.
+        Map<String, Object> decision = asMap(data.get("decision"));
+        Map<String, Object> flat = new HashMap<>(decision);
+        boolean run = Boolean.TRUE.equals(decision.get("run"));
+        if (run) {
+            Map<String, Object> pass = asMap(data.get("pass"));
+            flat.put("provider", pass.get("provider"));
+            flat.put("model", pass.get("model"));
+            flat.put("promptVersion", pass.get("promptVersion"));
+            flat.put("independent", pass.get("independent"));
+            flat.put("fallback", pass.get("fallback"));
+            Map<String, Object> caps = asMap(data.get("caps"));
+            flat.put("maxTokens", caps.get("maxTokens"));
+            flat.put("maxDurationMinutes", caps.get("maxDurationMinutes"));
+            flat.put("previousFindings", data.get("previousFindings"));
+            flat.put("second", data.get("second"));
+        } else {
+            flat.put("provider", null);
+            flat.put("model", null);
+            flat.put("promptVersion", null);
+            flat.put("independent", false);
+            flat.put("fallback", null);
+            flat.put("maxTokens", null);
+            flat.put("maxDurationMinutes", null);
+            flat.put("previousFindings", List.of());
+            flat.put("second", null);
+        }
         flat.put("primary", data.get("primary"));
-        flat.put("second", data.get("second"));
         flat.put("eventId", data.get("eventId"));
         return flat;
     }

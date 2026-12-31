@@ -217,11 +217,15 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
       trigger: cfg.trigger,
       highRisk: false,
       primaryBlocking: false,
-      independent: pass.independent,
-      fallback: pass.fallback,
-      provider: pass.provider,
-      model: pass.model,
-      promptVersion: pass.promptVersion,
+      costCapped: false,
+      capReason: null,
+      // fg-175 D11: a skipped decision never resolves a pass identity or
+      // verdict; callers must gate on `run`.
+      independent: false,
+      fallback: null,
+      provider: null,
+      model: null,
+      promptVersion: null,
       maxTokens: cfg.maxTokens,
       maxDurationMinutes: cfg.maxDurationMinutes,
       previousFindings: [],
@@ -304,8 +308,12 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
     },
   });
 
+  const selected = effectiveDecision.run === true;
+  // fg-175 D11: when the decision is not to run, do not resolve a pass identity
+  // or return an existing second-pass verdict as if the pass executed. The
+  // primary metadata stays for the caller's finalize path.
   return {
-    run: effectiveDecision.run,
+    run: selected,
     reason: effectiveDecision.reason,
     mode: effectiveDecision.mode,
     trigger: effectiveDecision.trigger,
@@ -313,14 +321,14 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
     primaryBlocking: effectiveDecision.primaryBlocking,
     costCapped: effectiveDecision.costCapped === true,
     capReason: effectiveDecision.capReason || null,
-    independent: pass.independent,
-    fallback: pass.fallback,
-    provider: pass.provider,
-    model: pass.model,
-    promptVersion: pass.promptVersion,
+    independent: selected ? pass.independent : false,
+    fallback: selected ? pass.fallback : null,
+    provider: selected ? pass.provider : null,
+    model: selected ? pass.model : null,
+    promptVersion: selected ? pass.promptVersion : null,
     maxTokens: cfg.maxTokens,
     maxDurationMinutes: cfg.maxDurationMinutes,
-    previousFindings,
+    previousFindings: selected ? previousFindings : [],
     primary: {
       attemptId,
       verdict: primary.verdict,
@@ -328,7 +336,7 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
       model: primary.model,
       round: primary.round,
     },
-    second: second ? {
+    second: selected && second ? {
       attemptId: second.id,
       status: second.status,
       verdict: second.verdict,

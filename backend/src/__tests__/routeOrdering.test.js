@@ -80,7 +80,7 @@ jest.mock('../db', () => {
 
 // Override jwt mock to return a user with role for these tests
 jest.mock('jsonwebtoken', () => ({
-  verify: jest.fn().mockReturnValue({ id: 'user-1', email: 'user@test.com', role: 'project_admin' }),
+  verify: jest.fn().mockReturnValue({ id: 'user-1', userId: 'user-1', email: 'user@test.com', role: 'project_admin' }),
   sign: jest.fn().mockReturnValue('mock-token')
 }));
 
@@ -146,7 +146,7 @@ describe('Route Ordering', () => {
         id: 1,
         name: 'Test Project',
         description: 'A test project',
-        owner_id: 1,
+        owner_id: 'user-1',
         created_at: new Date(),
         updated_at: new Date(),
       });

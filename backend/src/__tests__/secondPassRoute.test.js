@@ -101,7 +101,7 @@ describe('POST /tickets/:id/review/second-pass', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.body.data.decision).toMatchObject({
-      run: true, reason: 'high_risk', finalized: false,
+      run: true, status: 'selected', reason: 'high_risk', finalized: false,
     });
     expect(response.body.data.pass).toMatchObject({
       model: 'second/model', independent: true,
@@ -133,13 +133,46 @@ describe('POST /tickets/:id/review/second-pass', () => {
       finalized: true,
       reason: 'already_finalized',
       mode: 'off',
+      second: { attemptId: ATTEMPT_ID, status: 'completed', verdict: 'approve' },
     }));
 
     const response = await secondPassRequest({ parentAttemptId: ATTEMPT_ID });
 
     expect(response.statusCode).toBe(200);
     expect(response.body.data.decision).toMatchObject({
-      run: false, finalized: true, reason: 'already_finalized',
+      run: false,
+      status: 'skipped',
+      finalized: true,
+      reason: 'already_finalized',
+    });
+    expect(response.body.data.skipped).toBe(true);
+    expect(response.body.data.pass).toBeNull();
+    expect(response.body.data.second).toBeNull();
+    expect(response.body.data.previousFindings).toEqual([]);
+  });
+
+  test('fg-175 FR2 gates leaked pass/second data on decision.run=false', async () => {
+    SecondReviewService.decide.mockResolvedValue(decision({
+      run: false,
+      reason: 'mode_off',
+      mode: 'off',
+      provider: 'leaked-provider',
+      model: 'leaked-model',
+      independent: true,
+      previousFindings: [{ severity: 'warning', file: 'a.js', line: 1, message: 'leak' }],
+      second: { attemptId: ATTEMPT_ID, status: 'completed', verdict: 'approve' },
+    }));
+
+    const response = await secondPassRequest({ parentAttemptId: ATTEMPT_ID });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.decision.run).toBe(false);
+    expect(response.body.data.decision.status).toBe('skipped');
+    expect(response.body.data.pass).toBeNull();
+    expect(response.body.data.second).toBeNull();
+    expect(response.body.data.previousFindings).toEqual([]);
+    expect(response.body.data.caps).toEqual({
+      maxTokens: 120_000, maxDurationMinutes: 15,
     });
   });
 

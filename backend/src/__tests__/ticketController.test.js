@@ -36,7 +36,7 @@ describe('Ticket Controller', () => {
       await ticketController.getTicket(mockReq, mockRes, nextFn);
       
       expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: ticket });
-      expect(TicketService.getOne).toHaveBeenCalledWith('1', 'test-user-id');
+      expect(TicketService.getOne).toHaveBeenCalledWith('1', 'test-user-id', 'project_admin');
     });
 
     it('should pass error to next()', async () => {
@@ -193,6 +193,8 @@ describe('Ticket Controller', () => {
       await ticketController.getProjectTickets(mockReq, mockRes, nextFn);
       
       expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: tickets });
+      expect(TicketService.findByProject).toHaveBeenCalledWith(
+        'proj-1', 'test-user-id', 'project_admin');
     });
 
     it('should pass error to next()', async () => {
@@ -374,7 +376,7 @@ describe('Ticket Controller archive and restore (UX-3)', () => {
 
     await ticketController.getProjectTickets(mockReq, mockRes, nextFn);
 
-    expect(TicketService.findArchivedByProject).toHaveBeenCalledWith('p1', 'u1');
+    expect(TicketService.findArchivedByProject).toHaveBeenCalledWith('p1', 'u1', 'member');
     expect(TicketService.findByProject).not.toHaveBeenCalled();
     expect(mockRes.json).toHaveBeenCalledWith({ success: true, data: archived });
   });

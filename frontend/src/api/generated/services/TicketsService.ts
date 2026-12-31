@@ -975,7 +975,7 @@ export class TicketsService {
     }
     /**
      * Decide whether a second review pass may run
-     * Evaluates the fg-47 trigger policy against the completed primary attempt's findings and the changed files, records the decision, and returns the configured pass identity and caps. The agent never re-implements the policy.
+     * Evaluates the fg-47 trigger policy against the completed primary attempt's findings and the changed files, records the decision, and returns the configured pass identity and caps. The agent never re-implements the policy. When `decision.run` is false the response is an explicit skip (`decision.status: "skipped"`, `skipped: true`, `pass: null`, `second: null`, `previousFindings: []`) so a consumer cannot mistake an unexecuted pass or stale verdict for a run; callers must gate any pass use on `decision.run`.
      *
      * @param ticketId
      * @param requestBody

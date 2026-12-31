@@ -116,7 +116,22 @@ describe('Persistence Layer - Soft Delete', () => {
       const [sql, params] = pool.query.mock.calls[0];
       expect(sql).toContain('AND t.deleted_at IS NULL');
       expect(sql).toContain('AND t.archived_at IS NULL');
-      expect(params).toEqual(['proj-1']);
+      expect(params).toEqual(['proj-1', 'user-1', null]);
+    });
+
+    it('fg-175 FR1 authorizes findByProject by owner, membership or super_admin in SQL', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await Ticket.findByProject('proj-1', 'user-1', 'member');
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('p.owner_id::text = $2::text');
+      expect(sql).toContain('project_memberships');
+      expect(sql).toContain("$3::text = 'super_admin'");
+      expect(params).toEqual(['proj-1', 'user-1', 'member']);
+
+      await Ticket.findByProject('proj-1', null, 'super_admin');
+      expect(pool.query.mock.calls[1][1]).toEqual(['proj-1', null, 'super_admin']);
     });
 
     it('should list archived tickets separately in findArchivedByProject', async () => {
@@ -127,7 +142,9 @@ describe('Persistence Layer - Soft Delete', () => {
       const [sql, params] = pool.query.mock.calls[0];
       expect(sql).toContain('AND t.archived_at IS NOT NULL');
       expect(sql).toContain('AND t.deleted_at IS NULL');
-      expect(params).toEqual(['proj-1']);
+      expect(sql).toContain('project_memberships');
+      expect(sql).toContain("$3::text = 'super_admin'");
+      expect(params).toEqual(['proj-1', 'user-1', null]);
     });
 
     it('should filter soft-deleted and archived tickets in findByStatus', async () => {

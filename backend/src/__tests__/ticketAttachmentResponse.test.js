@@ -16,7 +16,9 @@ jest.mock('../services/PermissionService', () => ({
 }));
 
 jest.mock('jsonwebtoken', () => ({
-  verify: jest.fn().mockReturnValue({ id: 'user-1', email: 'user@test.com', role: 'project_admin' }),
+  verify: jest.fn().mockReturnValue({
+    id: 'user-1', userId: 'user-1', email: 'user@test.com', role: 'project_admin',
+  }),
   sign: jest.fn().mockReturnValue('mock-token')
 }));
 
@@ -25,7 +27,7 @@ jest.mock('../models/user', () => ({
 }));
 
 jest.mock('../models/project', () => ({
-  findById: jest.fn().mockResolvedValue({ id: 'p1', name: 'Test' }),
+  findById: jest.fn().mockResolvedValue({ id: 'p1', name: 'Test', ownerId: 'user-1' }),
 }));
 
 jest.mock('../services/TicketPlanningService', () => ({

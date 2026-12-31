@@ -55,28 +55,43 @@ class Ticket {
     return this.fromRow(result.rows[0]);
   }
 
-  static async findByProject(projectId, _uid) {
+  /**
+   * fg-175 D4: project reads are authorized in SQL as defense in depth. Only
+   * the project owner, an active project member or super_admin can see rows;
+   * a missing caller fails closed (no rows).
+   */
+  static async findByProject(projectId, uid, role = null) {
     const result = await pool.query(
       'SELECT t.*, u.name as assignee_name, p.name as project_name ' +
       'FROM tickets t ' +
       'LEFT JOIN users u ON t.assignee_id = u.id ' +
       'JOIN projects p ON t.project_id = p.id ' +
       'WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NULL ' +
+      'AND ($3::text = \'super_admin\' ' +
+      '     OR p.owner_id::text = $2::text ' +
+      '     OR EXISTS (SELECT 1 FROM project_memberships pm ' +
+      '                 WHERE pm.project_id = t.project_id ' +
+      '                   AND pm.user_id::text = $2::text)) ' +
       'ORDER BY t.created_at DESC',
-      [projectId]
+      [projectId, uid ?? null, role ?? null]
     );
     return result.rows.map(r => this.fromRow(r));
   }
 
-  static async findArchivedByProject(projectId, _uid) {
+  static async findArchivedByProject(projectId, uid, role = null) {
     const result = await pool.query(
       'SELECT t.*, u.name as assignee_name, p.name as project_name ' +
       'FROM tickets t ' +
       'LEFT JOIN users u ON t.assignee_id = u.id ' +
       'JOIN projects p ON t.project_id = p.id ' +
       'WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NOT NULL ' +
+      'AND ($3::text = \'super_admin\' ' +
+      '     OR p.owner_id::text = $2::text ' +
+      '     OR EXISTS (SELECT 1 FROM project_memberships pm ' +
+      '                 WHERE pm.project_id = t.project_id ' +
+      '                   AND pm.user_id::text = $2::text)) ' +
       'ORDER BY t.archived_at DESC, t.created_at DESC',
-      [projectId]
+      [projectId, uid ?? null, role ?? null]
     );
     return result.rows.map(r => this.fromRow(r));
   }

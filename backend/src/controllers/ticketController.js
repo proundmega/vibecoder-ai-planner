@@ -8,7 +8,8 @@ const { extractBugFixSignal } = require('../utils/qaSignals');
 
 async function getTicket(req, res, next) {
   try {
-    const ticket = await TicketService.getOne(req.params.ticketId, req.user.userId);
+    const ticket = await TicketService.getOne(
+      req.params.ticketId, req.user.userId, req.user.role);
     res.json({ success: true, data: ticket });
   } catch (error) {
     next(error);
@@ -34,7 +35,8 @@ async function createTicket(req, res, next) {
 
 async function updateTicket(req, res, next) {
   try {
-    const ticket = await TicketService.getOne(req.params.ticketId, req.user.userId);
+    const ticket = await TicketService.getOne(
+      req.params.ticketId, req.user.userId, req.user.role);
     const user = await User.find(req.user.userId);
     
     const userRole = user?.role || req.user.role || 'member';
@@ -124,12 +126,15 @@ async function getProjectTickets(req, res, next) {
       tickets = await TicketService.findByStatus(
         req.params.projectId,
         req.query.status,
-        req.query.phase || null
+        req.query.phase || null,
+        { userId: req.user.userId, role: req.user.role }
       );
     } else if (req.query.archived === 'true' || req.query.archived === '1') {
-      tickets = await TicketService.findArchivedByProject(req.params.projectId, req.user.userId);
+      tickets = await TicketService.findArchivedByProject(
+        req.params.projectId, req.user.userId, req.user.role);
     } else {
-      tickets = await TicketService.findByProject(req.params.projectId, req.user.userId);
+      tickets = await TicketService.findByProject(
+        req.params.projectId, req.user.userId, req.user.role);
     }
     res.json({ success: true, data: tickets });
   } catch (error) {
@@ -139,7 +144,10 @@ async function getProjectTickets(req, res, next) {
 
 async function getBacklogTickets(req, res, next) {
   try {
-    const tickets = await TicketService.findBacklog(req.params.projectId);
+    const tickets = await TicketService.findBacklog(
+      req.params.projectId,
+      { userId: req.user.userId, role: req.user.role }
+    );
     res.json({ success: true, data: tickets });
   } catch (error) {
     next(error);
@@ -168,7 +176,8 @@ async function addComment(req, res, next) {
 async function changeStatus(req, res, next) {
   try {
     const { status } = req.body;
-    const ticket = await TicketService.getOne(req.params.ticketId, req.user.userId);
+    const ticket = await TicketService.getOne(
+      req.params.ticketId, req.user.userId, req.user.role);
 
     // Every agent credential goes through approval for done, regardless of the
     // node owner's database role. Otherwise a project_admin owner would bypass

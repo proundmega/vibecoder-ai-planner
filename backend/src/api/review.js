@@ -624,7 +624,11 @@ router.get(
  *       Evaluates the fg-47 trigger policy against the completed primary
  *       attempt's findings and the changed files, records the decision, and
  *       returns the configured pass identity and caps. The agent never
- *       re-implements the policy.
+ *       re-implements the policy. When `decision.run` is false the response is
+ *       an explicit skip (`decision.status: "skipped"`, `skipped: true`,
+ *       `pass: null`, `second: null`, `previousFindings: []`) so a consumer
+ *       cannot mistake an unexecuted pass or stale verdict for a run; callers
+ *       must gate any pass use on `decision.run`.
  *     parameters:
  *       - in: path
  *         name: ticketId
@@ -672,13 +676,15 @@ router.post(
           disagreement: req.body.disagreement,
         }
       );
+      const run = result.run === true;
       return res.json({
         success: true,
         data: {
           ticketId: Number(req.params.ticketId),
           parentAttemptId: req.body.parentAttemptId,
           decision: {
-            run: result.run,
+            run,
+            status: run ? 'selected' : 'skipped',
             finalized: result.finalized === true,
             reason: result.reason,
             mode: result.mode,
@@ -688,20 +694,21 @@ router.post(
             costCapped: result.costCapped === true,
             capReason: result.capReason || null,
           },
-          pass: {
+          pass: run ? {
             provider: result.provider,
             model: result.model,
             promptVersion: result.promptVersion,
             independent: result.independent,
             fallback: result.fallback,
-          },
+          } : null,
           caps: {
             maxTokens: result.maxTokens,
             maxDurationMinutes: result.maxDurationMinutes,
           },
-          previousFindings: result.previousFindings || [],
+          previousFindings: run ? (result.previousFindings || []) : [],
           primary: result.primary,
-          second: result.second,
+          second: run ? (result.second || null) : null,
+          skipped: !run,
           eventId: result.eventId,
         },
       });
