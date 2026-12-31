@@ -1,7 +1,7 @@
 ---
 id: "fg-181"
 title: "Portfolio Attention Real-Time Stream and Persistent State"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 662
 branch: "feat/fg-181-portfolio-attention-state"
 depends_on: ["fg-153"]
 ---
@@ -47,9 +47,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | pending | ☐ |
+| Plan merged | Bundled in PR #662 (open review, not yet merged) | ☐ |
 | Implementation merged | pending | ☐ |
-| Verification results | `03` Results row (2026-12-30) | ☑ |
+| Verification results | `03` Results row (2026-12-30); PR #662 in review | ☑ |
 
 ## Deferred register (canonical)
 

@@ -65,4 +65,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | Backend `npm test`: 297 suites / 3947 tests; frontend `npm test -- --run`: 95 files / 923 tests; migration 107 apply/rollback on disposable pgvector/pg17 + real-PG integration test passed; lint/typecheck passed | Implementation verified locally; PR pending |
+| 2026-12-30 | `a296fa04` | Backend `npm test`: 297 suites / 3947 tests; frontend `npm test -- --run`: 95 files / 923 tests; migration 107 apply/rollback on disposable pgvector/pg17 + real-PG integration test passed; lint/typecheck/build passed; `node planning/verify-matrix.js --suite fg-181 --timeout 300`: 8/8 passed | Implementation PR #662 in review; unit/contract/matrix verification passed |
