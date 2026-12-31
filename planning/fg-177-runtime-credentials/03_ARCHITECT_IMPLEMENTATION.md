@@ -71,10 +71,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Author self-check and planning/CI checks | none blocking; independent reviewer not available in this sandbox | `git diff --check`, full suites, migration and matrix checks recorded below | pending human/reviewer review in PR |
+| 0 | Author self-check, planning/CI checks and PR #665 | none blocking; independent read-only review pending in PR #665 | `git diff --check`, full suites, migration and matrix checks recorded below; PR left unmerged for human/reviewer | pending in PR #665 |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | Backend: `npx jest --runInBand agentRuntimeCredentials agentRuntimeCredentialRoutes`; full backend `npm test -- --runInBand` 295 suites / 3944 tests; frontend `npm test -- --run` 94 files / 908 tests + typecheck/lint; agent targeted 17 tests + full `mvn -B -q test` 1787 tests (10 skipped); backend lint 0 errors; real-PG integration 6/6; generated OpenAPI/client refreshed; `git diff --check` clean; planning/matrix pending final docs/PR | PR opened unmerged; finalize PR number and checks below |
+| 2026-12-30 | `fd763856` | Backend: new `agentRuntimeCredentials.test.js` 10 tests + `agentRuntimeCredentialRoutes.test.js` 12 tests; full `npm test -- --runInBand` 295 suites / 3944 tests; backend lint 0 errors. Real-PG integration `integration/runtimeCredentials.integration.test.js` 6/6 on disposable pg17 (apply/rollback/rotate/heartbeat/provider-config/enforcement/revoke/node-revoke). Migration 104: `apply.js` on fresh disposable DB applied and recorded; rollback SQL removed the table; forward SQL re-applied 6 indexes. Frontend `npm test -- --run` 94 files / 908 tests, typecheck and lint clean; OpenAPI/generated client refreshed. Agent: targeted runtime-credential tests 17/17; full `mvn -B -q test` 1787 tests / 0 failures / 0 errors / 10 skipped. Planning: `check-planning.js`, `check-templates.js`, `verify-matrix.js --suite fg-177-runtime-credentials` 11/11 passed; `git diff --check` clean; full `bash scripts/verify-local.sh` passed (coverage thresholds included). | PR #665 opened unmerged; tests passed |

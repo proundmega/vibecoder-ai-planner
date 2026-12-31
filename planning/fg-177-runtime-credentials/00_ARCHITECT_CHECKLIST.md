@@ -1,7 +1,7 @@
 ---
 id: "fg-177"
 title: "Per-Runtime Credentials Instead of Shared Node Trust (fg-54 D2)"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Large"
 scope: "Both"
@@ -9,6 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
+pr: 665
 branch: "feat/fg-177-runtime-credentials"
 depends_on: ["fg-54", "fg-155"]
 ---
@@ -50,7 +51,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan and implementation in review | PR #PR (branch `feat/fg-177-runtime-credentials`) | ☐ |
+| Plan and implementation in review | PR #665 (branch `feat/fg-177-runtime-credentials`) | ☑ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
