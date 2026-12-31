@@ -29,13 +29,15 @@ action or item source.
   `event: snapshot`, periodic `: heartbeat` comments and `event: attention`
   only when a single-flight re-poll of the same loader changes a sanitized
   fingerprint. Connections are capped per user and globally (env-configurable
-  and clamped), writes check `writableLength`/`write()` backpressure and max
-  frame size, and `close`/`error`/`aborted` listeners clear timers/listeners and
-  maps. Refresh errors emit one bounded `stream_error` code (no message) and
+  and clamped), writes check `writableLength`/`maxBufferBytes` and max frame size, treat
+  `write()===false` as normal backpressure that waits for `drain` (bounded by
+  `drainTimeoutMs`, default 30s) instead of closing immediately, and
+  `close`/`error`/`aborted` listeners clear timers/listeners and maps. Refresh errors emit one bounded `stream_error` code (no message) and
   keep the connection open; event payloads pass an allowlist sanitizer.
 - **Persistent state:** migration 107 adds `portfolio_attention_states`
-  `(user_id, attention_id)` PK with `project_id`, `item_type` and
-  `unread|read|dismissed` state. `PUT /attention/state` validates the item ID
+  with PK `(user_id, attention_id)`, `project_id`, `item_type` and
+  `unread|read|dismissed` state; every read joins visible non-deleted projects
+  and applies the portfolio visibility predicate. `PUT /attention/state` validates the item ID
   prefix, positive project and state, verifies project visibility, and upserts
   idempotently (no-op timestamp when unchanged). `GET /attention` queries the
   user's state rows for candidate item IDs, annotates `state`/`stateUpdatedAt`
@@ -117,12 +119,12 @@ CREATE TABLE IF NOT EXISTS portfolio_saved_views (
 | Failure mode | Trigger | Detection | Mitigation / test | Operator action |
 |---|---|---|---|---|
 | Client disconnects mid-stream | Browser navigate/network drop | `req`/`res` close/aborted/error events | Listener/timer/map cleanup; stream cleanup regression tests | None; reconnect is client-driven |
-| Backpressured/slow consumer | Client stops reading; `write()` false or buffer high | `writableLength > maxBufferBytes`, write false, frame > maxEventBytes | Close connection with no unbounded buffering; stream unit test | Client reconnects or polls |
+| Backpressured/slow consumer | Client stops reading; `write()` false or buffer high | `writableLength > maxBufferBytes`, undrained past `drainTimeoutMs`, frame > maxEventBytes | Leave frames buffered on `write()===false` and wait for drain; close only on bounded drain timeout or buffer/size cap; stream unit tests | Client reconnects or polls |
 | Connection flood | Many tabs/users open streams | Per-user and global active maps | 429 before headers; env-configured clamped limits; unit/route tests | Tune `PORTFOLIO_STREAM_*` env limits |
 | Refresh/DB error while streaming | DB unavailable or query error | `loader` rejection in single-flight tick | Emit one `stream_error` code (no raw message), keep connection, retry next poll; test | Check API/DB health; polling still works |
 | Viewer hidden/changed project | Project deleted or membership removed | `getAttention` visibility predicate/403 on initial load | Stream closes/403s; refresh loader respects visibility; tests | None; backend is source of truth |
 | Concurrent state/view mutation | Double clicks or retries | `ON CONFLICT` upsert, no-op timestamp on same state | Idempotent SQL + tests; state/view row counts remain bounded | Retry safely |
-| Saved-view limit race | Many parallel saves at cap | Count check before insert | 409 response; bounded UI error; limit query test | Delete old views |
+| Saved-view limit race | Many parallel saves at cap | Count check before insert (non-transactional) | 409 response; bounded UI error; limit query test; transaction/advisory lock deferred | Delete old views |
 | Migration rollback | Release rollback | `_rollback.sql` drops only new tables/indexes | Real-PG transaction round-trip test | Run rollback then revert app |
 
 ## Security considerations

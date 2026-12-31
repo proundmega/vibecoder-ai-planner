@@ -37,8 +37,9 @@
 ## Migration notes
 
 - File: `107_portfolio_attention_state.sql` + `107_portfolio_attention_state_rollback.sql`
-- Apply order: appended after `098_work_orchestration.sql` in
-  `SQL_FILES` in `backend/src/migrations/apply.js`.
+- Apply order: registered in `SQL_FILES` after the existing registered
+  migrations (`099_artifact_retention.sql`, `101_repo_profile_event_audit.sql`,
+  `102_qa_signals.sql`) in `backend/src/migrations/apply.js`.
 - Backfill/rollback risk: additive tables only; rollback drops only the two new
   tables and their indexes, never existing portfolio/source tables.
 
@@ -59,7 +60,8 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | Independent read-only review | pending | pending | pending |
+| 0 | author self-check | None. | — | — |
+| 1 | independent read-only reviewer at `2d68163e` | Blocking: (1) SSE closed immediately on `write()===false` (normal backpressure at Node's 64KiB high-water mark), dropping valid 64–256KiB snapshot frames; (2) unfiltered `listAttentionStates` was not visibility-scoped, so membership loss did not hide state rows. | Fixed in `48bc32fc`: write(false) now waits for drain with bounded `drainTimeoutMs` and default buffer cap raised above default event size, closing only on bounded drain timeout / actual buffer or frame overflow; unfiltered state listing joins visible non-deleted projects and applies `VISIBILITY_PREDICATE`; added stream drain/large-snapshot/timeout tests, state SQL predicate test and a real-PG membership-loss integration test. | targeted backend 44/44, full backend 308 suites / 4082 tests and real-PG 2/2 passed; re-review pending |
 
 ## Results
 
@@ -67,3 +69,4 @@
 |---|---|---|---|
 | 2026-12-30 | `a296fa04` | Backend `npm test`: 297 suites / 3947 tests; frontend `npm test -- --run`: 95 files / 923 tests; migration 107 apply/rollback on disposable pgvector/pg17 + real-PG integration test passed; lint/typecheck/build passed; `node planning/verify-matrix.js --suite fg-181 --timeout 300`: 8/8 passed | Implementation PR #662 in review; unit/contract/matrix verification passed |
 | 2026-12-30 | `52631b1a` | `bash scripts/verify-local.sh` passed: backend lint/syntax/helper tests/unit+coverage (297 suites / 3947 tests), frontend lint/typecheck/unit+coverage/build (95 files / 923 tests), API contract (45 tests), generated API artifacts, planning checks, agent 1773 tests (10 skipped, 0 failures); `node planning/verify-matrix.js --suite fg-181 --timeout 300` 8/8 passed; migration 107 apply/rollback on disposable pgvector/pg17 + real-PG `portfolioAttentionState.integration.test.js` passed | PR #662 in review; full local verification passed |
+| 2026-12-31 | `48bc32fc` | Targeted backend `portfolioAttentionStream`/`portfolioAttentionState`/`portfolioRoutes`/`portfolioService`/`portfolioAttentionMigration` 44/44; full backend `npx jest --runInBand` 308 suites / 4082 tests; real-PG `portfolioAttentionState.integration.test.js` 2/2 on disposable pgvector/pg17 | PR #662 Round 1 blocking review findings fixed |
