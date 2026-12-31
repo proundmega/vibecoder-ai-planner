@@ -377,6 +377,7 @@ describe('TicketDetail', () => {
     planningApi.upsertPlanningFile.mockResolvedValue({})
 
     const wrapper = await mountDetail(baseTicket())
+    expect(wrapper.find('[data-testid="planning-draft-panel"]').exists()).toBe(true)
 
     // loadPlanning() opens the main file in the editor; cancel back to the list
     // to reach the row-level Edit action.

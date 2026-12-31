@@ -44,6 +44,7 @@ const mergeSmokeRouter = require('../mergeSmoke');
 const evalRouter = require('../eval');
 const qualityRouter = require('../quality');
 const intakeRouter = require('../intake');
+const planningDraftsRouter = require('../planningDrafts');
 const poolRouter = require('../pool');
 const workRouter = require('../work');
 const ciRouter = require('../ci');
@@ -64,6 +65,10 @@ router.post('/tickets/:ticketId/attachments', verifyToken, ticketAttachmentUploa
 router.get('/tickets/:ticketId/attachments', verifyToken, (req, res, next) => ticketAttachmentController.list(req, res, next).catch(next));
 router.delete('/tickets/:ticketId/attachments/:attachmentId', verifyToken, (req, res, next) => ticketAttachmentController.delete(req, res, next).catch(next));
 router.get('/attachments/:attachmentId', verifyToken, (req, res, next) => ticketAttachmentController.get(req, res, next).catch(next));
+
+// fg-182: planning draft preview/apply routes must be mounted before the
+// generic /tickets/:ticketId/planning/:fileKey route.
+router.use('/', planningDraftsRouter);
 
 // Planning routes (inlined to preserve ticketId param)
 router.get('/tickets/:ticketId/planning', verifyTokenOrAgent, requireRuntime('running'), forTicketParam(), requireTicketGrant('worker', 'reviewer', 'planner'), (req, res, next) => ticketPlanningController.list(req, res, next).catch(next));

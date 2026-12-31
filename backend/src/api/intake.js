@@ -9,6 +9,9 @@ const {
   approveProposalSchema,
   rejectProposalSchema,
   proposalListQuerySchema,
+  refineProposalSchema,
+  refinementListQuerySchema,
+  applyRefinementSchema,
 } = require('../validators/intake');
 const projectIntakeController = require('../controllers/projectIntakeController');
 
@@ -260,6 +263,183 @@ router.post(
   }),
   validate({ body: rejectProposalSchema }),
   projectIntakeController.rejectProposal
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/intake/proposals/{proposalId}/refine:
+ *   post:
+ *     tags: [Projects]
+ *     summary: Produce a bounded critique and revised proposal from human feedback (draft only)
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: proposalId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [expectedRevision, feedback]
+ *             properties:
+ *               expectedRevision: { type: integer, minimum: 0 }
+ *               feedback: { type: string, maxLength: 4000 }
+ *     responses:
+ *       201:
+ *         description: Refinement turn with critique, proposed items/diff and provenance (never applies or creates tickets)
+ *       400:
+ *         description: Invalid input
+ *       403:
+ *         description: Project admin required
+ *       404:
+ *         description: Proposal not found
+ *       409:
+ *         description: Stale revision, non-draft proposal, turn limit or in-progress refinement
+ */
+router.post(
+  '/projects/:projectId/intake/proposals/:proposalId/refine',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    proposalId: pathParams.proposalId,
+  }),
+  validate({ body: refineProposalSchema }),
+  projectIntakeController.refineProposal
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/intake/proposals/{proposalId}/refinements:
+ *   get:
+ *     tags: [Projects]
+ *     summary: List refinement turns for an intake proposal
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: proposalId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+ *     responses:
+ *       200:
+ *         description: Chronological refinement turn history
+ *       403:
+ *         description: Project membership required
+ *       404:
+ *         description: Proposal not found
+ */
+router.get(
+  '/projects/:projectId/intake/proposals/:proposalId/refinements',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    proposalId: pathParams.proposalId,
+  }),
+  validate({ query: refinementListQuerySchema }),
+  projectIntakeController.listRefinements
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/apply:
+ *   post:
+ *     tags: [Projects]
+ *     summary: Explicitly apply a proposed refinement as the next draft revision
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: proposalId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: refinementId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [expectedRevision]
+ *             properties:
+ *               expectedRevision: { type: integer, minimum: 0 }
+ *     responses:
+ *       200:
+ *         description: Updated draft proposal and applied refinement (never creates tickets)
+ *       400:
+ *         description: Invalid input
+ *       403:
+ *         description: Project admin required
+ *       404:
+ *         description: Proposal or refinement not found
+ *       409:
+ *         description: Stale revision/refinement or refinement not applicable
+ */
+router.post(
+  '/projects/:projectId/intake/proposals/:proposalId/refinements/:refinementId/apply',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    proposalId: pathParams.proposalId,
+    refinementId: pathParams.refinementId,
+  }),
+  validate({ body: applyRefinementSchema }),
+  projectIntakeController.applyRefinement
+);
+
+/**
+ * @openapi
+ * /projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/discard:
+ *   post:
+ *     tags: [Projects]
+ *     summary: Discard a proposed refinement turn without changing the draft
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: proposalId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: path
+ *         name: refinementId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Discarded refinement turn
+ *       403:
+ *         description: Project admin required
+ *       404:
+ *         description: Proposal or refinement not found
+ *       409:
+ *         description: Refinement is not discardable
+ */
+router.post(
+  '/projects/:projectId/intake/proposals/:proposalId/refinements/:refinementId/discard',
+  verifyToken,
+  validatePathParams({
+    projectId: pathParams.projectId,
+    proposalId: pathParams.proposalId,
+    refinementId: pathParams.refinementId,
+  }),
+  projectIntakeController.discardRefinement
 );
 
 module.exports = router;

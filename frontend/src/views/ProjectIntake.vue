@@ -2,16 +2,22 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
+  applyIntakeRefinement,
   approveIntakeProposal,
+  discardIntakeRefinement,
   generateIntakeProposal,
+  listIntakeRefinements,
+  refineIntakeProposal,
   rejectIntakeProposal,
   updateIntakeDraft,
   type IntakeConstraints,
   type IntakeItem,
   type IntakeProposal,
+  type IntakeRefinement,
 } from '@/api/intake'
 import { listTemplates } from '@/api/templates'
 import IntakeDraftEditor from '@/components/IntakeDraftEditor.vue'
+import IntakeRefinementPanel from '@/components/IntakeRefinementPanel.vue'
 
 const route = useRoute()
 const projectId = computed(() => String(route.params.id))
@@ -31,6 +37,13 @@ const formError = ref('')
 const actionError = ref('')
 const successMessage = ref('')
 const proposal = ref<IntakeProposal | null>(null)
+
+const refinements = ref<IntakeRefinement[]>([])
+const refinementLoading = ref(false)
+const refining = ref(false)
+const applyingRefinementId = ref<string | null>(null)
+const refinementError = ref('')
+const refinementMessage = ref('')
 
 const generationError = computed(() => {
   const meta = proposal.value?.generationMetadata || {}
@@ -60,6 +73,9 @@ watch(projectId, () => {
   formError.value = ''
   actionError.value = ''
   successMessage.value = ''
+  refinements.value = []
+  refinementError.value = ''
+  refinementMessage.value = ''
   loadTemplates()
 })
 
@@ -112,10 +128,107 @@ async function handleGenerate(): Promise<void> {
       idea: trimmedIdea,
       constraints,
     })
+    refinements.value = []
+    refinementError.value = ''
+    refinementMessage.value = ''
+    if (proposal.value && proposal.value.status !== 'failed') {
+      await loadRefinements()
+    }
   } catch (err) {
     formError.value = err instanceof Error ? err.message : 'Could not generate the roadmap proposal'
   } finally {
     generating.value = false
+  }
+}
+
+async function loadRefinements(): Promise<void> {
+  if (!proposal.value) return
+  refinementLoading.value = true
+  refinementError.value = ''
+  try {
+    refinements.value = await listIntakeRefinements(projectId.value, proposal.value.id)
+  } catch (err) {
+    refinementError.value = err instanceof Error
+      ? err.message
+      : 'Could not load refinement history'
+  } finally {
+    refinementLoading.value = false
+  }
+}
+
+async function handleRefine(feedback: string): Promise<void> {
+  if (!proposal.value || proposal.value.status !== 'draft') return
+  refining.value = true
+  refinementError.value = ''
+  refinementMessage.value = ''
+  try {
+    const refinement = await refineIntakeProposal(
+      projectId.value,
+      proposal.value.id,
+      proposal.value.revision,
+      feedback,
+    )
+    const existing = refinements.value.filter(item => item.id !== refinement.id)
+    refinements.value = [...existing, refinement].sort((a, b) => a.turn - b.turn)
+    if (refinement.status === 'proposed') {
+      refinementMessage.value = 'Refinement suggestion ready for review'
+    } else if (refinement.status === 'failed') {
+      const code = refinement.failureCode
+      const message = refinement.failureMessage || 'Refinement failed'
+      refinementError.value = code ? `${code}: ${message}` : message
+    }
+  } catch (err) {
+    refinementError.value = err instanceof Error ? err.message : 'Could not refine the roadmap'
+  } finally {
+    refining.value = false
+  }
+}
+
+async function handleApplyRefinement(refinement: IntakeRefinement): Promise<void> {
+  if (!proposal.value || proposal.value.status !== 'draft') return
+  applyingRefinementId.value = refinement.id
+  refinementError.value = ''
+  refinementMessage.value = ''
+  actionError.value = ''
+  successMessage.value = ''
+  try {
+    const result = await applyIntakeRefinement(
+      projectId.value,
+      proposal.value.id,
+      refinement.id,
+      proposal.value.revision,
+    )
+    proposal.value = result.proposal
+    refinements.value = refinements.value.map(item => (
+      item.id === result.refinement.id ? result.refinement : item
+    ))
+    refinementMessage.value = `Applied refinement as revision ${result.proposal.revision}`
+  } catch (err) {
+    refinementError.value = err instanceof Error ? err.message : 'Could not apply the refinement'
+  } finally {
+    applyingRefinementId.value = null
+  }
+}
+
+async function handleDiscardRefinement(refinement: IntakeRefinement): Promise<void> {
+  if (!proposal.value || proposal.value.status !== 'draft') return
+  applyingRefinementId.value = refinement.id
+  refinementError.value = ''
+  refinementMessage.value = ''
+  try {
+    const discarded = await discardIntakeRefinement(
+      projectId.value,
+      proposal.value.id,
+      refinement.id,
+    )
+    refinements.value = refinements.value.map(item => (
+      item.id === discarded.id ? discarded : item
+    ))
+    refinementMessage.value = 'Refinement discarded'
+  } catch (err) {
+    refinementError.value = err instanceof Error ? err.message : 'Could not discard the refinement'
+  } finally {
+    applyingRefinementId.value = null
   }
 }
 
@@ -193,6 +306,9 @@ function startNewProposal(): void {
   actionError.value = ''
   successMessage.value = ''
   formError.value = ''
+  refinements.value = []
+  refinementError.value = ''
+  refinementMessage.value = ''
 }
 </script>
 
@@ -323,6 +439,18 @@ function startNewProposal(): void {
         @save="handleSave"
         @approve="handleApprove"
         @reject="handleReject"
+      />
+      <IntakeRefinementPanel
+        :proposal="proposal"
+        :refinements="refinements"
+        :loading="refinementLoading"
+        :refining="refining"
+        :applying-id="applyingRefinementId"
+        :error="refinementError || null"
+        :success-message="refinementMessage || null"
+        @refine="handleRefine"
+        @apply="handleApplyRefinement"
+        @discard="handleDiscardRefinement"
       />
     </template>
   </div>

@@ -7463,6 +7463,214 @@
         }
       }
     },
+    "/tickets/{ticketId}/planning/drafts": {
+      "post": {
+        "tags": [
+          "Planning"
+        ],
+        "summary": "Generate a bounded AI planning-document draft for preview (never writes planning files)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fileKey"
+                ],
+                "properties": {
+                  "fileKey": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "templateName": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "guidance": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft preview with diff and provenance; planning files untouched"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Project membership required"
+          },
+          "404": {
+            "description": "Ticket or template file not found"
+          },
+          "409": {
+            "description": "Drafting disabled or provider policy/budget denial"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/planning/drafts/{draftId}": {
+      "get": {
+        "tags": [
+          "Planning"
+        ],
+        "summary": "Fetch a stored planning draft for preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Planning draft preview"
+          },
+          "403": {
+            "description": "Project membership required"
+          },
+          "404": {
+            "description": "Draft not found"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/planning/drafts/{draftId}/apply": {
+      "post": {
+        "tags": [
+          "Planning"
+        ],
+        "summary": "Explicitly save a planning draft as the next planning file version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft applied with the new planning file version"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Project membership required"
+          },
+          "404": {
+            "description": "Draft not found"
+          },
+          "409": {
+            "description": "Stale draft, drafting disabled or draft not applicable"
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/planning/drafts/{draftId}/discard": {
+      "post": {
+        "tags": [
+          "Planning"
+        ],
+        "summary": "Discard a planning draft without writing planning files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticketId",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Discarded draft"
+          },
+          "403": {
+            "description": "Project membership required"
+          },
+          "404": {
+            "description": "Draft not found"
+          },
+          "409": {
+            "description": "Draft was already applied"
+          }
+        }
+      }
+    },
     "/permissions/{roleName}": {
       "get": {
         "tags": [
@@ -8170,6 +8378,244 @@
           },
           "409": {
             "description": "Stale revision or immutable proposal"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/intake/proposals/{proposalId}/refine": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Produce a bounded critique and revised proposal from human feedback (draft only)",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedRevision",
+                  "feedback"
+                ],
+                "properties": {
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Refinement turn with critique, proposed items/diff and provenance (never applies or creates tickets)"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Project admin required"
+          },
+          "404": {
+            "description": "Proposal not found"
+          },
+          "409": {
+            "description": "Stale revision, non-draft proposal, turn limit or in-progress refinement"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/intake/proposals/{proposalId}/refinements": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List refinement turns for an intake proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chronological refinement turn history"
+          },
+          "403": {
+            "description": "Project membership required"
+          },
+          "404": {
+            "description": "Proposal not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/apply": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Explicitly apply a proposed refinement as the next draft revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "refinementId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedRevision"
+                ],
+                "properties": {
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated draft proposal and applied refinement (never creates tickets)"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Project admin required"
+          },
+          "404": {
+            "description": "Proposal or refinement not found"
+          },
+          "409": {
+            "description": "Stale revision/refinement or refinement not applicable"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/discard": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Discard a proposed refinement turn without changing the draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "refinementId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Discarded refinement turn"
+          },
+          "403": {
+            "description": "Project admin required"
+          },
+          "404": {
+            "description": "Proposal or refinement not found"
+          },
+          "409": {
+            "description": "Refinement is not discardable"
           }
         }
       }

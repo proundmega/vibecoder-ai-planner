@@ -8,6 +8,10 @@ const intakeApi = vi.hoisted(() => ({
   updateIntakeDraft: vi.fn(),
   approveIntakeProposal: vi.fn(),
   rejectIntakeProposal: vi.fn(),
+  refineIntakeProposal: vi.fn(),
+  listIntakeRefinements: vi.fn(),
+  applyIntakeRefinement: vi.fn(),
+  discardIntakeRefinement: vi.fn(),
 }))
 
 const templatesApi = vi.hoisted(() => ({
@@ -111,6 +115,7 @@ describe('ProjectIntake view fg-154', () => {
       { id: 't1', name: 'custom-roadmap', project_id: '5' },
     ])
     intakeApi.generateIntakeProposal.mockResolvedValue(draftProposal())
+    intakeApi.listIntakeRefinements.mockResolvedValue([])
     intakeApi.updateIntakeDraft.mockImplementation(async (_projectId, _id, payload) => (
       draftProposal({ revision: 2, items: payload.items })
     ))
