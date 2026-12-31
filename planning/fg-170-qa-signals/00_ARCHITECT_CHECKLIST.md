@@ -1,7 +1,7 @@
 ---
 id: "fg-170"
 title: "QA Signals: Structured Bug-Fix Signal and Flakiness Retry/Quarantine"
-status: in_progress
+status: in_review
 priority: "P1"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 656
 branch: "feat/fg-170-qa-signals"
 depends_on: ["fg-159", "fg-39", "fg-41"]
 ---
@@ -58,8 +58,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan and implementation | Single implementation PR on `feat/fg-170-qa-signals` | ☐ |
-| Verification results | `03` Results row | ☐ |
+| Plan and implementation | PR #656 (`cb71e502`) on `feat/fg-170-qa-signals` | ☑ |
+| Verification results | `03` Results row (2026-12-30): `bash scripts/verify-local.sh` and `node planning/verify-matrix.js --suite fg-170` passed | ☑ |
 
 ## Deferred register (canonical)
 
@@ -79,11 +79,11 @@ disables), and QA required-pass gating remains authoritative.*
 ## Completion gate
 
 - [x] Every requirement is met and traced in `03`.
-- [ ] `03` matrix is green and has a dated Results row.
+- [x] `03` matrix is green and has a dated Results row.
 - [x] Additive migration has rollback and QA-disabled behavior is unchanged.
 - [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merges and is moved to `DONE/`.
-- [ ] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
+- [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
 - [ ] Review record shows all blocking findings resolved and deferred register is current.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

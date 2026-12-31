@@ -36,10 +36,10 @@
 
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
-| 0 | author self-check | pending independent review | — | pending |
+| 0 | author self-check at `cb71e502` | no blocking findings in self-check; independent PR review pending | targeted tests, matrix and local verification passed | pending independent review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | pending |
+| 2026-12-30 | `cb71e502` | `bash scripts/verify-local.sh` passed (backend 297 suites / 3943 tests, frontend 94 files / 912 tests, contract 45, agent 1777 tests with 10 skipped, planning checks and generated API artifacts); `node planning/verify-matrix.js --suite fg-170` 3/3 passed; `git diff --check` clean | PR #656 in review; tests passed |
