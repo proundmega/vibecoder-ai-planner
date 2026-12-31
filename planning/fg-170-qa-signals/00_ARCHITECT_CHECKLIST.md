@@ -58,8 +58,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan and implementation | PR #656 (`cb71e502`) on `feat/fg-170-qa-signals` | ☑ |
-| Verification results | `03` Results row (2026-12-30): `bash scripts/verify-local.sh` and `node planning/verify-matrix.js --suite fg-170` passed | ☑ |
+| Plan and implementation | PR #656 (`feat/fg-170-qa-signals`): implementation `d78e3e77`, Round 1 review fix `cad1b754` (planning docs updated in head commit) | ☑ |
+| Verification results | `03` Results row (2026-12-30): `bash scripts/verify-local.sh`, `node planning/verify-matrix.js --suite fg-170`, full backend Jest (297 suites / 3943 tests) and real-PG `qaVerifications.integration.test.js` (7/7 on `pgvector/pgvector:pg17`, migration 102 rollback/reapply) passed | ☑ |
 
 ## Deferred register (canonical)
 
@@ -84,6 +84,6 @@ disables), and QA required-pass gating remains authoritative.*
 - [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merges and is moved to `DONE/`.
 - [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [ ] Review record shows all blocking findings resolved and deferred register is current.
+- [x] Review record shows all blocking findings resolved and deferred register is current.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.
