@@ -10,7 +10,7 @@ import {
 } from '@/api/userApiTokens'
 
 type PendingAction = { type: 'rotate' | 'revoke'; token: UserApiToken }
-type RevealedToken = { token: string; name: string; kind: 'created' | 'rotated' }
+type RevealedToken = { id: string; token: string; name: string; kind: 'created' | 'rotated' }
 
 const tokens = ref<UserApiToken[]>([])
 const loading = ref(false)
@@ -109,6 +109,7 @@ async function submitCreate(): Promise<void> {
   try {
     const created = await createUserApiToken({ name, scopes, expiresInDays })
     revealed.value = {
+      id: created.apiToken?.id ?? '',
       token: created.token,
       name: created.apiToken?.name || name,
       kind: 'created',
@@ -153,6 +154,7 @@ async function confirmPending(): Promise<void> {
     try {
       const rotated = await rotateUserApiToken(pending.token.id)
       revealed.value = {
+        id: rotated.apiToken?.id ?? '',
         token: rotated.token,
         name: rotated.apiToken?.name || pending.token.name,
         kind: 'rotated',
@@ -172,7 +174,7 @@ async function confirmPending(): Promise<void> {
   try {
     await revokeUserApiToken(pending.token.id)
     notice.value = 'Token revoked.'
-    if (revealed.value?.name === pending.token.name) clearRevealed()
+    if (revealed.value?.id === pending.token.id) clearRevealed()
     await reloadTokens()
   } catch (err) {
     actionError.value = errorMessage(err, 'Could not revoke the API token')

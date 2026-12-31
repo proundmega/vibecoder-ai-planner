@@ -243,6 +243,77 @@ describe('ApiTokensPanel (fg-176 FR3/NFR1)', () => {
     expect(wrapper.text()).toContain('API token not found')
   })
 
+  it('keeps the created token reveal when revoking a different token with the same name', async () => {
+    const sameNamedOther = token({ id: '1', name: 'New CI', prefix: 'pat_abcdefgh' })
+    const createdToken = token({ id: '2', name: 'New CI', prefix: 'pat_newsecret' })
+    api.listUserApiTokens.mockResolvedValue([sameNamedOther, createdToken])
+    const wrapper = mount(ApiTokensPanel)
+    await flushPromises()
+
+    await input(wrapper, 'Token name').setValue('New CI')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect((input(wrapper, 'New API token').element as HTMLInputElement).value)
+      .toBe('pat_newsecretvalue')
+
+    await wrapper.find('[data-testid="revoke-token-1"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-token-action"]').trigger('click')
+    await flushPromises()
+    expect(api.revokeUserApiToken).toHaveBeenCalledWith('1')
+    expect(wrapper.find('[data-testid="token-reveal"]').exists()).toBe(true)
+    expect((input(wrapper, 'New API token').element as HTMLInputElement).value)
+      .toBe('pat_newsecretvalue')
+
+    await wrapper.find('[data-testid="revoke-token-2"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-token-action"]').trigger('click')
+    await flushPromises()
+    expect(api.revokeUserApiToken).toHaveBeenLastCalledWith('2')
+    expect(wrapper.find('[data-testid="token-reveal"]').exists()).toBe(false)
+  })
+
+  it('keeps the rotated token reveal when revoking another same-named token', async () => {
+    const original = token({ id: '1', name: 'CI deploy', prefix: 'pat_abcdefgh' })
+    const other = token({ id: '4', name: 'CI deploy', prefix: 'pat_otherxxx' })
+    const replacement = token({
+      id: '3',
+      name: 'CI deploy',
+      prefix: 'pat_rotateds',
+      rotatedFromId: '1',
+    })
+    const replaced = token({
+      id: '1',
+      name: 'CI deploy',
+      revokedAt: '2026-12-30T12:00:00.000Z',
+      replacedByTokenId: '3',
+      active: false,
+    })
+    api.listUserApiTokens
+      .mockResolvedValueOnce([original, other])
+      .mockResolvedValue([replaced, replacement, other])
+    const wrapper = mount(ApiTokensPanel)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="rotate-token-1"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-token-action"]').trigger('click')
+    await flushPromises()
+    expect((input(wrapper, 'New API token').element as HTMLInputElement).value)
+      .toBe('pat_rotatedsecret')
+
+    await wrapper.find('[data-testid="revoke-token-4"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-token-action"]').trigger('click')
+    await flushPromises()
+    expect(api.revokeUserApiToken).toHaveBeenCalledWith('4')
+    expect(wrapper.find('[data-testid="token-reveal"]').exists()).toBe(true)
+    expect((input(wrapper, 'New API token').element as HTMLInputElement).value)
+      .toBe('pat_rotatedsecret')
+
+    await wrapper.find('[data-testid="revoke-token-3"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-token-action"]').trigger('click')
+    await flushPromises()
+    expect(api.revokeUserApiToken).toHaveBeenLastCalledWith('3')
+    expect(wrapper.find('[data-testid="token-reveal"]').exists()).toBe(false)
+  })
+
   it('requires confirmation before revoking and reloads the list', async () => {
     const wrapper = mount(ApiTokensPanel)
     await flushPromises()
