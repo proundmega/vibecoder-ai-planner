@@ -1,11 +1,13 @@
 'use strict';
 
 const path = require('path');
+const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const app = require('../../index');
 const AgentNodeService = require('../../services/AgentNodeService');
 const AgentTokenService = require('../../services/AgentTokenService');
 const { encrypt } = require('../../utils/crypto');
+const { getSecret } = require('../../utils/jwt');
 const { runMigrationFile } = require('./migrationSupport');
 
 const pool = global.db;
@@ -291,6 +293,45 @@ describe('runtime credentials — real PostgreSQL (fg-177 FR1-FR7, NFR1-NFR4)', 
     const stopped = await issueViaHttp(otherRuntimeId);
     expect(stopped.statusCode).toBe(409);
     expect(stopped.body.error.code).toBe('RUNTIME_STOPPED');
+  }, 60000);
+
+  test('admin stop revokes the runtime credential and resume issues a fresh one', async () => {
+    await pool.query(
+      `UPDATE agent_runtimes SET status = 'running' WHERE id = $1`,
+      [runtimeId]
+    );
+    const adminToken = jwt.sign(
+      { userId, email: `runtime_cred_${suffix}@test.local`, role: 'project_admin' },
+      getSecret(),
+      { expiresIn: '15m' }
+    );
+    const issued = await issueViaHttp(runtimeId);
+    expect(issued.statusCode).toBe(201);
+
+    const stopped = await request(app)
+      .patch(`/api/v1/agent-runtimes/${runtimeId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'stopped' });
+    expect(stopped.statusCode).toBe(200);
+
+    const afterStop = await heartbeat(issued.body.data.token, runtimeId);
+    expect(afterStop.statusCode).toBe(401);
+    expect(afterStop.body.error.code).toBe('RUNTIME_CREDENTIAL_REVOKED');
+
+    const issueWhileStopped = await issueViaHttp(runtimeId);
+    expect(issueWhileStopped.statusCode).toBe(409);
+    expect(issueWhileStopped.body.error.code).toBe('RUNTIME_STOPPED');
+
+    const resumed = await request(app)
+      .patch(`/api/v1/agent-runtimes/${runtimeId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'pending' });
+    expect(resumed.statusCode).toBe(200);
+
+    const fresh = await issueViaHttp(runtimeId);
+    expect(fresh.statusCode).toBe(201);
+    expect(fresh.body.data.token).not.toBe(issued.body.data.token);
+    expect((await heartbeat(fresh.body.data.token, runtimeId)).statusCode).toBe(200);
   }, 60000);
 
   test('migration 104 apply/rollback is reversible on a real schema', async () => {

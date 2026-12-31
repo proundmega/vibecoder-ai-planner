@@ -1424,13 +1424,20 @@ public class AgentApp {
                 com.vibecode.agent.supervisor.SupervisorMain.run(supervisorConfig);
                 return;
             }
-            AgentCredentialStore store = new AgentCredentialStore(
-                java.nio.file.Path.of(config.getCredentialsFile()));
-            authManager = new AgentAuthManager(config, store, new AgentEnrollmentClient(config));
-            authManager.initialize();
-            log.info("Node authenticated via enrollment (nodeId={})", config.getNodeId());
-            if (config.getRuntimeId() == null || config.getRuntimeId().isBlank()) {
-                resolveRuntimeIdentity(config, new com.vibecode.agent.service.RuntimeApi(config, authManager));
+            if (config.usesRuntimeCredential()) {
+                // Runtime-credential children never load the supervisor's node
+                // credential file: they authenticate runtime-scoped calls with
+                // their own 0600 rt_ file and fail closed if it is missing.
+                log.info("Runtime authenticated via per-runtime credential file");
+            } else {
+                AgentCredentialStore store = new AgentCredentialStore(
+                    java.nio.file.Path.of(config.getCredentialsFile()));
+                authManager = new AgentAuthManager(config, store, new AgentEnrollmentClient(config));
+                authManager.initialize();
+                log.info("Node authenticated via enrollment (nodeId={})", config.getNodeId());
+                if (config.getRuntimeId() == null || config.getRuntimeId().isBlank()) {
+                    resolveRuntimeIdentity(config, new com.vibecode.agent.service.RuntimeApi(config, authManager));
+                }
             }
             AgentApp app = new AgentApp(config, authManager);
             app.start();

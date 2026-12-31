@@ -17,6 +17,10 @@ const AgentTokenService = require('./AgentTokenService');
  * bounded by `AGENT_RUNTIME_CREDENTIAL_TTL_SECONDS` (default 24h, 300s..7d).
  * `AGENT_RUNTIME_CREDENTIALS_ENFORCE=true` makes runtime-scoped routes reject
  * node credentials; the default preserves legacy node+header compatibility.
+ *
+ * Retention: rows are kept for audit/rotation history and cascade-delete when
+ * their runtime is deleted. Expired/revoked rows are not purged by a scheduled
+ * job yet (fg-177 D5).
  */
 const TOKEN_PATTERN = /^rt_[A-Za-z0-9_-]{20,200}$/;
 const DEFAULT_TTL_SECONDS = 24 * 60 * 60;

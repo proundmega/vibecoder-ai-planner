@@ -4,6 +4,9 @@
 -- with a credential bound to one runtime. Additive only: node credentials,
 -- grants and existing runtime rows are untouched.
 
+-- Rows are retained for rotation/audit history and removed when their runtime
+-- is deleted (ON DELETE CASCADE); scheduled cleanup of expired/revoked rows is
+-- deferred to fg-177 D5.
 CREATE TABLE IF NOT EXISTS agent_runtime_credentials (
   id BIGSERIAL PRIMARY KEY,
   runtime_id BIGINT NOT NULL REFERENCES agent_runtimes(id) ON DELETE CASCADE,

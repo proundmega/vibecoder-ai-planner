@@ -11,14 +11,17 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +45,7 @@ class ApiServiceRuntimeCredentialTest {
     private final AtomicInteger requestsSeen = new AtomicInteger();
     private volatile Path rotateFile;
     private volatile String rotatedToken;
+    private volatile boolean alwaysUnauthorized;
 
     @BeforeEach
     void start() throws IOException {
@@ -53,6 +57,15 @@ class ApiServiceRuntimeCredentialTest {
                 exchange.getRequestHeaders().getFirst("X-API-Key"),
                 exchange.getRequestHeaders().getFirst("X-Agent-Runtime")));
             int count = requestsSeen.incrementAndGet();
+            if (alwaysUnauthorized) {
+                byte[] bytes = "{\"success\":false,\"error\":{\"code\":\"RUNTIME_CREDENTIAL_REVOKED\",\"message\":\"revoked\"}}"
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(401, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+                return;
+            }
             if (rotateFile != null && count == 1) {
                 try {
                     new RuntimeCredentialStore(rotateFile).save(new RuntimeCredentialStore.Credential(
@@ -68,7 +81,9 @@ class ApiServiceRuntimeCredentialTest {
                 exchange.close();
                 return;
             }
-            byte[] bytes = "{\"success\":true,\"data\":[]}".getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = (exchange.getRequestURI().getPath().endsWith("/provider-config")
+                ? "{\"success\":true,\"data\":{\"api_key\":\"sk-runtime-provider\",\"model\":\"m\"}}"
+                : "{\"success\":true,\"data\":[]}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
@@ -181,5 +196,42 @@ class ApiServiceRuntimeCredentialTest {
         assertEquals("rt_heartbeat_secret", request.apiKey());
         assertNull(request.runtime());
         verify(auth, never()).ensureValidAccessToken();
+    }
+
+    @Test
+    void terminal401InvalidatesTheLocalFileAndNeverFallsBackToTheNodeToken() throws Exception {
+        alwaysUnauthorized = true;
+        Path file = credentialFile("3", "rt_revoked_secret");
+        AgentConfig config = config(file.toString(), "3");
+        AgentAuthManager auth = mock(AgentAuthManager.class);
+        when(auth.ensureValidAccessToken()).thenReturn("node-token");
+        ApiService api = new ApiService(config, auth);
+
+        assertThrows(ApiService.RuntimeRevokedException.class,
+            () -> api.sendHeartbeat("3", "running", 42));
+
+        assertEquals(2, requests.size());
+        assertTrue(requests.stream().allMatch(r -> "rt_revoked_secret".equals(r.apiKey())));
+        assertTrue(requests.stream().allMatch(r -> r.runtime() == null));
+        assertFalse(Files.exists(file),
+            "terminal 401 removes the stale runtime file so the supervisor reissues");
+        verify(auth, never()).ensureValidAccessToken();
+    }
+
+    @Test
+    void runtimeCredentialChildNeedsNoNodeCredentialManagerForProviderConfig() throws Exception {
+        Path file = credentialFile("3", "rt_provider_secret");
+        AgentConfig config = config(file.toString(), "3");
+        when(config.getNodeId()).thenReturn("12");
+        ApiService api = new ApiService(config, null);
+
+        assertTrue(api.usesRuntimeCredential());
+        Map<String, Object> provider = api.getProviderConfig();
+        assertEquals("sk-runtime-provider", provider.get("api_key"));
+
+        RecordedRequest request = requests.get(requests.size() - 1);
+        assertEquals("/api/v1/agent-nodes/12/runtimes/3/provider-config", request.path());
+        assertEquals("rt_provider_secret", request.apiKey());
+        assertNull(request.runtime());
     }
 }

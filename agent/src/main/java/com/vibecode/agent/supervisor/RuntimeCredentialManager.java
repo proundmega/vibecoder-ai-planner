@@ -10,8 +10,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Obtains and stores per-runtime credentials for the supervisor's declared
@@ -63,9 +66,13 @@ public final class RuntimeCredentialManager {
         return directory(System.getenv());
     }
 
-    /** Path for a runtime's credential file when the file already exists. */
+    /** Path for a runtime's credential file when it already exists. */
     public static Path existingCredentialFile(Path directory, Long runtimeId) {
-        if (directory == null || runtimeId == null) return null;
+        return existingCredentialFile(directory, runtimeId, enabled(System.getenv()));
+    }
+
+    static Path existingCredentialFile(Path directory, Long runtimeId, boolean enabled) {
+        if (!enabled || directory == null || runtimeId == null) return null;
         Path path;
         try {
             path = RuntimeCredentialStore.pathFor(directory, String.valueOf(runtimeId));
@@ -73,6 +80,49 @@ public final class RuntimeCredentialManager {
             return null;
         }
         return Files.isRegularFile(path) ? path : null;
+    }
+
+    /**
+     * Delete a runtime's local credential file. Used when a runtime is
+     * suspended/stopped/revoked or a child reports terminal 401 so the next
+     * sync issues a fresh credential instead of reusing a revoked one.
+     */
+    public static boolean invalidate(Path directory, Long runtimeId) {
+        if (directory == null || runtimeId == null) return false;
+        try {
+            Path path = RuntimeCredentialStore.pathFor(directory, String.valueOf(runtimeId));
+            return Files.deleteIfExists(path);
+        } catch (IllegalArgumentException e) {
+            return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Invalidate every runtime credential file in a collection, returning the count removed. */
+    public static int invalidateAll(Path directory, Collection<Long> runtimeIds) {
+        if (directory == null || runtimeIds == null) return 0;
+        int removed = 0;
+        for (Long runtimeId : new LinkedHashSet<>(runtimeIds)) {
+            if (runtimeId != null && invalidate(directory, runtimeId)) {
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    /** Invalidate credential files for sections currently suspended/stopped. */
+    public static int invalidateSuspended(Path directory, Map<String, Long> runtimeIds,
+                                          Set<String> suspendedSections) {
+        if (directory == null || runtimeIds == null || runtimeIds.isEmpty()) return 0;
+        if (suspendedSections == null || suspendedSections.isEmpty()) return 0;
+        Set<Long> suspendedIds = new LinkedHashSet<>();
+        for (Map.Entry<String, Long> entry : runtimeIds.entrySet()) {
+            if (entry.getValue() != null && suspendedSections.contains(entry.getKey())) {
+                suspendedIds.add(entry.getValue());
+            }
+        }
+        return invalidateAll(directory, suspendedIds);
     }
 
     static Duration refreshMargin() {
@@ -101,7 +151,14 @@ public final class RuntimeCredentialManager {
 
     static int sync(RuntimeApi api, Map<String, Long> runtimeIds, Path directory,
                     Instant now, Duration margin, boolean enabled) {
-        if (!enabled || api == null || directory == null || runtimeIds == null) return 0;
+        if (api == null || directory == null || runtimeIds == null) return 0;
+        if (!enabled) {
+            // Rollback kill switch: remove any pre-existing credential files so
+            // no child keeps using a stale rt_ token; children fall back to the
+            // legacy node credential (AGENT_CREDENTIALS_FILE).
+            invalidateAll(directory, runtimeIds.values());
+            return 0;
+        }
         int stored = 0;
         for (Map.Entry<String, Long> entry : runtimeIds.entrySet()) {
             Long runtimeId = entry.getValue();

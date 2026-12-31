@@ -112,8 +112,9 @@ function usage() {
     '  -h, --help         Show this help',
     '',
     'Commands are read from inline-code spans in the 03 Verification matrix Command',
-    'column. Only allowlisted local runners (npm test, npx jest/vitest, node --test,',
-    'node planning|scripts/*.js, bash scripts/*.sh, mvn test) with optional',
+    'column. Only allowlisted local runners (npm test, npm run test:integration,',
+    'npx jest/vitest, node --test, node planning|scripts/*.js, bash scripts/*.sh,',
+    'mvn test) with optional',
     '`cd <safe-relative-dir> &&` are accepted. Commands run with shell:false.',
   ].join('\n');
 }
@@ -191,18 +192,27 @@ function buildCommand(raw, { root = path.resolve(__dirname, '..') } = {}) {
   }
   const pathArgs = [];
   if (bin === 'npm') {
-    if (sub !== 'test') throw new MatrixError('only "npm test -- ..." is allowlisted');
-    const rest = tokens.slice(2);
+    let rest;
+    let label;
+    if (sub === 'test') {
+      rest = tokens.slice(2);
+      label = 'npm test';
+    } else if (sub === 'run' && tokens[2] === 'test:integration') {
+      rest = tokens.slice(3);
+      label = 'npm run test:integration';
+    } else {
+      throw new MatrixError('only "npm test -- ..." and "npm run test:integration -- ..." are allowlisted');
+    }
     if (rest.length > 0) {
       if (rest[0] !== '--') {
-        throw new MatrixError('npm test arguments must follow "--"');
+        throw new MatrixError(`${label} arguments must follow "--"`);
       }
       for (const arg of rest.slice(1)) {
-        if (arg === '--') throw new MatrixError('duplicate "--" in npm test command');
+        if (arg === '--') throw new MatrixError(`duplicate "--" in ${label} command`);
         if (arg.startsWith('--')) {
-          if (!SAFE_TEST_FLAGS.has(arg)) throw new MatrixError(`npm test flag "${arg}" is not allowlisted`);
+          if (!SAFE_TEST_FLAGS.has(arg)) throw new MatrixError(`${label} flag "${arg}" is not allowlisted`);
         } else if (arg.startsWith('-')) {
-          throw new MatrixError(`npm test flag "${arg}" is not allowlisted`);
+          throw new MatrixError(`${label} flag "${arg}" is not allowlisted`);
         } else {
           pathArgs.push(arg);
         }

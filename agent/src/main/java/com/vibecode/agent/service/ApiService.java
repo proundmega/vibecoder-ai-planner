@@ -103,6 +103,12 @@ public class ApiService implements QuestionBridge.Transport {
                 String rotated = currentAccessToken();
                 Response retry = chain.proceed(withRuntime(chain.request().newBuilder()
                     .header("X-API-Key", rotated), true));
+                if (retry.code() == 401) {
+                    // Terminal denial (revoked/expired): remove the local file
+                    // so the supervisor reissues on its next sync instead of
+                    // this child crash-looping with the same dead token.
+                    invalidateRuntimeCredentialFile();
+                }
                 return retry;
             }
             if (response.code() == 401 && authManager != null && !config.isPoolLeaseMode()) {
@@ -133,6 +139,12 @@ public class ApiService implements QuestionBridge.Transport {
     /** True when this process has a per-runtime credential file configured. */
     public boolean usesRuntimeCredential() {
         return runtimeCredentialFile != null;
+    }
+
+    private void invalidateRuntimeCredentialFile() {
+        if (runtimeCredentialFile != null) {
+            new RuntimeCredentialStore(runtimeCredentialFile).invalidate();
+        }
     }
 
     /**
@@ -1487,10 +1499,11 @@ public class ApiService implements QuestionBridge.Transport {
             }
             url = baseUrl + "/pool/leases/current/provider-config";
         } else {
-            if (authManager == null || authManager.getNodeId() == null || config.getRuntimeId() == null) {
+            String nodeId = authManager != null ? authManager.getNodeId() : config.getNodeId();
+            if (nodeId == null || config.getRuntimeId() == null) {
                 throw new IOException("Node/runtime credential is not initialized");
             }
-            url = baseUrl + "/agent-nodes/" + authManager.getNodeId()
+            url = baseUrl + "/agent-nodes/" + nodeId
                 + "/runtimes/" + config.getRuntimeId() + "/provider-config";
         }
         ApiResponse<Map<String, Object>> response = executeGet(url, new TypeReference<ApiResponse<Map<String, Object>>>() {});

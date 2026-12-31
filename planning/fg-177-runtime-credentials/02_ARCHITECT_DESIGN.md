@@ -93,30 +93,45 @@ a runtime token on config/declare/credential routes fails `agentNodeAuth`
    skip (unit tests/legacy). `AGENT_RUNTIME_CREDENTIALS_ENABLED=false` disables.
 2. Sync skips a file whose runtime id matches and whose expiry is beyond the
    refresh margin (default 600s, `AGENT_RUNTIME_CREDENTIAL_REFRESH_MARGIN_SECONDS`);
-   otherwise it rotates. Issuance failures are logged without secrets and do
-   not crash the supervisor; the child falls back to the legacy path when no
-   file is passed.
+   otherwise it rotates. It deletes files for suspended/stopped/denied
+   sections (on boot, each tick and SIGHUP) and when
+   `AGENT_RUNTIME_CREDENTIALS_ENABLED=false` (rollback kill switch), so a
+   resumed/re-enabled runtime must issue a fresh credential. Issuance failures
+   are logged without secrets and do not crash the supervisor; the child falls
+   back to the legacy path when no file is passed.
 3. `Supervisor.buildEnvironment` passes only `AGENT_RUNTIME_CREDENTIAL_FILE`
-   (when the file exists); never the token. `AgentConfig` reads the path.
-4. `ApiService` (when a path is configured) reads the fresh file before each
-   request, checks its runtime id matches `AGENT_RUNTIME_ID`, registers the
-   token with `RedactionRegistry`, and sends it as `X-API-Key` without
-   `X-Agent-Runtime`. On 401 it reloads the file and retries once; it never
-   falls back to the node token when the runtime file is configured. Missing
-   or mismatched files throw (fail closed). Without a file path it keeps the
-   existing node credential + header and refresh behavior. `PlanningDocFetcher`
-   omits the header when using a runtime credential. `RuntimeApi` remains the
-   node-authenticated control-plane client used by the supervisor.
+   (when the file exists and runtime credentials are enabled) plus non-secret
+   `AGENT_NODE_ID`; never the token. It omits `AGENT_CREDENTIALS_FILE` for a
+   runtime-credential child, and `childEnvironment` strips any inherited
+   credential-file env. Disabled rollback/no-file fallback passes
+   `AGENT_CREDENTIALS_FILE` explicitly and no runtime file. `AgentConfig` reads
+   both and ignores a stale runtime path when the kill switch is off.
+4. `ApiService` (when a path is configured and enabled) reads the fresh file
+   before each request, checks its runtime id matches `AGENT_RUNTIME_ID`,
+   registers the token with `RedactionRegistry`, and sends it as `X-API-Key`
+   without `X-Agent-Runtime` or a node `AgentAuthManager`. On 401 it reloads
+   the file and retries once; a terminal 401 deletes the local file so the
+   supervisor reissues on its next sync, and it never falls back to the node
+   token when the runtime file is configured. Missing or mismatched files
+   throw (fail closed). Without a file path (or with the kill switch off) it
+   keeps the existing node credential + header and refresh behavior.
+   `PlanningDocFetcher` omits the header when using a runtime credential.
+   `RuntimeApi` remains the node-authenticated control-plane client used by the
+   supervisor.
 
 ### Migration and rollout
 
 Migration `104_runtime_credentials.sql` is additive and registered after
-`098_work_orchestration.sql`; rollback drops only its indexes/table. Rollout:
+`098_work_orchestration.sql`; rollback drops only its indexes/table. Credential
+rows are retained for rotation/audit history and cascade-delete with the
+runtime; a scheduled purge of expired/revoked rows is deferred to D5. Rollout:
 apply migration → deploy backend (flag default off accepts `rt_` and legacy
 `at_`+header) → deploy agent (supervisor issues/stores files; children use them)
 → verify runtime credentials in use/audit → optionally set
 `AGENT_RUNTIME_CREDENTIALS_ENFORCE=true` → rollback by unsetting the flag and
-`AGENT_RUNTIME_CREDENTIALS_ENABLED=false`, then revert code/apply rollback SQL.
+`AGENT_RUNTIME_CREDENTIALS_ENABLED=false` (existing runtime files are removed
+and ignored; children use node credentials), then revert code/apply rollback
+SQL.
 
 ## Failure modes and recovery
 
@@ -124,7 +139,7 @@ apply migration → deploy backend (flag default off accepts `rt_` and legacy
 |---|---|---|---|---|
 | Forged or malformed runtime token | random `rt_` value | `authenticate` invalid | 401, audit `auth.runtime_credential_invalid`; service/route tests | None |
 | Expired runtime credential | TTL passed / supervisor gap | `authenticate` expired | 401 `RUNTIME_CREDENTIAL_EXPIRED`, audit; supervisor refresh margin; integration expiry test | Restart supervisor or restore rotation; renew |
-| Revoked credential | explicit DELETE, runtime stop, node revoke | `authenticate` revoked | 401 `RUNTIME_CREDENTIAL_REVOKED`, audit; revocation tests | Issue a new credential if runtime should run |
+| Revoked credential | explicit DELETE, runtime stop, node revoke | `authenticate` revoked | 401 `RUNTIME_CREDENTIAL_REVOKED`, audit; revocation tests; supervisor invalidates stopped/suspended files and child deletes on terminal 401 so resume/respawn reissues | Issue a new credential if runtime should run |
 | Runtime impersonation | credential runtime A + header/path runtime B | mismatch check | 403 `RUNTIME_MISMATCH`, audit, no handler call; route/integration tests | None |
 | Cross-project request | runtime project A requests ticket B | `agentProjectScope` | 403 `FORBIDDEN` before handler; integration test | None |
 | Node-only call under enforcement | node token + header on runtime route | `enforceRuntimeCredential` | 403 `RUNTIME_CREDENTIAL_REQUIRED`, audit; node config still works; route/integration tests | Deploy/upgrade agent to runtime credentials or disable enforcement |
@@ -132,6 +147,8 @@ apply migration → deploy backend (flag default off accepts `rt_` and legacy
 | Rotation race with live child | supervisor rotates while request in flight | child gets 401 | child reloads shared 0600 file and retries once; manager/store/API tests; D3 keeps immediate revoke | None |
 | Lost/malformed credential file | volume loss/corruption | child load/parse error | fail closed (no node fallback); supervisor replaces unreadable file on next tick; tests | Restore volume or let supervisor refresh |
 | Supervisor issuance fails (older backend/outage) | 404/5xx on credential route | manager logs warning without secret | non-fatal; child keeps legacy path (unless backend enforces, then child fails closed); manager test | Upgrade backend / restore; use node path if allowed |
+| Rollback with pre-existing credential files | kill switch off while runtime files exist | disabled sync/existing-file check | sync removes stale files, supervisor omits runtime env and passes node credentials, child ignores stale runtime env; manager/config/supervisor tests | Restart supervisor/children after flipping the flag |
+| Host-local node credential read | compromised child with same uid/filesystem | review/D4 | child env omits `AGENT_CREDENTIALS_FILE` and runtime token cannot mint sibling credentials; true filesystem/uid isolation deferred D4 | Isolate supervisor/child mounts/uids per D4 |
 | Secret leak attempt | token in logs/argv/prompts | review/tests | token only in response body to supervisor and 0600 file; `toString` redacts; RedactionRegistry registration; no audit/env/argv token; tests | Rotate/revoke credential |
 | Migration skipped/failed | old DB or partial deploy | migration ledger/apply failure | additive forward/rollback real-PG tests; deploy applies migration before code | Apply 104 or rollback code + rollback SQL |
 | Enforcement breaks legacy fleet | flag on before agent upgrade | 403 `RUNTIME_CREDENTIAL_REQUIRED` | default off; rollback flag; documented staged rollout | Set flag off, upgrade agents, re-enable |
@@ -151,7 +168,14 @@ apply migration → deploy backend (flag default off accepts `rt_` and legacy
   never in audit metadata, logs, prompts, argv or child env (path only). File
   mode 0600, atomic write, no temp leftovers; Java `toString`/redaction and
   `RedactionRegistry` registration; unit/integration assertions scan query
-  params/audit/file modes.
+  params/audit/file modes. Runtime-credential children do not receive
+  `AGENT_CREDENTIALS_FILE` and do not load a node credential manager, so a
+  compromised runtime cannot mint sibling credentials through the runtime
+  protocol or inherited env. Residual: the supervisor and children still share
+  one uid and credentials volume, so a child with filesystem access could read
+  the node credential path if it locates it; that host-local boundary is D4.
+  Credential rows are retained with runtime cascade delete; scheduled purge is
+  D5.
 - **Expiry/rotation:** bounded TTL (300..604800s, default 24h), single active
   credential per runtime via partial unique index, rotation in one transaction,
   child reload-on-401. A stolen old credential stops working at rotation/expiry
@@ -169,6 +193,7 @@ apply migration → deploy backend (flag default off accepts `rt_` and legacy
 | Auth middleware ordering | Enforcement/mismatch checks could be bypassed or break legacy routes | Route tests for runtime token no-header, header/path mismatch, expired/revoked, node enforcement, legacy default; check `verifyTokenOrAgent`/`agentAuth`/`agentNodeAuth` ordering |
 | Runtime binding | A runtime token for A could access B on same node | Provider-config mismatch, heartbeat path mismatch, `selfAgentOnly`, cross-project tests |
 | Secret handling | Token could be stored/logged/returned more than once | Inspect insert params/audit/file modes/toString/child env; service/store/manager tests |
-| Revocation | Node revoke/stop/rotate might leave old token valid | Rotation, explicit revoke, runtime stop path, node revoke integration tests; check SQL includes active filter |
-| Java rotation/reload | Child might keep stale token or fall back to node token | ApiService 401 rotation and missing/mismatched fail-closed tests; supervisor manager sync tests; `git diff` env/argv |
+| Revocation | Node revoke/stop/rotate might leave old token valid or stale local file crash-loop | Rotation, explicit revoke, runtime stop path, node revoke integration tests; stop/resume and revoke+sync invalidation tests |
+| Java rotation/reload | Child might keep stale token, reuse stale file on rollback, or fall back to node token | ApiService 401 rotation/terminal invalidation and missing/mismatched fail-closed tests; disabled rollback with pre-existing file; supervisor manager sync/invalidate tests; `git diff` env/argv |
+| Child isolation | Child could inherit node credential env or mint sibling credentials | Supervisor env/childEnvironment tests (no `AGENT_CREDENTIALS_FILE`, no token), runtime-only child config/provider tests; D4 records residual same-uid filesystem risk |
 | Migration | Rollback must not touch existing fleet tables | Real-PG apply/rollback transaction test and disposable apply/rollback run |

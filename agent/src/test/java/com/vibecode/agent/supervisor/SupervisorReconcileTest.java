@@ -314,6 +314,8 @@ class SupervisorReconcileTest {
         Map<String, String> inherited = new LinkedHashMap<>();
         inherited.put("SUPERVISOR_CONFIG", "/config/agent.ini");
         inherited.put("ENROLLMENT_TOKEN", "enr_secret");
+        inherited.put("AGENT_CREDENTIALS_FILE", "/credentials/node.json");
+        inherited.put("AGENT_RUNTIME_CREDENTIAL_FILE", "/credentials/runtime-1.json");
         inherited.put("GITHUB_TOKEN", "ghp_child_publish");
         inherited.put("PATH", "/usr/bin");
         inherited.put("SANDBOX_MODE", "docker");
@@ -321,6 +323,7 @@ class SupervisorReconcileTest {
         Map<String, String> overrides = new LinkedHashMap<>();
         overrides.put("AGENT_RUNTIME_ID", "1");
         overrides.put("AGENT_ROLE", "worker");
+        overrides.put("AGENT_RUNTIME_CREDENTIAL_FILE", "/runtime/1.json");
         overrides.put("SUPERVISOR_CONFIG", "/override/agent.ini");
         overrides.put("ENROLLMENT_TOKEN", "enr_override");
 
@@ -330,6 +333,10 @@ class SupervisorReconcileTest {
             "a child that inherits SUPERVISOR_CONFIG runs SupervisorMain again");
         assertFalse(env.containsKey("ENROLLMENT_TOKEN"),
             "the one-time enrollment token must not reach a child process");
+        assertFalse(env.containsKey("AGENT_CREDENTIALS_FILE"),
+            "a runtime-credential child must not inherit the node credential file");
+        assertEquals("/runtime/1.json", env.get("AGENT_RUNTIME_CREDENTIAL_FILE"),
+            "only the explicit per-runtime file override reaches the child");
         assertEquals("ghp_child_publish", env.get("GITHUB_TOKEN"),
             "the publishing credential must still reach the child");
         assertEquals("1", env.get("AGENT_RUNTIME_ID"));
@@ -337,6 +344,57 @@ class SupervisorReconcileTest {
         assertEquals("/usr/bin", env.get("PATH"));
         assertEquals("docker", env.get("SANDBOX_MODE"));
         assertEquals(original, inherited, "the helper must not mutate the inherited map");
+
+        Map<String, String> legacyOverrides = new LinkedHashMap<>();
+        legacyOverrides.put("AGENT_CREDENTIALS_FILE", "/legacy/node.json");
+        Map<String, String> legacy = Supervisor.childEnvironment(inherited, legacyOverrides);
+        assertEquals("/legacy/node.json", legacy.get("AGENT_CREDENTIALS_FILE"),
+            "legacy rollback path still receives the node credential explicitly");
+        assertFalse(legacy.containsKey("AGENT_RUNTIME_CREDENTIAL_FILE"));
+    }
+
+    @Test
+    void buildEnvironmentIsolatesNodeCredentialFromRuntimeCredentialChildren() throws Exception {
+        RuntimeConfig config = RuntimeConfig.parse("""
+            [runtime "workers"]
+            role = worker
+            model = acme/model
+            count = 1
+            project = 17
+            """);
+        Path credDir = pidDir.resolve("runtime-credentials");
+        Path runtimeFile = com.vibecode.agent.service.RuntimeCredentialStore.pathFor(credDir, "77");
+        new com.vibecode.agent.service.RuntimeCredentialStore(runtimeFile).save(
+            new com.vibecode.agent.service.RuntimeCredentialStore.Credential(
+                "77", "rt_secret_env_test", Instant.now().plusSeconds(600)));
+        Path nodeFile = pidDir.resolve("node.json");
+
+        FakeLauncher launcher = new FakeLauncher();
+        try (Supervisor supervisor = new Supervisor(
+                pidDir, config, 256, launcher,
+                Map.of("workers-1", 77L), Duration.ofSeconds(1), Duration.ofMillis(100))) {
+            supervisor.setNodeId("12");
+            Map<String, String> hostEnv = new LinkedHashMap<>();
+            hostEnv.put("AGENT_CREDENTIALS_FILE", nodeFile.toString());
+            hostEnv.put("AGENT_RUNTIME_CREDENTIAL_DIR", credDir.toString());
+            hostEnv.put("BACKEND_URL", "http://api:3001");
+            RuntimeConfig.RuntimeSlot slot = config.expandedSlots().get(0);
+
+            Map<String, String> env = supervisor.buildEnvironment(slot, 77L, hostEnv, "12");
+            assertEquals(runtimeFile.toString(), env.get("AGENT_RUNTIME_CREDENTIAL_FILE"));
+            assertFalse(env.containsKey("AGENT_CREDENTIALS_FILE"),
+                "runtime children must not receive the shared node credential path");
+            assertEquals("12", env.get("AGENT_NODE_ID"));
+            assertTrue(env.values().stream().noneMatch(value -> value.contains("rt_secret_env_test")),
+                "the raw runtime token is never passed in env");
+
+            hostEnv.put("AGENT_RUNTIME_CREDENTIALS_ENABLED", "false");
+            Map<String, String> rollback = supervisor.buildEnvironment(slot, 77L, hostEnv, "12");
+            assertFalse(rollback.containsKey("AGENT_RUNTIME_CREDENTIAL_FILE"),
+                "disabled rollback ignores pre-existing runtime credential files");
+            assertEquals(nodeFile.toString(), rollback.get("AGENT_CREDENTIALS_FILE"),
+                "disabled rollback restores the legacy node credential path");
+        }
     }
 
     @Test

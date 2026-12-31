@@ -394,6 +394,28 @@ test('NFR1 rejects shell metacharacters, unsafe paths and unknown runners', () =
   }
 });
 
+test('FR1 allows npm run test:integration with safe args and rejects other npm scripts', () => {
+  const root = makeRoot();
+  fs.mkdirSync(path.join(root, 'backend', 'src', '__tests__', 'integration'), { recursive: true });
+  const command = buildCommand(
+    'cd backend && npm run test:integration -- --runInBand src/__tests__/integration/runtimeCredentials.integration.test.js',
+    { root }
+  );
+  assert.deepEqual(command.argv, [
+    'npm', 'run', 'test:integration', '--', '--runInBand',
+    'src/__tests__/integration/runtimeCredentials.integration.test.js',
+  ]);
+  assert.equal(command.cwd, fs.realpathSync(path.join(root, 'backend')));
+  assert.throws(
+    () => buildCommand('cd backend && npm run build', { root }),
+    /allowlisted|only "npm test/
+  );
+  assert.throws(
+    () => buildCommand('cd backend && npm run test:integration -- --passWithNoTests', { root }),
+    /not allowlisted/
+  );
+});
+
 test('NFR1 CLI rejects an unsafe command before spawning and bounds captured output', async () => {
   const root = makeRoot();
   writeTestFile(root, 'pass.test.js', { id: 'FR1' });

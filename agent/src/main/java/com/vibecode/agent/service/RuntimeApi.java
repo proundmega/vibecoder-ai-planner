@@ -24,9 +24,12 @@ import java.util.Map;
  *
  * <p>Supervisor control-plane calls authenticate with the node credential.
  * Per-runtime credentials are issued here and used by the child agent's
- * {@link ApiService} on runtime-scoped calls (fg-177); the node credential is
- * never shared with the child for those calls when a runtime credential file
- * is configured. No project or role is asserted by the client.</p>
+ * {@link ApiService} on runtime-scoped calls (fg-177); with a runtime
+ * credential file configured the supervisor does not pass
+ * {@code AGENT_CREDENTIALS_FILE} to that child, so the child neither loads the
+ * node credential nor can mint sibling credentials through this client. (The
+ * host-local filesystem/uid boundary between supervisor and child is still
+ * deferred: fg-177 D4.) No project or role is asserted by the client.</p>
  */
 public class RuntimeApi {
 

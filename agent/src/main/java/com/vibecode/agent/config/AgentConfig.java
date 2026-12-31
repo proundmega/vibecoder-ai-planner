@@ -52,6 +52,7 @@ public class AgentConfig {
     private String nodeId;
     private String runtimeId;
     private final String runtimeCredentialFile;
+    private final boolean runtimeCredentialsEnabled;
     private final String backendUrl;
     private final String enrollmentToken;
     private final String enrollmentUrl;
@@ -124,6 +125,15 @@ public class AgentConfig {
         this.enrollmentToken = getEnv("ENROLLMENT_TOKEN", null);
         this.enrollmentUrl = getEnv("ENROLLMENT_URL", null);
         this.credentialsFile = getEnv("AGENT_CREDENTIALS_FILE", null);
+        this.runtimeCredentialsEnabled = runtimeCredentialsEnabled(
+            getEnv("AGENT_RUNTIME_CREDENTIALS_ENABLED", null));
+        String runtimeCredentialPath = trimmedOrNull(
+            getEnv("AGENT_RUNTIME_CREDENTIAL_FILE", null));
+        // Rollback kill switch: ignore a stale runtime credential file path so
+        // the child falls back to the node credential path.
+        this.runtimeCredentialFile = this.runtimeCredentialsEnabled
+            ? runtimeCredentialPath
+            : null;
         if (this.poolLeaseMode) {
             if (this.poolLeaseToken == null || this.poolLeaseToken.isBlank()) {
                 throw new IllegalStateException(
@@ -142,15 +152,17 @@ public class AgentConfig {
                 throw new IllegalStateException(
                     "WORK_TASK_ID requires POOL_LEASE_MODE (one fresh fg-155 lease per task)");
             }
-            if (!hasEnrollmentSource()) {
-                throw new IllegalStateException(
-                    "No node credentials: set ENROLLMENT_TOKEN on first boot and mount "
-                        + "AGENT_CREDENTIALS_FILE on a persistent volume");
-            }
-            if (this.credentialsFile == null || this.credentialsFile.isBlank()) {
-                throw new IllegalStateException(
-                    "AGENT_CREDENTIALS_FILE is required; mount a persistent volume so the "
-                        + "node does not need a new join token after restart");
+            if (this.runtimeCredentialFile == null) {
+                if (!hasEnrollmentSource()) {
+                    throw new IllegalStateException(
+                        "No node credentials: set ENROLLMENT_TOKEN on first boot and mount "
+                            + "AGENT_CREDENTIALS_FILE on a persistent volume");
+                }
+                if (this.credentialsFile == null || this.credentialsFile.isBlank()) {
+                    throw new IllegalStateException(
+                        "AGENT_CREDENTIALS_FILE is required; mount a persistent volume so the "
+                            + "node does not need a new join token after restart");
+                }
             }
         }
         this.projectId = getEnv("PROJECT_ID", getEnv("AGENT_PROJECT_ID", null));
@@ -161,8 +173,6 @@ public class AgentConfig {
         this.repoName = getEnv("REPO_NAME", null);
         this.role = parseRole(getEnv("AGENT_ROLE", "worker"));
         this.runtimeId = getEnv("AGENT_RUNTIME_ID", null);
-        this.runtimeCredentialFile = trimmedOrNull(
-            getEnv("AGENT_RUNTIME_CREDENTIAL_FILE", null));
         this.modelRef = getEnv("AGENT_LLM_MODEL", null);
         this.effort = parseEffort(getEnv("AGENT_EFFORT", null));
         this.runtimeConcurrency = Math.max(1, getIntEnv("AGENT_RUNTIME_CONCURRENCY", 1));
@@ -264,6 +274,14 @@ public class AgentConfig {
     /** 0600 file holding this runtime's per-runtime credential, or null. */
     public String getRuntimeCredentialFile() { return runtimeCredentialFile; }
 
+    /** False when AGENT_RUNTIME_CREDENTIALS_ENABLED disables runtime credentials. */
+    public boolean isRuntimeCredentialsEnabled() { return runtimeCredentialsEnabled; }
+
+    /** True when this child authenticates with a per-runtime credential file. */
+    public boolean usesRuntimeCredential() {
+        return runtimeCredentialFile != null && !runtimeCredentialFile.isBlank();
+    }
+
     /** Closed runtime role from the server: worker, reviewer, planner or merger. */
     public String getRole() { return role; }
 
@@ -342,6 +360,13 @@ public class AgentConfig {
         if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static boolean runtimeCredentialsEnabled(String raw) {
+        if (raw == null || raw.isBlank()) return true;
+        String value = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return !(value.equals("0") || value.equals("false")
+            || value.equals("off") || value.equals("no"));
     }
 
     private static java.util.List<String> parseScopeEnv(String raw) {

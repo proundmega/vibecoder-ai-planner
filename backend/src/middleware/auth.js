@@ -388,7 +388,10 @@ async function authenticateAgentByApiKey(apiKey, {
 
   // fg-177: backend-issued per-runtime credentials (`rt_…`). The credential
   // authenticates the exact runtime; an explicit header may only repeat it.
-  if (AgentRuntimeCredentialService.isRuntimeToken(apiKey)) {
+  // Routed by prefix so a malformed `rt_` shape is still audited as an
+  // invalid runtime credential instead of falling through to node lookup.
+  if (AgentRuntimeCredentialService.isRuntimeToken(apiKey)
+      || (typeof apiKey === 'string' && apiKey.startsWith('rt_'))) {
     let result;
     try {
       result = await AgentRuntimeCredentialService.authenticate(apiKey, { ip, path });

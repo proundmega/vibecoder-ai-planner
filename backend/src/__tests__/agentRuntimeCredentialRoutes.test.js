@@ -170,6 +170,16 @@ describe('runtime credential routes and enforcement (fg-177 FR1-FR5, NFR1-NFR4)'
     expectRuntimeAudit('auth.runtime_mismatch');
   });
 
+  it('audits a malformed rt_ shaped credential as an invalid runtime credential', async () => {
+    const res = await request(app)
+      .post('/api/v1/tickets/1/pickup')
+      .set('X-API-Key', 'rt_short');
+    expect(res.statusCode).toBe(401);
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
+    expectRuntimeAudit('auth.runtime_credential_invalid');
+    expect(TicketService.pickUpTicket).not.toHaveBeenCalled();
+  });
+
   it('rejects forged, expired and revoked runtime credentials', async () => {
     const auth = jest.spyOn(AgentRuntimeCredentialService, 'authenticate');
 

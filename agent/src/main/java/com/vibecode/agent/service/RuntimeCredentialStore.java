@@ -49,6 +49,18 @@ public class RuntimeCredentialStore {
         return Files.isRegularFile(path);
     }
 
+    /**
+     * Remove the local credential file so the supervisor can issue a fresh
+     * credential on its next sync (401/revoke invalidate or rollback sweep).
+     */
+    public boolean invalidate() {
+        try {
+            return Files.deleteIfExists(path);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     public static Path pathFor(Path directory, String runtimeId) {
         if (directory == null) throw new IllegalArgumentException("directory is required");
         if (runtimeId == null || !SAFE_RUNTIME_ID.matcher(runtimeId).matches()

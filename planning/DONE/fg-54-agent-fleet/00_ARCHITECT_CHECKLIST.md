@@ -86,7 +86,7 @@ after the implementation PR is merged and `03` has a dated Results row.
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
 | D1 | Manager-pushed desired state (dynamic fleet dispatch) instead of a static supervisor config | self | Operations | fg-54 phase 2 | open |
-| D2 | Per-runtime credentials instead of node-trust plus an `X-Agent-Runtime` header | self | Security | fg-177-runtime-credentials | addressed by fg-177 (in review #665) |
+| D2 | Per-runtime credentials instead of node-trust plus an `X-Agent-Runtime` header | self | Security | fg-177-runtime-credentials | addressed by fg-177 (in review #665); host-local node-credential filesystem isolation deferred to fg-177 D4 |
 | D3 | mTLS or SPIFFE/SPIRE node identity instead of bearer node tokens | self | Security | none | open |
 | D4 | Model pricing/capability catalog feeding fg-38 routing and budgets | fg-38 | Cost / Routing | fg-38 | open |
 | D5 | Cross-host scheduling and horizontal autoscaling of runtimes | self, fg-40 | Infrastructure | fg-40 | open |
