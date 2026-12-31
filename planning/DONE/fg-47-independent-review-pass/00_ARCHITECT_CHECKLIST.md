@@ -72,7 +72,7 @@ evidence and triage, not from adding another generic reviewer to every PR.
 | D8 | Incremental re-review with the second pass's prior findings | self | Quality | done in #540 (`512fe8aa`): the decision returns the prior second findings and the agent feeds them into the prompt | done (#540, `512fe8aa`) |
 | D9 | Security-sensitive finding and cap-exhaustion escalation | self | Safety | DONE/fg-162-independent-review-hardening | done — via fg-162 (#646, `33b903e5`); disagreement escalation and critical-finding blocking already existed |
 | D10 | Resolve `unknown_primary` as a fallback instead of claiming independence | reviewer | Evaluation | done in #536 (`6903c0a2`): `resolvePass` reports `unknown_primary` and `independent: false` without the primary identity | done (#536, `90df64d5`) |
-| D11 | Gate consumers on `decision.run`; the decision response still resolves a pass when `run=false` | reviewer | API safety | fg-175 | done — via fg-175 (#663) |
+| D11 | Gate consumers on `decision.run`; the decision response still resolves a pass when `run=false` | reviewer | API safety | fg-175 | in review — via fg-175 (#663, unmerged) |
 | D12 | Define `secondPassSchema` before `module.exports` | reviewer | Style | done in #536 (`6903c0a2`): the schema is declared before the export block | done (#536, `90df64d5`) |
 
 ## Decisions needed from the user

@@ -120,8 +120,8 @@ async function getProjectTicketsByStatus(req, res, next) {
 
 async function getProjectMemberships(req, res, next) {
   try {
-    await ProjectService.getOne(req.params.id, req.user.userId, req.user.role);
-    const memberships = await ProjectService.getMemberships(req.params.id);
+    const memberships = await ProjectService.getMemberships(
+      req.params.id, req.user.userId, req.user.role);
     res.json({ success: true, data: memberships });
   } catch (error) {
     next(error);

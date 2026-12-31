@@ -17,9 +17,9 @@
 |---|---|---|
 | `backend/src/services/ProjectAccessService.js` | MODIFY | Add loaded-project membership/access assertion; owner/member/super_admin, fail closed. |
 | `backend/src/services/ProjectService.js` | MODIFY | `getOne` enforces project access; membership read accepts actor. |
-| `backend/src/models/ticket.js` | MODIFY | SQL owner/member/super_admin predicate on project ticket reads. |
-| `backend/src/services/TicketService.js` | MODIFY | Authorize findByProject/findArchived/findByStatus/findBacklog/getOne; batch readiness call; role passed to dependency read. |
-| `backend/src/controllers/projectController.js` | MODIFY | Pass caller role to project/ticket reads; gate memberships; status actor. |
+| `backend/src/models/ticket.js` | MODIFY | SQL owner/member/super_admin predicate on project ticket reads (including `findByStatus`); explicit scheduler backlog query; explicit write-policy dependency graph query. |
+| `backend/src/services/TicketService.js` | MODIFY | Authorize findByProject/findArchived/findByStatus/findBacklog/getOne; batch readiness call; write-policy dependency graph query. |
+| `backend/src/controllers/projectController.js` | MODIFY | Pass caller role to project/ticket reads; memberships authorized via service actor; status actor. |
 | `backend/src/controllers/ticketController.js` | MODIFY | Pass caller role/actor to ticket reads, detail and backlog. |
 | `backend/src/services/SecondReviewService.js` | MODIFY | Null pass identity/second/prior findings when decision is not selected. |
 | `backend/src/api/review.js` | MODIFY | Explicit skipped response shape and OpenAPI description. |
@@ -29,6 +29,8 @@
 | `backend/src/services/TicketReadinessService.js` | MODIFY | Batch `loadContexts`, `filterReadyForExecution`, custom-template row helper; single check delegates. |
 | `backend/src/__tests__/projectReadAuthorization.test.js` | CREATE | Service authorization owner/member/super_admin/outsider/missing identity. |
 | `backend/src/__tests__/projectReadAuthRoute.test.js` | CREATE | Route 200/403/404 coverage for project and ticket reads. |
+| `backend/src/__tests__/ticketUpdateDependencyAuth.test.js` | CREATE | Regression: permitted non-member write roles still detect circular dependencies through the write-policy graph query. |
+| `backend/src/__tests__/integration/projectReadAuthorization.integration.test.js` | CREATE | Real-PG SQL predicate/role combination and non-member write cycle detection. |
 | `backend/src/__tests__/ticketReadinessProjection.test.js` | CREATE | Parity, ordering, grandfather/waiver, query-count and custom-template tests. |
 | `backend/src/__tests__/persistence-layer.test.js` | MODIFY | Model SQL authorization predicate assertions. |
 | `backend/src/__tests__/secondReviewService.test.js` | MODIFY | No-run decision hides pass/second/prior findings. |
@@ -38,8 +40,8 @@
 | `agent/src/test/java/.../ApiServiceHarnessTest.java` | MODIFY | Run=false client gating test. |
 | `agent/src/test/java/.../ReviewWorkerTest.java` | MODIFY | No-run decision ignores completed second attempt. |
 | `planning/fg-175-authorization-api-hardening/` | CREATE | Planning suite 00–03. |
-| `planning/DONE/fg-45-ticket-quality-gates/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D4/D9 done via fg-175. |
-| `planning/DONE/fg-47-independent-review-pass/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D11 done via fg-175. |
+| `planning/DONE/fg-45-ticket-quality-gates/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D4/D9 in review via fg-175 (close on merge). |
+| `planning/DONE/fg-47-independent-review-pass/00_ARCHITECT_CHECKLIST.md` | MODIFY | Mark D11 in review via fg-175 (close on merge). |
 | `PENDING.txt`, `planning/HARNESS_ROADMAP.md` | MODIFY | Index fg-175 status and deferred notes. |
 
 ## Dependencies
@@ -56,7 +58,7 @@
 
 | Req | Layer | Test file | Test case | Command |
 |---|---|---|---|---|
-| FR1 | Backend unit/route/model | `backend/src/__tests__/projectReadAuthorization.test.js`, `backend/src/__tests__/projectReadAuthRoute.test.js`, `backend/src/__tests__/persistence-layer.test.js` | Owner/member/super_admin positives; outsider 403; 404; archived/status/backlog; SQL predicate | `cd backend && npx jest --runInBand src/__tests__/projectReadAuthorization.test.js src/__tests__/projectReadAuthRoute.test.js src/__tests__/persistence-layer.test.js` |
+| FR1 | Backend unit/route/model | `backend/src/__tests__/projectReadAuthorization.test.js`, `backend/src/__tests__/projectReadAuthRoute.test.js`, `backend/src/__tests__/persistence-layer.test.js`, `backend/src/__tests__/ticketUpdateDependencyAuth.test.js` | Owner/member/super_admin positives; outsider 403; 404; archived/status/backlog; SQL predicate; non-member write cycle detection | `cd backend && npx jest --runInBand src/__tests__/projectReadAuthorization.test.js src/__tests__/projectReadAuthRoute.test.js src/__tests__/persistence-layer.test.js src/__tests__/ticketUpdateDependencyAuth.test.js` |
 | FR2 | Backend unit/route + agent unit | `backend/src/__tests__/secondReviewService.test.js`, `backend/src/__tests__/secondPassRoute.test.js`, `agent/src/test/java/com/vibecode/agent/service/ApiServiceHarnessTest.java`, `agent/src/test/java/com/vibecode/agent/harness/ReviewWorkerTest.java` | No-run hides pass/second/prior findings; route skipped shape; agent ignores leaked pass/second | `cd backend && npx jest --runInBand src/__tests__/secondReviewService.test.js src/__tests__/secondPassRoute.test.js` `cd agent && mvn test` |
 | FR3 | Backend unit | `backend/src/__tests__/ticketReadinessProjection.test.js`, `backend/src/__tests__/ticketReadinessBacklog.test.js` | Parity with single checks; waiver/expiry/grandfather; ordering; bounded query count; custom template | `cd backend && npx jest --runInBand src/__tests__/ticketReadinessProjection.test.js src/__tests__/ticketReadinessBacklog.test.js` |
 | NFR1 | Backend regression/contract | `backend/src/__tests__/ticketController.test.js`, `backend/src/__tests__/ticketService.test.js`, `backend/src/__tests__/openapiGitWebhookContract.test.js` | Existing controller/service behavior; generated OpenAPI matches live JSDoc | `cd backend && npx jest --runInBand src/__tests__/ticketController.test.js src/__tests__/ticketService.test.js src/__tests__/openapiGitWebhookContract.test.js` |

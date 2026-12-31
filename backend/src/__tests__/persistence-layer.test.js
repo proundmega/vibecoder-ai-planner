@@ -153,9 +153,50 @@ describe('Persistence Layer - Soft Delete', () => {
       await Ticket.findByStatus('proj-1', 'backlog');
       
       const [sql, params] = pool.query.mock.calls[0];
-      expect(sql).toContain('AND deleted_at IS NULL');
-      expect(sql).toContain('AND archived_at IS NULL');
+      expect(sql).toContain('AND t.deleted_at IS NULL');
+      expect(sql).toContain('AND t.archived_at IS NULL');
+      expect(sql).toContain('p.owner_id::text = $4::text');
+      expect(sql).toContain('project_memberships');
+      expect(sql).toContain("$5::text = 'super_admin'");
+      expect(params).toEqual(['proj-1', 'backlog', null, null, null]);
+    });
+
+    it('fg-175 FR1 scopes findByStatus to owner, member or super_admin', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await Ticket.findByStatus('proj-1', 'review', 'review', 'user-1', 'project_admin');
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain("p.owner_id::text = $4::text");
+      expect(sql).toContain('pm.user_id::text = $4::text');
+      expect(sql).toContain("$5::text = 'super_admin'");
+      // project_admin is not a read bypass in SQL.
+      expect(sql).not.toContain("'project_admin'");
+      expect(params).toEqual(['proj-1', 'review', 'review', 'user-1', 'project_admin']);
+    });
+
+    it('fg-175 keeps the scheduler backlog query explicit and separate', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await Ticket.findByStatusForScheduler('proj-1', 'backlog');
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain('FROM tickets');
+      expect(sql).not.toContain('project_memberships');
       expect(params).toEqual(['proj-1', 'backlog', null]);
+    });
+
+    it('fg-175 dependency graph query mirrors the write policy', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await Ticket.findByProjectForDependencyGraph('proj-1', 'user-1', 'project_admin');
+
+      const [sql, params] = pool.query.mock.calls[0];
+      expect(sql).toContain("$3::text IN ('super_admin', 'project_admin')");
+      expect(sql).toContain('p.owner_id::text = $2::text');
+      expect(sql).toContain('pm.user_id::text = $2::text');
+      expect(sql).toContain('own.owner_id::text = $2::text');
+      expect(params).toEqual(['proj-1', 'user-1', 'project_admin']);
     });
 
     it('guards Ticket.archive to active done tickets', async () => {

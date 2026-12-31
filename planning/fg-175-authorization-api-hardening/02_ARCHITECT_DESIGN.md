@@ -10,7 +10,7 @@
 | Area | Exists? | Where | Gap |
 |---|---|---|---|
 | Project read service | Yes | `backend/src/services/ProjectService.js`, `ProjectAccessService.js` | `getOne(id, _userId)` ignored the caller; access helper existed for newer routes. |
-| Ticket read service/model | Yes | `backend/src/services/TicketService.js`, `backend/src/models/ticket.js` | `findByProject`/`findArchivedByProject` ignored `_uid`; status/backlog/detail reads had no membership gate. |
+| Ticket read service/model | Yes | `backend/src/services/TicketService.js`, `backend/src/models/ticket.js` | `findByProject`/`findArchivedByProject` ignored `_uid`; `findByStatus` SQL was unscoped and status/backlog/detail reads had no membership gate. |
 | Project/ticket read routes | Yes | `backend/src/controllers/projectController.js`, `ticketController.js` | Passed only userId; no role for super_admin bypass. |
 | Second-pass decision | Yes | `SecondReviewService.decide`, `backend/src/api/review.js` | Returned resolved pass/second fields even when `run=false`. |
 | Agent decision client | Yes | `agent/.../ApiService.secondReviewDecision` | Flattened `pass`/`second` unconditionally. |
@@ -24,20 +24,30 @@ infrastructure; no migration or new external service.
 **D4 authorization:** `ProjectAccessService.assertProjectAccess(project, userId,
 { role })` authorizes against an already-loaded project: `super_admin` bypass,
 project owner match, or an active `project_memberships` row; otherwise 403
-`FORBIDDEN`. Missing identity fails closed. `ProjectService.getOne` uses it.
-`TicketService` read methods load the project and assert access before querying;
-controllers pass `req.user.userId` and `req.user.role`. `Ticket.findByProject`/
-`findArchivedByProject` add the same predicate in SQL (owner/member/super_admin)
-as defense in depth and fail closed on a null caller.
+`FORBIDDEN`. Missing identity fails closed. `ProjectService.getOne` uses it, and
+`ProjectService.getMemberships` always authorizes through it even on direct
+service calls. `TicketService` read methods load the project and assert access
+before querying; controllers pass `req.user.userId` and `req.user.role`.
+`Ticket.findByProject`/`findArchivedByProject`/`findByStatus` add the same
+predicate in SQL (owner/member/super_admin) as defense in depth and fail closed
+on a null caller. The trusted internal scheduler backlog read uses the explicit
+`Ticket.findByStatusForScheduler` query. The write-side circular-dependency
+check in `TicketService.update` uses
+`Ticket.findByProjectForDependencyGraph`, whose explicit predicate mirrors
+`canActOnTicketProject` (including `project_admin` and ticket-owner
+non-members), because the read predicate intentionally hides rows from those
+permitted write actors.
 
 **D11 decision gating:** `SecondReviewService.decide` computes `selected =
 run === true`; when false it returns null pass identity, `independent: false`,
 empty `previousFindings` and `second: null`, while keeping primary metadata and
-caps for the caller. The route enforces the same shape independently (`pass:
-null`, `second: null`, `previousFindings: []`, `skipped: true`,
-`decision.status: "skipped"`), so even a non-conforming service result cannot
-leak a verdict. The Java client only copies pass/caps/second/previousFindings
-when `decision.run` is true.
+caps for the caller. Its skipped pass event also records null
+provider/model/promptVersion/fallback and `independent: false`, so the event log
+does not resolve a pass identity. The route enforces the same response shape
+independently (`pass: null`, `second: null`, `previousFindings: []`,
+`skipped: true`, `decision.status: "skipped"`), so even a non-conforming service
+result cannot leak a verdict. The Java client only copies
+pass/caps/second/previousFindings when `decision.run` is true.
 
 **D9 projection:** `TicketReadinessService.loadContexts(ids)` runs one tickets
 query, one planning query, one criteria query and optionally one custom-template
@@ -90,8 +100,8 @@ planning, criteria and template tables. No backfill or rollback risk.
 - Project / tenant scoping: service checks plus SQL predicate scope ticket rows
   to the requested project and caller; no cross-project rows leak.
 - Secrets: no secrets added or returned; second-pass provider config unchanged.
-- Audit: existing readiness/pass events unchanged; skipped decision still records
-  a skipped event without resolving a pass.
+- Audit: existing readiness/pass events unchanged; skipped decision records a
+  skipped event with no provider/model/promptVersion/fallback or independence.
 - Input validation: existing Joi schemas unchanged; batch ids come from server
   ticket rows and are parameterized arrays.
 - Data exposure: non-member project/ticket reads return no data; skipped

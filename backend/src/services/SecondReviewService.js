@@ -282,23 +282,25 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
     }
     : decision;
 
+  const selected = effectiveDecision.run === true;
+  // fg-175 D11: a skipped decision records no resolved pass identity/fallback.
   const event = await insertEvent({
     ticketId: id,
     attemptId,
     reviewedSha: primary.reviewed_sha,
     reviewPass: 'second',
-    event: effectiveDecision.run ? 'selected' : 'skipped',
+    event: selected ? 'selected' : 'skipped',
     reason: effectiveDecision.reason,
     mode: effectiveDecision.mode,
     trigger: effectiveDecision.trigger,
-    provider: pass.provider,
-    model: pass.model,
-    independent: pass.independent,
-    promptVersion: pass.promptVersion,
+    provider: selected ? pass.provider : null,
+    model: selected ? pass.model : null,
+    independent: selected ? pass.independent : false,
+    promptVersion: selected ? pass.promptVersion : null,
     detail: {
       highRisk: effectiveDecision.highRisk,
       primaryBlocking: effectiveDecision.primaryBlocking,
-      fallback: pass.fallback,
+      fallback: selected ? pass.fallback : null,
       secondAttemptId: second ? second.id : null,
       secondStatus: second ? second.status : null,
       ...(priorCap ? {
@@ -307,8 +309,6 @@ async function decide(ticketId, primaryAttemptId, options = {}) {
       } : {}),
     },
   });
-
-  const selected = effectiveDecision.run === true;
   // fg-175 D11: when the decision is not to run, do not resolve a pass identity
   // or return an existing second-pass verdict as if the pass executed. The
   // primary metadata stays for the caller's finalize path.

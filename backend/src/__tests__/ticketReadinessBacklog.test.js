@@ -27,7 +27,7 @@ describe('fg-45 agent backlog readiness filtering', () => {
   });
 
   test('enforce filters an unready ticket so a ready ticket later in the list is reached', async () => {
-    Ticket.findByStatus.mockResolvedValue([
+    Ticket.findByStatusForScheduler.mockResolvedValue([
       { id: 1, title: 'Unready', ready: true },
       { id: 2, title: 'Ready', ready: true },
     ]);
@@ -43,7 +43,7 @@ describe('fg-45 agent backlog readiness filtering', () => {
   });
 
   test('warn keeps both tickets because the gate allows the transition', async () => {
-    Ticket.findByStatus.mockResolvedValue([
+    Ticket.findByStatusForScheduler.mockResolvedValue([
       { id: 1, title: 'Unready', ready: true },
       { id: 2, title: 'Ready', ready: true },
     ]);
@@ -57,7 +57,7 @@ describe('fg-45 agent backlog readiness filtering', () => {
   });
 
   test('dependency-blocked tickets stay excluded and skip the readiness projection', async () => {
-    Ticket.findByStatus.mockResolvedValue([
+    Ticket.findByStatusForScheduler.mockResolvedValue([
       { id: 1, title: 'Blocked', ready: false },
       { id: 2, title: 'Ready', ready: true },
     ]);
@@ -71,7 +71,7 @@ describe('fg-45 agent backlog readiness filtering', () => {
   });
 
   test('enforce preserves backlog ordering returned by the batch projection', async () => {
-    Ticket.findByStatus.mockResolvedValue([
+    Ticket.findByStatusForScheduler.mockResolvedValue([
       { id: 3, title: 'Third', ready: true },
       { id: 1, title: 'First', ready: true },
       { id: 2, title: 'Second', ready: true },

@@ -96,10 +96,64 @@ class Ticket {
     return result.rows.map(r => this.fromRow(r));
   }
 
-  static async findByStatus(projectId, status, phase = null) {
+  /**
+   * fg-175 D4: dependency graph for an authorized ticket write.
+   * TicketService.update first authorizes the actor with canActOnTicketProject
+   * (ticket owner, project owner/member, project_admin or super_admin). The
+   * read predicate would hide rows from a permitted non-member (project_admin
+   * or a ticket owner without membership) and bypass cycle detection, so this
+   * explicit query mirrors the write policy.
+   */
+  static async findByProjectForDependencyGraph(projectId, uid, role = null) {
+    const result = await pool.query(
+      'SELECT t.* FROM tickets t ' +
+      'JOIN projects p ON t.project_id = p.id ' +
+      'WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NULL ' +
+      'AND ($3::text IN (\'super_admin\', \'project_admin\') ' +
+      '     OR p.owner_id::text = $2::text ' +
+      '     OR EXISTS (SELECT 1 FROM project_memberships pm ' +
+      '                 WHERE pm.project_id = t.project_id ' +
+      '                   AND pm.user_id::text = $2::text) ' +
+      '     OR EXISTS (SELECT 1 FROM tickets own ' +
+      '                 WHERE own.project_id = t.project_id ' +
+      '                   AND own.deleted_at IS NULL ' +
+      '                   AND own.owner_id::text = $2::text)) ' +
+      'ORDER BY t.created_at DESC',
+      [projectId, uid ?? null, role ?? null]
+    );
+    return result.rows.map(r => this.fromRow(r));
+  }
+
+  static async findByStatus(projectId, status, phase = null, uid = null, role = null) {
     // fg-138: the reviewer lists `status=review&phase=review` so a ticket
     // waiting in human_approval (which also maps to status=review) is never
     // claimed by an automated review cycle.
+    // fg-175 D4: same owner/active-member/super_admin SQL predicate as the
+    // other project ticket reads; a missing caller fails closed.
+    const result = await pool.query(
+      `SELECT t.* FROM tickets t
+        JOIN projects p ON t.project_id = p.id
+        WHERE t.project_id = $1
+          AND t.status = $2
+          AND t.deleted_at IS NULL
+          AND t.archived_at IS NULL
+          AND ($3::text IS NULL OR t.phase = $3)
+          AND ($5::text = 'super_admin'
+               OR p.owner_id::text = $4::text
+               OR EXISTS (SELECT 1 FROM project_memberships pm
+                           WHERE pm.project_id = t.project_id
+                             AND pm.user_id::text = $4::text))
+        ORDER BY t.created_at`,
+      [projectId, status, phase || null, uid ?? null, role ?? null]
+    );
+    return result.rows.map(r => this.fromRow(r));
+  }
+
+  /**
+   * Trusted internal scheduler queue read (no user principal). Kept explicit
+   * so the general findByStatus query stays fail-closed on a missing caller.
+   */
+  static async findByStatusForScheduler(projectId, status, phase = null) {
     const result = await pool.query(
       `SELECT * FROM tickets
         WHERE project_id = $1

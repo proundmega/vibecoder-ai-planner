@@ -106,12 +106,11 @@ class ProjectService {
     return { success: true };
   }
 
-  async getMemberships(projectId, userId = null, role = null) {
-    if (userId !== null || role !== null) {
-      const project = await this.getOne(projectId, userId, role);
-      if (!project) throw new NotFoundError('Project not found');
-    }
-    
+  async getMemberships(projectId, userId, role = null) {
+    // fg-175: always authorize through the loaded-project check; the previous
+    // optional gate could be bypassed by calling the service directly.
+    await this.getOne(projectId, userId, role);
+
     const result = await pool.query(
       `SELECT pm.*, u.name as user_name, u.email as user_email 
        FROM project_memberships pm 

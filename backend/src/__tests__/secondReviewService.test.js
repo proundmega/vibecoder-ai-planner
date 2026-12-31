@@ -157,6 +157,27 @@ describe('fg-47 SecondReviewService.decide', () => {
     expect(decision.previousFindings).toEqual([]);
   }));
 
+  test('fg-175 D11 skipped event records no resolved pass identity or fallback', () => withEnv({
+    SECOND_REVIEW_MODE: 'off',
+    SECOND_REVIEW_MODEL: 'other-model',
+  }, async () => {
+    const decision = await SecondReviewService.decide(
+      TICKET_ID, PRIMARY_ID, { files: ['backend/src/services/PermissionService.js'] });
+
+    expect(decision.run).toBe(false);
+    const insertCall = pool.query.mock.calls.find(
+      ([sql]) => String(sql).includes('INSERT INTO ticket_review_pass_events'));
+    expect(insertCall).toBeTruthy();
+    const params = insertCall[1];
+    expect(params[5]).toBe('skipped'); // event
+    expect(params[9]).toBeNull(); // provider
+    expect(params[10]).toBeNull(); // model
+    expect(params[11]).toBe(false); // independent
+    expect(params[12]).toBeNull(); // prompt_version
+    const detail = JSON.parse(params[13]);
+    expect(detail.fallback).toBeNull();
+  }));
+
   test('high_risk selects a different model and returns the pass identity', () => withEnv({
     SECOND_REVIEW_MODE: 'advisory',
     SECOND_REVIEW_MODEL: 'other-model',

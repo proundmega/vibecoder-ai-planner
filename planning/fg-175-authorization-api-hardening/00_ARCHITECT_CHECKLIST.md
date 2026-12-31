@@ -44,7 +44,7 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | Bundled with implementation in PR #663 (open) | ☑ |
+| Plan merged | Planning suite added in PR #663 (open, unmerged) | ☐ |
 | Implementation merged | PR #663 (open, unmerged) | ☐ |
 | Verification results | `03` Results rows (2026-12-30) | ☑ |
 
@@ -59,8 +59,8 @@ Every deliberate omission and follow-up lives here exactly once. `01`, `02`,
 
 ## Decisions needed from the user
 
-*No decisions require user input; the changes close existing fg-45 D4/D9 and
-fg-47 D11 deferred items using their documented contracts.*
+*No decisions require user input; once merged, the changes close existing fg-45
+D4/D9 and fg-47 D11 deferred items using their documented contracts.*
 
 ## Completion gate
 
@@ -69,7 +69,7 @@ fg-47 D11 deferred items using their documented contracts.*
 - [x] No non-waived `missing`/`partial` requirement remains.
 - [ ] `status: done` only after the implementation PR merged, and `pr` is set.
 - [x] `PENDING.txt` / `HARNESS_ROADMAP.md` labels match this file.
-- [x] Review record shows all blocking findings resolved.
+- [ ] Review record shows all blocking findings resolved and re-reviewed.
 - [x] Deferred register reflects what was actually left out.
 
 Canonical gate: `planning/ENGINEERING_STANDARDS.md#planning-gates`.

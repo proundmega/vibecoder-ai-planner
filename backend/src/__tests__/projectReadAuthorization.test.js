@@ -12,6 +12,8 @@ jest.mock('../models/ticket', () => ({
   findByProject: jest.fn(),
   findArchivedByProject: jest.fn(),
   findByStatus: jest.fn(),
+  findByStatusForScheduler: jest.fn(),
+  findByProjectForDependencyGraph: jest.fn(),
   findById: jest.fn(),
 }));
 
@@ -156,6 +158,9 @@ describe('fg-175 FR1 project read authorization', () => {
       await expect(TicketService.findByStatus(
         '10', 'review', 'review', { userId: '900', role: 'member' }))
         .resolves.toHaveLength(1);
+      expect(Ticket.findByStatus).toHaveBeenCalledWith(
+        '10', 'review', 'review', '900', 'member');
+      Ticket.findByStatus.mockClear();
 
       pool.query.mockResolvedValueOnce({ rows: [] });
       await expect(TicketService.findByStatus(
@@ -163,6 +168,7 @@ describe('fg-175 FR1 project read authorization', () => {
         .rejects.toBeInstanceOf(ForbiddenError);
       await expect(TicketService.findByStatus('10', 'review'))
         .rejects.toBeInstanceOf(ForbiddenError);
+      expect(Ticket.findByStatus).not.toHaveBeenCalled();
     });
 
     test('findBacklog rejects an outsider actor when supplied', async () => {
@@ -171,6 +177,31 @@ describe('fg-175 FR1 project read authorization', () => {
       await expect(TicketService.findBacklog('10', { userId: '400', role: 'member' }))
         .rejects.toBeInstanceOf(ForbiddenError);
       expect(Ticket.findByStatus).not.toHaveBeenCalled();
+      expect(Ticket.findByStatusForScheduler).not.toHaveBeenCalled();
+    });
+
+    test('findBacklog passes an authorized actor to the scoped status query', async () => {
+      pool.query.mockResolvedValueOnce({ rows: [{ ok: 1 }] });
+      Ticket.findByStatus.mockResolvedValue([{ id: 't1', ready: true }]);
+
+      const tickets = await TicketService.findBacklog('10', { userId: '300', role: 'member' });
+
+      expect(tickets).toHaveLength(1);
+      expect(Ticket.findByStatus).toHaveBeenCalledWith('10', 'backlog', null, '300', 'member');
+      expect(Ticket.findByStatusForScheduler).not.toHaveBeenCalled();
+    });
+
+    test('getMemberships enforces authorization when called directly', async () => {
+      Project.findById.mockResolvedValue(project);
+      pool.query.mockResolvedValueOnce({ rows: [] });
+      await expect(ProjectService.getMemberships('10', '400', 'project_admin'))
+        .rejects.toBeInstanceOf(ForbiddenError);
+      await expect(ProjectService.getMemberships('10'))
+        .rejects.toBeInstanceOf(ForbiddenError);
+
+      pool.query.mockResolvedValueOnce({ rows: [{ user_id: '1' }] });
+      await expect(ProjectService.getMemberships('10', '900', 'member'))
+        .resolves.toEqual([{ user_id: '1' }]);
     });
 
     test('getOne enforces project membership for ticket detail', async () => {

@@ -33,6 +33,7 @@ describe('TicketService.update() milestone fields (bp-124 O1)', () => {
     Project.findById.mockResolvedValue({ id: 7, ownerId: 100 });
     Ticket.findById.mockResolvedValue(existingTicket());
     Ticket.findByProject.mockResolvedValue([existingTicket()]);
+    Ticket.findByProjectForDependencyGraph.mockResolvedValue([existingTicket()]);
     Ticket.update.mockResolvedValue(existingTicket());
   });
 
@@ -92,7 +93,7 @@ describe('TicketService.update() milestone fields (bp-124 O1)', () => {
   it('rejects a circular dependency', async () => {
     // Ticket 1 depends on 2; ticket 2 depends on 1 => cycle.
     Ticket.findById.mockResolvedValue(existingTicket({ id: 1 }));
-    Ticket.findByProject.mockResolvedValue([
+    Ticket.findByProjectForDependencyGraph.mockResolvedValue([
       existingTicket({ id: 1, dependsOn: [] }),
       existingTicket({ id: 2, dependsOn: [1] }),
     ]);
