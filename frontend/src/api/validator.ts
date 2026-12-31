@@ -477,6 +477,88 @@ const schemas: Record<string, SchemaDefinition> = {
     },
     required: ['provider', 'deliveries', 'hasMore'],
   },
+  // fg-171: bounded project-scoped quality trends (eval/calibration/judge/QA).
+  QualityTrends: {
+    type: 'object',
+    properties: {
+      projectId: { type: 'number' },
+      generatedAt: { type: 'string' },
+      range: {
+        type: 'object',
+        properties: {
+          from: { type: 'string' },
+          to: { type: 'string' },
+          days: { type: 'number' },
+        },
+        required: ['from', 'to', 'days'],
+      },
+      filters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number' },
+          profileId: { type: 'string', nullable: true },
+        },
+        required: ['limit', 'profileId'],
+      },
+      evaluation: {
+        type: 'object',
+        properties: {
+          instrumented: { type: 'boolean' },
+          tableAvailable: { type: 'boolean' },
+          totalRuns: { type: 'number' },
+          latest: { type: 'object', nullable: true },
+          runs: { type: 'array', items: { type: 'object' } },
+          trend: { type: 'array', items: { type: 'object' } },
+        },
+        required: ['instrumented', 'tableAvailable', 'totalRuns', 'runs', 'trend'],
+      },
+      calibration: {
+        type: 'object',
+        properties: {
+          instrumented: { type: 'boolean' },
+          tableAvailable: { type: 'boolean' },
+          runCount: { type: 'number' },
+          latest: { type: 'object', nullable: true },
+          latestMetrics: { type: 'object', nullable: true },
+          trend: { type: 'array', items: { type: 'object' } },
+        },
+        required: ['instrumented', 'tableAvailable', 'runCount', 'trend'],
+      },
+      judge: {
+        type: 'object',
+        properties: {
+          instrumented: { type: 'boolean' },
+          tableAvailable: { type: 'boolean' },
+          observed: { type: 'number' },
+          verdicts: { type: 'object' },
+          score: { type: 'object' },
+          phases: { type: 'array', items: { type: 'object' } },
+          missingReasons: { type: 'array', items: { type: 'object' } },
+          failureReasons: { type: 'array', items: { type: 'object' } },
+          trend: { type: 'array', items: { type: 'object' } },
+        },
+        required: ['instrumented', 'tableAvailable', 'observed', 'verdicts', 'trend'],
+      },
+      qa: {
+        type: 'object',
+        properties: {
+          instrumented: { type: 'boolean' },
+          tableAvailable: { type: 'boolean' },
+          total: { type: 'number' },
+          verdicts: { type: 'object' },
+          rates: { type: 'object' },
+          byProfile: { type: 'array', items: { type: 'object' } },
+          byTicket: { type: 'array', items: { type: 'object' } },
+          trend: { type: 'array', items: { type: 'object' } },
+        },
+        required: ['instrumented', 'tableAvailable', 'total', 'rates', 'byProfile', 'byTicket', 'trend'],
+      },
+    },
+    required: [
+      'projectId', 'generatedAt', 'range', 'filters',
+      'evaluation', 'calibration', 'judge', 'qa',
+    ],
+  },
 };
 
 function validateValue(value: unknown, schema: SchemaDefinition, path: string = 'root'): string[] {
@@ -487,6 +569,9 @@ function validateValue(value: unknown, schema: SchemaDefinition, path: string = 
   }
 
   if (schema.type === 'object') {
+    if (schema.nullable && value === null) {
+      return errors;
+    }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       errors.push(`${path}: expected object, got ${typeof value}`);
       return errors;
@@ -586,6 +671,10 @@ export function validateGitWebhookDeliveryPage(data: unknown): string[] {
 
 export function validateFlowMetrics(data: unknown): string[] {
   return validateValue(data, schemas.FlowMetrics);
+}
+
+export function validateQualityTrends(data: unknown): string[] {
+  return validateValue(data, schemas.QualityTrends);
 }
 
 export function validateApiResponse(data: unknown): string[] {

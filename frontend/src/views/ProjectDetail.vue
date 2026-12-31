@@ -98,6 +98,7 @@ const ROUTE_TAB_MAP = {
   ProjectTemplates: 'tickets',
   ProjectIntake: 'tickets',
   ProjectHarness: 'tickets',
+  ProjectQualityTrends: 'tickets',
   AIAssistant: 'ai',
   ProjectApprovals: 'approvals',
   ProjectWork: 'tickets',
@@ -205,6 +206,13 @@ async function handleTabSwitch(tabId) {
         <div class="quick-link-info">
           <span class="quick-link-title">Multi-Agent Work</span>
           <span class="quick-link-desc">Plans, tasks, handoffs and approvals</span>
+        </div>
+      </router-link>
+      <router-link :to="`/projects/${currentProjectId}/quality`" class="quick-link-card" data-testid="project-quality-link">
+        <span class="quick-link-icon">✅</span>
+        <div class="quick-link-info">
+          <span class="quick-link-title">Quality Trends</span>
+          <span class="quick-link-desc">Evaluations, calibration, judge and QA trends</span>
         </div>
       </router-link>
     </div>
