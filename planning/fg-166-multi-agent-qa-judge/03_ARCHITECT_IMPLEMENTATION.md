@@ -44,6 +44,8 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author self-check | None. | — | — |
+| 1 | independent read-only reviewer | QA evidence head must accept the 40/64-hex contract; event listener must unsubscribe on teardown; redact before truncating bounded detail; whitespace/formatting fixes. | Fixed in `4a79cb60`: shared head contract plus tests, listener teardown, redact-before-truncate, whitespace cleanup. | Author re-check passed; targeted agent/backend tests passed. |
+| 2 | author self-check (PR #652 non-blocking nit) | Align task executor known-secret redaction with the wider `AgentApp` secret set (lease/enrollment/GitHub/config keys). | Fixed: executor passes its `AgentConfig` into redaction secrets and covers lease/enrollment/GitHub/API/SSH config values plus env keys; regression test added. | Targeted agent tests passed. |
 
 ## Results
 
@@ -51,3 +53,4 @@
 |---|---|---|---|
 | 2026-12-30 | `0f2fdfcf` | `bash scripts/verify-local.sh` passed (backend 293 suites / 3925 tests, frontend 94 files / 908 tests, agent 1783 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-166` 3/3 passed; planning checks and `git diff --check` clean | PR #652 open for review; task judge and integrated QA enqueue implemented with default-off/taskless behavior preserved. |
 | 2026-12-30 | `4a79cb60` | Review fixes: backend `workIntegrationService.test.js` 21/21; agent targeted `WorkTaskGoalJudgeTest`/`WorkTaskHarnessExecutorTest`/`WorkTaskModeTest`/`OpenCodeClientTest` 63/63; `git diff --check` clean; planning checks passed | PR #652 review fixes; tests passed |
+| 2026-12-30 | `b653df83` | Full agent `mvn -q test`: 1784 tests, 0 failures, 10 skipped; targeted `WorkTaskGoalJudgeTest`/`WorkTaskHarnessExecutorTest`/`WorkTaskModeTest` 32/32; `git diff --check` clean; planning checks passed | PR #652 non-blocking redaction alignment addressed. |
