@@ -146,7 +146,13 @@ describe('fg-170 D3 QA retry/quarantine policy', () => {
     const update = db.query.mock.calls.find(([sql]) => sql.includes('SET status = CASE'));
     expect(update[0]).toContain('next_attempt_at');
     expect(update[0]).toContain('retry_count + 1');
-    expect(update[1].slice(5)).toEqual([0, 2, 30, 3600]);
+    expect(update[1].slice(4)).toEqual([0, 2, 30, 3600]);
+    // Regression (fg-170 Round 1): every bound parameter must be referenced
+    // by the SQL so PostgreSQL can infer its type (unused $3 failed in PG).
+    const placeholders = [...update[0].matchAll(/\$(\d+)/g)]
+      .map((match) => Number(match[1]));
+    expect([...new Set(placeholders)].sort((a, b) => a - b))
+      .toEqual(update[1].map((_, index) => index + 1));
     expect(events.emit.mock.calls.map(([event]) => event.type))
       .toEqual(['qa.retry_scheduled']);
     expect(events.emit.mock.calls[0][0].payload).toMatchObject({

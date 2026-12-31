@@ -850,40 +850,40 @@ class QaVerificationService {
     const updated = await this.db.pool.query(
       `UPDATE qa_verifications
           SET status = CASE
-                WHEN ($6::int > 0 AND failure_streak + 1 >= $6::int)
-                  OR ($7::int > 0 AND retry_count >= $7::int)
+                WHEN ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                  OR ($6::int > 0 AND retry_count >= $6::int)
                 THEN 'failed'
-                WHEN $7::int > 0 AND retry_count < $7::int THEN 'queued'
+                WHEN $6::int > 0 AND retry_count < $6::int THEN 'queued'
                 ELSE 'completed'
               END,
               verdict = CASE
-                WHEN $7::int > 0 AND retry_count < $7::int
-                  AND NOT ($6::int > 0 AND failure_streak + 1 >= $6::int)
+                WHEN $6::int > 0 AND retry_count < $6::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE 'error' END,
-              summary = $4,
-              evidence = $5::jsonb,
+              summary = $3,
+              evidence = $4::jsonb,
               failure_streak = failure_streak + 1,
               retry_count = CASE
-                WHEN $7::int > 0 AND retry_count < $7::int
-                  AND NOT ($6::int > 0 AND failure_streak + 1 >= $6::int)
+                WHEN $6::int > 0 AND retry_count < $6::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN retry_count + 1 ELSE retry_count END,
               next_attempt_at = CASE
-                WHEN $7::int > 0 AND retry_count < $7::int
-                  AND NOT ($6::int > 0 AND failure_streak + 1 >= $6::int)
-                THEN NOW() + (LEAST($9::int, $8::int * (1 << LEAST(retry_count, 10)))
+                WHEN $6::int > 0 AND retry_count < $6::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NOW() + (LEAST($8::int, $7::int * (1 << LEAST(retry_count, 10)))
                   * INTERVAL '1 second')
                 ELSE NULL END,
               last_failure_kind = 'error_verdict',
               error_code = CASE
-                WHEN $6::int > 0 AND failure_streak + 1 >= $6::int THEN 'quarantined'
-                WHEN $7::int > 0 AND retry_count < $7::int THEN NULL
-                WHEN $7::int > 0 AND retry_count >= $7::int THEN 'retry_exhausted'
+                WHEN $5::int > 0 AND failure_streak + 1 >= $5::int THEN 'quarantined'
+                WHEN $6::int > 0 AND retry_count < $6::int THEN NULL
+                WHEN $6::int > 0 AND retry_count >= $6::int THEN 'retry_exhausted'
                 ELSE error_code
               END,
               lease_expires_at = NULL,
               completed_at = CASE
-                WHEN $7::int > 0 AND retry_count < $7::int
-                  AND NOT ($6::int > 0 AND failure_streak + 1 >= $6::int)
+                WHEN $6::int > 0 AND retry_count < $6::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
                 THEN NULL ELSE NOW() END,
               updated_at = NOW()
         WHERE id = $1
@@ -892,7 +892,7 @@ class QaVerificationService {
           AND lease_expires_at IS NOT NULL
           AND lease_expires_at > NOW()
         RETURNING *`,
-      [id, runtime, verdict, summary, JSON.stringify(evidence),
+      [id, runtime, summary, JSON.stringify(evidence),
         policy.quarantine_threshold, policy.max_retries,
         policy.retry_backoff_seconds, RETRY_BACKOFF_CAP_SECONDS]
     );
