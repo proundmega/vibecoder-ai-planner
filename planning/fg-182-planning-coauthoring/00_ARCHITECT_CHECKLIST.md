@@ -1,7 +1,7 @@
 ---
 id: "fg-182"
 title: "Planning Co-authoring: Roadmap Refinement and AI Plan Drafting"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Large"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 668
 branch: "feat/fg-182-planning-coauthoring"
 depends_on: ["fg-154", "fg-45", "fg-38", "fg-42", "fg-51"]
 ---
@@ -49,9 +49,9 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a (planning suite bundled with implementation PR) | ☐ |
-| Implementation merged | n/a (implementation PR not merged) | ☐ |
-| Verification results | `03` Results rows (2026-12-30) | ☑ |
+| Plan merged | n/a (planning suite bundled with implementation PR #668) | ☐ |
+| Implementation merged | n/a (PR #668 open, unmerged) | ☐ |
+| Verification results | `03` Results rows (2026-12-30; PR #668) | ☑ |
 
 ## Deferred register (canonical)
 
