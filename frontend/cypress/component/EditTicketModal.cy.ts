@@ -65,7 +65,7 @@ describe('EditTicketModal.vue', () => {
 
     cy.get('input[placeholder="Ticket title"]').invoke('val', 'Updated title').trigger('input');
     cy.get('textarea').invoke('val', 'Updated description').trigger('input');
-    cy.get('select').eq(1).select('Bob Member');
+    cy.get('select').eq(2).select('Bob Member');
     cy.contains('button', 'Save Changes').click();
 
     cy.wait('@updateTicket').its('request.body').should('deep.include', {
@@ -79,7 +79,7 @@ describe('EditTicketModal.vue', () => {
     mountModal();
     cy.wait('@projectUsers');
 
-    cy.get('select').eq(1).select('Unassigned');
+    cy.get('select').eq(2).select('Unassigned');
     cy.contains('button', 'Save Changes').click();
 
     cy.wait('@updateTicket').its('request.body.assigneeId').should('eq', null);

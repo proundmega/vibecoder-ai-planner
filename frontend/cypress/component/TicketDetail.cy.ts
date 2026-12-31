@@ -157,7 +157,7 @@ describe('TicketDetail.vue', () => {
 
     cy.contains('button', 'Edit Ticket').click();
     cy.wait('@projectUsers');
-    cy.get('.v-modal select').eq(1).select('Alice Admin');
+    cy.get('.v-modal select').eq(2).select('Alice Admin');
     cy.contains('.v-modal button', 'Save Changes').click();
 
     cy.wait('@updateTicket');

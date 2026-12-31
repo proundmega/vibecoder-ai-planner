@@ -805,10 +805,10 @@ class QaVerificationService {
     const updated = await this.db.pool.query(
       `UPDATE qa_verifications
           SET status = 'completed',
-              verdict = $3,
+              verdict = $3::varchar,
               summary = $4,
               evidence = $5::jsonb,
-              failure_streak = CASE WHEN $3 = 'pass' THEN 0 ELSE failure_streak END,
+              failure_streak = CASE WHEN $3::varchar = 'pass' THEN 0 ELSE failure_streak END,
               lease_expires_at = NULL,
               error_code = NULL,
               completed_at = NOW(),
