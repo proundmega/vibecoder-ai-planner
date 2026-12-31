@@ -403,6 +403,58 @@ class EvalHiddenTestsTest {
     }
 
     @Test
+    void fr2_earlySetupFailureReportsConfiguredHiddenTestsAsNotRun() throws Exception {
+        EvalTaskManifest task = hiddenManifestWithRuntimeHidden(
+            List.of("npm ci"), List.of("npm test"));
+        Path workspace = Files.createDirectories(tempDir.resolve("workspace-not-run"));
+        WorkspaceManager workspaceManager = mock(WorkspaceManager.class);
+        when(workspaceManager.getRepoDir()).thenReturn(workspace);
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(sandboxRunner.create(spec)).thenReturn(handle);
+        when(verificationRunner.run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenReturn(List.of(new VerificationResult(
+                "npm ci", 1, "setup failed", false)));
+
+        EvalRunner runner = new EvalRunner(
+            sandboxConfig,
+            sandboxRunner,
+            id -> workspaceManager,
+            verificationRunner,
+            context -> EvalRunner.TaskOutcome.empty(),
+            EvalRunner.RunLimits.defaults(),
+            (manifest, ws, dir) -> passingChanges(),
+            new EvalGrader(),
+            SecretRedactor.patternsOnly(),
+            System::nanoTime
+        );
+
+        EvalRunner.RunReport report = runner.run(List.of(task));
+        EvalRunner.TaskRun run = report.tasks().get(0);
+
+        assertFalse(run.passed());
+        assertTrue(run.failureReasons().contains("setup_failed"),
+            run.failureReasons().toString());
+        assertTrue(run.hiddenTests().configured());
+        assertFalse(run.hiddenTests().passed());
+        assertTrue(run.hiddenTests().notRun());
+        assertEquals(task.hiddenTests().files().size(), run.hiddenTests().filesCount());
+        assertTrue(run.hiddenTests().failureReasons().contains("hidden_tests_not_run"),
+            run.hiddenTests().failureReasons().toString());
+        JsonNode hiddenNode = MAPPER.readTree(EvalReportWriter.toJson(
+            report, SecretRedactor.patternsOnly()))
+            .path("tasks").get(0).path("hidden_tests");
+        assertTrue(hiddenNode.path("configured").asBoolean());
+        assertFalse(hiddenNode.path("passed").asBoolean());
+        assertTrue(hiddenNode.path("not_run").asBoolean());
+        String markdown = EvalReportWriter.toMarkdown(report, SecretRedactor.patternsOnly());
+        assertTrue(markdown.contains("Hidden tests not run: true"), markdown);
+        verify(sandboxRunner, times(1)).create(spec);
+        verify(sandboxRunner, never()).putIsolatedFile(any(), any(), anyString());
+        verify(sandboxRunner, never()).exec(any(), any(ExecRequest.class));
+    }
+
+    @Test
     void fr2_malformedRuntimeHiddenConfigFailsClosed() {
         EvalTaskManifest manifest = new EvalTaskManifest(
             "001-malformed",
@@ -492,6 +544,13 @@ class EvalHiddenTestsTest {
     }
 
     private static EvalTaskManifest hiddenManifestWithRuntimeHidden() {
+        return hiddenManifestWithRuntimeHidden(List.of(), List.of("true"));
+    }
+
+    private static EvalTaskManifest hiddenManifestWithRuntimeHidden(
+        List<String> setup,
+        List<String> verify
+    ) {
         byte[] content = "console.log('hidden');".getBytes(StandardCharsets.UTF_8);
         return new EvalTaskManifest(
             "001-runtime-hidden",
@@ -499,8 +558,8 @@ class EvalHiddenTestsTest {
             "main",
             "0123456789abcdef0123456789abcdef01234567",
             new EvalTaskManifest.Ticket("Task", "Description"),
-            List.of(),
-            List.of("true"),
+            setup,
+            verify,
             new EvalTaskManifest.Expected(0, List.of(), List.of(), 10, 100, false),
             5,
             1.0,

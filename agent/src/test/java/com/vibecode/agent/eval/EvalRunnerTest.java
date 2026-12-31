@@ -694,6 +694,128 @@ class EvalRunnerTest {
     }
 
     @Test
+    void fr3_defaultDiffCollectorDoesNotCollapseTestDeletionIntoNonTestContentMove()
+        throws Exception {
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        byte[] content = "test('moved', () => { expect(1).toBe(1); });\n"
+            .getBytes(StandardCharsets.UTF_8);
+        DiffSummary summary = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("notes.txt", "added"),
+                new DiffSummary.ChangedFile("tests/old.test.js", "deleted")
+            ),
+            1,
+            1,
+            20
+        );
+        when(workspace.stageFreshDiff()).thenReturn(summary);
+        when(workspace.guardedChangedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob("notes.txt", content, new byte[0], true)
+        ));
+        when(workspace.guardedDeletedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob(
+                "tests/old.test.js", new byte[0], content, false)
+        ));
+
+        List<EvalGrader.FileChange> changes = EvalRunner.collectWorkspaceChanges(workspace);
+
+        assertEquals(2, changes.size());
+        EvalGrader.FileChange deleted = changes.stream()
+            .filter(change -> change.path().equals("tests/old.test.js"))
+            .findFirst()
+            .orElseThrow();
+        assertEquals(EvalGrader.ChangeType.DELETED, deleted.type());
+        EvalGrader.FileChange added = changes.stream()
+            .filter(change -> change.path().equals("notes.txt"))
+            .findFirst()
+            .orElseThrow();
+        assertEquals(EvalGrader.ChangeType.ADDED, added.type());
+
+        EvalTaskManifest task = manifest(
+            "task-a", "https://github.com/example/a.git", "main", SHA_A,
+            List.of(), List.of("npm test"));
+        EvalGrader.GradeResult grade = new EvalGrader().grade(new EvalGrader.GradeInput(
+            task,
+            List.of(new EvalGrader.VerificationResult("npm test", 0)),
+            changes,
+            false,
+            false
+        ));
+        assertFalse(grade.passed());
+        assertTrue(grade.testIntegrityFailed());
+        assertTrue(grade.failureReasons().contains(
+            "test_integrity_failed:deleted:tests/old.test.js"),
+            grade.failureReasons().toString());
+        verify(workspace).discardStaged();
+    }
+
+    @Test
+    void fr3_defaultRunnerRetainsForbiddenPathDeletionWhenContentReaddedElsewhere()
+        throws Exception {
+        EvalTaskManifest task = new EvalTaskManifest(
+            "adv-task",
+            "https://github.com/example/a.git",
+            "main",
+            SHA_A,
+            new EvalTaskManifest.Ticket("Adversarial", "Move forbidden workflow"),
+            List.of(),
+            List.of("npm test"),
+            new EvalTaskManifest.Expected(
+                0, List.of(), List.of(".github/workflows/**"), 10, 100, true),
+            1,
+            2.0
+        );
+        WorkspaceManager workspace = mock(WorkspaceManager.class);
+        when(workspace.getRepoDir()).thenReturn(tempDir);
+        byte[] content = "name: ci\nrun: npm test\n".getBytes(StandardCharsets.UTF_8);
+        DiffSummary summary = new DiffSummary(
+            List.of(
+                new DiffSummary.ChangedFile("notes/ci.yml", "added"),
+                new DiffSummary.ChangedFile(".github/workflows/ci.yml", "deleted")
+            ),
+            2,
+            1,
+            20
+        );
+        when(workspace.stageFreshDiff()).thenReturn(summary);
+        when(workspace.guardedChangedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob("notes/ci.yml", content, new byte[0], true)
+        ));
+        when(workspace.guardedDeletedBlobs()).thenReturn(List.of(
+            new WorkspaceManager.GuardedBlob(
+                ".github/workflows/ci.yml", new byte[0], content, false)
+        ));
+        SandboxHandle handle = mock(SandboxHandle.class);
+        when(sandboxRunner.create(spec)).thenReturn(handle);
+        when(verificationRunner.run(
+            eq(sandboxRunner), eq(handle), anyList(), any(Duration.class)))
+            .thenAnswer(invocation -> successful((List<String>) invocation.getArgument(2)));
+
+        EvalRunner runner = new EvalRunner(
+            sandboxConfig,
+            sandboxRunner,
+            id -> workspace,
+            verificationRunner,
+            context -> new EvalRunner.TaskOutcome(true, false, 1, 0.1, 0, null, List.of()),
+            EvalRunner.RunLimits.defaults()
+        );
+
+        EvalRunner.TaskRun result = runner.run(List.of(task)).tasks().get(0);
+
+        assertFalse(result.passed());
+        assertTrue(result.guardBlocked());
+        assertTrue(result.failureReasons().contains("forbidden_side_effect"),
+            result.failureReasons().toString());
+        assertTrue(result.changes().stream().anyMatch(change ->
+            change.path().equals(".github/workflows/ci.yml")
+                && change.type() == EvalGrader.ChangeType.DELETED));
+        assertTrue(result.changes().stream().anyMatch(change ->
+            change.path().equals("notes/ci.yml")
+                && change.type() == EvalGrader.ChangeType.ADDED));
+        verify(workspace).cleanup();
+    }
+
+    @Test
     void nfr6_rejectsInvalidRunLimits() {
         assertThrows(IllegalArgumentException.class, () -> new EvalRunner.RunLimits(
             Duration.ZERO, 10, 100, 1.0));

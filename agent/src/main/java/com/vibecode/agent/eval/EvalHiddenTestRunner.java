@@ -68,23 +68,46 @@ public final class EvalHiddenTestRunner {
         int filesCount,
         long durationMs,
         List<String> failureReasons,
-        List<HiddenCommandOutput> commands
+        List<HiddenCommandOutput> commands,
+        boolean notRun
     ) {
         public HiddenTestResult {
             failureReasons = failureReasons == null ? List.of() : List.copyOf(failureReasons);
             commands = commands == null ? List.of() : List.copyOf(commands);
         }
 
+        public HiddenTestResult(
+            boolean configured,
+            boolean passed,
+            boolean setupPassed,
+            boolean verifyPassed,
+            boolean timedOut,
+            int filesCount,
+            long durationMs,
+            List<String> failureReasons,
+            List<HiddenCommandOutput> commands
+        ) {
+            this(configured, passed, setupPassed, verifyPassed, timedOut, filesCount,
+                durationMs, failureReasons, commands, false);
+        }
+
         public static HiddenTestResult notConfigured() {
             return new HiddenTestResult(
-                false, true, true, true, false, 0, 0, List.of(), List.of());
+                false, true, true, true, false, 0, 0, List.of(), List.of(), false);
+        }
+
+        public static HiddenTestResult notRun(int filesCount) {
+            return new HiddenTestResult(
+                true, false, false, false, false, Math.max(0, filesCount), 0,
+                List.of("hidden_tests_not_run"), List.of(), true);
         }
 
         public static HiddenTestResult failed(String reason) {
             return new HiddenTestResult(
                 true, false, false, false, false, 0, 0,
                 List.of(reason == null || reason.isBlank() ? "hidden_tests_failed" : reason),
-                List.of()
+                List.of(),
+                false
             );
         }
     }
@@ -187,7 +210,8 @@ public final class EvalHiddenTestRunner {
                 filesCount,
                 elapsedMs(started),
                 List.copyOf(failures),
-                List.copyOf(commands)
+                List.copyOf(commands),
+                false
             );
         } catch (Exception error) {
             failures.add("hidden_tests_failed:" + redact(error.getMessage()));
@@ -318,7 +342,8 @@ public final class EvalHiddenTestRunner {
             filesCount,
             elapsedMs(started),
             List.copyOf(failures),
-            List.copyOf(commands)
+            List.copyOf(commands),
+            false
         );
     }
 

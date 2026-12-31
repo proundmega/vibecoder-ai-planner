@@ -102,6 +102,8 @@ public final class EvalReportWriter {
                 .append(task.hiddenTests().configured()).append('\n');
             md.append("- Hidden tests passed: ")
                 .append(task.hiddenTests().passed()).append('\n');
+            md.append("- Hidden tests not run: ")
+                .append(task.hiddenTests().notRun()).append('\n');
             md.append("- Removed-test tampering: ")
                 .append(task.removedTestAnalyses().stream()
                     .anyMatch(TestRemovalAnalyzer.Analysis::tampering))
@@ -384,6 +386,7 @@ public final class EvalReportWriter {
             ? EvalHiddenTestRunner.HiddenTestResult.notConfigured() : hidden;
         map.put("configured", result.configured());
         map.put("passed", result.passed());
+        map.put("not_run", result.notRun());
         map.put("setup_passed", result.setupPassed());
         map.put("verify_passed", result.verifyPassed());
         map.put("timed_out", result.timedOut());

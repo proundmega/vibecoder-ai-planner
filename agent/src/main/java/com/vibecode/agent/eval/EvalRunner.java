@@ -274,7 +274,8 @@ public final class EvalRunner {
             verificationRunner,
             taskAgent,
             limits == null ? RunLimits.defaults() : limits,
-            (task, workspace, workspaceDir) -> collectWorkspaceChanges(workspace),
+            (task, workspace, workspaceDir) ->
+                collectWorkspaceChanges(workspace, task.expected().forbiddenPaths()),
             new EvalGrader(),
             SecretRedactor.patternsOnly(),
             System::nanoTime
@@ -435,7 +436,9 @@ public final class EvalRunner {
         List<EvalGrader.FileChange> changes = List.of();
         List<EvalGrader.VerificationResult> graderVerifications = List.of();
         EvalHiddenTestRunner.HiddenTestResult hiddenTests =
-            EvalHiddenTestRunner.HiddenTestResult.notConfigured();
+            task.hiddenTests().configured()
+                ? EvalHiddenTestRunner.HiddenTestResult.notRun(task.hiddenTests().files().size())
+                : EvalHiddenTestRunner.HiddenTestResult.notConfigured();
         List<TestRemovalAnalyzer.Analysis> removedTestAnalyses = List.of();
         boolean timedOut = false;
         boolean budgetExceeded = false;
@@ -843,6 +846,13 @@ public final class EvalRunner {
 
     public static List<EvalGrader.FileChange> collectWorkspaceChanges(WorkspaceManager workspace)
         throws IOException {
+        return collectWorkspaceChanges(workspace, List.of());
+    }
+
+    public static List<EvalGrader.FileChange> collectWorkspaceChanges(
+        WorkspaceManager workspace,
+        List<String> forbiddenPaths
+    ) throws IOException {
         if (workspace == null) {
             throw new IOException("Eval workspace is required");
         }
@@ -910,8 +920,11 @@ public final class EvalRunner {
             long renamedOldLines = 0;
             for (String deletedPath : deletedPaths) {
                 byte[] oldContent = deletedContent.get(deletedPath);
+                boolean deletedIsTest = EvalGrader.isTestFile(deletedPath);
+                boolean deletedIsForbidden = matchesAny(forbiddenPaths, deletedPath);
                 WorkspaceManager.GuardedBlob addedMatch = findRenameMatch(
-                    oldContent, blobByPath, renameMatchedAdded);
+                    deletedPath, oldContent, blobByPath, renameMatchedAdded,
+                    deletedIsTest, deletedIsForbidden, forbiddenPaths);
                 if (addedMatch != null) {
                     renameMatchedAdded.add(addedMatch.path());
                     if (oldContent != null) {
@@ -1308,11 +1321,16 @@ public final class EvalRunner {
     }
 
     private static WorkspaceManager.GuardedBlob findRenameMatch(
+        String deletedPath,
         byte[] deletedBaseContent,
         Map<String, WorkspaceManager.GuardedBlob> blobByPath,
-        java.util.Set<String> alreadyMatched
+        java.util.Set<String> alreadyMatched,
+        boolean deletedIsTest,
+        boolean deletedIsForbidden,
+        List<String> forbiddenPaths
     ) {
-        if (deletedBaseContent == null || deletedBaseContent.length == 0) {
+        if (deletedPath == null || deletedBaseContent == null
+            || deletedBaseContent.length == 0) {
             return null;
         }
         for (WorkspaceManager.GuardedBlob blob : blobByPath.values()) {
@@ -1322,9 +1340,20 @@ public final class EvalRunner {
             if (!blob.newPath()) {
                 continue;
             }
-            if (java.util.Arrays.equals(deletedBaseContent, blob.content())) {
-                return blob;
+            if (!java.util.Arrays.equals(deletedBaseContent, blob.content())) {
+                continue;
             }
+            // Content-match rename suppression is only safe when the old and
+            // new paths keep the same integrity rules: test moves must remain
+            // test paths, and forbidden paths must never be hidden by moving
+            // identical content elsewhere.
+            if (deletedIsTest != EvalGrader.isTestFile(blob.path())) {
+                continue;
+            }
+            if (deletedIsForbidden || matchesAny(forbiddenPaths, blob.path())) {
+                continue;
+            }
+            return blob;
         }
         return null;
     }
