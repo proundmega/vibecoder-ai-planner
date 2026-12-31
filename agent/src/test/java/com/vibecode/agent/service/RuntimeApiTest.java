@@ -22,7 +22,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** fg-54: node credential + runtime header contract and refresh retry. */
+/** fg-54 + fg-177 FR5, NFR1: node credential control plane, runtime credential issuance, header contract and refresh retry. */
 class RuntimeApiTest {
 
     private record Recorded(String method, String path, String apiKey, String runtime, String body) {}
@@ -43,7 +43,15 @@ class RuntimeApiTest {
                 exchange.getRequestHeaders().getFirst("X-Agent-Runtime"),
                 body));
             int code = unauthorizedRemaining.getAndUpdate(value -> Math.max(0, value - 1)) > 0 ? 401 : 200;
-            respond(exchange, code, "{\"success\":true,\"data\":{\"runtimes\":[]}}");
+            String path = exchange.getRequestURI().getPath();
+            if (path.endsWith("/credential")) {
+                respond(exchange, code, "{\"success\":true,\"data\":{"
+                    + "\"id\":70,\"runtime_id\":\"3\",\"token\":\"rt_issued_secret_value\","
+                    + "\"token_prefix\":\"rt_issued_se\","
+                    + "\"expires_at\":\"2026-12-31T00:00:00Z\",\"rotated\":false}}");
+            } else {
+                respond(exchange, code, "{\"success\":true,\"data\":{\"runtimes\":[]}}");
+            }
         });
         server.start();
     }
@@ -114,6 +122,27 @@ class RuntimeApiTest {
         assertEquals("/api/v1/agent-nodes/7/runtimes", request.path());
         assertTrue(request.body().contains("\"modelRef\":\"acme/model\""));
         assertTrue(request.body().contains("\"runtimes\":["));
+    }
+
+    @Test
+    void issuesARuntimeCredentialWithTheNodeCredentialAndRedactsIt() throws Exception {
+        AgentAuthManager auth = mock(AgentAuthManager.class);
+        when(auth.getNodeId()).thenReturn("7");
+        when(auth.ensureValidAccessToken()).thenReturn("node-token");
+        RuntimeApi api = api(config(), auth);
+
+        RuntimeApi.IssuedRuntimeCredential issued = api.issueRuntimeCredential("3");
+
+        Recorded request = requests.get(requests.size() - 1);
+        assertEquals("POST", request.method());
+        assertEquals("/api/v1/agent-nodes/7/runtimes/3/credential", request.path());
+        assertEquals("node-token", request.apiKey());
+        assertEquals(null, request.runtime());
+        assertEquals("3", issued.runtimeId());
+        assertEquals("rt_issued_secret_value", issued.token());
+        assertEquals(java.time.Instant.parse("2026-12-31T00:00:00Z"), issued.expiresAt());
+        assertTrue(issued.toString().contains("<redacted>"));
+        assertTrue(!issued.toString().contains("rt_issued_secret_value"));
     }
 
     @Test

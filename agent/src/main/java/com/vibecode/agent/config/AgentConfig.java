@@ -19,6 +19,8 @@ import java.time.Duration;
  *
  * Runtime env vars (set by the supervisor from the server config):
  *   AGENT_RUNTIME_ID    - Runtime id owned by this node
+ *   AGENT_RUNTIME_CREDENTIAL_FILE - 0600 file holding this runtime's one-time
+ *                         backend-issued credential (path only, never the token)
  *   AGENT_ROLE          - worker, reviewer, planner or merger (closed enum)
  *   AGENT_LLM_MODEL     - `<credential-name>/<model>` resolved by the server
  *   AGENT_EFFORT        - optional override: minimal, low, medium, high or max
@@ -49,6 +51,7 @@ public class AgentConfig {
 
     private String nodeId;
     private String runtimeId;
+    private final String runtimeCredentialFile;
     private final String backendUrl;
     private final String enrollmentToken;
     private final String enrollmentUrl;
@@ -158,6 +161,8 @@ public class AgentConfig {
         this.repoName = getEnv("REPO_NAME", null);
         this.role = parseRole(getEnv("AGENT_ROLE", "worker"));
         this.runtimeId = getEnv("AGENT_RUNTIME_ID", null);
+        this.runtimeCredentialFile = trimmedOrNull(
+            getEnv("AGENT_RUNTIME_CREDENTIAL_FILE", null));
         this.modelRef = getEnv("AGENT_LLM_MODEL", null);
         this.effort = parseEffort(getEnv("AGENT_EFFORT", null));
         this.runtimeConcurrency = Math.max(1, getIntEnv("AGENT_RUNTIME_CONCURRENCY", 1));
@@ -255,6 +260,9 @@ public class AgentConfig {
     public String getRuntimeId() { return runtimeId; }
 
     public void setRuntimeId(String runtimeId) { this.runtimeId = runtimeId; }
+
+    /** 0600 file holding this runtime's per-runtime credential, or null. */
+    public String getRuntimeCredentialFile() { return runtimeCredentialFile; }
 
     /** Closed runtime role from the server: worker, reviewer, planner or merger. */
     public String getRole() { return role; }
@@ -660,6 +668,7 @@ public class AgentConfig {
             ", maxTicketsPerCycle=" + maxTicketsPerCycle +
             ", role='" + role + '\'' +
             ", runtimeId='" + runtimeId + '\'' +
+            ", runtimeCredentialFile='" + runtimeCredentialFile + '\'' +
             ", poolLeaseMode=" + poolLeaseMode +
             ", modelRef='" + modelRef + '\'' +
             ", effort='" + effort + '\'' +

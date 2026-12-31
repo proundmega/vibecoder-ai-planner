@@ -876,6 +876,15 @@ public final class Supervisor implements AutoCloseable {
         }
         if (runtimeId != null) {
             env.put("AGENT_RUNTIME_ID", String.valueOf(runtimeId));
+            // Pass only the 0600 credential file path (never the token) to the
+            // child; this is what makes its runtime calls authenticatable as
+            // that exact runtime (fg-177).
+            java.nio.file.Path credentialFile =
+                RuntimeCredentialManager.existingCredentialFile(
+                    RuntimeCredentialManager.directory(), runtimeId);
+            if (credentialFile != null) {
+                env.put("AGENT_RUNTIME_CREDENTIAL_FILE", credentialFile.toString());
+            }
         }
         env.put("AGENT_RUNTIME_CONCURRENCY", String.valueOf(concurrencyFor(slot.runtimeName())));
         env.put("AGENT_RUNTIME_STOP_FILE", stopMarkerPath(slot.runtimeName()).toString());

@@ -277,6 +277,23 @@ system SSH config), `StrictHostKeyChecking=yes`, `IdentitiesOnly=yes`,
 and `GlobalKnownHostsFile=/dev/null`, and refuses SSH when the known-hosts file
 is missing. The agent image includes `openssh-client`.
 
+Per-runtime credentials (fg-177, closes fg-54 D2): node credentials remain the
+supervisor control plane. Runtime-scoped routes accept backend-issued `rt_`
+credentials (`POST/DELETE /api/v1/agent-nodes/:id/runtimes/:runtimeId/credential`
+under node auth) and bind to the exact runtime; mismatched header/path,
+cross-project, expired, revoked and node-token-as-control calls fail closed.
+`AGENT_RUNTIME_CREDENTIALS_ENFORCE=false` (default) preserves legacy node
+credential + `X-Agent-Runtime`; `true` rejects node credentials on
+runtime-scoped routes with `RUNTIME_CREDENTIAL_REQUIRED`. TTL is
+`AGENT_RUNTIME_CREDENTIAL_TTL_SECONDS` (default 86400, clamped 300..604800).
+The supervisor stores one 0600 file per runtime under
+`AGENT_RUNTIME_CREDENTIAL_DIR` (default sibling `runtime-credentials/` of
+`AGENT_CREDENTIALS_FILE`), refreshes near expiry
+(`AGENT_RUNTIME_CREDENTIAL_REFRESH_MARGIN_SECONDS`, default 600), passes only
+`AGENT_RUNTIME_CREDENTIAL_FILE` to each child, and `AGENT_RUNTIME_CREDENTIALS_ENABLED=false`
+rolls the agent back to node credentials. Raw tokens are never logged, audited,
+put in argv/prompts or passed in child env.
+
 Sandbox: `SANDBOX_MODE` (`host` legacy, `docker` sandboxes install/verification
 and model-driven shell commands), `SANDBOX_IMAGE`, `SANDBOX_PROXY_IMAGE`,
 `SANDBOX_REQUIRE`, `SANDBOX_CPUS`,

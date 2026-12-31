@@ -73,6 +73,7 @@ public final class SupervisorMain {
         DeclarationResult declared =
             declareRequired(api, desired, DECLARE_ATTEMPTS, bootSuspended);
         Map<String, Long> runtimeIds = declared.runtimeIds();
+        RuntimeCredentialManager.sync(api, runtimeIds, RuntimeCredentialManager.directory());
         int heapMb = childHeapMb(desired);
         log.info("Host capacity guard: declaredSlots={} maxRuntimes={} heapMb={}",
             desired.expandedSlots().size(), hostMaxRuntimes, heapMb);
@@ -168,6 +169,14 @@ public final class SupervisorMain {
                         supervisor.clearStopMarker(section);
                     }
                 }
+                // Keep per-runtime credentials fresh before spawning or
+                // restarting children (rotation/expiry is bounded). Suspended
+                // sections (admin stop/drain or revoked grant) are not issued.
+                Map<String, Long> credentialIds =
+                    new java.util.LinkedHashMap<>(supervisor.runtimeIdsSnapshot());
+                credentialIds.keySet().removeAll(suspended);
+                RuntimeCredentialManager.sync(
+                    api, credentialIds, RuntimeCredentialManager.directory());
                 RuntimeConfig current = desiredRef.get();
                 supervisor.reconcile(current);
                 if (declaration != null && declaration.terminal()) {
@@ -455,6 +464,8 @@ public final class SupervisorMain {
                 return null;
             }
             supervisor.updateRuntimeIds(declared.runtimeIds());
+            RuntimeCredentialManager.sync(
+                api, declared.runtimeIds(), RuntimeCredentialManager.directory());
             java.util.Set<String> reloadSuspended = new java.util.LinkedHashSet<>(declared.suspendedSections());
             reloadSuspended.addAll(declared.unresolvedSections());
             supervisor.updateSuspendedSections(reloadSuspended);

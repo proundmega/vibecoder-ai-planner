@@ -14491,6 +14491,228 @@
           }
         }
       }
+    },
+    "/agent-nodes/{id}/runtimes/{runtimeId}/credential": {
+      "post": {
+        "tags": [
+          "Agent Nodes"
+        ],
+        "summary": "Issue or rotate a per-runtime credential (secret returned once)",
+        "description": "Node-credential-only control-plane route. Revokes the previous active credential for the runtime in the same transaction and returns the new bearer token once; only its SHA-256 hash and prefix are stored. The response is no-store and the secret is never logged or audited.\n",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runtimeId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Issued runtime credential (plaintext token returned once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "runtime_id",
+                        "token",
+                        "token_prefix",
+                        "expires_at",
+                        "rotated"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "runtime_id": {
+                          "type": "integer"
+                        },
+                        "token": {
+                          "type": "string",
+                          "description": "One-time secret (`rt_…`); never returned again"
+                        },
+                        "token_prefix": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "rotated": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid node credential"
+          },
+          "404": {
+            "description": "Runtime does not belong to the node"
+          },
+          "409": {
+            "description": "Node revoked or runtime stopped"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Agent Nodes"
+        ],
+        "summary": "Revoke the active per-runtime credential",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runtimeId",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active credential(s) revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "runtime_id": {
+                          "type": "integer"
+                        },
+                        "revoked": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid node credential"
+          },
+          "404": {
+            "description": "Runtime does not belong to the node"
+          }
+        }
+      }
+    },
+    "/agent-runtimes/{id}/heartbeat": {
+      "post": {
+        "tags": [
+          "Agent Nodes"
+        ],
+        "summary": "Report runtime heartbeat",
+        "description": "Accepts a per-runtime credential (`rt_…`) or, unless runtime credential enforcement is enabled, a node credential plus matching `X-Agent-Runtime`. The credential runtime must match the path id.\n",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NumericId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "running",
+                      "draining",
+                      "stopped"
+                    ]
+                  },
+                  "currentProjectId": {
+                    "$ref": "#/components/schemas/NumericId"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Heartbeat recorded"
+          },
+          "400": {
+            "description": "Missing runtime identity"
+          },
+          "401": {
+            "description": "Invalid, expired or revoked credential"
+          },
+          "403": {
+            "description": "RUNTIME_MISMATCH or RUNTIME_CREDENTIAL_REQUIRED"
+          },
+          "404": {
+            "description": "Runtime not found"
+          }
+        }
+      }
     }
   },
   "tags": []
