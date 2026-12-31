@@ -58,6 +58,14 @@ const optionalEnvVars = {
   MERGE_FORCE_RATE_LIMIT: { type: 'int', default: 10, min: 1, max: 1000 },
   MERGE_FORCE_RATE_WINDOW_SECONDS: { type: 'int', default: 60, min: 1, max: 3600 },
   GITHUB_TOKEN_TTL_SECONDS: { type: 'int', default: 3600, min: 60, max: 3600 },
+  // fg-182 planning co-authoring bounds (offline-provider behavior is unchanged).
+  INTAKE_REFINE_MAX_TURNS: { type: 'int', default: 5, min: 1, max: 10 },
+  INTAKE_REFINE_MAX_OUTPUT_TOKENS: { type: 'int', default: 4096, min: 128, max: 8192 },
+  INTAKE_REFINE_MAX_PROMPT_CHARS: { type: 'int', default: 60000, min: 1000, max: 120000 },
+  INTAKE_REFINE_STALE_GENERATING_SECONDS: { type: 'int', default: 300, min: 30, max: 3600 },
+  PLANNING_DRAFT_MAX_OUTPUT_TOKENS: { type: 'int', default: 4096, min: 128, max: 8192 },
+  PLANNING_DRAFT_MAX_CONTENT_CHARS: { type: 'int', default: 20000, min: 500, max: 50000 },
+  PLANNING_DRAFT_MAX_PROMPT_CHARS: { type: 'int', default: 60000, min: 1000, max: 120000 },
 };
 
 const WEBHOOK_FLAGS = new Set(['true', '1', 'yes', 'on', 'false', '0', 'no', 'off']);
@@ -161,6 +169,21 @@ function validateEnv() {
       });
     } else {
       process.env.GIT_WEBHOOKS_ENABLED = normalized;
+    }
+  }
+
+  // fg-182: invalid flags fail closed in the service; surface typos at startup.
+  if (process.env.PLANNING_DRAFT_ENABLED !== undefined
+      && String(process.env.PLANNING_DRAFT_ENABLED).trim() !== '') {
+    const normalized = String(process.env.PLANNING_DRAFT_ENABLED).trim().toLowerCase();
+    if (!WEBHOOK_FLAGS.has(normalized)) {
+      invalid.push({
+        key: 'PLANNING_DRAFT_ENABLED',
+        value: process.env.PLANNING_DRAFT_ENABLED,
+        expected: 'one of [true, false]',
+      });
+    } else {
+      process.env.PLANNING_DRAFT_ENABLED = normalized;
     }
   }
 

@@ -49,11 +49,18 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 | Implementation merged | PR #604 (`c1247a89`; merged `5b446518`) | ☑ |
 | Verification results | `bash scripts/verify-local.sh` passed: backend 249 suites / 3467 tests with coverage; frontend 87 files / 828 tests with coverage; lint/typecheck/build, API contract, generated artifacts and planning checks; agent 1622 tests; `node planning/verify-matrix.js --suite fg-154 --timeout 900` 7/7 passed; migration 091 apply/rollback verified in a rolled-back pilot PostgreSQL transaction | ☑ |
 
+## Relationship to fg-182 (in review)
+
+fg-182 implements D1: bounded multi-turn roadmap refinement with critique,
+revised proposal/diff, turn cap, append-only audit and explicit apply/discard;
+suggestions never mutate a proposal or create tickets automatically. D2–D6
+remain in the deferred register below.
+
 ## Deferred register (canonical)
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | Multi-turn conversational refinement/critic/re-planning loop | self | UX | follow-up suite | open |
+| D1 | Multi-turn conversational refinement/critic/re-planning loop | self | UX | fg-182-planning-coauthoring | scheduled (implemented in fg-182, in review; merge pending) |
 | D2 | Cross-project epics and imports/exports (Jira, Linear, GitHub Issues) | self | Integration | follow-up suite | open |
 | D3 | Automatic roadmap synchronization when codebase or priorities change | self | Automation | follow-up | open |
 | D4 | Direct auto-creation or auto-approval/auto-execution of generated tickets | self | Safety | deliberately excluded | open |

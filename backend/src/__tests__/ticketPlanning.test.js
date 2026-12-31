@@ -66,6 +66,51 @@ describe('TicketPlanningService', () => {
     });
   });
 
+  describe('upsertWithClient', () => {
+    it('locks the ticket, inserts the next version and returns the inserted version', async () => {
+      const client = {
+        query: jest.fn()
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1' }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [{ version: 2 }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [{ version: 3 }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [], rowCount: 1 }),
+      };
+
+      const version = await TicketPlanningService.upsertWithClient(
+        client,
+        'ticket-1',
+        'planning.md',
+        'new content',
+        'user-1'
+      );
+
+      expect(version).toBe(3);
+      expect(client.query.mock.calls[0][0]).toContain('SELECT id FROM tickets WHERE id = $1 FOR UPDATE');
+      expect(client.query.mock.calls[2][0]).toContain('ON CONFLICT (ticket_id, file_key, version) DO NOTHING');
+      expect(client.query.mock.calls[2][0]).toContain('RETURNING version');
+      expect(client.query.mock.calls[3][0]).toContain('UPDATE tickets');
+    });
+
+    it('reports a conflict instead of success when the insert is a no-op', async () => {
+      const client = {
+        query: jest.fn()
+          .mockResolvedValueOnce({ rows: [{ id: 'ticket-1' }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [{ version: 2 }], rowCount: 1 })
+          .mockResolvedValueOnce({ rows: [], rowCount: 0 }),
+      };
+
+      await expect(TicketPlanningService.upsertWithClient(
+        client,
+        'ticket-1',
+        'planning.md',
+        'new content',
+        'user-1'
+      )).rejects.toMatchObject({ statusCode: 409, code: 'PLANNING_VERSION_CONFLICT' });
+      expect(client.query).toHaveBeenCalledTimes(3);
+      expect(client.query.mock.calls.some(call => String(call[0]).includes('UPDATE tickets'))).toBe(false);
+    });
+  });
+
   describe('getPlanningForTicket', () => {
     it('should format planning data for ticket response', async () => {
       pool.query.mockResolvedValue({

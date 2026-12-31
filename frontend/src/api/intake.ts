@@ -138,3 +138,135 @@ export function rejectIntakeProposal(
     { expectedRevision, reason },
   )
 }
+
+export type IntakeRefinementStatus =
+  | 'generating'
+  | 'proposed'
+  | 'applied'
+  | 'discarded'
+  | 'failed'
+
+export interface IntakeCritiqueIssue {
+  severity: 'info' | 'warning' | 'blocking'
+  title: string
+  detail: string
+  itemIndex?: number
+}
+
+export interface IntakeCritique {
+  summary?: string
+  issues?: IntakeCritiqueIssue[]
+}
+
+export interface IntakeRefinementDiffChange {
+  type: 'added' | 'removed' | 'modified'
+  index: number
+  title?: string
+  previousTitle?: string
+  fields?: string[]
+}
+
+export interface IntakeRefinementDiff {
+  summary?: {
+    baseCount?: number
+    proposedCount?: number
+    added?: number
+    removed?: number
+    modified?: number
+  }
+  changes?: IntakeRefinementDiffChange[]
+}
+
+export interface IntakeRefinementMetadata {
+  schemaVersion?: number
+  promptHash?: string
+  turn?: number
+  maxTurns?: number
+  baseRevision?: number
+  attempts?: number
+  tokensIn?: number
+  tokensOut?: number
+  costUsd?: number
+  durationMs?: number
+  budgetCapUsd?: number | null
+  itemCount?: number
+  changedCount?: number
+  failureCode?: string
+  failureMessage?: string
+}
+
+export interface IntakeRefinement {
+  id: string
+  proposalId: string
+  projectId: number | null
+  turn: number
+  baseRevision: number
+  feedback: string
+  status: IntakeRefinementStatus
+  summary: string | null
+  critique: IntakeCritique
+  proposedItems: IntakeItem[]
+  diff: IntakeRefinementDiff
+  metadata: IntakeRefinementMetadata
+  provider: string | null
+  model: string | null
+  failureCode: string | null
+  failureMessage: string | null
+  createdBy: number | null
+  createdAt: string | null
+  appliedBy: number | null
+  appliedAt: string | null
+  appliedRevision: number | null
+  discardedBy: number | null
+  discardedAt: string | null
+}
+
+export interface ApplyIntakeRefinementResult {
+  proposal: IntakeProposal
+  refinement: IntakeRefinement
+}
+
+export function refineIntakeProposal(
+  projectId: string | number,
+  proposalId: string,
+  expectedRevision: number,
+  feedback: string,
+): Promise<IntakeRefinement> {
+  return post<IntakeRefinement>(
+    `/api/v1/projects/${projectId}/intake/proposals/${proposalId}/refine`,
+    { expectedRevision, feedback },
+  )
+}
+
+export function listIntakeRefinements(
+  projectId: string | number,
+  proposalId: string,
+  limit = 20,
+): Promise<IntakeRefinement[]> {
+  return get<IntakeRefinement[]>(
+    `/api/v1/projects/${projectId}/intake/proposals/${proposalId}/refinements?limit=${limit}`,
+  )
+}
+
+export function applyIntakeRefinement(
+  projectId: string | number,
+  proposalId: string,
+  refinementId: string,
+  expectedRevision: number,
+): Promise<ApplyIntakeRefinementResult> {
+  return post<ApplyIntakeRefinementResult>(
+    `/api/v1/projects/${projectId}/intake/proposals/${proposalId}/refinements/${refinementId}/apply`,
+    { expectedRevision },
+  )
+}
+
+export function discardIntakeRefinement(
+  projectId: string | number,
+  proposalId: string,
+  refinementId: string,
+): Promise<IntakeRefinement> {
+  return post<IntakeRefinement>(
+    `/api/v1/projects/${projectId}/intake/proposals/${proposalId}/refinements/${refinementId}/discard`,
+    {},
+  )
+}

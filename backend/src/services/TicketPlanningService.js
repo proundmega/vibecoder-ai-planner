@@ -5,7 +5,13 @@ const Ticket = require('../models/ticket');
 const TemplateService = require('./TemplateService');
 const TicketReadinessService = require('./TicketReadinessService');
 const logger = require('../utils/logger');
-const { NotFoundError, ValidationError, PlanningStatusError, DataIntegrityError } = require('../errors/HttpError');
+const {
+  NotFoundError,
+  ValidationError,
+  PlanningStatusError,
+  DataIntegrityError,
+  ConflictError,
+} = require('../errors/HttpError');
 
 class TicketPlanningService {
   async list(ticketId, _userId) {
@@ -81,6 +87,17 @@ class TicketPlanningService {
   }
 
   async upsertWithClient(client, ticketId, fileKey, content, userId) {
+    // Serialize version allocation with every other planning write for this
+    // ticket (including drafts with no existing ticket_planning row). The
+    // ticket row is a stable lock target shared by draft apply and manual save.
+    const ticketLock = await client.query(
+      'SELECT id FROM tickets WHERE id = $1 FOR UPDATE',
+      [ticketId]
+    );
+    if (ticketLock && Array.isArray(ticketLock.rows) && ticketLock.rows.length === 0) {
+      throw new NotFoundError('Ticket not found');
+    }
+
     const latestResult = await client.query(
       `SELECT version FROM ticket_planning
        WHERE ticket_id = $1 AND file_key = $2
@@ -92,12 +109,20 @@ class TicketPlanningService {
       ? latestResult.rows[0].version + 1
       : 1;
 
-    await client.query(
+    const inserted = await client.query(
       `INSERT INTO ticket_planning (ticket_id, file_key, content, version, created_by, updated_at)
        VALUES ($1, $2, $3, $4, $5, NOW())
-       ON CONFLICT (ticket_id, file_key, version) DO NOTHING`,
+       ON CONFLICT (ticket_id, file_key, version) DO NOTHING
+       RETURNING version`,
       [ticketId, fileKey, content, newVersion, userId]
     );
+    if (!inserted || inserted.rowCount === 0 || !Array.isArray(inserted.rows)
+        || inserted.rows.length === 0) {
+      // A no-op ON CONFLICT insert must never be reported as a saved version.
+      const error = new ConflictError('Planning file version conflict; reload and retry');
+      error.code = 'PLANNING_VERSION_CONFLICT';
+      throw error;
+    }
 
     // `completed` is sticky: editing a planning file after approval must not
     // silently reopen planning. The readiness refresh below decides whether
@@ -113,7 +138,7 @@ class TicketPlanningService {
       [ticketId]
     );
 
-    return newVersion;
+    return Number(inserted.rows[0]?.version ?? newVersion);
   }
 
   async upsert(ticketId, fileKey, content, userId) {

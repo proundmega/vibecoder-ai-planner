@@ -377,6 +377,7 @@ describe('TicketDetail', () => {
     planningApi.upsertPlanningFile.mockResolvedValue({})
 
     const wrapper = await mountDetail(baseTicket())
+    expect(wrapper.find('[data-testid="planning-draft-panel"]').exists()).toBe(true)
 
     // loadPlanning() opens the main file in the editor; cancel back to the list
     // to reach the row-level Edit action.
@@ -401,6 +402,38 @@ describe('TicketDetail', () => {
     expect(planningApi.upsertPlanningFile).toHaveBeenCalledWith('t1', 'planning.md', 'updated plan')
     expect(wrapper.find('.success').exists()).toBe(true)
     expect(wrapper.find('.success').text()).toBe('Planning file saved')
+  })
+
+  it('refreshes planning files, readiness and usage after a planning draft is applied', async () => {
+    planningApi.listPlanningFiles.mockResolvedValue([
+      { key: 'planning.md', status: 'draft', last_cost_usd: 0 },
+    ])
+    planningApi.getPlanningFile.mockResolvedValue({ content: 'existing plan' })
+    clientApi.getTicketPlanningUsage.mockResolvedValue({ total_cost: 0, total_calls: 0 })
+
+    const wrapper = await mountDetail(baseTicket())
+    await flushPromises()
+    expect(wrapper.find('[data-testid="planning-draft-panel"]').exists()).toBe(true)
+
+    planningApi.listPlanningFiles.mockClear()
+    clientApi.getTicketPlanningUsage.mockClear()
+    ticketsApi.fetchReadiness.mockClear()
+    planningApi.listPlanningFiles.mockResolvedValue([
+      { key: 'planning.md', status: 'in_progress', last_cost_usd: 0 },
+    ])
+
+    const panel = wrapper.findComponent({ name: 'PlanningDraftPanel' })
+    expect(panel.exists()).toBe(true)
+    panel.vm.$emit('applied', {
+      draft: { id: 'draft-1', status: 'applied' },
+      file: { key: 'planning.md', content: 'draft applied content', version: 2 },
+    })
+    await flushPromises()
+
+    expect(planningApi.listPlanningFiles).toHaveBeenCalledWith('t1')
+    expect(clientApi.getTicketPlanningUsage).toHaveBeenCalledWith('t1')
+    expect(ticketsApi.fetchReadiness).toHaveBeenCalledWith('t1')
+    expect(wrapper.find('.editor-textarea').element.value).toBe('draft applied content')
   })
 
   it('opens the Edit Ticket modal by default when the board navigates with ?edit=1', async () => {

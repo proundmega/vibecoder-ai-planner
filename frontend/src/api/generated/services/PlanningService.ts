@@ -115,4 +115,118 @@ export class PlanningService {
             mediaType: 'application/json',
         });
     }
+    /**
+     * Generate a bounded AI planning-document draft for preview (never writes planning files)
+     * @param ticketId
+     * @param requestBody
+     * @returns any Draft preview with diff and provenance; planning files untouched
+     * @throws ApiError
+     */
+    public static postTicketsPlanningDrafts(
+        ticketId: number,
+        requestBody: {
+            fileKey: string;
+            templateName?: string;
+            guidance?: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/planning/drafts',
+            path: {
+                'ticketId': ticketId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid input`,
+                403: `Project membership required`,
+                404: `Ticket or template file not found`,
+                409: `Drafting disabled or provider policy/budget denial`,
+                502: `Planning provider error or invalid model output`,
+                504: `Planning provider request timed out`,
+            },
+        });
+    }
+    /**
+     * Fetch a stored planning draft for preview
+     * @param ticketId
+     * @param draftId
+     * @returns any Planning draft preview
+     * @throws ApiError
+     */
+    public static getTicketsPlanningDrafts(
+        ticketId: number,
+        draftId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/tickets/{ticketId}/planning/drafts/{draftId}',
+            path: {
+                'ticketId': ticketId,
+                'draftId': draftId,
+            },
+            errors: {
+                403: `Project membership required`,
+                404: `Draft not found`,
+            },
+        });
+    }
+    /**
+     * Explicitly save a planning draft as the next planning file version
+     * @param ticketId
+     * @param draftId
+     * @param requestBody
+     * @returns any Draft applied with the new planning file version
+     * @throws ApiError
+     */
+    public static postTicketsPlanningDraftsApply(
+        ticketId: number,
+        draftId: string,
+        requestBody: {
+            expectedVersion: number;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/planning/drafts/{draftId}/apply',
+            path: {
+                'ticketId': ticketId,
+                'draftId': draftId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid input`,
+                403: `Project membership required`,
+                404: `Draft not found`,
+                409: `Stale draft, drafting disabled or draft not applicable`,
+            },
+        });
+    }
+    /**
+     * Discard a planning draft without writing planning files
+     * @param ticketId
+     * @param draftId
+     * @returns any Discarded draft
+     * @throws ApiError
+     */
+    public static postTicketsPlanningDraftsDiscard(
+        ticketId: number,
+        draftId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/tickets/{ticketId}/planning/drafts/{draftId}/discard',
+            path: {
+                'ticketId': ticketId,
+                'draftId': draftId,
+            },
+            errors: {
+                403: `Project membership required`,
+                404: `Draft not found`,
+                409: `Draft was already applied`,
+            },
+        });
+    }
 }

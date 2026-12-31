@@ -5,7 +5,7 @@ const logger = require('../utils/logger');
 
 class UsageLogger {
   static async log(projectId, userId, providerType, model, usage, durationMs, ticketId = null, options = {}) {
-    const { planningStage, fileKey, rawUsage } = options;
+    const { planningStage, fileKey, rawUsage, skipPlanningUpdate = false } = options;
     const tokensIn = usage?.input_tokens ?? usage?.tokens_in ?? usage?.prompt_tokens ?? 0;
     const tokensOut = usage?.output_tokens ?? usage?.tokens_out ?? usage?.completion_tokens ?? 0;
     const cost = calculateCost(model, tokensIn, tokensOut);
@@ -17,8 +17,9 @@ class UsageLogger {
       [projectId, userId, providerType, model, tokensIn, tokensOut, cost, durationMs || 0, ticketId || null, planningStage || null, fileKey || null]
     );
 
-    // Update last-known usage on ticket_planning if fileKey provided
-    if (fileKey && ticketId) {
+    // Update last-known usage on ticket_planning if fileKey provided unless the
+    // caller is preview-only and must not write ticket_planning (fg-182 drafts).
+    if (!skipPlanningUpdate && fileKey && ticketId) {
       await pool.query(
         `UPDATE ticket_planning
          SET last_tokens_in = $1, last_tokens_out = $2, last_cost_usd = $3,

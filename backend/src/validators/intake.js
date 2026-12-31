@@ -60,6 +60,19 @@ const proposalListQuerySchema = Joi.object({
   limit: Joi.number().integer().min(1).max(50).optional().default(20),
 });
 
+const refineProposalSchema = Joi.object({
+  expectedRevision: Joi.number().integer().min(0).required(),
+  feedback: Joi.string().trim().min(1).max(4000).required(),
+}).unknown(false);
+
+const refinementListQuerySchema = Joi.object({
+  limit: Joi.number().integer().min(1).max(50).optional().default(20),
+});
+
+const applyRefinementSchema = Joi.object({
+  expectedRevision: Joi.number().integer().min(0).required(),
+}).unknown(false);
+
 module.exports = {
   constraintsSchema,
   intakeItemSchema,
@@ -68,4 +81,7 @@ module.exports = {
   approveProposalSchema,
   rejectProposalSchema,
   proposalListQuerySchema,
+  refineProposalSchema,
+  refinementListQuerySchema,
+  applyRefinementSchema,
 };

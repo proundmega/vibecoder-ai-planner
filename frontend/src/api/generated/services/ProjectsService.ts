@@ -476,6 +476,131 @@ export class ProjectsService {
         });
     }
     /**
+     * Produce a bounded critique and revised proposal from human feedback (draft only)
+     * @param projectId
+     * @param proposalId
+     * @param requestBody
+     * @returns any Refinement turn with critique, proposed items/diff and provenance (never applies or creates tickets)
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposalsRefine(
+        projectId: NumericId,
+        proposalId: string,
+        requestBody: {
+            expectedRevision: number;
+            feedback: string;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/refine',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid input`,
+                403: `Project admin required`,
+                404: `Proposal not found`,
+                409: `Stale revision, non-draft proposal, turn limit or in-progress refinement`,
+            },
+        });
+    }
+    /**
+     * List refinement turns for an intake proposal
+     * @param projectId
+     * @param proposalId
+     * @param limit
+     * @returns any Chronological refinement turn history
+     * @throws ApiError
+     */
+    public static getProjectsIntakeProposalsRefinements(
+        projectId: NumericId,
+        proposalId: string,
+        limit: number = 20,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/refinements',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+            },
+            query: {
+                'limit': limit,
+            },
+            errors: {
+                403: `Project membership required`,
+                404: `Proposal not found`,
+            },
+        });
+    }
+    /**
+     * Explicitly apply a proposed refinement as the next draft revision
+     * @param projectId
+     * @param proposalId
+     * @param refinementId
+     * @param requestBody
+     * @returns any Updated draft proposal and applied refinement (never creates tickets)
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposalsRefinementsApply(
+        projectId: NumericId,
+        proposalId: string,
+        refinementId: string,
+        requestBody: {
+            expectedRevision: number;
+        },
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/apply',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+                'refinementId': refinementId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid input`,
+                403: `Project admin required`,
+                404: `Proposal or refinement not found`,
+                409: `Stale revision/refinement or refinement not applicable`,
+            },
+        });
+    }
+    /**
+     * Discard a proposed refinement turn without changing the draft
+     * @param projectId
+     * @param proposalId
+     * @param refinementId
+     * @returns any Discarded refinement turn
+     * @throws ApiError
+     */
+    public static postProjectsIntakeProposalsRefinementsDiscard(
+        projectId: NumericId,
+        proposalId: string,
+        refinementId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/projects/{projectId}/intake/proposals/{proposalId}/refinements/{refinementId}/discard',
+            path: {
+                'projectId': projectId,
+                'proposalId': proposalId,
+                'refinementId': refinementId,
+            },
+            errors: {
+                403: `Project admin required`,
+                404: `Proposal or refinement not found`,
+                409: `Refinement is not discardable`,
+            },
+        });
+    }
+    /**
      * Read the project autonomy policy
      * @returns any Policy
      * @throws ApiError

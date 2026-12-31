@@ -18,6 +18,7 @@ import TicketCiPanel from '@/components/TicketCiPanel.vue'
 import QaVerificationPanel from '@/components/QaVerificationPanel.vue'
 import TicketMergeAction from '@/components/TicketMergeAction.vue'
 import WorkOperationsPanel from '@/components/WorkOperationsPanel.vue'
+import PlanningDraftPanel from '@/components/PlanningDraftPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -477,6 +478,28 @@ async function loadPlanningFile(key) {
   }
 }
 
+async function handlePlanningDraftApplied(payload) {
+  editingContent.value = payload.file.content
+  planningError.value = null
+  planningSuccess.value = `AI planning draft applied as version ${payload.file.version}`
+  try {
+    const files = await listPlanningFiles(ticketId)
+    planningFiles.value = files
+    const current = files.find(file => file.key === payload.file.key)
+      || files.find(file => file.key === 'planning.md')
+      || files[0]
+    if (current) {
+      planningStatus.value = current.status || planningStatus.value
+      if (editingFile.value) {
+        editingFile.value = { ...editingFile.value, ...current }
+      }
+    }
+  } catch (err) {
+    console.error('Failed to refresh planning files:', err)
+  }
+  await Promise.all([loadReadiness(), loadPlanningUsage()])
+}
+
 async function loadPlanningUsage() {
   planningUsageLoading.value = true
   planningUsageError.value = null
@@ -897,6 +920,12 @@ async function refreshAfterMerge(result) {
               </div>
             </div>
             <textarea v-model="editingContent" rows="20" class="editor-textarea" placeholder="Enter planning content..."></textarea>
+            <PlanningDraftPanel
+              v-if="ticketId && editingFile"
+              :ticket-id="ticketId"
+              :file-key="editingFile.key"
+              @applied="handlePlanningDraftApplied"
+            />
           </div>
         </div>
 

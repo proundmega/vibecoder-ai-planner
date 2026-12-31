@@ -42,6 +42,50 @@ describe('UsageLogger', () => {
         [1, 2, 'openai', 'gpt-4o', 0, 0, 0, 100, null, null, null]
       );
     });
+
+    it('updates ticket_planning usage columns for normal planning logging', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await UsageLogger.log(
+        1,
+        2,
+        'openai',
+        'gpt-4o',
+        { input_tokens: 10, output_tokens: 5 },
+        100,
+        10,
+        { planningStage: 'planning', fileKey: '01_ARCHITECT_REQUIREMENT.md' }
+      );
+
+      const sqls = pool.query.mock.calls.map(call => call[0]);
+      expect(sqls.some(sql => sql.includes('INSERT INTO usage_logs'))).toBe(true);
+      expect(sqls.some(sql => sql.includes('UPDATE ticket_planning'))).toBe(true);
+      expect(sqls.some(sql => sql.includes('INSERT INTO telemetry_events'))).toBe(true);
+    });
+
+    it('skips ticket_planning updates in preview mode while still recording usage', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+
+      await UsageLogger.log(
+        1,
+        2,
+        'openai',
+        'gpt-4o',
+        { input_tokens: 10, output_tokens: 5 },
+        100,
+        10,
+        {
+          planningStage: 'planning_draft',
+          fileKey: '01_ARCHITECT_REQUIREMENT.md',
+          skipPlanningUpdate: true,
+        }
+      );
+
+      const sqls = pool.query.mock.calls.map(call => call[0]);
+      expect(sqls.some(sql => sql.includes('INSERT INTO usage_logs'))).toBe(true);
+      expect(sqls.some(sql => /UPDATE\s+ticket_planning/i.test(sql))).toBe(false);
+      expect(sqls.some(sql => sql.includes('INSERT INTO telemetry_events'))).toBe(true);
+    });
   });
 
   describe('getProjectUsage', () => {
