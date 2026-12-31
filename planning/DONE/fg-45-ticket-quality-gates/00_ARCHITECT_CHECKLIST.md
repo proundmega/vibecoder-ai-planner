@@ -37,6 +37,14 @@ requirement changes.
 
 Planning templates exist, but nothing enforces them. A ticket can be created with only a title, picked up by an agent, and implemented without scope, acceptance criteria, plan or tests. The existing planning gate (`PhaseService.getGateStatus`) is only used by tests. Five separate paths move a ticket into execution and none of them checks readiness.
 
+## Relationship to fg-182 (in review)
+
+fg-182 implements D1: bounded AI-assisted planning-document drafting using the
+existing templates/readiness sections (assumptions, change impact, failure
+modes and security as required), preview/diff, redaction and an explicit
+transactional save action; drafts are never auto-written or auto-approved.
+The readiness evaluator, templates, phases and gates are unchanged.
+
 ## Deferred register (canonical)
 
 Every deliberate omission and follow-up lives here exactly once. Status and
@@ -44,7 +52,7 @@ deferred scope are owned by this document; `01`–`04` link here.
 
 | ID | Item | Source | Category | Follow-up | State |
 |---|---|---|---|---|---|
-| D1 | AI-assisted plan drafting, including assumptions and failure modes | fg-30 | Agent / UX | fg-30 Phase 2 | open |
+| D1 | AI-assisted plan drafting, including assumptions and failure modes | fg-30 | Agent / UX | fg-182-planning-coauthoring | scheduled (implemented in fg-182, in review; merge pending) |
 | D2 | Reviewer checks readiness criteria | fg-31 | Review | fg-31 follow-up | open |
 | D3 | Measure quality vs readiness | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
 | D4 | Enforce project membership in `ProjectService.getOne`/`Ticket.findByProject` (they currently ignore `userId`) | fg-45 | Security | fg-175 | in review — via fg-175 (#663, unmerged) |
