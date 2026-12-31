@@ -208,10 +208,10 @@ async function fetchJson(url, options = {}, timeoutMs = 10000) {
 class ProviderRegistryService {
   static RegistryError = RegistryError;
 
-  async canManageProject(user, projectId) {
+  async canManageProject(user, projectId, db = pool) {
     if (!user) return false;
     if (user.role === 'super_admin') return true;
-    const result = await pool.query(
+    const result = await db.query(
       `SELECT 1 FROM projects p
        WHERE p.id = $1
          AND (p.owner_id = $2
@@ -223,7 +223,7 @@ class ProviderRegistryService {
     return result.rows.length > 0;
   }
 
-  async assertScope(user, credential) {
+  async assertScope(user, credential, db = pool) {
     if (!user) throw fail(401, 'UNAUTHORIZED', 'Authentication required');
     if (user.role === 'super_admin') return;
     if (credential.project_id == null) {
@@ -232,7 +232,7 @@ class ProviderRegistryService {
       }
       return;
     }
-    if (!(await this.canManageProject(user, credential.project_id))) {
+    if (!(await this.canManageProject(user, credential.project_id, db))) {
       throw fail(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
     }
   }
@@ -380,7 +380,7 @@ class ProviderRegistryService {
       );
       if (locked.rows.length === 0) throw fail(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
       const current = locked.rows[0];
-      await this.assertScope(user, current);
+      await this.assertScope(user, current, client);
       const existing = await client.query(
         `SELECT id FROM provider_credential_versions
          WHERE credential_id = $1
@@ -530,7 +530,7 @@ class ProviderRegistryService {
       );
       if (locked.rows.length === 0) throw fail(404, 'CREDENTIAL_NOT_FOUND', 'Credential not found');
       const credential = locked.rows[0];
-      await this.assertScope(user, credential);
+      await this.assertScope(user, credential, client);
       const targetResult = await client.query(
         `SELECT * FROM provider_credential_versions
          WHERE id = $1 AND credential_id = $2 FOR UPDATE`,

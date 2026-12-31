@@ -36,11 +36,16 @@ describe('fg-183 credential version history on real PostgreSQL', () => {
 
   afterAll(async () => {
     try {
+      const actorIds = [owner?.id, foreignUser?.id].filter((id) => id != null);
+      // Audit FKs use ON DELETE SET NULL, so scope by project and actors too.
+      await pool.query(
+        `DELETE FROM provider_registry_events
+          WHERE credential_id = ANY($1::bigint[])
+             OR project_id = $2
+             OR actor_id = ANY($3::bigint[])`,
+        [credentialIds, project?.id ?? null, actorIds]
+      );
       if (credentialIds.length > 0) {
-        await pool.query(
-          'DELETE FROM provider_registry_events WHERE credential_id = ANY($1::bigint[])',
-          [credentialIds]
-        );
         await pool.query(
           'DELETE FROM provider_models WHERE credential_id = ANY($1::bigint[])',
           [credentialIds]

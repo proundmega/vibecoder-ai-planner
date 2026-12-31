@@ -321,6 +321,99 @@ describe('Provider credential version history (fg-183)', () => {
       sql.includes('INSERT INTO provider_registry_events'))).toBe(false);
   });
 
+  test('FR3 project-scoped rotation and rollback run scope checks on the transaction client (pool max 1)', async () => {
+    const projectCredential = credentialRow({ project_id: 5, version: 1 });
+    const runWithConstrainedPool = async (clientQuery, work) => {
+      let checkedOut = false;
+      const release = jest.fn(() => { checkedOut = false; });
+      const client = {
+        query: jest.fn(async (sql, params) => {
+          if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+          return clientQuery(sql, params);
+        }),
+        release,
+      };
+      pool.connect = jest.fn(async () => {
+        if (checkedOut) throw new Error('pool exhausted (max 1)');
+        checkedOut = true;
+        return client;
+      });
+      pool.query.mockImplementation(async (sql) => {
+        if (checkedOut) throw new Error('pool re-entrancy while transaction client is checked out');
+        if (sql.includes('FROM projects p')) return { rows: [{ ok: 1 }] };
+        if (sql.includes('SELECT * FROM provider_credentials WHERE id = $1')) {
+          return { rows: [projectCredential] };
+        }
+        return { rows: [] };
+      });
+      try {
+        return await work(client);
+      } finally {
+        expect(release).toHaveBeenCalled();
+      }
+    };
+
+    await runWithConstrainedPool(async (sql) => {
+      if (sql.includes('FROM projects p')) return { rows: [{ ok: 1 }] };
+      if (sql.includes('FOR UPDATE') && sql.includes('provider_credentials')) {
+        return { rows: [projectCredential] };
+      }
+      if (sql.includes('SELECT id FROM provider_credential_versions')) return { rows: [{ id: 1 }] };
+      if (sql.includes('MAX(version_number)')) return { rows: [{ max_version: 1 }] };
+      if (sql.includes('UPDATE provider_credential_versions')) return { rows: [] };
+      if (sql.includes('UPDATE provider_credentials')) {
+        return {
+          rows: [credentialRow({
+            project_id: 5,
+            version: 2,
+            api_key_encrypted: 'enc:sk-new',
+          })],
+        };
+      }
+      if (sql.includes('SELECT model, display_name')) return { rows: [] };
+      if (sql.includes('INSERT INTO provider_credential_versions')) return { rows: [{ id: 102 }] };
+      return { rows: [] };
+    }, async (client) => {
+      const rotated = await ProviderRegistryService.update(owner, 1, { apiKey: 'sk-new-secret' });
+      expect(rotated.version).toBe(2);
+      expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM projects p'))).toBe(true);
+    });
+
+    await runWithConstrainedPool(async (sql) => {
+      if (sql.includes('FROM projects p')) return { rows: [{ ok: 1 }] };
+      if (sql.includes('FOR UPDATE') && sql.includes('provider_credentials')) {
+        return {
+          rows: [credentialRow({
+            project_id: 5,
+            version: 2,
+            api_key_encrypted: 'enc:sk-new',
+          })],
+        };
+      }
+      if (sql.includes('SELECT * FROM provider_credential_versions')) {
+        return { rows: [versionRow({ id: 101, is_active: false })] };
+      }
+      if (sql.includes('UPDATE provider_credential_versions') && sql.includes('SET is_active = TRUE')) {
+        return { rows: [versionRow({ id: 101, is_active: true })] };
+      }
+      if (sql.includes('UPDATE provider_credential_versions')) return { rows: [] };
+      if (sql.includes('UPDATE provider_credentials')) {
+        return {
+          rows: [credentialRow({
+            project_id: 5,
+            version: 1,
+            api_key_encrypted: 'enc:sk-old',
+          })],
+        };
+      }
+      return { rows: [] };
+    }, async (client) => {
+      const rolled = await ProviderRegistryService.rollbackVersion(owner, 1, 101);
+      expect(rolled.changed).toBe(true);
+      expect(client.query.mock.calls.some(([sql]) => sql.includes('FROM projects p'))).toBe(true);
+    });
+  });
+
   test('FR4 audit redaction drops nested secret-like metadata fields', () => {
     const redacted = ProviderRegistryService.redactAuditMetadata({
       version: 2,

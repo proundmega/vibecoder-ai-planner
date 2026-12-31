@@ -636,9 +636,12 @@ describe('Provider registry view', () => {
     expect(wrapper.text()).toContain('Acme production')
     const labels = wrapper.findAll('button').map(button => button.text())
     expect(labels).not.toContain('Add credential')
+    expect(labels).not.toContain('History')
+    expect(labels).not.toContain('Hide history')
     expect(labels).not.toContain('Discover')
     expect(labels).not.toContain('Delete')
     expect(labels).not.toContain('Test')
+    expect(wrapper.find('[data-testid="version-history"]').exists()).toBe(false)
     expect(wrapper.find('.model-table input[type="checkbox"]').exists()).toBe(false)
 
     const checkCoverage = getButton(wrapper, 'Check role coverage')
