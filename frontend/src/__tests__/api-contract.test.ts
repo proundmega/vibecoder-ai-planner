@@ -1,6 +1,6 @@
 // fg-173 NFR2: WorkApproval contract coverage.
 import { describe, it, expect } from 'vitest';
-import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateWorkApproval, validateFlowMetrics, validateQualityTrends, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
+import { validateUser, validateProject, validateTicket, validateAgent, validateQuestion, validateNotification, validateGitWebhookDeliveryPage, validateProviderCredentialVersionList, validateWorkPlan, validateWorkTask, validateWorkHandoff, validateWorkApproval, validateFlowMetrics, validateQualityTrends, validateApiResponse, validateApiResponseStrict, validateSchema, validateAndExtract } from '../api/validator';
 
 describe('API Response Contract Tests', () => {
   describe('validateFlowMetrics (fg-46 FR12)', () => {
@@ -706,5 +706,41 @@ describe('API Response Contract Tests', () => {
       expect(validateQualityTrends({ ...quality, judge: undefined }).join('; '))
         .toContain('judge');
     });
+  });
+
+  describe('validateProviderCredentialVersionList (fg-183)', () => {
+    const version = {
+      id: '11',
+      credential_id: '1',
+      version_number: 2,
+      label: 'Rotated',
+      provider_type: 'openai',
+      base_url: null,
+      api_key_masked: '***1234',
+      model_info: [{ model: 'gpt-4o', display_name: 'GPT-4o' }],
+      metadata: { action: 'rotated' },
+      created_by: '7',
+      actor_name: 'Owner',
+      actor_email: 'owner@example.test',
+      is_active: true,
+      created_at: '2026-12-30T10:00:00.000Z',
+    }
+
+    it('accepts version metadata without secret fields', () => {
+      expect(validateProviderCredentialVersionList([version])).toHaveLength(0);
+    })
+
+    it('rejects malformed rows and leaked secret fields', () => {
+      expect(validateProviderCredentialVersionList({})).toContain(
+        'root: expected array of credential versions'
+      );
+      const errors = validateProviderCredentialVersionList([
+        { ...version, version_number: 'two', api_key_encrypted: 'ciphertext' },
+      ]);
+      expect(errors).toEqual(expect.arrayContaining([
+        'versions[0].version_number: expected number, got string',
+        'versions[0].api_key_encrypted: secret material must not be returned',
+      ]));
+    })
   });
 });

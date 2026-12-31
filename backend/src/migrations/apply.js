@@ -111,6 +111,7 @@ SQL_FILES.push(path.join(__dirname, './101_repo_profile_event_audit.sql'));
 SQL_FILES.push(path.join(__dirname, './102_qa_signals.sql'));
 SQL_FILES.push(path.join(__dirname, './107_portfolio_attention_state.sql'));
 SQL_FILES.push(path.join(__dirname, './104_runtime_credentials.sql'));
+SQL_FILES.push(path.join(__dirname, './109_provider_credential_versions.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),

@@ -353,6 +353,27 @@ const workApprovalSchema: SchemaDefinition = {
   required: ['id', 'ticket_id', 'scope_type', 'decision', 'actor_id', 'checksum'],
 };
 
+const providerCredentialVersionSchema: SchemaDefinition = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    credential_id: { type: 'string' },
+    version_number: { type: 'number' },
+    label: { type: 'string', nullable: true },
+    provider_type: { type: 'string', nullable: true },
+    base_url: { type: 'string', nullable: true },
+    api_key_masked: { type: 'string' },
+    model_info: { type: 'array', items: { type: 'object' } },
+    metadata: { type: 'object' },
+    created_by: { type: 'string', nullable: true },
+    actor_name: { type: 'string', nullable: true },
+    actor_email: { type: 'string', nullable: true },
+    is_active: { type: 'boolean' },
+    created_at: { type: 'string', format: 'date-time' },
+  },
+  required: ['id', 'credential_id', 'version_number', 'api_key_masked', 'is_active', 'created_at'],
+};
+
 const schemas: Record<string, SchemaDefinition> = {
   WorkPlan: workPlanSchema,
   WorkTask: workTaskSchema,
@@ -675,6 +696,22 @@ export function validateFlowMetrics(data: unknown): string[] {
 
 export function validateQualityTrends(data: unknown): string[] {
   return validateValue(data, schemas.QualityTrends);
+}
+
+export function validateProviderCredentialVersionList(data: unknown): string[] {
+  if (!Array.isArray(data)) return ['root: expected array of credential versions'];
+  const errors: string[] = [];
+  data.forEach((item, index) => {
+    errors.push(...validateValue(item, providerCredentialVersionSchema, `versions[${index}]`));
+    if (item && typeof item === 'object') {
+      for (const secretField of ['api_key_encrypted', 'api_key']) {
+        if (secretField in (item as Record<string, unknown>)) {
+          errors.push(`versions[${index}].${secretField}: secret material must not be returned`);
+        }
+      }
+    }
+  });
+  return errors;
 }
 
 export function validateApiResponse(data: unknown): string[] {

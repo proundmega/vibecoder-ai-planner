@@ -308,6 +308,12 @@ Also indexed in `planning/HARNESS_ROADMAP.md` (fg-45 in Phase C, fg-46 in review
 |----|-----------|----------|------------|-------------|
 | **fg-181** | `fg-181-portfolio-attention-state` | P2 | fg-153 | **In review (#662)** — Bounded authenticated SSE attention stream with reconnect/backoff and polling fallback plus per-user read/dismiss state, bounded saved views and Mission Control controls; closes fg-153 D1/D3 without a second action store. |
 
+## Credential version history (fg-183)
+
+| ID | Directory | Priority | Depends on | Description |
+|----|-----------|----------|------------|-------------|
+| **fg-183** | `fg-183-credential-version-history` | P2 | fg-54 | **In review (#666)** — Bounded encrypted provider credential version history on the fleet `provider_credentials` owner, metadata-only list API, atomic rollback with audit redaction/retention, and Model Registry history UI; implements fg-54 D12. |
+
 ## Autonomy calibration dashboard (fg-164)
 
 | ID | Directory | Priority | Depends on | Description |

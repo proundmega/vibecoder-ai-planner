@@ -176,6 +176,13 @@
               <VButton
                 variant="ghost"
                 size="small"
+                @click="toggleHistory(credential)"
+              >
+                {{ historyCredentialId === String(credential.id) ? 'Hide history' : 'History' }}
+              </VButton>
+              <VButton
+                variant="ghost"
+                size="small"
                 @click="startEditCredential(credential)"
               >
                 Edit
@@ -291,6 +298,18 @@
                   autocomplete="new-password"
                 />
               </div>
+              <div class="form-group">
+                <label :for="`edit-credential-label-${credential.id}`">
+                  Version label <span class="optional">(optional, for the rotated version)</span>
+                </label>
+                <input
+                  :id="`edit-credential-label-${credential.id}`"
+                  v-model="editCredential.label"
+                  type="text"
+                  maxlength="100"
+                  placeholder="Quarterly rotation"
+                />
+              </div>
             </div>
             <div class="form-actions">
               <VButton
@@ -318,6 +337,78 @@
               Referenced models: {{ deleteConflict.models.join(', ') }}
             </p>
             <p class="hint">Detach the references, or disable the credential instead.</p>
+          </div>
+
+          <div
+            v-if="canManage && historyCredentialId === String(credential.id)"
+            class="version-history"
+            data-testid="version-history"
+          >
+            <div class="section-header">
+              <h3>Version history</h3>
+              <div class="section-actions">
+                <VButton
+                  variant="ghost"
+                  size="small"
+                  :loading="historyLoading"
+                  @click="loadHistory(credential)"
+                >
+                  Refresh
+                </VButton>
+              </div>
+            </div>
+            <p class="history-hint">
+              Metadata only. Secrets stay encrypted and are never shown.
+            </p>
+            <div v-if="historyLoading" class="history-loading">Loading version history...</div>
+            <div v-if="historyError" class="history-error" role="alert">
+              <span>{{ historyError }}</span>
+              <VButton variant="ghost" size="small" @click="loadHistory(credential)">
+                Retry
+              </VButton>
+            </div>
+            <p
+              v-if="!historyLoading && !historyError && historyVersions.length === 0"
+              class="empty-inline"
+            >
+              No version history recorded for this credential.
+            </p>
+            <ul v-if="!historyLoading && historyVersions.length > 0" class="version-list">
+              <li
+                v-for="version in historyVersions"
+                :key="version.id"
+                class="version-row"
+                :data-version-id="version.id"
+              >
+                <div class="version-summary">
+                  <span class="version-number">v{{ version.version_number }}</span>
+                  <span v-if="version.is_active" class="status-badge version-active">active</span>
+                  <span class="version-label">{{ version.label || 'Unnamed version' }}</span>
+                  <span class="version-masked key-masked">
+                    {{ version.api_key_masked || '••••••••' }}
+                  </span>
+                </div>
+                <div class="version-meta">
+                  <span>Created {{ formatDate(version.created_at) }}</span>
+                  <span>Actor: {{ versionActor(version) }}</span>
+                  <span>Provider: {{ version.provider_type || credential.provider_type }}</span>
+                  <span>Models: {{ versionModels(version) }}</span>
+                </div>
+                <div class="version-actions">
+                  <VButton
+                    v-if="!version.is_active"
+                    variant="secondary"
+                    size="small"
+                    :loading="rollingBackVersionId === String(version.id)"
+                    :disabled="rollingBackVersionId !== ''"
+                    @click="handleRollback(credential, version)"
+                  >
+                    Roll back to v{{ version.version_number }}
+                  </VButton>
+                  <span v-else class="version-active-note">Current active version</span>
+                </div>
+              </li>
+            </ul>
           </div>
 
           <div class="models-section">
@@ -602,12 +693,15 @@ import {
   discoverModels,
   listCredentialModels,
   listCredentials,
+  listCredentialVersions,
+  rollbackCredentialVersion,
   testModel,
   updateCredential,
   updateModel,
   type CreateCredentialInput,
   type ProviderCredential,
   type ProviderCredentialStatus,
+  type ProviderCredentialVersion,
   type ProviderModel,
   type ProviderModelStatus,
   type ProviderModelTestResult,
@@ -634,6 +728,7 @@ interface EditableCredential {
   apiKey: string
   baseUrl: string
   status: ProviderCredentialStatus
+  label: string
 }
 
 interface ModelDeleteConflict {
@@ -708,6 +803,12 @@ const testingId = ref('')
 const savingModel = ref(false)
 const deleteConflict = ref<DeleteConflict | null>(null)
 const testResults = ref<Record<string, ProviderModelTestResult>>({})
+const historyCredentialId = ref<string | null>(null)
+const historyVersions = ref<ProviderCredentialVersion[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
+const rollingBackVersionId = ref('')
+let historyRequestSeq = 0
 
 const newCredential = ref({
   name: '',
@@ -724,6 +825,7 @@ const editCredential = ref<EditableCredential>({
   apiKey: '',
   baseUrl: '',
   status: 'active',
+  label: '',
 })
 
 const addingModelCredentialId = ref<string | null>(null)
@@ -745,6 +847,21 @@ const editModel = ref<EditableModel>({
 
 function maskedCredential(credential: ProviderCredential): string {
   return credential.api_key_masked || '••••••••'
+}
+
+function versionActor(version: ProviderCredentialVersion): string {
+  if (version.actor_name) return version.actor_name
+  if (version.actor_email) return version.actor_email
+  return version.created_by ? `User ${version.created_by}` : 'System'
+}
+
+function versionModels(version: ProviderCredentialVersion): string {
+  const models = Array.isArray(version.model_info) ? version.model_info : []
+  if (models.length === 0) return '—'
+  return models
+    .map((entry) => entry.display_name || entry.model)
+    .filter(Boolean)
+    .join(', ')
 }
 
 function modelsFor(credential: ProviderCredential): ProviderModel[] {
@@ -970,6 +1087,7 @@ function startEditCredential(credential: ProviderCredential): void {
     apiKey: '',
     baseUrl: credential.base_url ?? '',
     status: credential.status,
+    label: '',
   }
 }
 
@@ -985,6 +1103,9 @@ async function handleUpdateCredential(credential: ProviderCredential): Promise<v
     }
     if (editCredential.value.apiKey.trim()) {
       updates.apiKey = editCredential.value.apiKey.trim()
+      if (editCredential.value.label.trim()) {
+        updates.label = editCredential.value.label.trim()
+      }
     }
     await updateCredential(credential.id, updates)
     editingCredentialId.value = null
@@ -996,6 +1117,72 @@ async function handleUpdateCredential(credential: ProviderCredential): Promise<v
     error.value = (err as Error).message || 'Failed to update the credential'
   } finally {
     savingCredential.value = false
+  }
+}
+
+function closeHistory(): void {
+  historyRequestSeq += 1
+  historyCredentialId.value = null
+  historyVersions.value = []
+  historyLoading.value = false
+  historyError.value = ''
+  rollingBackVersionId.value = ''
+}
+
+async function loadHistory(credential: ProviderCredential): Promise<void> {
+  const requestSeq = ++historyRequestSeq
+  const credentialKey = String(credential.id)
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const rows = await listCredentialVersions(credential.id)
+    if (requestSeq !== historyRequestSeq || historyCredentialId.value !== credentialKey) return
+    historyVersions.value = Array.isArray(rows) ? rows : []
+  } catch (err) {
+    if (requestSeq !== historyRequestSeq || historyCredentialId.value !== credentialKey) return
+    historyError.value = (err as Error).message || 'Failed to load version history'
+  } finally {
+    if (requestSeq === historyRequestSeq && historyCredentialId.value === credentialKey) {
+      historyLoading.value = false
+    }
+  }
+}
+
+async function toggleHistory(credential: ProviderCredential): Promise<void> {
+  if (historyCredentialId.value === String(credential.id)) {
+    closeHistory()
+    return
+  }
+  historyCredentialId.value = String(credential.id)
+  historyVersions.value = []
+  historyError.value = ''
+  await loadHistory(credential)
+}
+
+async function handleRollback(
+  credential: ProviderCredential,
+  version: ProviderCredentialVersion
+): Promise<void> {
+  if (rollingBackVersionId.value) return
+  const versionLabel = `v${version.version_number}`
+  if (!window.confirm(
+    `Roll back credential "${credential.name}" to ${versionLabel}? `
+    + 'The current API key will be replaced with this earlier version. History and audit are preserved.'
+  )) return
+  rollingBackVersionId.value = String(version.id)
+  error.value = ''
+  notice.value = ''
+  try {
+    const result = await rollbackCredentialVersion(credential.id, version.id)
+    notice.value = result.changed
+      ? `Credential rolled back to version ${versionLabel}.`
+      : `Version ${versionLabel} is already active.`
+    await loadCredentials()
+    await loadHistory(credential)
+  } catch (err) {
+    historyError.value = (err as Error).message || 'Failed to roll back the credential'
+  } finally {
+    rollingBackVersionId.value = ''
   }
 }
 
@@ -1738,6 +1925,91 @@ onMounted(() => {
 
 .none {
   color: var(--color-text-muted);
+}
+
+.version-history {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+  margin-bottom: 12px;
+}
+
+.history-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  margin: 0 0 8px;
+}
+
+.history-loading {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  padding: 8px 0;
+}
+
+.history-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  font-size: var(--font-size-sm);
+  margin-bottom: 8px;
+}
+
+.version-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.version-row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.version-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.version-number {
+  font-weight: 600;
+  font-family: monospace;
+}
+
+.version-label {
+  font-weight: 500;
+}
+
+.version-active {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.version-meta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  margin-top: 4px;
+}
+
+.version-actions {
+  margin-top: 8px;
+}
+
+.version-active-note {
+  color: var(--color-success);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
 }
 
 @media (max-width: 640px) {

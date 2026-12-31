@@ -19,7 +19,8 @@ const credentialUpdateSchema = Joi.object({
   baseUrl: Joi.string().uri({ allowRelative: false }).max(512).optional().allow(null, ''),
   status: Joi.string().valid('active', 'disabled').optional(),
   providerType: Joi.string().min(1).max(50).optional(),
-}).min(1);
+  label: Joi.string().trim().min(1).max(100).optional(),
+}).min(1).with('label', 'apiKey');
 
 const modelCreateSchema = Joi.object({
   model: Joi.string().min(1).max(200).required(),

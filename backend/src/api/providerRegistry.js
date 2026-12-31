@@ -71,6 +71,121 @@ router.patch(
   }
 );
 
+/**
+ * @openapi
+ * /v1/provider-credentials/{id}/versions:
+ *   get:
+ *     tags: [ProviderCredentials]
+ *     summary: List credential secret versions (metadata only, never secrets)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Bounded newest-first credential version metadata
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     required: [id, credential_id, version_number, api_key_masked, is_active, created_at]
+ *                     properties:
+ *                       id: { $ref: '#/components/schemas/NumericId' }
+ *                       credential_id: { $ref: '#/components/schemas/NumericId' }
+ *                       version_number: { type: integer, minimum: 1 }
+ *                       label: { type: string, nullable: true }
+ *                       provider_type: { type: string, nullable: true }
+ *                       base_url: { type: string, nullable: true }
+ *                       api_key_masked: { type: string }
+ *                       model_info:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             model: { type: string }
+ *                             display_name: { type: string, nullable: true }
+ *                       metadata: { type: object }
+ *                       created_by: { $ref: '#/components/schemas/NumericId', nullable: true }
+ *                       actor_name: { type: string, nullable: true }
+ *                       actor_email: { type: string, nullable: true }
+ *                       is_active: { type: boolean }
+ *                       created_at: { type: string, format: date-time }
+ *       401:
+ *         description: Authentication required
+ *       404:
+ *         description: Credential not found or not visible to the caller
+ */
+router.get('/provider-credentials/:id/versions', verifyToken, async (req, res, next) => {
+  try {
+    const data = await ProviderRegistryService.listVersions(req.user, req.params.id);
+    res.json({ success: true, data });
+  } catch (error) {
+    if (error.status) return fail(res, error);
+    next(error);
+  }
+});
+
+/**
+ * @openapi
+ * /v1/provider-credentials/{id}/versions/{versionId}/rollback:
+ *   post:
+ *     tags: [ProviderCredentials]
+ *     summary: Atomically roll back a credential to an earlier secret version
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *       - in: path
+ *         name: versionId
+ *         required: true
+ *         schema: { $ref: '#/components/schemas/NumericId' }
+ *     responses:
+ *       200:
+ *         description: Prior version activated (or already active); history preserved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [success, data]
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   required: [credential, version, changed]
+ *                   properties:
+ *                     changed: { type: boolean }
+ *                     credential: { type: object }
+ *                     version: { type: object }
+ *       401:
+ *         description: Authentication required
+ *       404:
+ *         description: Credential or version not found for this owner/project
+ */
+router.post(
+  '/provider-credentials/:id/versions/:versionId/rollback',
+  verifyToken,
+  async (req, res, next) => {
+    try {
+      const data = await ProviderRegistryService.rollbackVersion(
+        req.user, req.params.id, req.params.versionId
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      if (error.status) return fail(res, error);
+      next(error);
+    }
+  }
+);
+
 router.delete('/provider-credentials/:id', verifyToken, async (req, res, next) => {
   try {
     const data = await ProviderRegistryService.remove(req.user, req.params.id);
