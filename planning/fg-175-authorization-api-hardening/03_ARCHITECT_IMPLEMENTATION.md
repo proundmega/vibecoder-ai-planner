@@ -69,9 +69,11 @@
 | Round | Reviewer | Blocking findings | Resolution | Re-review |
 |---|---|---|---|---|
 | 0 | author self-check | None. | — | — |
+| 1 | independent reviewer | `TicketService.update` fetched its dependency graph via read-scoped `Ticket.findByProject`, returning `[]` for permitted non-member write actors (`project_admin` or ticket owner via `canActOnTicketProject`) and bypassing cycle detection. Also flagged status/completion claims ahead of merge, resolved pass identity written into skipped decision events, unscoped `Ticket.findByStatus` SQL, and an optional direct-call auth gate in `ProjectService.getMemberships`. | Added explicit write-policy `Ticket.findByProjectForDependencyGraph` and wired `update` to it; scoped `findByStatus` SQL and separated the explicit scheduler query; always authorized `getMemberships`; skipped events now record null pass identity/fallback; corrected `00`/index/deferred-register status claims. Added unit regressions and a real-PG predicate/role integration test in `51024630`. | Pending independent re-review |
 
 ## Results
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
 | 2026-12-30 | `98762e65` | `bash scripts/verify-local.sh` passed: backend 296 suites / 3946 tests + coverage, backend lint 0 errors, frontend 94 files / 908 tests + lint/typecheck/build, agent 1775 tests (10 skipped), planning checks clean; `node planning/verify-matrix.js --suite fg-175` 5/5 passed; OpenAPI generated + frontend client refreshed | PR #663 open for review; tests passed |
+| 2026-12-30 | `51024630` | Round 1 fix: `cd backend && npx jest --runInBand --passWithNoTests` 297 suites / 3956 tests passed; real-PG `npx jest --config jest.integration.config.js --runInBand src/__tests__/integration/projectReadAuthorization.integration.test.js` 3/3 passed; `cd backend && npm run lint` 0 errors (39 pre-existing warnings); `node planning/check-planning.js`, `node planning/check-claims.js`, `node planning/check-templates.js` passed; `node planning/verify-matrix.js --suite fg-175 --timeout 300` 5/5 passed (including agent `mvn test`); `git diff --check` clean | PR #663 in review (unmerged); Round 1 findings fixed, re-review pending |
