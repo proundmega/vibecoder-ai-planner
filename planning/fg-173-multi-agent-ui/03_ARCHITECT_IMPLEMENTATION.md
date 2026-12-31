@@ -59,4 +59,4 @@
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | pending | pending | fg-173 implementation in progress |
+| 2026-12-30 | `3889e097` | `bash scripts/verify-local.sh` passed (backend 293 suites / 3925 tests, frontend 97 files / 929 tests, contract 46, agent 1773 tests with 10 skipped); `node planning/verify-matrix.js --suite fg-173` 6/6; generated API and planning checks clean | PR #654 open; implementation and tests pass |
