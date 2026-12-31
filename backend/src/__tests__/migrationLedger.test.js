@@ -1,8 +1,13 @@
+// fg-168 FR4 data migration registration and baseline coverage.
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const {
+  DATA_MIGRATIONS,
   isCleanCutBaselineRow,
   isBaselineMigration,
+  isBaselineDataMigration,
   planMigrationRun,
 } = require('../migrations/apply');
 
@@ -67,5 +72,13 @@ describe('fg-54 migration ledger planning', () => {
     const plan = planMigrationRun({ files: all, applied: new Set(baseline) });
 
     expect(plan.toRun).toEqual(['/migrations/060_ticket_questions_notifications.sql']);
+  });
+
+  test('fg-168 registers the credential scrub data migration above the cut', () => {
+    const names = DATA_MIGRATIONS.map((file) => path.basename(file));
+    expect(names).toContain('100_credential_scrub.js');
+    expect(fs.existsSync(path.join(__dirname, '../migrations/100_credential_scrub.js'))).toBe(true);
+    expect(isBaselineDataMigration('/migrations/migrate_provider_api_keys.js')).toBe(true);
+    expect(isBaselineDataMigration('/migrations/100_credential_scrub.js')).toBe(false);
   });
 });

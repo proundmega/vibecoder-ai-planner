@@ -1,14 +1,23 @@
 const CredentialService = require('../services/CredentialService');
-const { NotFoundError } = require('../errors/HttpError');
-const Project = require('../models/project');
+const ProjectAccessService = require('../services/ProjectAccessService');
+const { NotFoundError, ForbiddenError } = require('../errors/HttpError');
+
+async function assertProjectAccess(req, projectId) {
+  if (req.agent) {
+    throw new ForbiddenError('Agent credentials cannot access project credentials');
+  }
+  const userId = ProjectAccessService.actorUserId(req.user || {});
+  await ProjectAccessService.assertProjectMember(userId, projectId, {
+    role: req.user?.role,
+  });
+}
 
 async function addCredential(req, res, next) {
   try {
     const { projectId } = req.params;
     const { name, type, key, metadata, expiresAt: _expiresAt } = req.body;
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
     if (!name || !type || !key) {
       return res.status(400).json({
@@ -48,8 +57,7 @@ async function listCredentials(req, res, next) {
   try {
     const { projectId } = req.params;
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
     const credentials = await CredentialService.listCredentials(projectId);
 
@@ -77,8 +85,7 @@ async function updateCredential(req, res, next) {
   try {
     const { projectId, credentialId } = req.params;
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
     const existing = await CredentialService.getCredential(projectId, credentialId);
     if (!existing) throw new NotFoundError('Credential not found');
@@ -119,10 +126,9 @@ async function deleteCredential(req, res, next) {
   try {
     const { projectId, credentialId } = req.params;
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
-    const credential = await CredentialService.deleteCredential(credentialId);
+    const credential = await CredentialService.deleteCredential(projectId, credentialId);
 
     if (!credential) throw new NotFoundError('Credential not found');
 
@@ -140,8 +146,7 @@ async function rotateCredential(req, res, next) {
     const { projectId, credentialId } = req.params;
     const { key } = req.body;
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
     if (!key) {
       return res.status(400).json({
@@ -194,8 +199,7 @@ async function getDecryptedKey(req, res, next) {
       });
     }
 
-    const project = await Project.findById(projectId);
-    if (!project) throw new NotFoundError('Project not found');
+    await assertProjectAccess(req, projectId);
 
     const key = await CredentialService.getDecryptedKey(projectId, type);
 

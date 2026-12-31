@@ -22,6 +22,10 @@ export class CredentialsService {
             path: {
                 'projectId': projectId,
             },
+            errors: {
+                403: `Caller is not a member of the project`,
+                404: `Project not found`,
+            },
         });
     }
     /**
@@ -118,7 +122,7 @@ export class CredentialsService {
     /**
      * Get decrypted key for agent use
      * @param projectId
-     * @returns any Decrypted key
+     * @returns any Decrypted key (project owner/member or super admin only)
      * @throws ApiError
      */
     public static getCredentialsCredentialsDecrypt(
@@ -129,6 +133,11 @@ export class CredentialsService {
             url: '/credentials/{projectId}/credentials/decrypt',
             path: {
                 'projectId': projectId,
+            },
+            errors: {
+                400: `Missing credential type`,
+                403: `Caller is not a member of the project, or used an agent credential`,
+                404: `Project or active credential not found`,
             },
         });
     }

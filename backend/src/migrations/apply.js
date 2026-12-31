@@ -112,6 +112,7 @@ SQL_FILES.push(path.join(__dirname, './102_qa_signals.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),
+  path.join(__dirname, './100_credential_scrub.js'),
 ];
 
 const MIGRATIONS_TABLE = 'schema_migrations';
@@ -417,6 +418,17 @@ function isBaselineMigration(file) {
 }
 
 /**
+ * Legacy data migrations existed when the clean cut was made and must be
+ * baselined on a ledger-less post-cut database. Numbered data migrations above
+ * the cut (e.g. 100_credential_scrub.js) are additive and still run.
+ */
+function isBaselineDataMigration(file) {
+  const name = migrationName(file);
+  const match = name.match(/^(\d{3})_/);
+  return !match || Number(match[1]) <= CLEAN_CUT_BASELINE_MAX_NUMBER;
+}
+
+/**
  * Pure planning helper: decide which files to execute. A baseline marks every
  * registered file as applied without running it.
  */
@@ -615,14 +627,17 @@ async function migrate(dryRun = false) {
       applied: baseline ? new Set(baselineFiles) : applied,
     });
 
+    const baselineDataMigrations = baseline
+      ? DATA_MIGRATIONS.filter(isBaselineDataMigration).map(migrationName)
+      : [];
     if (baseline) {
       console.log(
         `\nClean-cut schema detected without a migration ledger; `
         + `marking ${baselineFiles.length} legacy SQL and `
-        + `${DATA_MIGRATIONS.length} data migration(s) as applied; `
+        + `${baselineDataMigrations.length} legacy data migration(s) as applied; `
         + `newer additive migrations still run.`
       );
-      await markMigrationsApplied(pool, [...baselineFiles, ...DATA_MIGRATIONS]);
+      await markMigrationsApplied(pool, [...baselineFiles, ...baselineDataMigrations]);
     }
 
     for (const sqlFile of plan.toRun) {
@@ -635,7 +650,8 @@ async function migrate(dryRun = false) {
 
     for (const dataMigration of DATA_MIGRATIONS) {
       const name = migrationName(dataMigration);
-      if (baseline || applied.has(name)) {
+      const baselined = baseline && isBaselineDataMigration(dataMigration);
+      if (baselined || applied.has(name)) {
         console.log(`\n[SKIP] Data migration already applied: ${name}`);
         continue;
       }
@@ -683,6 +699,7 @@ module.exports = {
   validateStatementStructure,
   isCleanCutBaselineRow,
   isBaselineMigration,
+  isBaselineDataMigration,
   planMigrationRun,
   runMigration,
   runDataMigration,
