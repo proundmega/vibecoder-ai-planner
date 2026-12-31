@@ -67,4 +67,4 @@ a disposable `pgvector/pgvector:pg17` container.
 
 | Date | Commit | Suites | Outcome |
 |---|---|---|---|
-| 2026-12-30 | local | Backend 295 suites / 3941 tests; frontend 94 files / 916 tests; targeted real-PG `providerCredentialVersions.integration.test.js` 2/2; typecheck + lint clean; migration 109 apply/rollback/re-apply verified on disposable PG | Passed; PR pending |
+| 2026-12-30 | `5de9bb31` | Backend 295 suites / 3941 tests; frontend 94 files / 916 tests; targeted real-PG `providerCredentialVersions.integration.test.js` 2/2; typecheck + lint clean; migration 109 apply/rollback/re-apply verified on disposable PG | Passed; PR #666 in review (unmerged) |

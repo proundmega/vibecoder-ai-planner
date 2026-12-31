@@ -96,7 +96,7 @@ after the implementation PR is merged and `03` has a dated Results row.
 | D9 | `PoolManager` container-per-agent mode; replaced by supervisor runtimes on enrolled nodes | self | Infrastructure | none — PoolManager removed by #191 | dropped |
 | D10 | Reviewer authority beyond comment-only: bounded approval/close for **small tickets** (risk threshold, evidence, audit); explicitly not in this suite | self | Product | new ticket | open |
 | D11 | Bulk fleet operations (import/export, clone a node config) in the UI | self | UX | none | open |
-| D12 | Credential version-history UI and rollback to a previous secret version | self | Security / UX | none | open |
+| D12 | Credential version-history UI and rollback to a previous secret version | self | Security / UX | fg-183 | scheduled — in review via fg-183 (#666) in `planning/fg-183-credential-version-history/` |
 | D13 | Fleet dashboards and alerts (node down, runtime crash-loop, model verification failures) | fg-41 | Observability | fg-179-fleet-health-controls | scheduled (in review #664) |
 | D14 | Organization/tenant-scoped credentials and grants above the project level | self | Authorization | none | open |
 | D15 | Planner runtimes with their own planning-template authoring loop (fg-40 handoffs) | fg-40 | Product | fg-40 | open |

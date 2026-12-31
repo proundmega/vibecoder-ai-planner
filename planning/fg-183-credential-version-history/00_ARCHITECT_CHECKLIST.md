@@ -1,7 +1,7 @@
 ---
 id: "fg-183"
 title: "Credential Version History and Rollback"
-status: in_progress
+status: in_review
 priority: "P2"
 effort: "Medium"
 scope: "Both"
@@ -9,7 +9,7 @@ template: full
 risk: "high"
 created: "2026-12-30"
 updated: "2026-12-30"
-pr: null
+pr: 666
 branch: "feat/fg-183-credential-version-history"
 depends_on: ["fg-54"]
 ---
@@ -46,8 +46,8 @@ Canonical gate and risk rules: `planning/ENGINEERING_STANDARDS.md#planning-gates
 
 | Claim | Evidence | Checked |
 |---|---|---|
-| Plan merged | n/a (planning docs bundled with implementation PR) | ☐ |
-| Implementation merged | Pending implementation PR | ☐ |
+| Plan merged | n/a (planning docs bundled with implementation PR #666) | ☑ |
+| Implementation merged | PR #666 (open, unmerged) | ☐ |
 | Verification results | `03` Results row (2026-12-30) | ☑ |
 
 ## Deferred register (canonical)
