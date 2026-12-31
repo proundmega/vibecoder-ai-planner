@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,7 +33,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** fg-44/fg-58: cleanup, quarantine, budget meter and the storage thresholds. */
+/** fg-44/fg-58/fg-180: cleanup, quarantine, budget meter and storage thresholds; FR2 FR3. */
 class HarnessTicketProcessorStorageTest {
 
     @TempDir
@@ -196,6 +198,62 @@ class HarnessTicketProcessorStorageTest {
             tempDir.resolve("repos/runtimes/12").toString(), null, 2);
 
         assertNull(processor.runtimeActiveMarkerPath());
+    }
+
+    /** FR2: cumulative cleanup counters appear on every storage event. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void cleanupEventsCarryCumulativeCounters() throws Exception {
+        ApiService apiService = mock(ApiService.class);
+        HarnessTicketProcessor processor = processor(apiService, mock(WorkspaceManager.class));
+        set(processor, "eventContext", new HarnessEventContext(
+            UUID.randomUUID(), UUID.randomUUID(), 7L, 1L, 12L, null));
+
+        Path runtimeRoot = tempDir.resolve("repos/runtimes/12");
+        for (String key : List.of("34", "35")) {
+            WorkspaceManager manager = new WorkspaceManager(
+                runtimeRoot.toString(), "repo", false, null, null, key);
+            Files.createDirectories(manager.getWorkspaceRoot().resolve("repo"));
+            Files.writeString(manager.getWorkspaceRoot().resolve("repo/file.txt"), "x");
+            processor.cleanupWorkspaceAfterRun(manager, Long.valueOf(key));
+        }
+
+        ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
+        verify(apiService, org.mockito.Mockito.atLeast(2)).emitHarnessEvent(bodies.capture());
+        List<Integer> cleanupCounts = new ArrayList<>();
+        for (Map<String, Object> body : bodies.getAllValues()) {
+            if (!"storage.cleanup".equals(body.get("type"))) continue;
+            Map<String, Object> payload = (Map<String, Object>) body.get("payload");
+            Map<String, Object> counters = (Map<String, Object>) payload.get("counters");
+            cleanupCounts.add(((Number) counters.get("cleanup")).intValue());
+            assertEquals("terminal run", payload.get("reason"));
+            assertTrue(payload.containsKey("bytes"));
+        }
+        assertEquals(List.of(1, 2), cleanupCounts);
+    }
+
+    /** FR2/FR3: failed cleanup increments the counter and redacts the error. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void failedCleanupIncrementsCounterAndRedactsError() throws Exception {
+        ApiService apiService = mock(ApiService.class);
+        HarnessTicketProcessor processor = processor(apiService, mock(WorkspaceManager.class));
+        set(processor, "eventContext", new HarnessEventContext(
+            UUID.randomUUID(), UUID.randomUUID(), 7L, 1L, 12L, null));
+        WorkspaceManager failing = mock(WorkspaceManager.class);
+        when(failing.workspaceBytes()).thenThrow(new IOException(
+            "cleanup failed with ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
+
+        processor.cleanupWorkspaceAfterRun(failing, 34L);
+
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(apiService).emitHarnessEvent(body.capture());
+        assertEquals("storage.cleanup_failed", body.getValue().get("type"));
+        Map<String, Object> payload = (Map<String, Object>) body.getValue().get("payload");
+        Map<String, Object> counters = (Map<String, Object>) payload.get("counters");
+        assertEquals(1, ((Number) counters.get("cleanupFailed")).intValue());
+        assertEquals(0, ((Number) counters.get("cleanup")).intValue());
+        assertFalse(String.valueOf(payload.get("error")).contains("ghp_"));
     }
 
     private HarnessTicketProcessor processor(

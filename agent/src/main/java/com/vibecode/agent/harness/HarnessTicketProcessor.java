@@ -11,6 +11,7 @@ import com.vibecode.agent.service.ReadinessException;
 import com.vibecode.agent.service.GitHubTokenSource;
 import com.vibecode.agent.service.TicketWorker;
 import com.vibecode.agent.service.WorkspaceManager;
+import com.vibecode.agent.supervisor.StorageCounters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -127,6 +128,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
     private volatile Path runtimeActiveMarker;
     private volatile boolean storageBudgetBreached;
     private volatile long lastStorageMeterAt;
+    private final StorageCounters storageCounters = new StorageCounters();
     private volatile HarnessBudgetTracker budgetTracker;
     private volatile HarnessBudgetPolicy budgetPolicy;
     private volatile HarnessPrivacyPolicy privacyPolicy;
@@ -1507,6 +1509,7 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 } catch (IOException | RuntimeException e) {
                     sandboxDestroyFailed = true;
                     log.warn("Could not destroy sandbox {}: {}", sandbox.id(), e.getMessage());
+                    storageCounters.incrementCleanupFailed();
                     emitEvent("storage.cleanup_failed", Map.of(
                         "ticketId", String.valueOf(pickedUp.getId()),
                         "error", "sandbox destroy failed"));
@@ -2213,8 +2216,14 @@ public final class HarnessTicketProcessor implements TicketWorker {
         if (sink == null || context == null) {
             return;
         }
+        Map<String, Object> outgoing = payload == null ? Map.of() : payload;
+        if (type != null && type.startsWith("storage.")) {
+            Map<String, Object> enriched = new LinkedHashMap<>(outgoing);
+            enriched.putIfAbsent("counters", storageCounters.snapshot());
+            outgoing = enriched;
+        }
         try {
-            sink.emit(context, type, payload);
+            sink.emit(context, type, outgoing);
         } catch (RuntimeException e) {
             log.debug("Harness event emission failed for {}: {}", type, e.getMessage());
         }
@@ -3203,12 +3212,14 @@ public final class HarnessTicketProcessor implements TicketWorker {
                 "ticketId", key,
                 "bytes", logBytes));
             workspace.cleanup(key);
+            storageCounters.incrementCleanup();
             emitEvent("storage.cleanup", Map.of(
                 "ticketId", key,
                 "bytes", bytes,
                 "reason", "terminal run"));
         } catch (IOException | RuntimeException e) {
             log.warn("Workspace cleanup failed for ticket {}: {}", ticketId, e.getMessage());
+            storageCounters.incrementCleanupFailed();
             emitEvent("storage.cleanup_failed", Map.of(
                 "ticketId", key,
                 "error", redactWithProvider(e.getMessage())));

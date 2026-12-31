@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** fg-44: watermarks, idle/max lifetime, runtime-root/legacy sweep. */
+/** fg-44/fg-180: watermarks, idle/max lifetime, runtime-root/legacy sweep; FR1 FR2 FR3 FR4 NFR1. */
 class SupervisorStorageTest {
 
     @TempDir
@@ -332,6 +332,244 @@ class SupervisorStorageTest {
             supervisor.reconcile(changed);
 
             assertEquals(1, spawns.get(), "no new spawn at manual recovery");
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void watermarkEventsIncludeHostFreeBytesInodesAndCounters() throws Exception {
+        Path repoBase = pidDir.resolve("repos-watermark");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.Map<String, java.util.Map<String, Object>> events = new java.util.HashMap<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageUsageSampler(() -> new StorageUsage(
+            75.0, 5.0, 12_345L, 678L, true, true, null));
+        supervisor.setStorageEventSink(events::put);
+        try {
+            supervisor.reconcile();
+
+            assertTrue(events.containsKey("storage.watermark"), events.toString());
+            java.util.Map<String, Object> watermark = events.get("storage.watermark");
+            assertEquals("WARN", watermark.get("level"));
+            assertEquals(75.0, watermark.get("diskPct"));
+            assertEquals(5.0, watermark.get("inodePct"));
+            assertEquals(12_345L, watermark.get("freeBytes"));
+            assertEquals(678L, watermark.get("freeInodes"));
+            assertEquals(true, watermark.get("diskAvailable"));
+            assertEquals(true, watermark.get("inodeAvailable"));
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> counters =
+                (java.util.Map<String, Object>) watermark.get("counters");
+            assertTrue(counters.containsKey("refresh"));
+            assertTrue(counters.containsKey("cleanup"));
+            assertTrue(counters.containsKey("orphanRemoved"));
+            assertEquals(12_345L, events.get("storage.workspace").get("freeBytes"));
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void storageEventsAccumulateOrphanAndRefreshCounters() throws Exception {
+        Path repoBase = pidDir.resolve("repos-counters");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.List<java.util.Map<String, Object>> emitted =
+            new java.util.ArrayList<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageEventSink((type, payload) -> {
+            if (type.equals("storage.orphan") || type.equals("storage.refresh")) {
+                emitted.add(new java.util.HashMap<>(payload));
+            }
+        });
+        try {
+            Path legacy1 = Files.createDirectories(repoBase.resolve("abcdef12-one"));
+            Files.setLastModifiedTime(legacy1,
+                FileTime.from(Instant.now().minus(Duration.ofHours(30))));
+            supervisor.reconcile();
+            assertFalse(Files.exists(legacy1));
+            Path legacy2 = Files.createDirectories(repoBase.resolve("abcdef12-two"));
+            Files.setLastModifiedTime(legacy2,
+                FileTime.from(Instant.now().minus(Duration.ofHours(30))));
+            assertEquals(1, supervisor.sweepStorage());
+
+            java.util.Map<String, Object> lastOrphan = emitted.stream()
+                .filter(event -> event.containsKey("removed"))
+                .reduce((a, b) -> b).orElseThrow();
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> counters =
+                (java.util.Map<String, Object>) lastOrphan.get("counters");
+            assertEquals(1, lastOrphan.get("removed"));
+            assertEquals(2, ((Number) counters.get("orphanRemoved")).intValue());
+
+            Path runtimeRoot = Files.createDirectories(repoBase.resolve("runtimes/12"));
+            Files.setLastModifiedTime(runtimeRoot,
+                FileTime.from(Instant.now().minus(Duration.ofHours(3))));
+            supervisor.reconcile();
+            java.util.Map<String, Object> refresh = emitted.stream()
+                .filter(event -> "idle".equals(event.get("reason")))
+                .findFirst().orElseThrow();
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> refreshCounters =
+                (java.util.Map<String, Object>) refresh.get("counters");
+            assertTrue(((Number) refreshCounters.get("refresh")).longValue() >= 1);
+            assertEquals(0, ((Number) refreshCounters.get("refreshFailed")).intValue());
+            assertEquals(0, ((Number) refreshCounters.get("cleanup")).intValue());
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void unavailableHostMetricsDegradeGracefullyAndKeepPressure() throws Exception {
+        Path repoBase = pidDir.resolve("repos-unavailable");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.Map<String, java.util.Map<String, Object>> events = new java.util.HashMap<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageUsage(new StoragePolicy.Usage(96, 0));
+        supervisor.setStorageUsageSampler(( ) -> StorageUsage.unavailable("df unavailable"));
+        supervisor.setStorageEventSink(events::put);
+        try {
+            supervisor.reconcile();
+
+            assertTrue(events.containsKey("storage.sample_failed"), events.toString());
+            java.util.Map<String, Object> failed = events.get("storage.sample_failed");
+            assertEquals("host_df", failed.get("source"));
+            assertEquals(false, failed.get("diskAvailable"));
+            assertEquals(false, failed.get("inodeAvailable"));
+            assertEquals("df unavailable", failed.get("warning"));
+            assertTrue(failed.containsKey("counters"));
+            assertEquals(0, spawns.get(),
+                "a failed probe must not clear known manual-recovery pressure");
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void disabledStorageSamplingDoesNotBlockSpawns() throws Exception {
+        Path repoBase = pidDir.resolve("repos-disabled-sampling");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageCheckIntervalSeconds(0);
+        try {
+            supervisor.reconcile();
+
+            assertEquals(1, spawns.get(),
+                "AGENT_STORAGE_CHECK_SECONDS=0 disables sampling and must not fail closed forever");
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void samplerExceptionDoesNotCrashTheStorageTick() throws Exception {
+        Path repoBase = pidDir.resolve("repos-sampler-throws");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.Map<String, java.util.Map<String, Object>> events = new java.util.HashMap<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageUsageSampler(() -> {
+            throw new IllegalStateException("boom");
+        });
+        supervisor.setStorageEventSink(events::put);
+        try {
+            supervisor.reconcile();
+            assertTrue(events.containsKey("storage.sample_failed"));
+            assertEquals(0, spawns.get(),
+                "unknown host pressure fails closed before a valid sample");
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void dockerInventoryDefaultsToDockerModeOnly() {
+        assertFalse(Supervisor.dockerInventoryDefault(Map.of("SANDBOX_MODE", "host")));
+        assertTrue(Supervisor.dockerInventoryDefault(Map.of("SANDBOX_MODE", "docker")));
+        assertFalse(Supervisor.dockerInventoryDefault(Map.of(
+            "SANDBOX_MODE", "docker", "AGENT_DOCKER_INVENTORY_ENABLED", "false")));
+        assertTrue(Supervisor.dockerInventoryDefault(Map.of(
+            "SANDBOX_MODE", "host", "AGENT_DOCKER_INVENTORY_ENABLED", "true")));
+    }
+
+    @Test
+    void dockerInventoryEmitsRedactedEventWithHostFields() throws Exception {
+        Path repoBase = pidDir.resolve("repos-inventory");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.Map<String, java.util.Map<String, Object>> events = new java.util.HashMap<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageUsageSampler(() -> new StorageUsage(
+            10.0, 10.0, 500_000L, 4000L, true, true, null));
+        supervisor.setStorageEventSink(events::put);
+        try {
+            supervisor.reconcile();
+            supervisor.collectDockerInventory(() -> new DockerStorageInventory.Snapshot(
+                false, 0, 0, 0, 0, 100, true, false,
+                "daemon error ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
+
+            java.util.Map<String, Object> inventory = events.get("storage.inventory");
+            assertTrue(inventory != null, events.toString());
+            assertEquals(false, inventory.get("dockerAvailable"));
+            assertEquals(100L, inventory.get("logBytes"));
+            String warning = String.valueOf(inventory.get("warning"));
+            assertFalse(warning.contains("ghp_"), warning);
+            assertEquals(500_000L, inventory.get("freeBytes"));
+            assertEquals(4000L, inventory.get("freeInodes"));
+            assertTrue(inventory.containsKey("counters"));
+
+            supervisor.collectDockerInventory(() -> {
+                throw new IllegalStateException("unexpected");
+            });
+            assertEquals(false, events.get("storage.inventory").get("dockerAvailable"));
+            assertTrue(events.get("storage.inventory").containsKey("warning"));
+        } finally {
+            supervisor.close();
+        }
+    }
+
+    @Test
+    void dockerInventorySnapshotEventKeepsExistingStorageEvents() throws Exception {
+        Path repoBase = pidDir.resolve("repos-inventory-compat");
+        Files.createDirectories(repoBase);
+        java.util.List<Process> processes = new java.util.ArrayList<>();
+        AtomicInteger spawns = new AtomicInteger();
+        java.util.Map<String, java.util.Map<String, Object>> events = new java.util.HashMap<>();
+        Supervisor supervisor = supervisorFor(repoBase, processes, spawns);
+        supervisor.setRepoBase(repoBase);
+        supervisor.setStorageEventSink(events::put);
+        try {
+            supervisor.reconcile();
+            supervisor.collectDockerInventory(() -> new DockerStorageInventory.Snapshot(
+                true, 2, 1024, 1, 512, 256, true, false, null));
+            java.util.Map<String, Object> inventory = events.get("storage.inventory");
+            assertEquals(true, inventory.get("dockerAvailable"));
+            assertEquals(2L, inventory.get("imageCount"));
+            assertEquals(1024L, inventory.get("imageBytes"));
+            assertEquals(1L, inventory.get("containerCount"));
+            assertEquals(512L, inventory.get("containerBytes"));
+            assertEquals(256L, inventory.get("logBytes"));
+            assertEquals(true, inventory.get("logsAvailable"));
+            assertEquals(false, inventory.get("truncated"));
+            assertFalse(inventory.containsKey("warning"));
+            assertTrue(events.containsKey("storage.workspace"));
         } finally {
             supervisor.close();
         }
