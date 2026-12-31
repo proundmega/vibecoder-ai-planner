@@ -5,6 +5,7 @@ const Project = require('../models/project');
 const GitHubService = require('./GitHubService');
 const { encrypt, decrypt } = require('../utils/crypto');
 const { redactProfile } = require('../utils/repoProfileRedaction');
+const RepoProfileEventService = require('./RepoProfileEventService');
 const logger = require('../utils/logger');
 const {
   validateRepoProfile, normalizeExactHost,
@@ -102,43 +103,6 @@ function changedProfileFields(before, after) {
   return [...keys].filter((key) => (
     JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key])
   )).sort();
-}
-
-/**
- * Append a profile lifecycle event. Audit writes are best effort: a transient
- * event-log failure must not turn a successful profile change into an error.
- */
-async function recordEvent({
-  projectId,
-  profileId = null,
-  version = null,
-  actorId = null,
-  action,
-  fromStatus = null,
-  toStatus = null,
-  metadata = {},
-}) {
-  try {
-    await pool.query(
-      `INSERT INTO repo_profile_events
-         (project_id, profile_id, version, actor_id, action, from_status, to_status, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
-      [
-        projectId,
-        profileId,
-        version,
-        actorId,
-        action,
-        fromStatus,
-        toStatus,
-        JSON.stringify(metadata),
-      ]
-    );
-  } catch (error) {
-    logger.warn(
-      `Could not record repo profile event ${action} for project ${projectId}: ${error.message}`
-    );
-  }
 }
 
 function format(row, options = {}) {
@@ -631,10 +595,9 @@ class RepoProfileService {
           user.userId || user.id,
         ]
       );
-      await client.query('COMMIT');
       const created = format(inserted.rows[0], { redact: false });
       const actorId = actorIdOf(user);
-      await recordEvent({
+      await RepoProfileEventService.record(client, {
         projectId,
         profileId: created.id,
         version: created.version,
@@ -643,7 +606,7 @@ class RepoProfileService {
         toStatus: 'draft',
       });
       for (const row of retired?.rows || []) {
-        await recordEvent({
+        await RepoProfileEventService.record(client, {
           projectId,
           profileId: row.id,
           version: row.version,
@@ -654,9 +617,10 @@ class RepoProfileService {
           metadata: { superseded_by_version: created.version },
         });
       }
+      await client.query('COMMIT');
       return created;
     } catch (error) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
       client.release();
@@ -680,39 +644,49 @@ class RepoProfileService {
     }
     await assertMtlsReference(projectId, result.value.egress);
 
-    const current = await pool.query(
-      'SELECT * FROM repo_profiles WHERE id = $1 AND project_id = $2',
-      [profileId, projectId]
-    );
-    if (current.rows.length === 0) throw new NotFoundError('Repo profile not found');
-    if (current.rows[0].status !== 'draft') {
-      throw new ValidationError('Only draft profiles can be edited; create a new version');
-    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query(
+        'SELECT * FROM repo_profiles WHERE id = $1 AND project_id = $2 FOR UPDATE',
+        [profileId, projectId]
+      );
+      if (current.rows.length === 0) throw new NotFoundError('Repo profile not found');
+      if (current.rows[0].status !== 'draft') {
+        throw new ValidationError('Only draft profiles can be edited; create a new version');
+      }
 
-    const updated = await pool.query(
-      `UPDATE repo_profiles
-       SET profile = $1, profile_hash = $2, updated_at = NOW()
-       WHERE id = $3 AND project_id = $4 AND status = 'draft'
-       RETURNING *`,
-      [JSON.stringify(result.value), profileHash(result.value), profileId, projectId]
-    );
-    if (updated.rows.length === 0) {
-      throw new ValidationError('Only draft profiles can be edited; create a new version');
+      const updated = await client.query(
+        `UPDATE repo_profiles
+         SET profile = $1, profile_hash = $2, updated_at = NOW()
+         WHERE id = $3 AND project_id = $4 AND status = 'draft'
+         RETURNING *`,
+        [JSON.stringify(result.value), profileHash(result.value), profileId, projectId]
+      );
+      if (updated.rows.length === 0) {
+        throw new ValidationError('Only draft profiles can be edited; create a new version');
+      }
+      const formatted = format(updated.rows[0], { redact: false });
+      await RepoProfileEventService.record(client, {
+        projectId,
+        profileId,
+        version: formatted.version,
+        actorId: actorIdOf(user),
+        action: 'updated',
+        fromStatus: current.rows[0].status,
+        toStatus: updated.rows[0].status,
+        metadata: {
+          changed_fields: changedProfileFields(current.rows[0].profile, result.value),
+        },
+      });
+      await client.query('COMMIT');
+      return formatted;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
-    const formatted = format(updated.rows[0], { redact: false });
-    await recordEvent({
-      projectId,
-      profileId,
-      version: formatted.version,
-      actorId: actorIdOf(user),
-      action: 'updated',
-      fromStatus: current.rows[0].status,
-      toStatus: updated.rows[0].status,
-      metadata: {
-        changed_fields: changedProfileFields(current.rows[0].profile, result.value),
-      },
-    });
-    return formatted;
   }
 
   async activate(projectId, profileId, user) {
@@ -771,9 +745,8 @@ class RepoProfileService {
          RETURNING *`,
         [profileId, projectId]
       );
-      await client.query('COMMIT');
       const formatted = format(activated.rows[0], { redact: false });
-      await recordEvent({
+      await RepoProfileEventService.record(client, {
         projectId,
         profileId,
         version: formatted.version,
@@ -785,9 +758,10 @@ class RepoProfileService {
           previous_active_id: previous?.rows?.[0]?.id || null,
         },
       });
+      await client.query('COMMIT');
       return formatted;
     } catch (error) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
       client.release();

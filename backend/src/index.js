@@ -297,6 +297,12 @@ if (process.env.NODE_ENV !== 'test') {
   const GitWebhookDeliveryRetentionService = require('./services/GitWebhookDeliveryRetentionService');
   const stopGitWebhookDeliveryRetention = GitWebhookDeliveryRetentionService.start();
 
+  // fg-169 (fg-39 D18): bounded retention for append-only repo profile audit
+  // events. Runs once at startup and on the configured interval; retention
+  // days=0 disables deletion.
+  const RepoProfileEventService = require('./services/RepoProfileEventService');
+  const stopRepoProfileEventRetention = RepoProfileEventService.start();
+
   // fg-78 (fg-72 D4): drop previous webhook secrets once their grace expires.
   const GitProjectService = require('./services/GitProjectService');
   const stopWebhookSecretCleanup = GitProjectService.startWebhookSecretCleanup();
@@ -330,6 +336,7 @@ if (process.env.NODE_ENV !== 'test') {
     () => clearInterval(eventRetentionInterval),
     () => clearInterval(agentTokenRetentionInterval),
     () => stopGitWebhookDeliveryRetention(),
+    () => stopRepoProfileEventRetention(),
     () => stopWebhookSecretCleanup(),
     () => {
       if (poolSchedulerInterval) clearInterval(poolSchedulerInterval);

@@ -9,6 +9,21 @@ const { SQL_FILES } = require('../../migrations/apply');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
 
+async function purgeProfileEvents(projectId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL repo_profile.allow_event_purge = 'on'");
+    await client.query('DELETE FROM repo_profile_events WHERE project_id = $1', [projectId]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 describe('Repo profiles — PostgreSQL integration (fg-39)', () => {
   let ownerId;
   let projectId;
@@ -69,6 +84,7 @@ describe('Repo profiles — PostgreSQL integration (fg-39)', () => {
   });
 
   afterAll(async () => {
+    await purgeProfileEvents(projectId);
     await pool.query('DELETE FROM project_credentials WHERE project_id = $1', [projectId]);
     await pool.query(
       `DELETE FROM agent_runtimes
@@ -363,9 +379,9 @@ describe('Repo profiles — PostgreSQL integration (fg-39)', () => {
     await pool.query('DELETE FROM repo_profiles WHERE project_id = $1', [projectId]);
   });
 
-  test('records profile lifecycle events', async () => {
+  test('FR4: records profile lifecycle events', async () => {
     const user = { userId: ownerId, role: 'project_admin' };
-    await pool.query('DELETE FROM repo_profile_events WHERE project_id = $1', [projectId]);
+    await purgeProfileEvents(projectId);
     try {
       const v1 = await RepoProfileService.create(projectId, profile(), user);
       await validateAndActivate(v1.id);
@@ -405,7 +421,7 @@ describe('Repo profiles — PostgreSQL integration (fg-39)', () => {
       expect(listed).toHaveLength(3);
       expect(listed[0].action).toBe('retired');
     } finally {
-      await pool.query('DELETE FROM repo_profile_events WHERE project_id = $1', [projectId]);
+      await purgeProfileEvents(projectId);
       await pool.query('DELETE FROM repo_profiles WHERE project_id = $1', [projectId]);
     }
   });
