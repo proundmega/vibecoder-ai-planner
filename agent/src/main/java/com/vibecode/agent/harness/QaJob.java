@@ -24,6 +24,9 @@ public class QaJob {
     private String status;
     private String leaseExpiresAt;
     private int attempts;
+    private int retryCount;
+    private String nextAttemptAt;
+    private String lastFailureKind;
 
     public String id() { return id; }
     public Long projectId() { return projectId; }
@@ -36,4 +39,7 @@ public class QaJob {
     public String status() { return status; }
     public String leaseExpiresAt() { return leaseExpiresAt; }
     public int attempts() { return attempts; }
+    public int retryCount() { return retryCount; }
+    public String nextAttemptAt() { return nextAttemptAt; }
+    public String lastFailureKind() { return lastFailureKind; }
 }

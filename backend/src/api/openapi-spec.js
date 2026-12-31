@@ -80,6 +80,7 @@ const options = {
             estimate: { type: 'integer', minimum: 1, nullable: true },
             // tickets.depends_on is BIGINT[]; pg serializes int8 elements as strings.
             dependsOn: { type: 'array', items: { type: 'string', pattern: '^[0-9]+$' } },
+            isBugFix: { type: 'boolean', nullable: true },
             ready: { type: 'boolean' },
             blockedBy: {
               type: 'array',

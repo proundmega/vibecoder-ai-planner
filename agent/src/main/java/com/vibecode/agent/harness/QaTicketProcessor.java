@@ -378,7 +378,12 @@ public final class QaTicketProcessor {
         return fallback;
     }
 
-    private static boolean isBugFix(Ticket ticket) {
+    static boolean isBugFix(Ticket ticket) {
+        if (ticket != null && ticket.getIsBugFix() != null) {
+            // fg-170 D4: an explicit true/false wins; explicit false must not
+            // match title/description keywords.
+            return ticket.getIsBugFix();
+        }
         String text = (ticket.getTitle() == null ? "" : ticket.getTitle()) + " "
             + (ticket.getDescription() == null ? "" : ticket.getDescription());
         return BUG_FIX.matcher(text).find();

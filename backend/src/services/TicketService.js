@@ -12,6 +12,7 @@ const ProjectAccessService = require('../services/ProjectAccessService');
 const TicketCompletionService = require('./TicketCompletionService');
 const { phaseForStatusChange } = require('../constants/ticketPhases');
 const { ValidationError, NotFoundError, ForbiddenError, ConflictError, ReadinessError } = require('../errors/HttpError');
+const { extractBugFixSignal } = require('../utils/qaSignals');
 
 /** Best-effort QA queue sync for every ticket status write path. */
 async function syncQaForTicketStatus(ticketId, status) {
@@ -60,9 +61,10 @@ class TicketService {
       await ProjectAccessService.assertProjectMember(userId, projectId, { role });
     }
 
-    const ticket = externalClient
-      ? await Ticket.create(projectId, title, description, priority, userId, externalClient)
-      : await Ticket.create(projectId, title, description, priority, userId);
+    const bugFixSignal = extractBugFixSignal(options);
+    const createOptions = bugFixSignal.present ? { isBugFix: bugFixSignal.value } : {};
+    const ticket = await Ticket.create(
+      projectId, title, description, priority, userId, db, createOptions);
 
     try {
       // Criteria are inserted before applying a template so a specification's
@@ -306,6 +308,8 @@ class TicketService {
     // Canonical names are camelCase; snake_case is accepted for older internal callers.
     const milestoneId = data.milestoneId !== undefined ? data.milestoneId : data.milestone_id;
     const dependsOn = data.dependsOn !== undefined ? data.dependsOn : data.depends_on;
+    const bugFixSignal = extractBugFixSignal(data);
+    const isBugFix = bugFixSignal.present ? bugFixSignal.value : undefined;
 
     // Validate milestone exists and belongs to same project (if changing)
     if (milestoneId !== undefined && milestoneId !== null) {
@@ -339,6 +343,7 @@ class TicketService {
       milestoneId,
       estimate: data.estimate,
       dependsOn,
+      isBugFix,
     };
 
     const actor = {
@@ -366,7 +371,7 @@ class TicketService {
         delete contentUpdates.status;
         const hasContentChange = [
           'title', 'description', 'priority', 'assigneeId', 'prUrl',
-          'milestoneId', 'estimate', 'dependsOn',
+          'milestoneId', 'estimate', 'dependsOn', 'isBugFix',
         ].some(key => contentUpdates[key] !== undefined);
         if (hasContentChange) {
           await Ticket.update(id, contentUpdates, client);
@@ -441,7 +446,7 @@ class TicketService {
       delete contentUpdates.status;
       const hasContentChange = [
         'title', 'description', 'priority', 'assigneeId', 'prUrl',
-        'milestoneId', 'estimate', 'dependsOn',
+        'milestoneId', 'estimate', 'dependsOn', 'isBugFix',
       ].some(key => contentUpdates[key] !== undefined);
       if (hasContentChange) {
         await Ticket.update(id, contentUpdates, client);

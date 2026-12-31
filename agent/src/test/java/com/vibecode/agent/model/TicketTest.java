@@ -1,3 +1,4 @@
+// FR1 (fg-170)
 package com.vibecode.agent.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -145,6 +146,29 @@ class TicketTest {
         assertEquals("https://github.com/a/b/pull/1", ticket.getPrUrl());
         assertEquals("abcdef0123456789", ticket.getReviewedSha());
         assertEquals("human_approval", ticket.getPhase());
+    }
+
+    @Test
+    void readsStructuredBugFixSignalAliasesAndFillsMissingValue() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+
+        Ticket explicitTrue = mapper.readValue(
+            "{\"id\":42,\"isBugFix\":true}", Ticket.class);
+        Ticket explicitFalse = mapper.readValue(
+            "{\"id\":42,\"is_bug_fix\":false}", Ticket.class);
+        Ticket aliasFalse = mapper.readValue(
+            "{\"id\":42,\"bug_fix\":false}", Ticket.class);
+        Ticket absent = mapper.readValue("{\"id\":42}", Ticket.class);
+
+        assertEquals(Boolean.TRUE, explicitTrue.getIsBugFix());
+        assertEquals(Boolean.FALSE, explicitFalse.getIsBugFix());
+        assertEquals(Boolean.FALSE, aliasFalse.getIsBugFix());
+        assertNull(absent.getIsBugFix());
+
+        Ticket pickup = new Ticket();
+        pickup.setId(42L);
+        pickup.fillMissingFrom(explicitTrue);
+        assertEquals(Boolean.TRUE, pickup.getIsBugFix());
     }
 
     @Test

@@ -1,3 +1,4 @@
+// FR1 (fg-170)
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as tickets from '../api/tickets'
 
@@ -96,6 +97,28 @@ describe('tickets API', () => {
       description: 'Description',
     })
     expect(result).toEqual({ id: 't1', title: 'New ticket' })
+  })
+
+  it('createTicket forwards explicit bug-fix signals (fg-170)', async () => {
+    const { post } = await import('../api/client')
+    post.mockResolvedValue({ id: 't1', isBugFix: false })
+
+    await tickets.createTicket('proj-1', 'New ticket', 'Description', { isBugFix: false })
+    expect(post).toHaveBeenCalledWith('/api/v1/tickets', {
+      projectId: 'proj-1',
+      title: 'New ticket',
+      description: 'Description',
+      isBugFix: false,
+    })
+
+    post.mockClear()
+    await tickets.createTicket('proj-1', 'New ticket', 'Description', { isBugFix: null })
+    expect(post).toHaveBeenCalledWith('/api/v1/tickets', {
+      projectId: 'proj-1',
+      title: 'New ticket',
+      description: 'Description',
+      isBugFix: null,
+    })
   })
 
   it('createTicket propagates validation errors (fg-45)', async () => {

@@ -22,7 +22,19 @@ const createTicketSchema = Joi.object({
   smallFix: Joi.object({
     reason: Joi.string().min(10).max(2000).required(),
   }).optional(),
+  // fg-170 D4: explicit tri-state bug-fix signal (true/false/null). Absent
+  // keeps the bounded legacy keyword fallback in the agent.
+  isBugFix: Joi.boolean().allow(null).optional(),
+  is_bug_fix: Joi.boolean().allow(null).optional(),
+  bug_fix: Joi.boolean().allow(null).optional(),
 });
+
+// Project-scoped creation reuses the canonical create fields without the body
+// projectId (the route path supplies it).
+const createProjectTicketSchema = createTicketSchema.fork(
+  ['projectId'],
+  schema => schema.optional()
+);
 
 const updateTicketSchema = Joi.object({
   title: Joi.string().min(1).max(500).optional(),
@@ -48,6 +60,9 @@ const updateTicketSchema = Joi.object({
   ).allow(null).optional().messages({
     'array.base': 'Dependencies must be an array of ticket IDs',
   }),
+  isBugFix: Joi.boolean().allow(null).optional(),
+  is_bug_fix: Joi.boolean().allow(null).optional(),
+  bug_fix: Joi.boolean().allow(null).optional(),
 });
 
 const statusTransitionSchema = Joi.object({
@@ -142,6 +157,7 @@ const criterionSchema = Joi.object({
 
 module.exports = {
   createTicketSchema,
+  createProjectTicketSchema,
   updateTicketSchema,
   statusTransitionSchema,
   commentSchema,

@@ -1,3 +1,4 @@
+const { extractBugFixSignal } = require('../utils/qaSignals');
 const ProjectService = require('../services/ProjectService');
 const TicketService = require('../services/TicketService');
 const User = require('../models/user');
@@ -148,7 +149,10 @@ async function getProjectUsers(req, res, next) {
 async function createProjectTicket(req, res, next) {
   try {
     const { title, description, priority } = req.body;
-    const ticket = await TicketService.create(req.params.id, title, description, priority, req.user.userId);
+    const bugFix = extractBugFixSignal(req.body);
+    const options = bugFix.present ? { isBugFix: bugFix.value } : {};
+    const ticket = await TicketService.create(
+      req.params.id, title, description, priority, req.user.userId, options);
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
     next(error);
@@ -158,8 +162,12 @@ async function createProjectTicket(req, res, next) {
 async function updateProjectTicket(req, res, next) {
   try {
     const { title, description, status, priority, assigneeId } = req.body;
+    const bugFix = extractBugFixSignal(req.body);
     const user = await User.find(req.user.userId);
-    await TicketService.update(req.params.ticketId, { title, description, status, priority, assigneeId }, req.user.userId, user?.role);
+    await TicketService.update(req.params.ticketId, {
+      title, description, status, priority, assigneeId,
+      ...(bugFix.present ? { isBugFix: bugFix.value } : {}),
+    }, req.user.userId, user?.role);
     res.json({ success: true, data: { message: 'Ticket updated', status: req.body.status } });
   } catch (error) {
     next(error);

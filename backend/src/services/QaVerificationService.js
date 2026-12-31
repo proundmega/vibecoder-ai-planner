@@ -9,6 +9,12 @@ const {
 const {
   ValidationError, NotFoundError, ForbiddenError, ConflictError,
 } = require('../errors/HttpError');
+const {
+  QA_POLICY_DEFAULTS,
+  RETRY_BACKOFF_CAP_SECONDS,
+  normalizeQaPolicy,
+  isRetryableQaErrorCode,
+} = require('../utils/qaSignals');
 
 /**
  * fg-159: behavioral QA verification jobs.
@@ -134,10 +140,32 @@ function mapRow(row) {
       : Number(row.claimed_by_runtime),
     leaseExpiresAt: row.lease_expires_at || null,
     attempts: Number(row.attempts || 0),
+    retryCount: Number(row.retry_count || 0),
+    failureStreak: Number(row.failure_streak || 0),
+    nextAttemptAt: row.next_attempt_at || null,
+    lastFailureKind: row.last_failure_kind || null,
     errorCode: row.error_code || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
     completedAt: row.completed_at || null,
+  };
+}
+
+function mapQuarantineRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    projectId: Number(row.project_id),
+    ticketId: Number(row.ticket_id),
+    headSha: row.head_sha,
+    reason: row.reason || null,
+    consecutiveFailures: Number(row.consecutive_failures || 0),
+    quarantinedAt: row.quarantined_at || null,
+    expiresAt: row.expires_at || null,
+    releasedAt: row.released_at || null,
+    releaseReason: row.release_reason || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
   };
 }
 
@@ -241,18 +269,14 @@ class QaVerificationService {
         row, summary, this.db.pool || this.db));
   }
 
-  async _emit(type, row, payload = {}) {
+  async _emitFor(type, projectId, ticketId, payload = {}) {
     const event = {
       eventId: crypto.randomUUID(),
       traceId: crypto.randomUUID(),
-      projectId: row.project_id,
-      ticketId: row.ticket_id,
+      projectId,
+      ticketId,
       type,
-      payload: {
-        qaId: row.id,
-        headSha: row.head_sha,
-        ...payload,
-      },
+      payload,
     };
     try {
       if (this.events && typeof this.events.emit === 'function') {
@@ -264,6 +288,137 @@ class QaVerificationService {
     } catch (error) {
       this.log.warn(`Could not record QA event ${type}: ${error.message}`);
     }
+  }
+
+  async _emit(type, row, payload = {}) {
+    return this._emitFor(type, row.project_id, row.ticket_id, {
+      qaId: row.id,
+      headSha: row.head_sha,
+      ...payload,
+    });
+  }
+
+  /**
+   * fg-170 D3: release active quarantines whose TTL elapsed and reset the
+   * per-head failure streak so the next rerun starts clean. Called
+   * opportunistically from the claim/rerun paths and safe to call directly.
+   */
+  async releaseExpiredQuarantines(options = {}) {
+    const clauses = ['released_at IS NULL', 'expires_at <= NOW()'];
+    const params = [];
+    if (options.projectId !== undefined && options.projectId !== null) {
+      params.push(positiveId(options.projectId, 'projectId'));
+      clauses.push(`project_id = $${params.length}`);
+    }
+    if (options.ticketId !== undefined && options.ticketId !== null) {
+      params.push(positiveId(options.ticketId, 'ticketId'));
+      clauses.push(`ticket_id = $${params.length}`);
+    }
+    if (options.headSha !== undefined && options.headSha !== null) {
+      params.push(normalizeSha(options.headSha));
+      clauses.push(`head_sha = $${params.length}`);
+    }
+    const released = await this.db.pool.query(
+      `UPDATE qa_quarantines
+          SET released_at = NOW(), release_reason = 'expired', updated_at = NOW()
+        WHERE ${clauses.join(' AND ')}
+        RETURNING *`,
+      params
+    );
+    for (const row of released.rows || []) {
+      await this._emitFor('qa.quarantine_released', row.project_id, row.ticket_id, {
+        quarantineId: row.id,
+        headSha: row.head_sha,
+        releaseReason: 'expired',
+      });
+      if (options.resetStreak !== false) {
+        await this.db.pool.query(
+          `UPDATE qa_verifications
+              SET failure_streak = 0, updated_at = NOW()
+            WHERE ticket_id = $1 AND head_sha = $2 AND failure_streak > 0`,
+          [row.ticket_id, row.head_sha]
+        );
+      }
+    }
+    return (released.rows || []).map(mapQuarantineRow);
+  }
+
+  async _resolveQaPolicyForQa(qaId) {
+    const result = await this.db.pool.query(
+      `SELECT p.profile
+         FROM qa_verifications j
+         JOIN repo_profiles p
+           ON p.project_id = j.project_id AND p.status = 'active'
+        WHERE j.id = $1
+        ORDER BY p.version DESC
+        LIMIT 1`,
+      [qaId]
+    );
+    const row = result.rows && result.rows[0];
+    return normalizeQaPolicy(row && row.profile && row.profile.qa);
+  }
+
+  async _ensureQuarantine(row, failureKind, policy) {
+    const ttl = Math.max(1, Math.min(10080,
+      Number(policy.quarantine_ttl_minutes || QA_POLICY_DEFAULTS.quarantine_ttl_minutes)));
+    try {
+      const result = await this.db.pool.query(
+        `INSERT INTO qa_quarantines
+           (project_id, ticket_id, head_sha, reason, consecutive_failures, expires_at)
+         VALUES ($1, $2, $3, $4, $5, NOW() + ($6 * INTERVAL '1 minute'))
+         ON CONFLICT (ticket_id, head_sha) DO UPDATE
+           SET reason = EXCLUDED.reason,
+               consecutive_failures = EXCLUDED.consecutive_failures,
+               quarantined_at = NOW(),
+               expires_at = EXCLUDED.expires_at,
+               released_at = NULL,
+               release_reason = NULL,
+               updated_at = NOW()
+         RETURNING *`,
+        [row.project_id, row.ticket_id, row.head_sha, failureKind,
+          Number(row.failure_streak || 0), ttl]
+      );
+      return result.rows && result.rows[0] ? result.rows[0] : null;
+    } catch (error) {
+      this.log.warn(
+        `Could not persist QA quarantine for ticket ${row.ticket_id}: ${error.message}`);
+      return null;
+    }
+  }
+
+  async _afterRetryableFailure(row, failureKind, policy) {
+    if (row.status === 'queued') {
+      await this._emit('qa.retry_scheduled', row, {
+        failureKind,
+        verdict: 'error',
+        retryCount: Number(row.retry_count || 0),
+        nextAttemptAt: row.next_attempt_at || null,
+      });
+      return;
+    }
+    if (row.status === 'failed' && row.error_code === 'quarantined') {
+      const quarantine = await this._ensureQuarantine(row, failureKind, policy);
+      await this._emit('qa.quarantined', row, {
+        failureKind,
+        quarantineId: quarantine ? quarantine.id : null,
+        consecutiveFailures: Number(row.failure_streak || 0),
+        expiresAt: quarantine ? quarantine.expires_at : null,
+      });
+      await this._emit('qa.failed', row, { errorCode: 'quarantined', quarantined: true });
+      return;
+    }
+    if (row.status === 'failed' && row.error_code === 'retry_exhausted') {
+      await this._emit('qa.failed', row, {
+        errorCode: 'retry_exhausted',
+        retriesExhausted: true,
+      });
+      return;
+    }
+    if (row.status === 'completed') {
+      await this._emit('qa.completed', row, { verdict: row.verdict || 'error' });
+      return;
+    }
+    await this._emit('qa.failed', row, { errorCode: row.error_code || 'qa_failed' });
   }
 
   async findActiveQaProfile(projectId, db = this.db.pool) {
@@ -434,6 +589,7 @@ class QaVerificationService {
 
   async rerun(ticketId, _user = null) {
     const id = positiveId(ticketId, 'ticketId');
+    await this.releaseExpiredQuarantines({ ticketId: id });
     const ticketResult = await this.db.pool.query(
       'SELECT * FROM tickets WHERE id = $1 AND deleted_at IS NULL',
       [id]
@@ -458,6 +614,20 @@ class QaVerificationService {
     const prUrl = resolved.prUrl || ticket.pr_url || null;
     const baseRef = (profile.profile && profile.profile.base_branch) || null;
     const headRef = resolved.headRef || ticket.branch_name || null;
+    const quarantined = await this.db.pool.query(
+      `SELECT q.id, q.expires_at
+         FROM qa_quarantines q
+        WHERE q.ticket_id = $1
+          AND q.head_sha = $2
+          AND q.released_at IS NULL
+          AND q.expires_at > NOW()
+        LIMIT 1`,
+      [id, headSha]
+    );
+    if (quarantined.rows && quarantined.rows[0]) {
+      throw new ConflictError(
+        'QA is quarantined for this head SHA until the quarantine expires');
+    }
     const active = await this.db.pool.query(
       `SELECT status
          FROM qa_verifications
@@ -485,6 +655,9 @@ class QaVerificationService {
              claimed_by_runtime = NULL,
              lease_expires_at = NULL,
              attempts = 0,
+             retry_count = 0,
+             next_attempt_at = NULL,
+             last_failure_kind = NULL,
              error_code = NULL,
              completed_at = NULL,
              updated_at = NOW()
@@ -519,6 +692,8 @@ class QaVerificationService {
     const runtime = positiveId(runtimeId, 'runtimeId');
     const lease = clampLease(leaseSeconds);
 
+    await this.releaseExpiredQuarantines({ projectId: project });
+
     const expired = await this.db.pool.query(
       `UPDATE qa_verifications
           SET status = 'failed',
@@ -550,6 +725,15 @@ class QaVerificationService {
             AND t.deleted_at IS NULL
             AND t.archived_at IS NULL
             AND j.attempts < $4
+            AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= NOW())
+            AND NOT EXISTS (
+              SELECT 1
+                FROM qa_quarantines q
+               WHERE q.ticket_id = j.ticket_id
+                 AND q.head_sha = j.head_sha
+                 AND q.released_at IS NULL
+                 AND q.expires_at > NOW()
+            )
             AND (
               j.status = 'queued'
               OR (j.status = 'claimed'
@@ -615,12 +799,16 @@ class QaVerificationService {
     const verdict = normalizeVerdict(payload.verdict);
     const summary = cleanSummary(payload.summary);
     const evidence = cleanEvidence(payload.evidence);
+    if (verdict === 'error') {
+      return this._completeError(id, runtime, verdict, summary, evidence);
+    }
     const updated = await this.db.pool.query(
       `UPDATE qa_verifications
           SET status = 'completed',
-              verdict = $3,
+              verdict = $3::varchar,
               summary = $4,
               evidence = $5::jsonb,
+              failure_streak = CASE WHEN $3::varchar = 'pass' THEN 0 ELSE failure_streak END,
               lease_expires_at = NULL,
               error_code = NULL,
               completed_at = NOW(),
@@ -657,11 +845,157 @@ class QaVerificationService {
     throw new ConflictError('QA verification lease is no longer active');
   }
 
+  async _completeError(id, runtime, verdict, summary, evidence) {
+    const policy = await this._resolveQaPolicyForQa(id);
+    const updated = await this.db.pool.query(
+      `UPDATE qa_verifications
+          SET status = CASE
+                WHEN ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                  OR ($6::int > 0 AND (retry_count >= $6::int OR attempts >= $9::int))
+                THEN 'failed'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN 'queued'
+                ELSE 'completed'
+              END,
+              verdict = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NULL ELSE 'error' END,
+              summary = $3,
+              evidence = $4::jsonb,
+              failure_streak = failure_streak + 1,
+              retry_count = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN retry_count + 1 ELSE retry_count END,
+              next_attempt_at = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NOW() + (LEAST($8::int, $7::int * (1 << LEAST(retry_count, 10)))
+                  * INTERVAL '1 second')
+                ELSE NULL END,
+              last_failure_kind = 'error_verdict',
+              error_code = CASE
+                WHEN $5::int > 0 AND failure_streak + 1 >= $5::int THEN 'quarantined'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN NULL
+                WHEN $6::int > 0 THEN 'retry_exhausted'
+                ELSE error_code
+              END,
+              lease_expires_at = NULL,
+              completed_at = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NULL ELSE NOW() END,
+              updated_at = NOW()
+        WHERE id = $1
+          AND claimed_by_runtime = $2
+          AND status = 'claimed'
+          AND lease_expires_at IS NOT NULL
+          AND lease_expires_at > NOW()
+        RETURNING *`,
+      [id, runtime, summary, JSON.stringify(evidence),
+        policy.quarantine_threshold, policy.max_retries,
+        policy.retry_backoff_seconds, RETRY_BACKOFF_CAP_SECONDS, MAX_ATTEMPTS]
+    );
+    if (updated.rows[0]) {
+      await this._afterRetryableFailure(updated.rows[0], 'error_verdict', policy);
+      return mapRow(updated.rows[0]);
+    }
+    const current = await this.db.pool.query(
+      'SELECT * FROM qa_verifications WHERE id = $1',
+      [id]
+    );
+    const row = current.rows[0];
+    if (!row) throw new NotFoundError('QA verification not found');
+    if (row.claimed_by_runtime != null
+        && String(row.claimed_by_runtime) !== String(runtime)) {
+      throw new ForbiddenError('QA verification belongs to another runtime');
+    }
+    if (row.status === 'completed' && row.verdict === verdict) return mapRow(row);
+    if (row.status === 'cancelled') {
+      throw new ConflictError('QA verification is stale or cancelled');
+    }
+    throw new ConflictError('QA verification lease is no longer active');
+  }
+
+  async _failRetryable(id, runtime, errorCode, summary) {
+    const policy = await this._resolveQaPolicyForQa(id);
+    const updated = await this.db.pool.query(
+      `UPDATE qa_verifications
+          SET status = CASE
+                WHEN ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                  OR ($6::int > 0 AND (retry_count >= $6::int OR attempts >= $9::int))
+                THEN 'failed'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN 'queued'
+                ELSE 'failed'
+              END,
+              verdict = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NULL ELSE 'error' END,
+              summary = $4,
+              failure_streak = failure_streak + 1,
+              retry_count = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN retry_count + 1 ELSE retry_count END,
+              next_attempt_at = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NOW() + (LEAST($8::int, $7::int * (1 << LEAST(retry_count, 10)))
+                  * INTERVAL '1 second')
+                ELSE NULL END,
+              last_failure_kind = 'failed_job',
+              error_code = CASE
+                WHEN $5::int > 0 AND failure_streak + 1 >= $5::int THEN 'quarantined'
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int THEN NULL
+                WHEN $6::int > 0 THEN 'retry_exhausted'
+                ELSE $3
+              END,
+              lease_expires_at = NULL,
+              completed_at = CASE
+                WHEN $6::int > 0 AND retry_count < $6::int AND attempts < $9::int
+                  AND NOT ($5::int > 0 AND failure_streak + 1 >= $5::int)
+                THEN NULL ELSE NOW() END,
+              updated_at = NOW()
+        WHERE id = $1
+          AND claimed_by_runtime = $2
+          AND status = 'claimed'
+          AND lease_expires_at IS NOT NULL
+          AND lease_expires_at > NOW()
+        RETURNING *`,
+      [id, runtime, errorCode, summary, policy.quarantine_threshold,
+        policy.max_retries, policy.retry_backoff_seconds,
+        RETRY_BACKOFF_CAP_SECONDS, MAX_ATTEMPTS]
+    );
+    if (updated.rows[0]) {
+      await this._afterRetryableFailure(updated.rows[0], 'failed_job', policy);
+      return mapRow(updated.rows[0]);
+    }
+    const current = await this.db.pool.query(
+      'SELECT * FROM qa_verifications WHERE id = $1',
+      [id]
+    );
+    const row = current.rows[0];
+    if (!row) throw new NotFoundError('QA verification not found');
+    if (row.claimed_by_runtime != null
+        && String(row.claimed_by_runtime) !== String(runtime)) {
+      throw new ForbiddenError('QA verification belongs to another runtime');
+    }
+    if (row.status === 'failed' || row.status === 'completed') return mapRow(row);
+    if (row.status === 'cancelled') {
+      throw new ConflictError('QA verification is stale or cancelled');
+    }
+    throw new ConflictError('QA verification lease is no longer active');
+  }
+
   async fail(qaId, runtimeId, payload = {}) {
     const id = uuid(qaId, 'qaId');
     const runtime = positiveId(runtimeId, 'runtimeId');
     const errorCode = cleanErrorCode(payload.errorCode ?? payload.error_code);
     const summary = cleanSummary(payload.summary ?? 'QA verification failed', false);
+    if (isRetryableQaErrorCode(errorCode)) {
+      return this._failRetryable(id, runtime, errorCode, summary);
+    }
     const updated = await this.db.pool.query(
       `UPDATE qa_verifications
           SET status = 'failed',
@@ -786,3 +1120,4 @@ module.exports.cleanEvidence = cleanEvidence;
 module.exports.normalizeVerdict = normalizeVerdict;
 module.exports.defaultFixHandoff = defaultFixHandoff;
 module.exports.MAX_EVIDENCE_BYTES = MAX_EVIDENCE_BYTES;
+module.exports.mapQuarantineRow = mapQuarantineRow;

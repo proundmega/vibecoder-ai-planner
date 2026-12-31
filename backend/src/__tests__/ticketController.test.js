@@ -1,3 +1,4 @@
+// FR1 (fg-170)
 const ticketController = require('../controllers/ticketController');
 const TicketService = require('../services/TicketService');
 const User = require('../models/user');
@@ -70,6 +71,23 @@ describe('Ticket Controller', () => {
       
       expect(nextFn).toHaveBeenCalledWith(error);
     });
+
+    it('forwards explicit bug-fix signals including snake_case aliases (fg-170)', async () => {
+      const ticket = { id: '1', title: 'New Ticket', isBugFix: false };
+      TicketService.create.mockResolvedValue(ticket);
+      mockReq.body = {
+        projectId: 'proj-1', title: 'New Ticket', is_bug_fix: false,
+      };
+      await ticketController.createTicket(mockReq, mockRes, nextFn);
+      expect(TicketService.create).toHaveBeenCalledWith(
+        'proj-1', 'New Ticket', undefined, undefined, 'test-user-id',
+        expect.objectContaining({ isBugFix: false }));
+
+      TicketService.create.mockClear();
+      mockReq.body = { projectId: 'proj-1', title: 'New Ticket' };
+      await ticketController.createTicket(mockReq, mockRes, nextFn);
+      expect(TicketService.create.mock.calls[0][5]).not.toHaveProperty('isBugFix');
+    });
   });
 
   describe('updateTicket', () => {
@@ -119,6 +137,26 @@ describe('Ticket Controller', () => {
       await ticketController.updateTicket(mockReq, mockRes, nextFn);
       
       expect(nextFn).toHaveBeenCalledWith(error);
+    });
+
+    it('forwards bug-fix signals on update (fg-170)', async () => {
+      const ticket = { id: '1', owner_id: 'test-user-id' };
+      TicketService.getOne.mockResolvedValue(ticket);
+      User.find.mockResolvedValue({ role: 'project_admin' });
+      TicketService.update.mockResolvedValue({ id: '1', isBugFix: true });
+      mockReq.params.ticketId = '1';
+      mockReq.body = { isBugFix: true };
+      await ticketController.updateTicket(mockReq, mockRes, nextFn);
+      expect(TicketService.update).toHaveBeenCalledWith(
+        '1', expect.objectContaining({ isBugFix: true }),
+        'test-user-id', 'project_admin', expect.anything());
+
+      TicketService.update.mockClear();
+      mockReq.body = { bug_fix: null };
+      await ticketController.updateTicket(mockReq, mockRes, nextFn);
+      expect(TicketService.update).toHaveBeenCalledWith(
+        '1', expect.objectContaining({ isBugFix: null }),
+        'test-user-id', 'project_admin', expect.anything());
     });
   });
 

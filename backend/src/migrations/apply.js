@@ -108,6 +108,7 @@ SQL_FILES.push(path.join(__dirname, './097_qa_verifications.sql'));
 SQL_FILES.push(path.join(__dirname, './098_work_orchestration.sql'));
 SQL_FILES.push(path.join(__dirname, './099_artifact_retention.sql'));
 SQL_FILES.push(path.join(__dirname, './101_repo_profile_event_audit.sql'));
+SQL_FILES.push(path.join(__dirname, './102_qa_signals.sql'));
 
 const DATA_MIGRATIONS = [
   path.join(__dirname, './migrate_provider_api_keys.js'),

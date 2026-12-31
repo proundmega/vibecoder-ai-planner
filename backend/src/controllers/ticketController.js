@@ -4,6 +4,7 @@ const PermissionService = require('../services/PermissionService');
 const ApprovalService = require('../services/ApprovalService');
  const MessageService = require('../services/MessageService');
 const { redactText, redactPayload } = require('../utils/harnessRedaction');
+const { extractBugFixSignal } = require('../utils/qaSignals');
 
 async function getTicket(req, res, next) {
   try {
@@ -17,10 +18,12 @@ async function getTicket(req, res, next) {
 async function createTicket(req, res, next) {
   try {
     const { projectId, title, description, priority, template, acceptanceCriteria, smallFix } = req.body;
+    const bugFix = extractBugFixSignal(req.body);
     const ticket = await TicketService.create(projectId, title, description, priority, req.user.userId, {
       template,
       acceptanceCriteria,
       smallFix,
+      ...(bugFix.present ? { isBugFix: bugFix.value } : {}),
       role: req.user.role,
     });
     res.status(201).json({ success: true, data: ticket });
@@ -56,6 +59,8 @@ async function updateTicket(req, res, next) {
         filteredUpdates[field] = req.body[field];
       }
     }
+    const bugFix = extractBugFixSignal(req.body);
+    if (bugFix.present) filteredUpdates.isBugFix = bugFix.value;
 
     // Agent credentials may submit a review ticket for approval through the
     // status route, but never mark it done directly through a generic update.

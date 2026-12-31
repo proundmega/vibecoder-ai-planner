@@ -23,6 +23,10 @@ export interface RepoQa {
   required: boolean
   exercise: string[]
   timeout_minutes: number
+  max_retries?: number
+  retry_backoff_seconds?: number
+  quarantine_threshold?: number
+  quarantine_ttl_minutes?: number
 }
 
 export interface RepoEgress {

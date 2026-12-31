@@ -17,6 +17,7 @@ const authStore = useAuthStore()
 const title = ref('')
 const description = ref('')
 const priority = ref('medium')
+const bugFixSignal = ref('')
 const assigneeId = ref(null)
 const assignees = ref([])
 const saving = ref(false)
@@ -33,7 +34,10 @@ onMounted(async () => {
   title.value = props.ticket.title || ''
   description.value = props.ticket.description || ''
   priority.value = props.ticket.priority || 'medium'
-  assigneeId.value = props.ticket.assigneeId || null
+  bugFixSignal.value = props.ticket.isBugFix === true
+    ? 'true'
+    : (props.ticket.isBugFix === false ? 'false' : '')
+  assigneeId.value = props.ticket.assigneeId || props.ticket.assignee_id || null
   
   try {
     const response = await fetchProjectUsers(props.projectId)
@@ -64,6 +68,12 @@ async function handleSave() {
     updates.assigneeId = assigneeId.value === '' || assigneeId.value == null
       ? null
       : assigneeId.value
+
+    // fg-170 D4: tri-state signal; empty sends null so QA falls back to the
+    // bounded legacy keyword heuristic.
+    updates.isBugFix = bugFixSignal.value === ''
+      ? null
+      : bugFixSignal.value === 'true'
     
     await updateTicket(props.ticket.id, updates)
     emit('saved', updates)
@@ -91,6 +101,12 @@ async function handleSave() {
         <option value="urgent">Urgent</option>
       </VInput>
       
+      <VInput v-model="bugFixSignal" label="Bug-fix signal" type="select" data-testid="bug-fix-signal">
+        <option value="">Auto-detect from title/description</option>
+        <option value="true">Bug fix (base reproduction)</option>
+        <option value="false">Not a bug fix</option>
+      </VInput>
+
       <VInput v-model="assigneeId" label="Assignee" type="select">
         <option value="">Unassigned</option>
         <option v-for="user in assignees" :key="user.id" :value="user.id">

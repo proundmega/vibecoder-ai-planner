@@ -16,6 +16,7 @@ export type Ticket = {
     milestoneId?: string | null;
     estimate?: number | null;
     dependsOn?: Array<string>;
+    isBugFix?: boolean | null;
     ready?: boolean;
     blockedBy?: Array<{
         id?: string | null;

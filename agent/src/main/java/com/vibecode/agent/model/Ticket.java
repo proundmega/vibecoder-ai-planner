@@ -30,6 +30,10 @@ public class Ticket {
     @JsonProperty("reviewedSha")
     @JsonAlias("reviewed_sha")
     private String reviewedSha;
+    /** fg-170 D4: explicit tri-state bug-fix signal (null = heuristic fallback). */
+    @JsonProperty("isBugFix")
+    @JsonAlias({"is_bug_fix", "bug_fix"})
+    private Boolean isBugFix;
     private String phase;
     private Boolean ready;
     private List<Map<String, Object>> blockedBy;
@@ -69,6 +73,9 @@ public class Ticket {
     public String getReviewedSha() { return reviewedSha; }
     public void setReviewedSha(String reviewedSha) { this.reviewedSha = reviewedSha; }
 
+    public Boolean getIsBugFix() { return isBugFix; }
+    public void setIsBugFix(Boolean isBugFix) { this.isBugFix = isBugFix; }
+
     public String getPhase() { return phase; }
     public void setPhase(String phase) { this.phase = phase; }
 
@@ -96,6 +103,7 @@ public class Ticket {
         if (priority == null) priority = listed.priority;
         if (ownerId == null) ownerId = listed.ownerId;
         if (ready == null) ready = listed.ready;
+        if (isBugFix == null) isBugFix = listed.isBugFix;
         if (createdAt == null) createdAt = listed.createdAt;
         if (updatedAt == null) updatedAt = listed.updatedAt;
     }

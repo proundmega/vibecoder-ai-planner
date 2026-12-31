@@ -25,7 +25,7 @@ describe('Ticket Assignment', () => {
     openFreshTicket(`Assign Ticket ${Date.now()}`);
 
     cy.contains('button', 'Edit Ticket').click();
-    cy.get('.v-modal select').eq(1).select(admin.name);
+    cy.get('.v-modal select').eq(2).select(admin.name);
     cy.contains('.v-modal button', 'Save Changes').click();
 
     cy.get('.meta').should('contain', admin.name);
@@ -35,12 +35,12 @@ describe('Ticket Assignment', () => {
     openFreshTicket(`Reassign Ticket ${Date.now()}`);
 
     cy.contains('button', 'Edit Ticket').click();
-    cy.get('.v-modal select').eq(1).select(admin.name);
+    cy.get('.v-modal select').eq(2).select(admin.name);
     cy.contains('.v-modal button', 'Save Changes').click();
     cy.get('.meta').should('contain', admin.name);
 
     cy.contains('button', 'Edit Ticket').click();
-    cy.get('.v-modal select').eq(1).select('Unassigned');
+    cy.get('.v-modal select').eq(2).select('Unassigned');
     cy.contains('.v-modal button', 'Save Changes').click();
     cy.get('.meta').should('not.contain', admin.name);
   });

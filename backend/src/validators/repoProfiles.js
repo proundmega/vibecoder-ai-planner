@@ -360,7 +360,22 @@ const profileSchema = Joi.object({
       .max(10)
       .default([]),
     timeout_minutes: Joi.number().integer().min(1).max(60).default(20),
-  }).unknown(false).default({ enabled: false, required: false, exercise: [], timeout_minutes: 20 }),
+    // fg-170 D3: bounded retry/quarantine policy; defaults keep automatic
+    // retries off and quarantine conservative.
+    max_retries: Joi.number().integer().min(0).max(2).default(0),
+    retry_backoff_seconds: Joi.number().integer().min(0).max(3600).default(30),
+    quarantine_threshold: Joi.number().integer().min(0).max(10).default(3),
+    quarantine_ttl_minutes: Joi.number().integer().min(1).max(10080).default(60),
+  }).unknown(false).default({
+    enabled: false,
+    required: false,
+    exercise: [],
+    timeout_minutes: 20,
+    max_retries: 0,
+    retry_backoff_seconds: 30,
+    quarantine_threshold: 3,
+    quarantine_ttl_minutes: 60,
+  }),
   egress: Joi.object({
     tls_mode: Joi.string().valid('terminate').default('terminate'),
     origin_ca_hosts: Joi.array().items(Joi.string().max(253)).min(1).max(16),
