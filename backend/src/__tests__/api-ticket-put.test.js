@@ -5,7 +5,7 @@ const PermissionService = require('../services/PermissionService');
 const User = require('../models/user');
 
 jest.mock('jsonwebtoken', () => ({
-  verify: jest.fn().mockReturnValue({ id: 'user-1', email: 'user@test.com', role: 'project_admin' }),
+  verify: jest.fn().mockReturnValue({ userId: 'user-1', id: 'user-1', email: 'user@test.com', role: 'project_admin' }),
   sign: jest.fn().mockReturnValue('mock-token'),
 }));
 
@@ -54,6 +54,10 @@ describe('PUT /api/v1/tickets/:id — status-only body', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
+    // fg-175: write handlers must use the write policy (project_admin bypass)
+    // instead of the membership-only read policy.
+    expect(TicketService.getOne).toHaveBeenCalledWith(
+      '1', 'user-1', 'project_admin', { forWrite: true });
 
     // Verify TicketService.update received only the provided field (not null for others)
     expect(capturedArgs[0]).toBe('1');

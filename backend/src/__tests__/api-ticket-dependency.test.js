@@ -57,7 +57,8 @@ describe('ticket dependency API', () => {
     expect(res.body.data).toEqual([
       { id: '10', title: 'Ready', ready: true, blockedBy: [] },
     ]);
-    expect(TicketService.findBacklog).toHaveBeenCalledWith('1');
+    expect(TicketService.findBacklog).toHaveBeenCalledWith(
+      '1', { userId: 'user-1', role: 'project_admin' });
   });
 
   it('returns 409 DEPENDENCIES_NOT_DONE with blockedBy details', async () => {

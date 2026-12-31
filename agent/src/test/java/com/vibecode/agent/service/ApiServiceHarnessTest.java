@@ -615,6 +615,31 @@ class ApiServiceHarnessTest {
     }
 
     @Test
+    void fg175D11SecondReviewDecisionIgnoresPassAndSecondWhenRunIsFalse() throws Exception {
+        respond("/api/v1/tickets/42/review/second-pass", 200, """
+            {"success":true,"data":{
+              "decision":{"run":false,"status":"skipped","reason":"mode_off","mode":"off"},
+              "pass":{"provider":"leaked","model":"leaked","promptVersion":"v1","independent":true},
+              "caps":{"maxTokens":1000,"maxDurationMinutes":5},
+              "previousFindings":[{"severity":"warning","file":"src/old.js","line":4,"message":"old"}],
+              "primary":{"attemptId":"a"},
+              "second":{"attemptId":"b","status":"completed","verdict":"approve"},
+              "skipped":true,"eventId":"e"
+            }}""");
+
+        Map<String, Object> decision = api.secondReviewDecision(
+            42L, "11111111-1111-4111-8111-111111111111", List.of("src/a.js"), false);
+
+        assertEquals(Boolean.FALSE, decision.get("run"));
+        assertEquals("skipped", decision.get("status"));
+        assertNull(decision.get("provider"));
+        assertNull(decision.get("model"));
+        assertEquals(Boolean.FALSE, decision.get("independent"));
+        assertNull(decision.get("second"));
+        assertEquals(List.of(), decision.get("previousFindings"));
+    }
+
+    @Test
     void fg162D6SecondReviewProviderConfigPostsParentAttemptAndReturnsCredential() throws Exception {
         respond("/api/v1/tickets/42/review/second-pass/provider-config", 200, ok(
             "{\"provider\":\"openai\",\"model\":\"gpt-second\","

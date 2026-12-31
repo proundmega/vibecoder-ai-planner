@@ -777,6 +777,31 @@ class ReviewWorkerTest {
     }
 
     @Test
+    void fg175D11NoRunDecisionIgnoresACompletedSecondAttempt() throws IOException {
+        stubReview();
+        Map<String, Object> skipped = new LinkedHashMap<>();
+        skipped.put("run", false);
+        skipped.put("status", "skipped");
+        skipped.put("reason", "mode_off");
+        skipped.put("mode", "off");
+        skipped.put("second", Map.of(
+            "attemptId", SECOND_ATTEMPT_ID, "status", "completed", "verdict", "request_changes"));
+        when(api.secondReviewDecision(eq(42L), eq(ATTEMPT_ID), anyList(), eq(false)))
+            .thenReturn(skipped);
+
+        ReviewWorker.CycleOutcome outcome = workerWithSecond(
+            completedRunner("approve"),
+            job -> completed("request_changes")).processTicket(ticket());
+
+        assertEquals(ReviewWorker.Status.COMPLETED, outcome.status());
+        assertEquals(1, phases.approveCalls);
+        verify(api, never()).aggregateReviewPasses(anyLong(), any(), any(), any());
+        verify(api, never()).requestReviewChanges(anyLong(), anyString(), anyString());
+        verify(api, never()).startSecondReviewAttempt(
+            anyLong(), anyString(), anyString(), any(), any(), any(), any());
+    }
+
+    @Test
     void aFinalizedDecisionSkipsWithoutSideEffects() throws IOException {
         when(api.getReviewMergeability(42L)).thenReturn(Map.of(
             "state", "clean", "headSha", SHA, "headRef", "feat/x", "baseBranch", "main"));

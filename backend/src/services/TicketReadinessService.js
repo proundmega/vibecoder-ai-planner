@@ -124,6 +124,22 @@ class TicketReadinessService {
     return result.rows;
   }
 
+  _customTemplateFromRow(row) {
+    const definitions = parseJsonValue(row.file_definitions, []);
+    const files = (Array.isArray(definitions) ? definitions : []).map(file => ({
+      key: file.key,
+      title: file.title || file.key,
+      required: file.required !== false,
+      requiredSections: Array.isArray(file.requiredSections) ? file.requiredSections : [],
+    }));
+    return {
+      name: row.name,
+      files,
+      custom: true,
+      sectionsEnforced: files.some(file => file.requiredSections.length > 0),
+    };
+  }
+
   async resolveTemplate(ticket, db = pool) {
     const name = ticket.templateSchema;
     if (!name) return null;
@@ -132,24 +148,119 @@ class TicketReadinessService {
     if (builtIn) return builtIn;
 
     const result = await db.query(
-      'SELECT file_definitions FROM project_templates WHERE project_id = $1 AND name = $2',
+      'SELECT name, file_definitions FROM project_templates WHERE project_id = $1 AND name = $2',
       [ticket.projectId, name]
     );
     if (result.rows.length === 0) return null;
+    return this._customTemplateFromRow({ ...result.rows[0], name: result.rows[0].name || name });
+  }
 
-    const definitions = parseJsonValue(result.rows[0].file_definitions, []);
-    const files = (Array.isArray(definitions) ? definitions : []).map(file => ({
-      key: file.key,
-      title: file.title || file.key,
-      required: file.required !== false,
-      requiredSections: Array.isArray(file.requiredSections) ? file.requiredSections : [],
-    }));
-    return {
-      name,
-      files,
-      custom: true,
-      sectionsEnforced: files.some(file => file.requiredSections.length > 0),
-    };
+  /**
+   * fg-175 D9: batch-load readiness contexts with a bounded query count
+   * (tickets, planning files, criteria and optionally custom templates),
+   * independent of the number of tickets. Mirrors loadContext so the
+   * evaluator receives identical inputs and waiver/template semantics.
+   */
+  async loadContexts(ticketIds, { db = pool, now = new Date() } = {}) {
+    const uniqueIds = [...new Set(
+      (Array.isArray(ticketIds) ? ticketIds : [])
+        .filter(id => id !== null && id !== undefined)
+        .map(id => String(id))
+    )];
+    const contexts = new Map();
+    if (uniqueIds.length === 0) return contexts;
+
+    const ticketResult = await db.query(
+      'SELECT * FROM tickets WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL',
+      [uniqueIds]
+    );
+    if (ticketResult.rows.length === 0) return contexts;
+
+    const tickets = ticketResult.rows.map(mapTicket);
+    const presentIds = tickets.map(ticket => String(ticket.id));
+
+    const planningResult = await db.query(
+      `SELECT DISTINCT ON (ticket_id, file_key) ticket_id, file_key, content, version
+         FROM ticket_planning
+        WHERE ticket_id = ANY($1::bigint[])
+        ORDER BY ticket_id, file_key, version DESC`,
+      [presentIds]
+    );
+    const filesByTicket = new Map();
+    for (const row of planningResult.rows) {
+      const key = String(row.ticket_id);
+      if (!filesByTicket.has(key)) filesByTicket.set(key, {});
+      filesByTicket.get(key)[row.file_key] = row.content;
+    }
+
+    const criteriaResult = await db.query(
+      `SELECT ticket_id, text
+         FROM ticket_acceptance_criteria
+        WHERE ticket_id = ANY($1::bigint[])
+        ORDER BY ticket_id, position, created_at`,
+      [presentIds]
+    );
+    const criteriaByTicket = new Map();
+    for (const row of criteriaResult.rows) {
+      const key = String(row.ticket_id);
+      if (!criteriaByTicket.has(key)) criteriaByTicket.set(key, []);
+      criteriaByTicket.get(key).push(row.text);
+    }
+
+    const templatesByTicket = new Map();
+    const customTickets = [];
+    for (const ticket of tickets) {
+      const name = ticket.templateSchema;
+      if (!name) {
+        templatesByTicket.set(String(ticket.id), null);
+        continue;
+      }
+      const builtIn = this.templates.getTemplateDefinition(name);
+      if (builtIn) {
+        templatesByTicket.set(String(ticket.id), builtIn);
+        continue;
+      }
+      customTickets.push(ticket);
+    }
+
+    if (customTickets.length > 0) {
+      const projectIds = [...new Set(customTickets.map(ticket => String(ticket.projectId)))];
+      const names = [...new Set(customTickets.map(ticket => ticket.templateSchema))];
+      const templateResult = await db.query(
+        `SELECT project_id, name, file_definitions
+           FROM project_templates
+          WHERE project_id = ANY($1::bigint[]) AND name = ANY($2::text[])`,
+        [projectIds, names]
+      );
+      const customTemplates = new Map();
+      for (const row of templateResult.rows) {
+        customTemplates.set(
+          `${row.project_id}:${row.name}`,
+          this._customTemplateFromRow(row)
+        );
+      }
+      for (const ticket of customTickets) {
+        templatesByTicket.set(
+          String(ticket.id),
+          customTemplates.get(`${ticket.projectId}:${ticket.templateSchema}`) || null
+        );
+      }
+    }
+
+    for (const ticket of tickets) {
+      const key = String(ticket.id);
+      contexts.set(key, {
+        ticket,
+        files: filesByTicket.get(key) || {},
+        criteria: criteriaByTicket.get(key) || [],
+        template: templatesByTicket.get(key) || null,
+        smallFix: ticket.smallFixReason
+          ? { at: ticket.smallFixAt, reason: ticket.smallFixReason }
+          : null,
+        waivedCodes: activeWaivedCodes(ticket, now),
+      });
+    }
+    return contexts;
   }
 
   evaluateContext(context, now = new Date()) {
@@ -182,6 +293,27 @@ class TicketReadinessService {
   }
 
   /**
+   * fg-175 D9: evaluate a batch of tickets with a bounded readiness projection.
+   * Preserves the single-ticket semantics (grandfathering, active waivers,
+   * template resolution, evaluator output) and returns the ready ids in input
+   * order. Missing tickets are not ready.
+   */
+  async filterReadyForExecution(ticketIds, { db = pool, now = new Date() } = {}) {
+    const ids = Array.isArray(ticketIds) ? ticketIds : [];
+    if (ids.length === 0) return [];
+    const contexts = await this.loadContexts(ids, { db, now });
+    const readyById = new Map();
+    for (const [key, context] of contexts) {
+      if (context.ticket.readinessGrandfatheredAt) {
+        readyById.set(key, true);
+        continue;
+      }
+      readyById.set(key, this.evaluateContext(context, now).ready === true);
+    }
+    return ids.filter(id => readyById.get(String(id)) === true);
+  }
+
+  /**
    * Queue-safe readiness check used by the agent backlog endpoint. It never
    * writes. In enforce mode an unready ticket must not consume the agent's only
    * processing slot, so `findBacklog` filters it out and a ready ticket later
@@ -189,9 +321,8 @@ class TicketReadinessService {
    */
   async isReadyForExecution(ticketId) {
     try {
-      const context = await this.loadContext(ticketId);
-      if (context.ticket.readinessGrandfatheredAt) return true;
-      return this.evaluateContext(context).ready;
+      const readyIds = await this.filterReadyForExecution([ticketId]);
+      return readyIds.length > 0;
     } catch (error) {
       if (error instanceof NotFoundError) return false;
       throw error;

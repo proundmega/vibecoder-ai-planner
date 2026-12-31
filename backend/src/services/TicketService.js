@@ -119,29 +119,49 @@ class TicketService {
     return ticket;
   }
 
-  async findByProject(projectId, userId) {
+  async findByProject(projectId, userId, role = null) {
     const project = await Project.findById(projectId);
     if (!project) throw new NotFoundError('Project not found');
+    await ProjectAccessService.assertProjectAccess(project, userId, { role });
 
-    return DependencyService.enrich(await Ticket.findByProject(projectId, userId));
+    return DependencyService.enrich(await Ticket.findByProject(projectId, userId, role));
   }
 
-  async findByStatus(projectId, status, phase = null) {
-    return DependencyService.enrich(await Ticket.findByStatus(projectId, status, phase));
-  }
-
-  async findArchivedByProject(projectId, userId) {
+  async findByStatus(projectId, status, phase = null, actor = {}) {
     const project = await Project.findById(projectId);
     if (!project) throw new NotFoundError('Project not found');
+    const userId = actor?.userId ?? actor?.operatorId ?? null;
+    const role = actor?.role ?? null;
+    await ProjectAccessService.assertProjectAccess(project, userId, { role });
+    return DependencyService.enrich(
+      await Ticket.findByStatus(projectId, status, phase, userId, role));
+  }
 
-    return DependencyService.enrich(await Ticket.findArchivedByProject(projectId, userId));
+  async findArchivedByProject(projectId, userId, role = null) {
+    const project = await Project.findById(projectId);
+    if (!project) throw new NotFoundError('Project not found');
+    await ProjectAccessService.assertProjectAccess(project, userId, { role });
+
+    return DependencyService.enrich(await Ticket.findArchivedByProject(projectId, userId, role));
   }
 
   /**
    * Agent execution view: only dependency-ready backlog tickets.
    */
-  async findBacklog(projectId) {
-    const tickets = await Ticket.findByStatus(projectId, 'backlog');
+  async findBacklog(projectId, actor = null) {
+    let tickets;
+    if (actor) {
+      const project = await Project.findById(projectId);
+      if (!project) throw new NotFoundError('Project not found');
+      const userId = actor.userId ?? actor.operatorId ?? null;
+      const role = actor.role ?? null;
+      await ProjectAccessService.assertProjectAccess(project, userId, { role });
+      tickets = await Ticket.findByStatus(projectId, 'backlog', null, userId, role);
+    } else {
+      // Trusted internal scheduler path; explicit scheduler query so the
+      // general model read stays fail-closed without a caller identity.
+      tickets = await Ticket.findByStatusForScheduler(projectId, 'backlog');
+    }
     await DependencyService.enrich(tickets);
     const dependencyReady = tickets.filter(ticket => ticket.ready !== false);
 
@@ -150,12 +170,12 @@ class TicketService {
     // unready tickets here so a ready ticket later in the list is still
     // reached. warn/off keep the previous behaviour (the gate allows them).
     if (TicketReadinessService.gateMode() === 'enforce') {
-      const ready = [];
-      for (const ticket of dependencyReady) {
-        if (await TicketReadinessService.isReadyForExecution(ticket.id)) {
-          ready.push(ticket);
-        }
-      }
+      const readyIds = new Set(
+        (await TicketReadinessService.filterReadyForExecution(
+          dependencyReady.map(ticket => ticket.id)
+        )).map(id => String(id))
+      );
+      const ready = dependencyReady.filter(ticket => readyIds.has(String(ticket.id)));
       return this.excludeWorkPlannedTickets(ready);
     }
     return this.excludeWorkPlannedTickets(dependencyReady);
@@ -184,9 +204,24 @@ class TicketService {
     return tickets.filter((ticket) => !blocked.has(String(ticket.id)));
   }
 
-  async getOne(id, userId) {
+  async getOne(id, userId, role = null, options = {}) {
     const ticket = await Ticket.findById(id);
     if (!ticket) throw new NotFoundError('Ticket not found');
+
+    const project = await Project.findById(ticket.projectId);
+    if (!project) throw new NotFoundError('Project not found');
+    if (options && options.forWrite) {
+      const allowed = await this.canActOnTicketProject(ticket, { operatorId: userId, role });
+      if (!allowed) throw new ForbiddenError('Not a project member');
+    } else {
+      const ticketOwnerId = ticket.ownerId ?? ticket.owner_id;
+      const isTicketOwner = userId !== undefined && userId !== null
+        && ticketOwnerId !== undefined && ticketOwnerId !== null
+        && String(ticketOwnerId) === String(userId);
+      if (!isTicketOwner) {
+        await ProjectAccessService.assertProjectAccess(project, userId, { role });
+      }
+    }
 
     await DependencyService.enrich([ticket]);
 
@@ -329,7 +364,11 @@ class TicketService {
     }
 
     if (dependsOn !== undefined && dependsOn !== null && Array.isArray(dependsOn)) {
-      const projectTickets = await Ticket.findByProject(ticket.projectId, userId);
+      // Use the explicit write-policy graph query: canActOnTicketProject above
+      // permits project_admin and ticket-owner non-members, whom the read
+      // predicate intentionally filters out.
+      const projectTickets = await Ticket.findByProjectForDependencyGraph(
+        ticket.projectId, userId, role);
       await this.hasCircularDependency(id, dependsOn, projectTickets);
     }
 

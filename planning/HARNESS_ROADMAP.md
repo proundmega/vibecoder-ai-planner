@@ -12,7 +12,7 @@ This index groups the autonomous coding harness work. It links the execution pla
 Deliver **fg-139** (in progress); bugfixes are the only exception. `fg-31`,
 `fg-47` and `fg-52` are merged/closed with deferred items in their registers:
 `fg-31` D4 closed by fg-157 (merged #616); `fg-47` D6/D7/D9 done via fg-162
-(merged #646); `fg-52` D10 done via fg-163 (merged #647). `fg-40` merged
+(merged #646) and D11 in review via fg-175 (#663, unmerged); `fg-52` D10 done via fg-163 (merged #647). `fg-40` merged
 (#645), and fg-156 (merged #606), fg-150 (merged #597), fg-159–fg-162 and the
 Jenkins CI follow-ups fg-141–fg-157 are merged.
 
@@ -44,7 +44,7 @@ deferred D-items outside fg-139.
 | fg-180 | `fg-180-storage-observability` | In review (#670) | Storage observability: host free bytes/inodes + aggregate counters in `storage.*` events (fg-44 D12), bounded read-only Docker image/container/log inventory (fg-59 D1), redaction/backend registration/docs | fg-44, fg-59 |
 | fg-45 | `DONE/fg-45-ticket-quality-gates` | Merged (#199) | Definition of Ready, pre-implementation risk review (assumptions, failure modes, security, impact), acceptance criteria, readiness gates on every execution path | fg-30 (fg-31 integration deferred, D2) |
 | fg-46 | `fg-46-flow-observability` | In review (#657) | Flow stages, queue age, harness/provider/review metrics, `run_id` correlation | fg-30, fg-31/32, fg-33, fg-36, fg-41, fg-44, fg-45 |
-| fg-47 | `DONE/fg-47-independent-review-pass` | Merged (#517, #535, #536, #540, `512fe8aa`; D6/D7/D9 done via fg-162 #646; D11 deferred) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
+| fg-47 | `DONE/fg-47-independent-review-pass` | Merged (#517, #535, #536, #540, `512fe8aa`; D6/D7/D9 done via fg-162 #646; D11 in review via fg-175 #663, unmerged) | Independent second reviewer: different model/provider/context, read-only, dedupe/triage, blocking policy | fg-31, fg-32, fg-41; fg-37 soft (calibration postponed) |
 | fg-48 | `DONE/fg-48-planning-claim-checks` | Merged (#471, `5fef9c05`) | Deterministic `check-claims` script: structured evidence, index labels, matrix coverage, deferred counts, `--strict`/`--json`/`--resolve-remote`, CI wiring | fg-47, fg-31 |
 | fg-49 | `DONE/fg-49-planning-placeholder-check` | Merged (#475, `dd5606c1`) | Migrated started suites (`in_progress`/`in_review`/`done`) fail on unresolved `{{...}}`; report suite/file/line/token; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported | fg-48 |
 | fg-50 | `DONE/fg-50-planning-template-hygiene` | Merged (#482, #485) | Move completed suites to `DONE/`, `00`–`04` repo/product template drift test (risk sections + lightweight `00`), retired-wording checks for migrated active suites/root templates (legacy reported), index validation, execution-only `04` | fg-48, fg-49 |
@@ -76,6 +76,7 @@ deferred D-items outside fg-139.
 | fg-161 | `DONE/fg-161-evidence-completion-judge` | Merged (#642) | Opt-in evidence-based completion judge: bounded tool-less judge session before harness close/verification, strict verdict/feedback loop on the live worker session and max-round fail-closed, disabled by default | fg-31, fg-37, fg-38, fg-41, fg-51, fg-55, fg-158 |
 | fg-162 | `DONE/fg-162-independent-review-hardening` | Merged (#646) | Promote fg-47 D6/D7/D9: backend-owned cross-provider credentials and recorded fallback, per-pass token/time cap enforcement, security/cap escalation with both evidence sets | fg-47, fg-32, fg-41, fg-54 |
 | fg-163 | `DONE/fg-163-autonomy-policy-overrides` | Merged (#647) | Bounded per-project autonomy threshold, additive required-gate and quota overrides validated/audited through the existing policy API, enforced by deterministic gates and risk templates, and editable in the project autonomy settings panel; closes fg-52 D10 | fg-52, fg-139, fg-156 |
+| fg-175 | `fg-175-authorization-api-hardening` | In review (#663) | Enforce project membership on project/ticket reads (owner/member/super_admin, fail closed), gate second-pass decisions on `decision.run` with an explicit skipped shape, and replace the enforce-mode backlog readiness N+1 with a bounded batch projection; addresses fg-45 D4/D9 and fg-47 D11 (close on merge) | fg-45, fg-47 |
 | fg-181 | `fg-181-portfolio-attention-state` | In review (#662) | Authenticated bounded SSE attention stream with reconnect/backoff/polling fallback plus per-user read/dismiss state and bounded saved views; closes fg-153 D1/D3 without a second action store | fg-153 |
 | fg-168 | `fg-168-credential-hardening` | In review (#661) | Close fg-53 D13 (credential decrypt/list/mutation project membership + ownership scope, agent rejection) and fg-39 D15 (idempotent batched scrub of legacy literal credentials in repo profile/validation rows, ledger/baseline support, counts-only logs) | fg-39, fg-53 |
 | fg-171 | `fg-171-quality-trends` | In review (#660) | Implement fg-37 D1 / fg-161 D1 quality trends dashboard: project-scoped read-only aggregation over existing eval/calibration, completion-judge and behavioral QA data, typed view/route/nav with filters and explicit states, redacted payloads; no model calls or migrations; issue-category judge scoring deferred | fg-37, fg-161, fg-159, fg-41 |
@@ -209,7 +210,7 @@ specified there.
 8. **fg-36** merge lifecycle and conflict handling
 
 ### Review-quality follow-ups (after fg-31/fg-32)
-- **fg-47** independent second reviewer (different model family/provider; advisory first; merged #517/#535/#536/#540; D6/D7/D9 done via fg-162 #646)
+- **fg-47** independent second reviewer (different model family/provider; advisory first; merged #517/#535/#536/#540; D6/D7/D9 done via fg-162 #646; D11 in review via fg-175 #663, unmerged)
 - **fg-48** deterministic `check-claims` script for structured evidence and index labels (merged #471, `5fef9c05`)
 - **fg-49** planning placeholder check (migrated started suites fail on unresolved `{{...}}`; planned/deferred/cancelled, fenced/inline examples, Results, `DONE/`, `archived/`, `lightweight/` and legacy suites exempt/reported)
 - **fg-50** planning template hygiene (move completed suites to `DONE/`, `00`–`04` two-way template drift test, retired-wording checks for migrated active suites/root templates, index validation, execution-only `04`; merged #482, #485)

@@ -25,8 +25,10 @@ async function createProject(req, res, next) {
 
 async function getProject(req, res, next) {
   try {
-    const project = await ProjectService.getOne(req.params.id, req.user.userId);
-    const tickets = await TicketService.findByProject(project.id, req.user.userId);
+    const project = await ProjectService.getOne(
+      req.params.id, req.user.userId, req.user.role);
+    const tickets = await TicketService.findByProject(
+      project.id, req.user.userId, req.user.role);
     
     res.json({
       success: true,
@@ -92,8 +94,10 @@ async function getProjectTickets(req, res, next) {
   try {
     const archivedOnly = req.query.archived === 'true' || req.query.archived === '1';
     const tickets = archivedOnly
-      ? await TicketService.findArchivedByProject(req.params.id, req.user.userId)
-      : await TicketService.findByProject(req.params.id, req.user.userId);
+      ? await TicketService.findArchivedByProject(
+        req.params.id, req.user.userId, req.user.role)
+      : await TicketService.findByProject(
+        req.params.id, req.user.userId, req.user.role);
     res.json({ success: true, data: tickets });
   } catch (error) {
     next(error);
@@ -104,7 +108,9 @@ async function getProjectTicketsByStatus(req, res, next) {
   try {
     const tickets = await TicketService.findByStatus(
       req.params.id,
-      req.params.status.toLowerCase()
+      req.params.status.toLowerCase(),
+      null,
+      { userId: req.user.userId, role: req.user.role }
     );
     res.json({ success: true, data: tickets });
   } catch (error) {
@@ -114,7 +120,8 @@ async function getProjectTicketsByStatus(req, res, next) {
 
 async function getProjectMemberships(req, res, next) {
   try {
-    const memberships = await ProjectService.getMemberships(req.params.id);
+    const memberships = await ProjectService.getMemberships(
+      req.params.id, req.user.userId, req.user.role);
     res.json({ success: true, data: memberships });
   } catch (error) {
     next(error);
@@ -123,8 +130,24 @@ async function getProjectMemberships(req, res, next) {
 
 async function getProjectUsers(req, res, next) {
   try {
-    await ProjectService.getOne(req.params.id, req.user.userId);
-    
+    try {
+      await ProjectService.getOne(req.params.id, req.user.userId, req.user.role);
+    } catch (authError) {
+      // A ticket owner who is not a project member still needs the assignee
+      // list when editing their own ticket.
+      if (!authError || authError.statusCode !== 403
+          || req.user?.userId === undefined || req.user?.userId === null) {
+        throw authError;
+      }
+      const owned = await pool.query(
+        `SELECT 1 FROM tickets
+          WHERE project_id = $1 AND owner_id = $2 AND deleted_at IS NULL
+          LIMIT 1`,
+        [req.params.id, req.user.userId]
+      );
+      if ((owned.rows || []).length === 0) throw authError;
+    }
+
     const result = await pool.query(
       `SELECT u.id, u.name, u.email, u.role
        FROM users u

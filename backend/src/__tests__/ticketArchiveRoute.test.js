@@ -68,7 +68,7 @@ describe('ticket archive routes (UX-3)', () => {
       .set('Authorization', 'Bearer jwt-token');
 
     expect(res.statusCode).toBe(200);
-    expect(TicketService.findArchivedByProject).toHaveBeenCalledWith('4', 7);
+    expect(TicketService.findArchivedByProject).toHaveBeenCalledWith('4', 7, 'member');
     expect(res.body.data).toEqual([{ id: '9', archivedAt: '2026-01-01T00:00:00Z' }]);
   });
 });

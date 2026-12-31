@@ -47,11 +47,11 @@ deferred scope are owned by this document; `01`–`04` link here.
 | D1 | AI-assisted plan drafting, including assumptions and failure modes | fg-30 | Agent / UX | fg-30 Phase 2 | open |
 | D2 | Reviewer checks readiness criteria | fg-31 | Review | fg-31 follow-up | open |
 | D3 | Measure quality vs readiness | fg-37 | Evaluation | fg-37-agent-evaluation-harness | open |
-| D4 | Enforce project membership in `ProjectService.getOne`/`Ticket.findByProject` (they currently ignore `userId`) | fg-45 | Security | bp-124 follow-up | open |
+| D4 | Enforce project membership in `ProjectService.getOne`/`Ticket.findByProject` (they currently ignore `userId`) | fg-45 | Security | fg-175 | in review — via fg-175 (#663, unmerged) |
 | D5 | Readiness/blocked metrics | fg-46 | Observability | fg-46-flow-observability | open |
 | D6 | Traceability consumes the requirement IDs exported by this ticket | self | Review | fg-51-requirement-traceability | open |
 | D7 | Root/product template drift test (only one copy changes) | self | Testing | fg-50-planning-template-hygiene | open |
-| D9 | Single-query/cached readiness projection for large backlogs (`findBacklog` is N+1 in enforce) | self | Performance | fg-46 or a follow-up | open |
+| D9 | Single-query/cached readiness projection for large backlogs (`findBacklog` is N+1 in enforce) | self | Performance | fg-175 | in review — via fg-175 (#663, unmerged) |
 
 ## Important design decisions
 

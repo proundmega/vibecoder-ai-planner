@@ -1,5 +1,6 @@
 const TicketService = require('../services/TicketService');
 const Ticket = require('../models/ticket');
+const Project = require('../models/project');
 const User = require('../models/user');
 
 jest.mock('../models/ticket');
@@ -15,6 +16,7 @@ const TicketAttachmentService = require('../services/TicketAttachmentService');
 describe('TicketService.getOne()', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    Project.findById.mockResolvedValue({ id: 2, ownerId: 3 });
     TicketPlanningService.getPlanningForTicket.mockResolvedValue(null);
     TicketAttachmentService.list.mockResolvedValue([]);
   });

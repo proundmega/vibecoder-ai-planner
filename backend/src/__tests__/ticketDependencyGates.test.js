@@ -159,7 +159,7 @@ describe('bp-134 dependency gates', () => {
       projectId: '1',
       dependsOn: [],
     });
-    Ticket.findByProject.mockResolvedValueOnce([]);
+    Ticket.findByProjectForDependencyGraph.mockResolvedValueOnce([]);
     const client = clientFor([{ id: '10' }]);
     DependencyService.assertReady.mockRejectedValueOnce(
       new DependencyConflictError('blocked', { blockedBy: [] })

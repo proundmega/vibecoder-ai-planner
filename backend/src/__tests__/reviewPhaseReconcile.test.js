@@ -117,7 +117,8 @@ describe('GET /tickets/project/:id phase filter', () => {
       .set('Authorization', 'Bearer mock-token');
 
     expect(response.statusCode).toBe(200);
-    expect(TicketService.findByStatus).toHaveBeenCalledWith('5', 'review', 'review');
+    expect(TicketService.findByStatus).toHaveBeenCalledWith(
+      '5', 'review', 'review', { userId: 7, role: 'member' });
   });
 
   test('rejects a phase filter without a status', async () => {
